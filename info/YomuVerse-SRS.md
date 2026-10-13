@@ -3,11 +3,12 @@
 | | |
 |---|---|
 | **Product** | YomuVerse — desktop manga reader for Windows |
-| **Document version** | 0.1 (draft for review) |
-| **Date** | 2026-10-12 |
+| **Document version** | 0.2 (draft for review) |
+| **Date** | 2026-10-14 |
 | **Owner** | Jonathan Ogunmuyiwa |
 | **Audience** | Owner, Claude (architecture and prompts), OpenCode (implementation agent) |
 | **Location in repo** | `info/YomuVerse-SRS.md` |
+| **Next gate** | Stage 1a Step A — answer §14.1 and record in `docs/engine-api-notes.md` **before** Stage 0 code |
 
 ---
 
@@ -41,7 +42,7 @@ YomuVerse is a local-first desktop manga reader inspired by Mihon (Android). It 
 ### 1.5 Conventions
 - Requirement IDs look like `FR-RDR-03`. Keywords **MUST**, **SHOULD**, **MAY** follow RFC 2119.
 - Priority: **P0** = MVP, **P1** = v1 release, **P2** = later.
-- Items tagged **VERIFY** depend on Suwayomi-Server behaviour that has not yet been checked against the current release. The implementing agent MUST confirm them (documentation, `server.conf`, GraphQL introspection) before building on them and report differences.
+- Items tagged **VERIFY** depend on Suwayomi-Server behaviour that has not yet been checked against the current release. The implementing agent MUST confirm them (documentation, `server.conf`, GraphQL introspection) before building on them and report differences. The authoritative list is **§14.1**; answers go in `docs/engine-api-notes.md`.
 
 ### 1.6 References (in `info/`)
 - `info/README.md` — map of what to take from each reference file
@@ -85,8 +86,9 @@ YomuVerse is **our own Electron user interface on top of a bundled Suwayomi-Serv
 |---|---|---|
 | Extensions, sources, library, categories, chapters, read state, downloads, library-update schedule | Suwayomi-Server | Data folder (Suwayomi subfolder) and Downloads folder |
 | Favourites, bookmarks, per-manga reader preferences, events (statistics, history), reading-time totals | YomuVerse | `yomuverse.db` (SQLite) in Data folder |
-| App settings (theme, sidebar state, shortcuts, adult-content choice, update interval, window state) | YomuVerse | `settings.json` in Data folder |
-| Location of the Data folder itself | YomuVerse | `bootstrap.json` in the default Electron `userData` path (small pointer file) |
+| App settings (theme, sidebar state, shortcuts, adult-content choice, update interval, window state) **and the extension repo/store list** | YomuVerse | `settings.json` in Data folder |
+| Location of the Data folder itself | YomuVerse | `data-location.json` in the default Electron `userData` path (small pointer file). Machine-local; never in a backup (FR-DATA-06) |
+| Engine-side copy of the repo list | Suwayomi | **Treated as a cache.** Reconciled from `settings.json` on every launch (SYS-11, SYS-12) |
 | Page and cover caches | YomuVerse / Suwayomi (**VERIFY** which layer caches what) | Cache folder under Data folder |
 
 ### 2.3 User classes
@@ -106,7 +108,7 @@ There is one local user. No roles or permissions in v1.
 | Area | Decision |
 |---|---|
 | Shell | Electron, built with electron-vite (`react-ts` template) |
-| UI | React 19, TypeScript (strict), Tailwind v4, Zustand, Framer Motion, React Router (HashRouter) |
+| UI | React 19, TypeScript (strict), Tailwind v4, Zustand, Framer Motion, React Router (**HashRouter** — required so `loadURL` works against `file://` in production) |
 | Own data | SQLite via `better-sqlite3` (rebuilt for Electron with `electron-builder install-app-deps`) |
 | Engine | Suwayomi-Server bundle with JRE 21 or newer (**VERIFY** current minimum), launched as a child process |
 | Packaging | electron-builder, NSIS installer, `electron-updater` via GitHub Releases |
@@ -125,7 +127,9 @@ There is one local user. No roles or permissions in v1.
 | ID | Requirement | Pri |
 |---|---|---|
 | SYS-01 | Main process MUST start the engine on app launch, wait for a health check, and expose its status to the UI (starting, ready, failed) | P0 |
-| SYS-02 | The engine MUST bind to `127.0.0.1` on a free port chosen at launch; the port MUST NOT be reachable from the network | P0 |
+| SYS-02 | The engine MUST be launched with `server.ip=127.0.0.1`, `authMode=basic_auth` using a **random password generated per launch**, and `server.webUIEnabled=false`, on a free port chosen at launch. The port MUST NOT be reachable from the network | P0 |
+| SYS-02a | Because the engine requires auth, the renderer MUST obtain a working session. Image and cover loads from the engine MUST carry an `Authorization` header injected in the main process via `session.webRequest.onBeforeSendHeaders`, **scoped to the engine's loopback origin only** — never to any other request | P0 |
+| SYS-02b | The engine JVM MUST be launched with an explicit `-Xmx` cap (value in `src/shared/config.ts`, default 1024 MB, **VERIFY** against a real chapter read on the reference laptop) | P0 |
 | SYS-03 | If the engine exits unexpectedly the app MUST restart it up to 3 times, then show an error screen with "Retry", "View logs", and "Copy diagnostics" | P0 |
 | SYS-04 | On app quit the engine MUST be terminated cleanly, with no orphan Java processes (also when the app is killed or crashes, handled on next launch) | P0 |
 | SYS-05 | Engine paths (data, downloads) MUST be passed at launch from the user's settings; changing them requires a controlled engine restart (FR-DATA) | P0 |
@@ -134,6 +138,8 @@ There is one local user. No roles or permissions in v1.
 | SYS-08 | The app MUST be single-instance; a second launch focuses the existing window | P1 |
 | SYS-09 | A central logger writes rotating log files (max 5 files, 2 MB each) to the Data folder; "View logs" opens the folder | P1 |
 | SYS-10 | All persistent app code paths MUST go through a **data layer** (repository modules), never ad-hoc storage calls, so a sync layer can be added in Stage 9 without touching UI | P0 |
+| SYS-11 | The extension repo/store list is owned by **YomuVerse** and lives in `settings.json` (key `repos`). The engine is treated as a cache of it | P0 |
+| SYS-12 | On **every** launch, once the engine is ready, YomuVerse MUST reconcile `settings.json` `repos` into the engine: any repo/store present in settings but missing from the engine MUST be re-added. This exists because **engine 2.3+ migrates the old "repos" model to "Extension Stores" and may drop entries on upgrade** (**VERIFY** exact behaviour and the API used to re-add) | P0 |
 
 ---
 
@@ -184,11 +190,14 @@ Sidebar entry **Extensions**.
 | FR-EXT-01 | Show all extensions available from configured repos with name, language, version, 18+ badge, and state (Not installed, Installed, Update available) | P0 |
 | FR-EXT-02 | **Install**, **Update**, and **Uninstall** actions with progress and error states | P0 |
 | FR-EXT-03 | Search box and language filter; "Update all" button | P1 |
-| FR-EXT-04 | Repo list panel: view, add (URL validation: must be HTTPS and return a valid index), remove. Preloaded repos are marked "preloaded" but can still be removed | P0 |
+| FR-EXT-04 | Repo/store list panel: view, add, remove. Adding a repo MUST show an **untrusted-code warning dialog** before it is added. Preloaded repos are marked "preloaded" but can still be removed | P0 |
+| FR-EXT-04a | **The app MUST NOT parse or validate index file contents.** Repo URL validation is limited to: HTTPS scheme, well-formed URL, and a non-empty path. The URL is handed to the engine and **the engine's own result is what the UI shows**. YomuVerse never downloads or interprets an index file itself (**VERIFY** which index formats the engine accepts — `index.min.json`, `index.json`, `index.pb` — so the URL hint text in the add-repo dialog can tell the user which forms work) | P0 |
 | FR-EXT-05 | Extensions flagged 18+ MUST be hidden unless adult content is enabled (FR-NSFW) | P0 |
 | FR-EXT-06 | A badge on the Extensions sidebar item shows the number of available updates | P1 |
 | FR-EXT-07 | The app MUST NOT bundle extension packages in the installer; extensions are always installed from repos at runtime | P0 |
 | FR-EXT-08 | Each repo's contents are unverified; installation failures from one repo MUST NOT block others | P0 |
+| FR-EXT-09 | **Install an extension from a local `.apk` file** chosen through a native file dialog. The app MUST show an untrusted-code warning naming the file and its source before installing (**VERIFY** the engine API for local APK install; if none exists, record it and implement a minimal fallback) | P1 |
+| FR-EXT-10 | Extensions MUST be de-duplicated across repos by **package name**. Where the same package appears in more than one repo, the app MUST show it once and indicate which repos offer it | P1 |
 
 ### 4.5 Browse and search (FR-BRW)
 Browse is **per source**, not a unified feed.
@@ -332,11 +341,11 @@ The reader is the signature feature.
 |---|---|---|
 | FR-DATA-01 | Show current **Data folder** and **Downloads folder** paths with "Change" buttons | P0 |
 | FR-DATA-02 | Changing the **Downloads folder**: choose a new folder, optionally move existing downloads (progress, cancel, verify) or only change the location for new downloads | P0 |
-| FR-DATA-03 | Changing the **Data folder**: stop the engine, copy data to the new location, verify checksums/sizes, update `bootstrap.json`, restart the engine, and only then offer to delete the old folder. On any failure, roll back and keep the old location | P0 |
+| FR-DATA-03 | Changing the **Data folder**: stop the engine, copy data to the new location, verify checksums/sizes, update `data-location.json`, restart the engine, and only then offer to delete the old folder. On any failure, roll back and keep the old location. **Built in Stage 7 alongside backup/restore, not in Stage 1** | P1 |
 | FR-DATA-04 | Disk usage panel: Library data, Downloads, Page cache, Cover cache, with sizes and a total; computed asynchronously and cached; shows free space on the target drive | P0 |
 | FR-DATA-05 | **Clear** buttons for page cache and cover cache; cache size limit (default 500 MB, adjustable) with least-recently-used eviction | P0 |
-| FR-DATA-06 | **Backup**: "Create backup" produces one `.zip` containing the engine's backup, `yomuverse.db`, and `settings.json`. **Downloads and caches are excluded** and the UI says so | P1 |
-| FR-DATA-07 | **Restore** from a backup file with a confirmation dialog and a pre-restore automatic backup | P1 |
+| FR-DATA-06 | **Backup**: "Create backup" produces one `.zip` containing the engine's backup, `yomuverse.db`, and `settings.json`. **Downloads and caches are excluded** and the UI says so. **`data-location.json` is deliberately NOT included** — it is machine-local state (see FR-DATA-07) | P1 |
+| FR-DATA-07 | **Restore** from a backup file with a confirmation dialog and a pre-restore automatic backup. On restore, `data-location.json` MUST be **regenerated from the location the user chooses for the restored data**, not copied from the archive — a restored backup must be able to land on a different machine and a different path | P1 |
 | FR-DATA-08 | Auto-backup: Off / Daily / Weekly, keep last N (default 5), backup folder selectable (default under Data folder) | P1 |
 | FR-DATA-09 | Backup history list with date, size, Restore and Delete | P1 |
 | FR-DATA-10 | "Clean up orphaned files" tool removes files no longer referenced (dry-run summary first) | P2 |
@@ -394,11 +403,17 @@ Settings has its own inner menu (not part of the sidebar): Appearance, Reader, K
 
 | ID | Requirement | Pri |
 |---|---|---|
-| FR-ABOUT-01 | About screen: `logo-full.png`, app version, engine version, runtime version | P1 |
+| FR-ABOUT-01 | About screen: app version, engine version, runtime version, and the **`logo-full.png` full lockup** (a horizontal mark + wordmark asset). The **sidebar** lockup is a different thing and is composed in code from `logo-mark.png` plus styled text — see FR-NAV-02a | P1 |
+| FR-NAV-02a | The sidebar wordmark MUST be rendered as a component (`<img src={logoMark}>` + styled text, "Yomu" in primary text colour and "Verse" in the accent colour), NOT as an image. It must stay crisp at any DPI and follow the theme. `logo-full.png` is used only on About and splash | P0 |
 | FR-ABOUT-02 | Buttons: Check for updates, Open data folder, View logs, Copy diagnostics (versions, OS, paths, engine state, no personal data) | P1 |
 | FR-ABOUT-03 | Credits and licenses: built on Suwayomi-Server (license notice included), inspired by Mihon, open-source libraries list generated at build time | P1 |
 | FR-ABOUT-04 | Disclaimer text: "YomuVerse does not host or provide any manga content. Sources come from extensions you install yourself." | P1 |
 | FR-ABOUT-05 | App auto-update via `electron-updater` (GitHub Releases): check on start and from About, download in background, prompt to restart | P1 |
+| FR-ABOUT-05a | The updater MUST be a no-op when `!app.isPackaged` — it MUST NOT run in `npm run dev`, where a stale release would replace the developer's working tree | P0 |
+| FR-ABOUT-05b | Before calling `quitAndInstall()`, the app MUST **stop the engine and wait for the process to exit**, so no Java process is orphaned by a crash-and-replace mid-update | P0 |
+| FR-ABOUT-05c | When an update would also change the **bundled engine version**, the app MUST take an engine-data backup first and tell the user. Engine upgrades can migrate or drop data (see SYS-12) | P1 |
+| FR-ABOUT-05d | `nsis.differentialPackage=true` is enabled to cut download size (**VERIFY** the real installer and download sizes before relying on it; report both numbers) | P1 |
+| FR-ABOUT-05e | **Release hosting is decided in Stage 8**, not now. GitHub Releases is the current assumption. The choice MUST be recorded in `docs/engine-api-notes.md` when made | P1 |
 
 ### 4.19 Shared UI states (FR-UI)
 
@@ -422,13 +437,31 @@ Settings has its own inner menu (not part of the sidebar): Appearance, Reader, K
   backups/                        default backup location
   logs/                           rotating logs
 <Downloads folder>/               (default under Data folder; user may point to another drive)
-%APPDATA%\YomuVerse\bootstrap.json   { "dataDir": "<path>" }  (always in default userData)
+%APPDATA%\YomuVerse\data-location.json   { "dataDir": "<path>" }  (always in default userData)
 ```
 
-### 5.2 Identity keys
+### 5.2 Identity keys and routing
+
+**Keys are database-internal. They are never placed in a URL.**
+
 - `manga_key` = `<sourceId>:<mangaUrl>` (stable across engine reinstalls; engine numeric IDs are resolved at runtime and never persisted in our DB).
 - `chapter_key` = `<manga_key>#<chapterUrl>`.
 - All YomuVerse tables reference these keys so that a future sync layer can use them unchanged.
+
+**Why:** `<sourceId>:<mangaUrl>#<chapterUrl>` expands to something like
+`MangaDex:https://site/manga/1#https://site/ch/2`. That cannot be a route segment —
+`#` is the fragment delimiter and collides with `HashRouter` (2.5), and `://` contains `/`,
+which splits into extra path segments.
+
+**Therefore:** routes carry the **engine's numeric IDs** — `/manga/:id`, `/read/:id` (§10).
+YomuVerse resolves `manga_key` → engine ID at runtime, in one place, before navigating.
+Resolution MUST go through the data layer; components never see a `manga_key` in a URL.
+
+**VERIFY:** that the engine's GraphQL API can filter manga by **`sourceId` + source-relative URL**
+(a stable lookup), since that is what the key→ID resolution depends on.
+**Fallback if that filter does not exist:** base64url-encode the key into the route
+(`/read/:key`) and decode in one helper. This is still preferred over putting the raw key in the
+path, and is only used if the lookup fails.
 
 ### 5.3 YomuVerse SQLite schema (v1)
 ```sql
@@ -496,6 +529,7 @@ CREATE TABLE reading_time (
   "blurAdultCovers": true,
   "incognito": false,
   "setupCompleted": false,
+  "repos": [],
   "reader": {
     "mode": "webtoon", "direction": "ltr", "fit": "width", "background": "dark",
     "preloadPages": 3, "autoScrollSpeed": 4, "pauseOnBlur": true,
@@ -557,7 +591,8 @@ NSIS, per-user install by default with option to change directory, desktop and S
 
 | ID | Category | Requirement (targets measured on a CPU-only Windows 11 laptop) | Pri |
 |---|---|---|---|
-| NFR-01 | Performance | Window with UI visible within 3 s of launch; engine ready within 15 s, with skeleton states in between | P0 |
+| NFR-01 | Performance | Window with UI visible within 3 s of launch. **Engine-ready time MUST be measured on the reference laptop, not assumed** — record the real figure in `docs/engine-api-notes.md` and set the target from it (15 s is a placeholder, not a commitment). Skeleton states MUST show in between. The `-Xmx` cap (SYS-02b) is part of this measurement: an uncapped JVM can exceed any reasonable budget | P0 |
+| NFR-01a | Performance | Scroll performance is **verified by a throwaway spike at the end of Stage 0** on the reference laptop, before reader code is written: 150 tall placeholder images, native scroll + rAF. The **pass bar MUST be fixed and written down before measuring**. If it fails, apply mitigation in this order: `content-visibility` → `decoding=async` → `createImageBitmap` resize → smaller decoded-image window | P0 |
 | NFR-02 | Performance | Reader first page visible within 1.5 s after the source responds; scrolling and auto-scroll hold 60 fps on integrated graphics with 100+ page chapters | P0 |
 | NFR-03 | Performance | Library of 500 titles scrolls smoothly (virtualized grid); chapter lists of 1,500 rows are virtualized | P1 |
 | NFR-04 | Memory | Reader keeps decoded images within a window around the viewport; a long webtoon chapter MUST NOT grow memory unbounded | P0 |
@@ -571,7 +606,7 @@ NSIS, per-user install by default with option to change directory, desktop and S
 | NFR-12 | Compatibility | Windows 10 21H2+ and Windows 11, x64 | P0 |
 | NFR-13 | Localization | English only in v1; all user-visible strings in one module so translation can be added | P2 |
 | NFR-14 | Maintainability | TypeScript strict, no `any`, small files, feature-folder structure (below), lint and typecheck pass in CI | P0 |
-| NFR-15 | Testability | Unit tests for: auto-scroll math, schema migrations, key mapping, settings validation, folder-move logic. Smoke test: app starts, engine becomes ready, GraphQL ping succeeds | P1 |
+| NFR-15 | Testability | Unit tests written **when the code is written, not at the end**: schema migrations land with Stage 1b, auto-scroll speed math lands with Stage 3, settings validation with Stage 1b, key→ID mapping with Stage 1b, folder-move logic with Stage 7. A test runner (Vitest) MUST be configured in Stage 0 so later stages can use it. Smoke test: app starts, engine becomes ready, authenticated GraphQL ping succeeds | P0 |
 
 Suggested source structure:
 ```
@@ -650,8 +685,8 @@ YomuVerse is a reader. It hosts no content and ships no extensions or content so
 | Updates | `/updates` | none | Build from design system |
 | Recent | `/recent` | none | Build from design system |
 | Browse + search results | `/browse` | Browse/Search board | Per-source, remove ratings/trending |
-| Manga details + chapters | `/manga/:key` | Details/Chapters board | Remove ratings/bios/related/share; add Community (flagged) |
-| Reader | `/read/:chapterKey` | Reader boards | **Add auto-scroll bar and scrubber** |
+| Manga details + chapters | `/manga/:id` | Details/Chapters board | `:id` is the **engine's numeric manga ID**, not a `manga_key` (5.2). Remove ratings/bios/related/share; add Community (flagged) |
+| Reader | `/read/:id` | Reader boards | `:id` is the **engine's numeric chapter ID** (5.2). **Add auto-scroll bar and scrubber** |
 | Downloads | `/downloads` | Download queue board | As drawn |
 | Extensions | `/extensions` | none (Settings > Sources board is wrong) | New: repos, install, update, 18+ |
 | Categories | `/categories` | Categories board | Seed with user shelves, not genres |
@@ -692,7 +727,7 @@ DESIGN OVERRIDES
 5. A chapter opens in webtoon mode; Space starts auto-scroll, Up/Down change speed, wheel input pauses it, end of chapter prompts for the next.
 6. Paged mode works in LTR and RTL; fullscreen and focus mode work; progress resumes after restart.
 7. Manga can be added to the Library with categories; Favourites heart works; unread badges and Recent update correctly.
-8. Data and Downloads folders can be chosen at setup and changed afterwards without data loss.
+8. Data and Downloads folders can be chosen at setup. **Changing them afterwards without data loss is v1 (Stage 7, FR-DATA-02/03), not MVP.**
 9. Adult content is hidden by default and the confirmation dialog gates it.
 10. No `localStorage` use, no engine exposure beyond loopback, no crashes when the network drops.
 
@@ -723,7 +758,7 @@ Implements the cited requirement IDs, has loading/empty/error states, is keyboar
 |---|---|---|
 | 1 | Reader priority | Webtoon-first, paged mode fully supported |
 | 2 | Distribution | Personal use first; public build kept clean per section 8 |
-| 3 | **VERIFY** list | Config keys for repos and paths, root/data directory option, downloads path, backup/restore API, local-source behaviour, NSFW flags at source and manga level, library-update trigger/status, cache ownership, current JRE minimum |
+| 3 | **VERIFY** list | Answers are recorded in `docs/engine-api-notes.md` (Stage 1a Step A, run **before** any Stage 0 code). See §14.1 for the authoritative list |
 | 4 | Font | A single clean UI font (for example Inter), chosen in Stage 0 |
 | 5 | Name and domain | "YomuVerse" availability not yet checked |
 | 6 | Code signing | Not planned for v1 |
@@ -732,8 +767,54 @@ Implements the cited requirement IDs, has loading/empty/error states, is keyboar
 
 ---
 
+## 14.1 VERIFY list (authoritative)
+
+Every item below is answered by running the real engine and recorded in `docs/engine-api-notes.md`.
+**This happens in Stage 1a Step A, before Stage 0 writes any code.** If reality contradicts this
+SRS, stop and report — do not work around it silently.
+
+### Engine configuration
+1. `server.ip` — confirm `127.0.0.1` binds and the port is unreachable from the network
+2. `authMode=basic_auth` — confirm a random per-launch password works and what the engine does if unset
+3. `server.webUIEnabled=false` — confirm it disables the bundled web UI without breaking the API
+4. Config file name and location on disk (`server.conf`?)
+5. Root / data directory option, and how it is passed at launch
+6. Downloads path setting
+7. Current minimum JRE version
+8. `-Xmx` headroom for a 100+ page webtoon chapter read
+9. Default port and default auth behaviour if we get the config wrong
+
+### Extension stores (previously "repos")
+10. Config/API key for adding an extension repo or store
+11. **Which index formats the engine accepts** — `.min.json`, `.json`, `.pb` (FR-EXT-04a)
+12. **Engine 2.3+ migration of repos → Extension Stores**, and whether entries are dropped on upgrade (SYS-12)
+13. API for listing stores and their extensions
+14. API for installing / updating / uninstalling an extension
+15. **API for installing an extension from a local `.apk`** (FR-EXT-09) — or confirmation none exists
+16. Package name exposed per extension, for de-duplication (FR-EXT-10)
+17. Extension update-check trigger and status
+
+### Content and metadata
+18. **NSFW flags at source level and at manga level** (FR-NSFW-03) — and whether the app may claim a per-manga rating
+19. Source-provided filters, and Popular/Latest support (FR-BRW-02, FR-BRW-04)
+20. Local source behaviour for `.cbz` / `.zip` / image folders (FR-DL-05)
+
+### Library and data
+21. Backup and restore API, and what the backup contains (FR-DATA-06)
+22. Library update trigger and how to observe progress/status (FR-UPD-01)
+23. Cache ownership — which layer caches pages and covers (2.2)
+24. GraphQL paging for large chapter lists (1500 rows, FR-DET-04)
+
+### Rendering and transport
+25. **GraphQL filter for manga by `sourceId` + source-relative URL** — the key→ID resolution in §5.2
+26. Image endpoints: are pages/covers proxied through the engine, or direct from the source host? This decides whether a strict CSP is possible (SYS-06, NFR-07)
+27. Whether `Authorization` is honoured on image endpoints, and via header or cookie (SYS-02a)
+
+---
+
 ## 15. Change log
 
 | Version | Date | Notes |
 |---|---|---|
 | 0.1 | 2026-10-12 | First draft from planning conversation and mockup review |
+| 0.2 | 2026-10-12 | Applied external design review: loopback auth + `webRequest` header injection (SYS-02/02a/02b); YomuVerse owns the repo list, reconciled into the engine each launch (SYS-11/12); app stops parsing index files (FR-EXT-04a); new FR-EXT-09 (local APK) and FR-EXT-10 (de-dupe); routes now carry engine numeric IDs, keys stay in the DB (§5.2, §10); FR-DATA-03 moved to P1/Stage 7; `data-location.json` excluded from backup and regenerated on restore; About uses `logo-full.png` while the sidebar wordmark is a component (FR-ABOUT-01, FR-NAV-02a); updater lifecycle and safety rules (FR-ABOUT-05a..05e); engine-ready time is measured, not assumed (NFR-01); Stage 0 scroll spike with a pre-set pass bar (NFR-01a); tests move earlier (NFR-15) |

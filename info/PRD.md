@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Version** | 0.1 (draft) |
-| **Date** | 2026-10-12 |
+| **Version** | 0.2 (draft) |
+| **Date** | 2026-10-14 |
 | **Owner** | Jonathan Ogunmuyiwa |
 | **Companion docs** | `info/YomuVerse-SRS.md` (detailed requirements), `info/ROADMAP.md` (build order), `info/README.md` (reference map) |
 
@@ -28,6 +28,8 @@ Mihon is the reference experience for reading manga from many sources, but it on
 | Account needed | No | Sometimes | No | **No** |
 
 We do not compete by inventing sources or hosting content. We compete on **desktop experience, reader quality, and control over your data**.
+
+**Existing desktop readers that bundle their own Suwayomi instance** include **Moku** and **Tachidesk-JUI**. Both ship a desktop app that manages its own server, so the "no desktop option" framing is not accurate. YomuVerse differentiates on the **reader** — first-class auto-scroll, per-manga reader memory, and keyboard control — plus the Mihon-class library, update checking, and extension management that those clients only partly cover.
 
 ## 4. Product principles
 
@@ -148,4 +150,13 @@ The app has no telemetry, so these are **verified benchmarks and acceptance chec
 
 ## 12. Release criteria
 
-v1 ships when: every P0 and P1 requirement in the SRS passes its acceptance check, the MVP checklist (SRS 12.1) passes on a clean Windows 11 laptop, the installer works with no prerequisites, the public-build variant (no repos, adult off, no real art) has been built and checked, and About includes the required licenses and disclaimer.
+v1 ships when: every stage's **"Done when"** checks in `info/ROADMAP.md` pass for every stage up to Ship, the **MVP checkpoint** (SRS 12.1) passes on a clean Windows 11 laptop, the installer works with no prerequisites, the public-build variant (no repos, adult off, no real art) has been built and checked, and About includes the required licenses and disclaimer.
+
+---
+
+## Change log
+
+| Version | Date | Notes |
+|---|---|---|
+| 0.1 | 2026-10-12 | First draft from planning conversation and mockup review |
+| 0.2 | 2026-10-14 | Applied decision D-12: corrected §3 positioning (Moku and Tachidesk-JUI already bundle their own Suwayomi instance, so the "no desktop option" framing was wrong); reworded §12 release gate to "each stage's Done-when checks + the SRS 12.1 MVP checkpoint" |

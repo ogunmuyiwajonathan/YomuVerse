@@ -5,8 +5,8 @@
 | **Purpose** | Track what is built, what passed, and what went wrong |
 | **Source of build order** | `info/ROADMAP.md` |
 | **Contract** | `info/YomuVerse-SRS.md` |
-| **Version** | 0.2 |
-| **Date** | 2026-10-13 |
+| **Version** | 0.2.1 |
+| **Date** | 2026-10-14 |
 
 Build **one stage at a time**. A stage is done only when every "Done when" box is ticked *and* the agent has reported the requirement IDs covered, deviations, and VERIFY findings.
 
@@ -130,7 +130,7 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 ### Done when
 - [ ] SQLite opens in WAL mode; migrations run on startup from `schema_version`; migration unit tests pass
 - [ ] `settings.json` writes are atomic; a corrupt file falls back to defaults and is backed up
-- [ ] `bootstrap.json` in default `userData` points to the Data folder and is honored on launch
+- [ ] `data-location.json` in default `userData` points to the Data folder and is honored on launch
 - [ ] Typed GraphQL client generated from the engine schema and committed; TanStack Query in place
 - [ ] Images load from the engine with auth injected only for the loopback origin (`onBeforeSendHeaders`)
 - [ ] Rotating logs written (max 5 x 2 MB) to the Data folder
@@ -318,7 +318,7 @@ All ten items must pass before Stage 5.
 ### Done when
 - [ ] Data-folder move: stop engine, copy, verify, switch, restart; a simulated failure rolls back cleanly and keeps the old location
 - [ ] A backup created on one machine restores library, categories, progress, favourites, and settings on another, with downloads absent and clearly stated as excluded
-- [ ] Backup does **not** contain `bootstrap.json`; restore regenerates it for the chosen Data folder
+- [ ] Backup does **not** contain `data-location.json`; restore regenerates it for the chosen Data folder
 - [ ] A failed restore leaves the previous state intact
 - [ ] Every default shortcut can be rebound and conflicts are caught
 - [ ] Light theme renders every screen correctly
@@ -407,7 +407,7 @@ Before starting: write the new SRS sections and a privacy policy (opt-in analyti
 | D-04 | Add FR-EXT-09: install from local `.apk` (P1) with untrusted-code warning | Stage 2 |
 | D-05 | Routes use numeric engine IDs; `manga_key` stays in the DB (base64url as fallback) | SRS 10, Stage 2/3 |
 | D-06 | Data-folder move moves to Stage 7 (FR-DATA-03 now P1); Stage 1 split into 1a/1b/1c | SRS 4.13, ROADMAP |
-| D-07 | `bootstrap.json` is NOT backed up; regenerated on restore | FR-DATA-06/07 |
+| D-07 | `data-location.json` is NOT backed up; regenerated on restore | FR-DATA-06/07 |
 | D-08 | Sidebar wordmark is a React component; About/splash use `logo-full.png` | FR-ABOUT-01 |
 | D-09 | Updater stops the engine before install; engine data backed up before engine bumps; hosting decided in Stage 8 | FR-ABOUT-05 |
 | D-10 | Scroll-performance spike at end of Stage 0, real laptop, pass bar set first | Stage 0/3 |
@@ -422,3 +422,4 @@ Before starting: write the new SRS sections and a privacy policy (opt-in analyti
 |---|---|---|
 | 0.1 | 2026-10-12 | First tracker cut from ROADMAP 0.1 |
 | 0.2 | 2026-10-13 | Applied review decisions: engine spike gate, Stage 1 split, Stage 0 perf spike, loopback + auth, repo reconcile, data-folder move to Stage 7, VERIFY tracker, decision log; fixed stale open items |
+| 0.2.1 | 2026-10-14 | Renamed `bootstrap.json` → `data-location.json` throughout; D-01…D-12 confirmed applied to SRS/ROADMAP/PRD |

@@ -2,10 +2,11 @@
 
 | | |
 |---|---|
-| **Version** | 0.1 (draft) |
-| **Date** | 2026-10-12 |
+| **Version** | 0.2 (draft) |
+| **Date** | 2026-10-14 |
 | **Source of truth** | `info/YomuVerse-SRS.md` (requirement IDs below refer to it) |
 | **Product context** | `info/PRD.md` |
+| **Progress** | `info/STAGES.md` |
 
 How to use this file: build **one stage at a time**. Paste the **Shared prompt header** first, then the stage's prompt. A stage is finished only when every "Done when" line is true and OpenCode has reported the requirement IDs it covered, deviations, and any VERIFY findings.
 
@@ -15,18 +16,23 @@ How to use this file: build **one stage at a time**. Paste the **Shared prompt h
 
 | Stage | Name | Outcome | MVP? |
 |---|---|---|---|
-| 0 | Foundation | App opens with the flat collapsible sidebar, design tokens, shared states, branding | Yes |
-| 1 | Engine and storage | Bundled engine starts, first-launch wizard, folders, SQLite, GraphQL client | Yes |
+| 1a | Engine spike | Download the real engine, answer all 27 VERIFY items, write `docs/engine-api-notes.md`. **Runs before any Stage 0 code** | Gate |
+| 0 | Foundation | App opens with the flat collapsible sidebar, design tokens, shared states, branding, throwaway scroll spike | Yes |
+| 1b | Storage | Sidecar + auth, SQLite, settings, bootstrap, GraphQL client, logging | Yes |
+| 1c | First launch | Wizard, folder choice, resumable | Yes |
 | 2 | Discovery | Extensions, 18+ gate, Browse, Manga details and chapters, Community demo UI | Yes |
 | 3 | Reader | Webtoon/paged reader with auto-scroll, scrubber, shortcuts, progress | Yes |
 | 4 | Library | Library, favourites, categories, Recent, Incognito, bookmarks, Ctrl+K | Yes |
-| 5 | Offline | Downloads screen, offline reading, `.cbz` drag-drop, cache controls | v1 |
-| 6 | Updates | Update checker, Updates feed, notifications, tray, boss key, startup | v1 |
-| 7 | Polish and data safety | Statistics, backup/restore, themes, rebindable shortcuts, About, settings | v1 |
-| 8 | Ship | Installer, auto-update, public build variant, QA pass | v1 |
-| 9 | Backend (later) | Sign-in, Trending, real likes/comments, sync | Later |
+| — | Offline | Downloads screen, offline reading, `.cbz` drag-drop, cache controls | v1 |
+| — | Updates | Update checker, Updates feed, notifications, tray, boss key, startup | v1 |
+| — | Polish and data safety | Statistics, backup/restore, **Data-folder move (FR-DATA-03)**, themes, rebindable shortcuts, About, settings | v1 |
+| — | Ship | Installer, auto-update, public build variant, QA pass | v1 |
+| — | Backend (later) | Sign-in, Trending, real likes/comments, sync | Later |
 
 **MVP = Stages 0 to 4.** Stop after Stage 4 and use the app for real reading before continuing.
+
+> **Run Stage 1a before Stage 0.** The spike can invalidate parts of this plan. Building the
+> shell first means rewriting it if the engine behaves differently than the SRS assumes.
 
 ---
 
@@ -43,12 +49,17 @@ READ FIRST, in this order:
 
 RULES:
 - Implement only the requirement IDs listed for this stage. Do not start later stages.
-- Mockups are style, not spec. Never render data the engine cannot supply (no ratings, view counts, trending, author bios).
-- Items tagged VERIFY in the SRS must be confirmed against the real engine (docs, server.conf, GraphQL introspection) before use. Record results in docs/engine-api-notes.md. If reality differs from the SRS, stop and report instead of working around it silently.
+- Mockups are style, not spec. Never render data the engine cannot supply (no ratings, view counts, trending, author bios). See info/README.md for exactly what survives Section 11 in each board.
+- Items tagged VERIFY in the SRS (authoritative list: SRS 14.1) must be confirmed against the real engine (docs, server.conf, GraphQL introspection) before use. Record results in docs/engine-api-notes.md. If reality differs from the SRS, stop and report instead of working around it silently.
 - TypeScript strict, no `any`, no localStorage/sessionStorage, small files, feature folders as in SRS section 7, all persistence through the data layer.
 - Navigation is a flat, collapsible sidebar (no "More" page). Never add an account/"Online" badge.
+- Routes carry engine numeric IDs only (/manga/:id, /read/:id). `manga_key` and `chapter_key` never appear in a URL (SRS 5.2).
+- YomuVerse owns the repo/store list in settings.json and reconciles it into the engine on every launch (SYS-11, SYS-12). Never let the engine be the source of truth for it.
+- Never parse or validate extension index files. Hand the URL to the engine and show the engine's result (FR-EXT-04a).
+- The engine requires auth: image loads from the loopback origin need the Authorization header injected in main via session.webRequest.onBeforeSendHeaders (SYS-02a). Never relax CSP to work around a missing header.
 - Use placeholder art for demo/dev data. Never commit real manga covers or pages. Never commit seed-repos.json (keep it in .gitignore).
 - Every screen needs loading, empty, error, and (where destructive) confirm states using the shared components.
+- Write unit tests in the same stage as the code they cover (NFR-15). Vitest is configured in Stage 0.
 
 WHEN FINISHED, REPORT:
 - What was built, and the requirement IDs covered
@@ -63,19 +74,35 @@ WHEN FINISHED, REPORT:
 
 **Goal:** An empty but real app: correct shell, tokens, and plumbing everything else hangs on.
 
-**SRS IDs:** FR-NAV-01, 02, 03, 05, 06, 07, 08; FR-UI-01, 02, 03; FR-SYS-06; SYS-07; SYS-10 (structure only); NFR-14; NFR-08; SRS 6.1 (tokens); SRS 8.4 (flags); SRS 7 (folder structure).
+**SRS IDs:** FR-NAV-01, 02, 02a, 03, 05, 06, 07, 08; FR-UI-01, 02, 03; FR-SYS-06; SYS-07; SYS-10 (structure only); NFR-14; NFR-08; NFR-15 (runner wiring only); NFR-01a (the spike); SRS 6.1 (tokens); SRS 8.4 (flags); SRS 7 (folder structure).
 
 **Deliverables**
 - Project scaffolded with electron-vite (`react-ts`), Tailwind v4, Zustand, Framer Motion, React Router (HashRouter), electron-builder config skeleton.
-- `src/shared/config.ts` with `APP_NAME = "YomuVerse"`, `FEATURE_COMMUNITY = false`, `ADULT_DEFAULT = false`.
-- Branding assets wired: window icon, sidebar logo, About-ready `logo-full.png`.
+- **`vitest` configured** (NFR-15) so later stages can write tests in the stage that owns the code.
+- `src/shared/config.ts` with `APP_NAME = "YomuVerse"`, `FEATURE_COMMUNITY = false`, `ADULT_DEFAULT = false`, `ENGINE_MAX_HEAP_MB = 1024`.
+- Branding assets wired: window icon, sidebar logo, About-ready `logo-full.png`. **Sidebar wordmark is composed in code** from `logo-mark.png` + styled text (FR-NAV-02a).
 - Design tokens as Tailwind theme variables (colors, radius, typography), dark theme.
 - Flat collapsible sidebar (expanded 240 px, collapsed 64 px with tooltips and badges), toggle button, Ctrl+B, persisted state.
 - Routes with placeholder pages for every sidebar item.
 - Shared components: skeleton, empty state, error state with Retry, confirm dialog, toast.
 - Typed IPC bridge (`window.api`), contextIsolation on, nodeIntegration off, one test channel, native folder-picker channel.
 - Data-layer folder skeleton (no SQLite yet).
-- `.gitignore` includes `seed-repos.json`, `info/` stays tracked.
+
+### Throwaway scroll-performance spike (end of Stage 0)
+
+Validates the riskiest unproven claim in the plan before any reader code exists.
+
+1. **Write the pass bar down BEFORE measuring.** Example: "≥55 fps sustained while auto-scrolling
+   150 tall placeholder images on the reference laptop, and flat memory over 3 full passes."
+2. Build a throwaway page (git-ignored, `spike/`): 150 tall placeholder images, native scroll, an
+   rAF auto-scroller with delta time.
+3. Measure on the **reference laptop**, not a guess. Record fps, memory, and whether 60 Hz and
+   144 Hz behave identically.
+4. If it **passes** — delete the spike, note the numbers in the Stage 0 report, proceed.
+5. If it **fails** — apply mitigation **in this order** and re-measure after each:
+   `content-visibility` → `decoding=async` → `createImageBitmap` resize → smaller decoded-image
+   window. If all four fail, the reader needs a custom scroll compositor: **stop and report**,
+   because that changes the Stage 3 plan and probably NFR-02 itself.
 
 **Done when**
 1. `npm run dev` opens a window titled YomuVerse with the logo and flat sidebar.
@@ -83,6 +110,8 @@ WHEN FINISHED, REPORT:
 3. Every sidebar route renders a placeholder inside the shared layout.
 4. Shared components are demonstrated on a hidden `/dev/components` route.
 5. `npm run build`, typecheck, and lint pass.
+6. **`vitest` runs (one trivial test proves wiring).**
+7. **Scroll spike: pass bar written down first, then measured. Result and numbers recorded in the Stage 0 report.**
 
 **Prompt**
 ```
@@ -106,51 +135,148 @@ Verify with: npm run dev, npm run build, typecheck, lint.
 
 ---
 
-## Stage 1 — Engine and storage
+## Stage 1a — Engine spike (GATE: runs before Stage 0 code)
 
-**Goal:** The bundled engine runs, the user completes first launch, and data has a safe home.
+**Goal:** Learn what the engine actually does. No app code.
 
-**SRS IDs:** SYS-01 to SYS-06, SYS-08, SYS-09; FR-ENG-02, 03; FR-SETUP-01 to 07; INT-01 to 04; DAT-01, 03, 04; FR-DATA-01, 02, 03, 04, 11, 12; SRS 5 (schema, settings.json, bootstrap pointer).
+**SRS IDs:** none. The deliverable is `docs/engine-api-notes.md` answering **all 27 items in SRS 14.1**.
 
 **Deliverables**
-- **Spike first:** `docs/engine-api-notes.md` with every VERIFY item answered (repo config key, data/root directory option, downloads path, backup API, local source, NSFW flags, library-update trigger/status, cache ownership, JRE minimum).
-- Engine bundled (JRE + jar) as `extraResources`; sidecar manager with health check, dynamic loopback port, crash restart (3 tries), orphan cleanup, clean shutdown.
-- Typed GraphQL client generated from the engine schema; TanStack Query set up.
-- SQLite (`better-sqlite3`, WAL) with `schema_version` migrations and the v1 schema from SRS 5.3.
-- `settings.json` atomic read/write with validation; `bootstrap.json` pointer for the Data folder.
-- First-launch wizard (full-screen, no sidebar), resumable.
-- Data and storage screen: folders, change Data folder (copy, verify, switch, restart engine, rollback on failure), change Downloads folder, basic disk usage.
-- Logging with rotation; single-instance lock.
+- Download the current Suwayomi-Server Windows bundle (it ships JRE + ElectronJS + launcher).
+- Run it standalone. Do not wire it into Electron yet.
+- Answer every VERIFY item in SRS 14.1, with evidence (config file excerpt, introspection query, log line).
+- Record **measured** engine-ready time on the reference laptop with and without an `-Xmx` cap (NFR-01).
 
 **Done when**
-1. First launch shows the wizard; completing it starts the engine and lands in the app.
-2. Engine runs only on `127.0.0.1`; no orphan Java process after quitting or after a forced kill and relaunch.
-3. Killing the engine process triggers automatic restart; after 3 failures an error screen with Retry and View logs appears.
-4. Changing the Data folder moves data, restarts the engine, and the app works; a simulated failure rolls back cleanly.
-5. Migrations run on startup; a corrupt `settings.json` falls back to defaults and is backed up.
-6. `docs/engine-api-notes.md` exists and covers every VERIFY item.
+1. `docs/engine-api-notes.md` exists and answers all 27 items in SRS 14.1.
+2. Every answer cites how it was found (config file, introspection, log, docs link). No guesses.
+3. Every point where reality contradicts the SRS is listed under **"SRS corrections needed"**.
+4. Measured engine-ready time recorded, and NFR-01 retargeted to the real number.
+5. Default port and default auth behaviour known, so SYS-02 can be written against facts.
 
 **Prompt**
 ```
-STAGE 1 — Engine and storage.
-Implement SRS IDs: SYS-01..06, SYS-08, SYS-09; FR-ENG-02,03; FR-SETUP-01..07; INT-01..04; DAT-01,03,04; FR-DATA-01,02,03,04,11,12.
+STAGE 1a — Engine spike. Do not write application code.
 
-STEP A (do this first and stop for review if anything contradicts the SRS):
-Download the current Suwayomi-Server release for Windows with a bundled JRE (or JRE 21+ plus the jar). Run it standalone. Confirm and document in docs/engine-api-notes.md: the config key(s) for extension repos, the option to set the root/data directory, the downloads path setting, backup/restore API, local-source behaviour, NSFW flags at source and manga level, how to trigger and observe a library update, what the engine caches, the JRE minimum, and the default port/auth behaviour.
+1. Download the current Suwayomi-Server release for Windows (the win64 bundle includes JRE,
+   ElectronJS and a launcher). Run it standalone.
+2. Answer every item in SRS section 14.1 and write docs/engine-api-notes.md. For each item record
+   the answer AND how you found it (server.conf excerpt, GraphQL introspection, log line, docs URL).
+3. Specifically confirm: server.ip / authMode / webUIEnabled config keys; the config file name and
+   location; root+data directory and downloads path options; JRE minimum; -Xmx headroom; default
+   port and default auth behaviour.
+4. Confirm the extension store story: which index formats the engine accepts (.min.json, .json,
+   .pb); how engine 2.3+ migrates repos to Extension Stores and whether entries are dropped on
+   upgrade; the API to list/add stores and install/update/uninstall extensions; whether a local
+   .apk install API exists; whether package name is exposed per extension.
+5. Confirm: NSFW flags at source level AND manga level; GraphQL filter for manga by sourceId + URL;
+   whether page/cover images are proxied through the engine or fetched direct from the source host
+   (this decides whether a strict CSP is possible); whether image endpoints accept an Authorization
+   header or only a cookie; backup/restore API; library update trigger and status; cache ownership;
+   GraphQL paging at 1500 rows; local source behaviour for .cbz.
+6. Measure engine-ready time on THIS laptop, with and without -Xmx. Record both.
+7. List every point where reality contradicts the SRS under "SRS corrections needed".
 
-STEP B: Implement.
-1. Sidecar manager in src/main/engine: spawn bundled runtime, dynamic loopback port, health check, status events to the renderer, restart up to 3 times, orphan cleanup on launch, graceful shutdown. Capture logs into rotating app logs (max 5 x 2 MB) in the Data folder.
-2. Bundle runtime + jar as electron-builder extraResources; resolve paths in dev and packaged mode.
-3. Generate a typed GraphQL client from the running engine schema (introspection) and commit it; set up TanStack Query.
-4. SQLite via better-sqlite3 in src/main/db: WAL, schema_version migrations, exact v1 schema from SRS 5.3. Add "postinstall": "electron-builder install-app-deps".
-5. settings.json (SRS 5.5) with atomic writes, validation, and fallback-to-defaults with a backup of the bad file. bootstrap.json in default userData holding dataDir.
-6. Single-instance lock; second launch focuses the window.
-7. First-launch wizard at /setup (full-screen, no sidebar): welcome, choose Data and Downloads folders (free space + write check), engine start with progress, repos step (if seed-repos.json exists write repos to the engine silently, else show an empty list with Add repo), "Show 18+ content?" step (off by default; the confirm dialog itself is built in Stage 2, so store the choice only), and "Install your first extension" (links to /extensions). Resumable if closed mid-way.
-8. Data and storage screen (/storage): show both folders with Change; Data folder move = stop engine, copy, verify sizes/checksums, update bootstrap.json, restart engine, only then offer to delete old folder, rollback on any failure; Downloads folder change with optional move; disk usage for library data and downloads (async, cached).
-9. Uninstall must not delete user data (electron-builder deleteAppDataOnUninstall: false).
-10. Engine-dependent screens show a skeleton while starting and the shared ErrorState on failure.
+STOP and report before any Stage 0 code is written.
+```
 
-Verify with the six "Done when" checks for Stage 1.
+---
+
+## Stage 1b — Engine and storage
+
+**Goal:** The bundled engine runs under our control, and data has a safe home.
+
+**SRS IDs:** SYS-01 to SYS-06, SYS-08, SYS-09, SYS-11, SYS-12, SYS-02a, SYS-02b; FR-ENG-02, 03; INT-01 to 04; DAT-01, 03, 04; FR-DATA-01, 04, 11, 12; SRS 5 (schema, settings.json, bootstrap pointer)
+
+**Deliverables**
+- Engine bundled (JRE + jar) as `extraResources`; sidecar manager with health check, dynamic loopback port, **`-Xmx` cap**, crash restart (3 tries), orphan cleanup, clean shutdown.
+- Launched with `server.ip=127.0.0.1`, `authMode=basic_auth` + random per-launch password, `server.webUIEnabled=false`.
+- `session.webRequest.onBeforeSendHeaders` injects the `Authorization` header, scoped to the loopback origin only (SYS-02a).
+- Typed GraphQL client generated from the engine schema; TanStack Query set up.
+- **Repo reconciliation:** `settings.json` `repos` re-added into the engine on every launch (SYS-12).
+- SQLite (`better-sqlite3`, WAL) with `schema_version` migrations and the v1 schema from SRS 5.3 — **plus unit tests for the migrations** (NFR-15).
+- `settings.json` atomic read/write with validation; `data-location.json` pointer for the Data folder.
+- Rotating logs; single-instance lock.
+- Disk usage panel (read-only — folder moves are Stage 7).
+
+**Done when**
+1. Engine runs only on `127.0.0.1`; no orphan Java process after quitting or after a forced kill and relaunch.
+2. Killing the engine triggers automatic restart; after 3 failures an error screen with Retry and View logs appears.
+3. Auth works: page and cover images load in the renderer through the injected header, **and the CSP is not relaxed to achieve it**.
+4. Deleting the engine's store list and relaunching restores it from `settings.json` (SYS-12 proven).
+5. Migrations run on startup and are unit-tested; a corrupt `settings.json` falls back to defaults and is backed up.
+6. Uninstall does not delete user data (`deleteAppDataOnUninstall: false`).
+7. Engine-dependent screens show a skeleton while starting and the shared ErrorState on failure.
+
+**Prompt**
+```
+STAGE 1b — Engine and storage.
+Implement SRS IDs: SYS-01..06, SYS-08, SYS-09, SYS-11, SYS-12, SYS-02a, SYS-02b;
+FR-ENG-02,03; INT-01..04; DAT-01,03,04; FR-DATA-01,04,11,12.
+
+Base every engine detail on docs/engine-api-notes.md from Stage 1a. If you need something that is
+not in it, stop and add it to that file first.
+
+1. Sidecar manager in src/main/engine: spawn the bundled runtime with -Xmx from config,
+   server.ip=127.0.0.1, authMode=basic_auth and a random per-launch password,
+   server.webUIEnabled=false; dynamic loopback port; health check; status events to the renderer;
+   restart up to 3 times; orphan cleanup on launch; graceful shutdown. Capture logs into rotating
+   app logs (max 5 x 2 MB) in the Data folder.
+2. In main, register session.webRequest.onBeforeSendHeaders to add the Authorization header for
+   requests to the engine's loopback origin ONLY. Verify a non-loopback request is untouched.
+3. Bundle runtime + jar as electron-builder extraResources; resolve paths in dev and packaged mode.
+   Add "postinstall": "electron-builder install-app-deps".
+4. Generate a typed GraphQL client from the running engine schema (introspection) and commit it;
+   set up TanStack Query.
+5. SQLite via better-sqlite3 in src/main/db: WAL, schema_version migrations, exact v1 schema from
+   SRS 5.3. Write unit tests for the migrations in this stage.
+6. settings.json (SRS 5.5, including the new `repos` key) with atomic writes, validation, and
+   fallback-to-defaults with a backup of the bad file. data-location.json in default userData holding
+   dataDir.
+7. Reconcile settings.json `repos` into the engine on every launch (SYS-12). Prove it by deleting
+   the engine-side list and relaunching.
+8. Single-instance lock; second launch focuses the window.
+9. /storage screen: both folders and disk usage (async, cached). NO folder-move logic here —
+   FR-DATA-02/03 are Stage 7.
+10. Uninstall must not delete user data (deleteAppDataOnUninstall: false).
+
+Verify with the seven "Done when" checks for Stage 1b.
+```
+
+---
+
+## Stage 1c — First launch
+
+**Goal:** A new user gets from install to a working, running app.
+
+**SRS IDs:** FR-SETUP-01 to 07; SYS-01, SYS-05; FR-DATA-01; SRS 8.4
+
+**Deliverables**
+- First-launch wizard at `/setup` (full-screen, no sidebar), resumable.
+- Writes the chosen Data and Downloads folders, starts the engine with progress, seeds repos, stores the 18+ choice.
+
+**Done when**
+1. First launch shows the wizard; completing it starts the engine and lands in the app.
+2. Closing the app mid-wizard and relaunching resumes where it left off (FR-SETUP-07).
+3. Free-space display and write-permission check both work on the chosen folders.
+4. With no `seed-repos.json`, the repo list is empty with a working "Add repo" field.
+5. The 18+ step defaults to off.
+
+**Prompt**
+```
+STAGE 1c — First launch.
+Implement SRS IDs: FR-SETUP-01..07; SYS-01, SYS-05; FR-DATA-01.
+
+1. Wizard at /setup, full-screen, no sidebar: welcome; choose Data folder (default
+   %APPDATA%\YomuVerse) and Downloads folder, each with free-space display and a write-permission
+   check; engine start with progress; repos step (if seed-repos.json exists write those repos to
+   the engine silently, else show an empty list with an Add repo field — hand the URL to the
+   engine, never parse it); "Show 18+ content?" off by default (store the choice only; the confirm
+   dialog itself is Stage 2); "Install your first extension" links to /extensions.
+2. Resumable: record wizard progress in settings.json and restore it on relaunch (FR-SETUP-07).
+3. On completion, write data-location.json and settings.json, then navigate into the app.
+
+Verify with the five "Done when" checks for Stage 1c.
 ```
 
 ---
@@ -159,7 +285,7 @@ Verify with the six "Done when" checks for Stage 1.
 
 **Goal:** From a fresh install to an open manga page with chapters, safely.
 
-**SRS IDs:** FR-EXT-01 to 08; FR-NSFW-01 to 05, 07; FR-BRW-01 to 05, 07; FR-DET-01 to 06, 08, 09; FR-COM-01 to 03; FR-NAV-07 (search bar).
+**SRS IDs:** FR-EXT-01 to 10; FR-NSFW-01 to 05, 07; FR-BRW-01 to 05, 07; FR-DET-01 to 06, 08, 09; FR-COM-01 to 03; FR-NAV-07 (search bar).
 
 **Deliverables**
 - Extensions screen: list, install/update/uninstall, search, language filter, Update all, repo panel (view/add/remove with validation), 18+ badges, sidebar update badge.
@@ -178,9 +304,13 @@ Verify with the six "Done when" checks for Stage 1.
 **Prompt**
 ```
 STAGE 2 — Discovery.
-Implement SRS IDs: FR-EXT-01..08; FR-NSFW-01..05,07; FR-BRW-01..05,07; FR-DET-01..06,08,09; FR-COM-01..03; FR-NAV-07.
+Implement SRS IDs: FR-EXT-01..10; FR-NSFW-01..05,07; FR-BRW-01..05,07; FR-DET-01..06,08,09; FR-COM-01..03; FR-NAV-07.
 
-1. Extensions screen (/extensions) per FR-EXT. Use only engine data; preloaded repos come from the engine settings written in Stage 1. Repo URL validation: HTTPS, must return a valid index. A failed repo must not block others.
+1. Extensions screen (/extensions) per FR-EXT. Repo URL validation is HTTPS + well-formed only —
+   never download or parse an index file. Hand the URL to the engine and show the engine's own
+   result (FR-EXT-04a). A failed repo must not block others. De-duplicate by package name across
+   repos (FR-EXT-10). Adding a repo shows an untrusted-code warning dialog first (FR-EXT-04).
+   Local .apk install with its own untrusted-code warning (FR-EXT-09).
 2. 18+ handling per FR-NSFW: settings.content store, confirmation dialog ("I confirm I am 18 or older", Cancel/Confirm), hide adult extensions/sources/manga when off, 18+ badge from the engine's NSFW flags (use whatever flags engine-api-notes.md says exist; do not invent per-manga ratings), blur-cover option, Hide 18+ content button.
 3. Browse (/browse) per FR-BRW: per-source, Popular/Latest, search, source-provided filters rendered dynamically (text, checkbox, select, sort, group), result cards with cover, title, "In library" marker only. Central request queue with retry/backoff for any direct HTTP calls.
 4. Manga details (/manga/:key) per FR-DET: header, collapsible description, Add to Library (category picker comes in Stage 4, use a simple add for now), Continue/Start reading (opens the reader route placeholder), virtualized chapter list with search, sort, filters, per-chapter read toggle and download icon, bulk select. No ratings, view counts, bios, related, or share.
@@ -363,7 +493,7 @@ Verify with the five "Done when" checks for Stage 6. Use a short test interval t
 
 **Goal:** Statistics, backups, themes, rebindable shortcuts, About, and the remaining settings.
 
-**SRS IDs:** FR-STAT-01 to 05; FR-DATA-06 to 09 (10 optional); FR-SET-01, 03, 04, 06; FR-ABOUT-01 to 04; FR-NAV-04, 09; FR-SYS-05; FR-ENG-01; NFR-03, 10, 11.
+**SRS IDs:** FR-STAT-01 to 05; FR-DATA-02, 03, 06 to 09 (10 optional); FR-SET-01, 03, 04, 06; FR-ABOUT-01 to 04; FR-NAV-04, 09; FR-SYS-05; FR-ENG-01; NFR-03, 10, 11.
 
 **Deliverables**
 - Statistics screen (cards, status donut, top genres, reading-time chart with 7/30/90 range, top 5 manga, recent activity, streaks).
@@ -384,14 +514,16 @@ Verify with the five "Done when" checks for Stage 6. Use a short test interval t
 **Prompt**
 ```
 STAGE 7 — Polish and data safety.
-Implement SRS IDs: FR-STAT-01..05; FR-DATA-06..09; FR-SET-01,03,04,06; FR-ABOUT-01..04; FR-NAV-04,09; FR-SYS-05; FR-ENG-01; NFR-03,10,11.
+Implement SRS IDs: FR-STAT-01..05; FR-DATA-02,03,06..09; FR-SET-01,03,04,06; FR-ABOUT-01..04; FR-NAV-04,09; FR-SYS-05; FR-ENG-01; NFR-03,10,11.
 
 1. Statistics (/statistics) per FR-STAT from events/reading_time and engine data; range selector 7/30/90 days; nothing recorded in Incognito.
-2. Backup/restore on /storage per FR-DATA-06..09: zip with engine backup + yomuverse.db + settings.json; downloads and caches excluded and labeled so; auto-backup Off/Daily/Weekly with keep-last-N and folder; history list with Restore/Delete; automatic safety backup before any restore; restore is transactional with rollback.
-3. Settings: Appearance (Dark/Light/System, accent, font scale 80-130%, sidebar style), Keyboard shortcuts (rebindable table, record-a-key, conflict detection, reset to defaults, Esc fixed), Downloads, Content, Advanced (engine status pill, debug mode, GPU acceleration toggle with restart, update channel, Re-run setup, Reset to defaults, Clear app data with typed confirmation).
-4. About (/about): logo-full, versions (app, engine, runtime), Check for updates button (wired in Stage 8), Open data folder, View logs, Copy diagnostics (no personal data), credits and licenses list generated at build time, disclaimer text from FR-ABOUT-04.
-5. Window: remember size/position/maximized, min 1100x700, auto-collapse sidebar under 1200 px, titleBarStyle hidden with titleBarOverlay.
-6. Accessibility: contrast >= 4.5:1, visible focus rings, hit targets >= 32 px, prefers-reduced-motion respected. Light theme for every screen.
+2. Backup/restore on /storage per FR-DATA-06..09: zip with engine backup + yomuverse.db + settings.json; downloads and caches excluded and labeled so; auto-backup Off/Daily/Weekly with keep-last-N and folder; history list with Restore/Delete; automatic safety backup before any restore; restore is transactional with rollback. **data-location.json is NOT in the archive and is regenerated from the destination the user picks on restore (FR-DATA-06, FR-DATA-07).**
+3. Data-folder move (FR-DATA-03) — this is where it lives now: stop engine, copy, verify sizes/checksums, update data-location.json, restart engine, only then offer to delete the old folder, rollback on any failure. Unit-test the move and rollback logic (NFR-15).
+4. Downloads-folder change (FR-DATA-02) with optional move of existing downloads.
+5. Settings: Appearance (Dark/Light/System, accent, font scale 80-130%, sidebar style), Keyboard shortcuts (rebindable table, record-a-key, conflict detection, reset to defaults, Esc fixed), Downloads, Content, Advanced (engine status pill, debug mode, GPU acceleration toggle with restart, update channel, Re-run setup, Reset to defaults, Clear app data with typed confirmation).
+6. About (/about): **logo-full.png** full lockup, versions (app, engine, runtime), Check for updates (wired in Stage 8), Open data folder, View logs, Copy diagnostics (no personal data), credits and licenses list generated at build time, disclaimer text from FR-ABOUT-04.
+7. Window: remember size/position/maximized, min 1100x700, auto-collapse sidebar under 1200 px, titleBarStyle hidden with titleBarOverlay.
+8. Accessibility: contrast >= 4.5:1, visible focus rings, hit targets >= 32 px, prefers-reduced-motion respected. Light theme for every screen.
 
 Verify with the six "Done when" checks for Stage 7.
 ```
@@ -402,7 +534,7 @@ Verify with the six "Done when" checks for Stage 7.
 
 **Goal:** A clean installer anyone can run, with a public variant that is safe to share.
 
-**SRS IDs:** SRS 6.4 (installer); FR-SYS-04; FR-ABOUT-05; SYS-08; NFR-12, NFR-15; SRS 8.2 (build variants); SRS 12.1 (MVP checklist); remaining P1 gaps.
+**SRS IDs:** SRS 6.4 (installer); FR-SYS-04; FR-ABOUT-05, 05a to 05e; SYS-08; NFR-12, NFR-15; SRS 8.2 (build variants); SRS 12.1 (MVP checklist); remaining P1 gaps.
 
 **Deliverables**
 - electron-builder NSIS installer (per-user, directory choice, desktop and Start menu shortcuts, icon, no data deletion on uninstall).
@@ -425,7 +557,12 @@ STAGE 8 — Ship.
 Implement SRS 6.4; FR-SYS-04; FR-ABOUT-05; SYS-08; NFR-12; NFR-15; build variants per SRS 8.2.
 
 1. electron-builder NSIS config: appId com.ogunmuyiwajonathan.yomuverse, productName YomuVerse, per-user install, allowToChangeInstallationDirectory, createDesktopShortcut always, createStartMenuShortcut, shortcutName YomuVerse, icon resources/icon.ico, deleteAppDataOnUninstall false; bundled runtime and engine as extraResources.
-2. electron-updater with GitHub Releases: check on start and from About, download in background, prompt to restart.
+2. electron-updater: check on start and from About, download in background, prompt to restart.
+   MUST be a no-op when !app.isPackaged (FR-ABOUT-05a). MUST stop the engine and wait for exit before
+   quitAndInstall (FR-ABOUT-05b). MUST back up engine data first when an update also bumps the engine
+   version (FR-ABOUT-05c). Enable nsis.differentialPackage and report full vs differential download
+   size (FR-ABOUT-05d). Decide release hosting and record the decision in
+   docs/engine-api-notes.md (FR-ABOUT-05e).
 3. Measure installer size; if above ~350 MB, trim the runtime with jlink and report before/after.
 4. Scripts: dist:private (includes seed-repos.json from a local path) and dist:public (no seed file, ADULT_DEFAULT false, FEATURE_COMMUNITY false, placeholder art only). Prove the public build has no seed repos and no real manga art.
 5. Tests per NFR-15 (auto-scroll math, migrations, key mapping, settings validation, folder-move logic) plus a smoke test: start app, wait for engine ready, GraphQL ping.
@@ -465,3 +602,4 @@ Verify with the five "Done when" checks for Stage 8.
 | Version | Date | Notes |
 |---|---|---|
 | 0.1 | 2026-10-12 | First roadmap cut from SRS 0.1 |
+| 0.2 | 2026-10-14 | Applied decisions D-01 to D-11: new Stage 1a engine spike as a gate that runs **before** Stage 0 code; Stage 1 split into 1b (engine + storage) and 1c (first launch); data-folder move moved to the Polish stage (D-06); Stage 0 gained the throwaway scroll spike and Vitest wiring (D-10, D-11); shared prompt header now states the engine auth/repo-ownership/routing rules; `bootstrap.json` renamed `data-location.json` throughout |

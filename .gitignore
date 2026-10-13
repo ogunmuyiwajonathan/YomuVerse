@@ -5,6 +5,7 @@ seed-repos.json
 .env
 .env.*
 !.env.example
+*.log
 
 # ---- Dependencies ----
 node_modules/
