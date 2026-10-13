@@ -1,0 +1,739 @@
+# YomuVerse — Software Requirements Specification (SRS)
+
+| | |
+|---|---|
+| **Product** | YomuVerse — desktop manga reader for Windows |
+| **Document version** | 0.1 (draft for review) |
+| **Date** | 2026-10-12 |
+| **Owner** | Jonathan Ogunmuyiwa |
+| **Audience** | Owner, Claude (architecture and prompts), OpenCode (implementation agent) |
+| **Location in repo** | `info/YomuVerse-SRS.md` |
+
+---
+
+## 1. Introduction
+
+### 1.1 Purpose
+This document defines what YomuVerse must do and the constraints it must respect. It is the single source of truth for implementation. Where a mockup in `info/` conflicts with this document, **this document wins** (see section 11, Design Overrides).
+
+### 1.2 Product summary
+YomuVerse is a local-first desktop manga reader inspired by Mihon (Android). It lets a user install source extensions, browse and search manga, read with a first-class auto-scroll reader, keep a library with categories and favourites, download chapters for offline reading, and receive notifications when new chapters appear. All user data lives on the user's own laptop, in folders the user can choose.
+
+### 1.3 Scope
+**In scope (v1):** Windows 10/11 x64 desktop app; extension-based sources via a bundled Suwayomi-Server; library, updates, recent, browse, reader, downloads, categories, statistics, data and storage, settings, extensions management, 18+ content gate, About page, tray behaviour, auto-update, and a feature-flagged Community UI demo (likes and comments, mock data only).
+
+**Out of scope (v1):** accounts and sign-in, cloud sync, Trending, real likes/comments, tracking services (AniList/MAL), plugin system of our own, translation/OCR, mobile apps, macOS/Linux builds, and any content hosting by us.
+
+### 1.4 Definitions
+| Term | Meaning |
+|---|---|
+| **Extension** | A Mihon/Tachiyomi-style source package, distributed through a repository index (`index.min.json`) |
+| **Repo** | A URL pointing to an extension index |
+| **Suwayomi-Server** | Open-source server that runs Tachiyomi extensions on desktop (JVM) and exposes a GraphQL API |
+| **Sidecar** | A helper process (Suwayomi-Server) started and stopped by the Electron main process |
+| **Library** | Manga the user has added to track |
+| **Favourite** | A separate heart flag on a manga, independent of the Library |
+| **Category** | A user-created shelf (for example Reading, Plan to read) |
+| **Incognito** | Mode in which no history or progress is recorded |
+| **Webtoon mode** | Continuous vertical scrolling reader |
+| **Data folder / Downloads folder** | The two user-selectable storage locations (section 4.13) |
+
+### 1.5 Conventions
+- Requirement IDs look like `FR-RDR-03`. Keywords **MUST**, **SHOULD**, **MAY** follow RFC 2119.
+- Priority: **P0** = MVP, **P1** = v1 release, **P2** = later.
+- Items tagged **VERIFY** depend on Suwayomi-Server behaviour that has not yet been checked against the current release. The implementing agent MUST confirm them (documentation, `server.conf`, GraphQL introspection) before building on them and report differences.
+
+### 1.6 References (in `info/`)
+- `info/README.md` — map of what to take from each reference file
+- YomuVerse mockup boards (Browse/Search, Manga details/Chapters, Reader, Download queue/Categories/Statistics, Data and storage, Settings/First launch)
+- Third-party references (idea sources only): Houdoku shortcuts table, Komga reader, Seanime details page
+- Logo set: `resources/icon.png`, `resources/icon.ico`, `logo-mark.png`, `logo-full.png`
+- Local-only file `seed-repos.json` (not in git) listing the owner's preloaded extension repos
+
+---
+
+## 2. Overall description
+
+### 2.1 Product perspective
+YomuVerse is **our own Electron user interface on top of a bundled Suwayomi-Server**. We do not reimplement source scraping, extension loading, downloading, or library refresh. We consume Suwayomi's GraphQL API and add our own features around it.
+
+```
++-------------------------------------------------------------+
+| YomuVerse (Electron)                                        |
+|                                                             |
+|  Renderer (React 19 + TS + Tailwind v4 + Zustand)           |
+|     |  window.api (typed IPC, contextIsolation)             |
+|  Main process                                               |
+|     |-- Sidecar manager: spawns bundled JRE + Suwayomi jar  |
+|     |-- Own SQLite (better-sqlite3): extras                 |
+|     |-- Tray, notifications, global shortcut, updater       |
+|     '-- File dialogs, folder moves, backup zip              |
++-----|-------------------------------------------------------+
+      |  HTTP + GraphQL on 127.0.0.1:<port> (never LAN)
+      v
++-------------------------------------------------------------+
+| Suwayomi-Server (JRE 21+, bundled)                          |
+|  runs extensions from user's repos, library, categories,    |
+|  chapters, read state, downloads, library updates, backup   |
++-----|-------------------------------------------------------+
+      v
+   Manga sources (via installed extensions)
+```
+
+### 2.2 Data ownership
+| Data | Owner | Stored in |
+|---|---|---|
+| Extensions, sources, library, categories, chapters, read state, downloads, library-update schedule | Suwayomi-Server | Data folder (Suwayomi subfolder) and Downloads folder |
+| Favourites, bookmarks, per-manga reader preferences, events (statistics, history), reading-time totals | YomuVerse | `yomuverse.db` (SQLite) in Data folder |
+| App settings (theme, sidebar state, shortcuts, adult-content choice, update interval, window state) | YomuVerse | `settings.json` in Data folder |
+| Location of the Data folder itself | YomuVerse | `bootstrap.json` in the default Electron `userData` path (small pointer file) |
+| Page and cover caches | YomuVerse / Suwayomi (**VERIFY** which layer caches what) | Cache folder under Data folder |
+
+### 2.3 User classes
+| Class | Description |
+|---|---|
+| **Primary: owner/reader** | Reads manga daily on a Windows laptop, often with limited bandwidth; wants speed, auto-scroll, offline reading, and control over disk location |
+| **Secondary: demo audience** | Clients or reviewers shown the app (Community demo mode) |
+
+There is one local user. No roles or permissions in v1.
+
+### 2.4 Operating environment
+- Windows 11 (Windows 10 SHOULD work), x64, no GPU required.
+- Developed on a CPU-only Windows 11 Home machine; all targets in section 7 are measured on such a machine.
+- Internet required for installing extensions, browsing, and fetching chapters. Previously downloaded chapters MUST be readable offline.
+
+### 2.5 Technology constraints
+| Area | Decision |
+|---|---|
+| Shell | Electron, built with electron-vite (`react-ts` template) |
+| UI | React 19, TypeScript (strict), Tailwind v4, Zustand, Framer Motion, React Router (HashRouter) |
+| Own data | SQLite via `better-sqlite3` (rebuilt for Electron with `electron-builder install-app-deps`) |
+| Engine | Suwayomi-Server bundle with JRE 21 or newer (**VERIFY** current minimum), launched as a child process |
+| Packaging | electron-builder, NSIS installer, `electron-updater` via GitHub Releases |
+| Forbidden | `localStorage`/`sessionStorage` for app data; `nodeIntegration`; remote code loading; binding the engine to non-loopback addresses |
+
+### 2.6 Assumptions and dependencies
+1. Suwayomi-Server exposes everything needed through GraphQL (library, categories, chapters, pages, downloads, extension install, repo settings, library update, backup). Gaps found during implementation are reported, not worked around silently.
+2. Suwayomi ships with **no default extensions**; repos are supplied by us at first launch.
+3. Extension availability and quality are outside our control. Sources break; the app MUST degrade gracefully.
+4. Extension metadata is limited (title, author, artist, description, genres, status, cover). Ratings, view counts, character data, and "related" lists are **not** assumed to exist.
+
+---
+
+## 3. System architecture requirements
+
+| ID | Requirement | Pri |
+|---|---|---|
+| SYS-01 | Main process MUST start the engine on app launch, wait for a health check, and expose its status to the UI (starting, ready, failed) | P0 |
+| SYS-02 | The engine MUST bind to `127.0.0.1` on a free port chosen at launch; the port MUST NOT be reachable from the network | P0 |
+| SYS-03 | If the engine exits unexpectedly the app MUST restart it up to 3 times, then show an error screen with "Retry", "View logs", and "Copy diagnostics" | P0 |
+| SYS-04 | On app quit the engine MUST be terminated cleanly, with no orphan Java processes (also when the app is killed or crashes, handled on next launch) | P0 |
+| SYS-05 | Engine paths (data, downloads) MUST be passed at launch from the user's settings; changing them requires a controlled engine restart (FR-DATA) | P0 |
+| SYS-06 | The renderer MUST NOT talk to the engine directly with unrestricted access; GraphQL calls go through a typed client in the renderer targeting the loopback URL provided by main, with CSP limiting connections to that origin plus the image hosts needed for covers/pages | P0 |
+| SYS-07 | `contextIsolation: true`, `nodeIntegration: false`, sandboxed renderer, typed `window.api` bridge; every IPC channel validated | P0 |
+| SYS-08 | The app MUST be single-instance; a second launch focuses the existing window | P1 |
+| SYS-09 | A central logger writes rotating log files (max 5 files, 2 MB each) to the Data folder; "View logs" opens the folder | P1 |
+| SYS-10 | All persistent app code paths MUST go through a **data layer** (repository modules), never ad-hoc storage calls, so a sync layer can be added in Stage 9 without touching UI | P0 |
+
+---
+
+## 4. Functional requirements
+
+### 4.1 Navigation shell (FR-NAV)
+Flat, collapsible sidebar. **No "More" page.**
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-NAV-01 | Sidebar items, in order, with dividers: **Library, Updates, Recent, Browse** / **Downloads, Extensions, Categories, Statistics, Data and storage** / **Settings, About**. App version shown at the bottom | P0 |
+| FR-NAV-02 | Expanded width about 240 px (icon, label, shortcut hint); collapsed width about 64 px (icons only, tooltip with name and shortcut) | P0 |
+| FR-NAV-03 | Collapse/expand via a toggle button in the header and **Ctrl+B**; animated; state persisted in `settings.json` | P0 |
+| FR-NAV-04 | Window width below 1200 px auto-collapses the sidebar; minimum window size 1100 x 700 | P1 |
+| FR-NAV-05 | Badges remain visible when collapsed: Updates (unread new chapters), Downloads (active queue count) | P0 |
+| FR-NAV-06 | The sidebar MUST be hidden while reading (reader owns the full window); a toggle or screen-edge hover reveals it | P0 |
+| FR-NAV-07 | Global search bar in the top bar searches the active source (Browse) or the library (Library); **Ctrl+K** opens quick search (FR-CMD) | P0 |
+| FR-NAV-08 | No sidebar user/account badge in v1 | P0 |
+| FR-NAV-09 | Custom window controls MUST use Electron `titleBarStyle: 'hidden'` with `titleBarOverlay` so Windows 11 snap layouts and dragging keep working | P1 |
+
+### 4.2 First launch wizard (FR-SETUP)
+Full-screen, no sidebar. Shown once, and re-runnable from Settings > Advanced.
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-SETUP-01 | Step 1: Welcome | P0 |
+| FR-SETUP-02 | Step 2: choose **Data folder** (default `%APPDATA%\YomuVerse`) and **Downloads folder**, with free-space display and write-permission check | P0 |
+| FR-SETUP-03 | Step 3: engine starts with a progress indicator; failure shows retry and logs | P0 |
+| FR-SETUP-04 | Step 4: if `seed-repos.json` exists, preloaded repos are written to the engine silently and listed; otherwise the repo list is empty and an "Add repo" field is shown | P0 |
+| FR-SETUP-05 | Step 5: "Show 18+ content?" Off by default; turning on triggers the age confirmation dialog (FR-NSFW) | P0 |
+| FR-SETUP-06 | Step 6: "Install your first extension" opens the Extensions screen. A "Skip" option lands on an empty Library with a clear call to action | P0 |
+| FR-SETUP-07 | The wizard MUST be resumable if the app is closed mid-way | P1 |
+
+### 4.3 Engine management (FR-ENG)
+Covered by SYS-01 to SYS-05 plus:
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-ENG-01 | A status pill in Settings > Advanced shows engine state, version, port, and memory use | P1 |
+| FR-ENG-02 | UI screens that need the engine show a skeleton/loader while it is starting; they never throw raw errors | P0 |
+| FR-ENG-03 | Engine log output is captured into the app log | P1 |
+
+### 4.4 Extensions and repos (FR-EXT)
+Sidebar entry **Extensions**.
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-EXT-01 | Show all extensions available from configured repos with name, language, version, 18+ badge, and state (Not installed, Installed, Update available) | P0 |
+| FR-EXT-02 | **Install**, **Update**, and **Uninstall** actions with progress and error states | P0 |
+| FR-EXT-03 | Search box and language filter; "Update all" button | P1 |
+| FR-EXT-04 | Repo list panel: view, add (URL validation: must be HTTPS and return a valid index), remove. Preloaded repos are marked "preloaded" but can still be removed | P0 |
+| FR-EXT-05 | Extensions flagged 18+ MUST be hidden unless adult content is enabled (FR-NSFW) | P0 |
+| FR-EXT-06 | A badge on the Extensions sidebar item shows the number of available updates | P1 |
+| FR-EXT-07 | The app MUST NOT bundle extension packages in the installer; extensions are always installed from repos at runtime | P0 |
+| FR-EXT-08 | Each repo's contents are unverified; installation failures from one repo MUST NOT block others | P0 |
+
+### 4.5 Browse and search (FR-BRW)
+Browse is **per source**, not a unified feed.
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-BRW-01 | Source picker (only installed sources; adult sources hidden unless enabled), remembers last used | P0 |
+| FR-BRW-02 | Tabs **Popular** and **Latest** per source (when the source supports them) | P0 |
+| FR-BRW-03 | Search within the selected source, paginated or infinite scroll, with loading, empty ("No results"), and error (with Retry) states | P0 |
+| FR-BRW-04 | Filter panel renders the filters **provided by the source** (text, checkbox, select, sort, group) | P1 |
+| FR-BRW-05 | Result cards: cover, title, "In library" indicator; no ratings or counts | P0 |
+| FR-BRW-06 | Global search across all installed sources, results grouped per source, loaded concurrently with a concurrency cap (default 3) | P2 |
+| FR-BRW-07 | A central request queue with retry, backoff, and a descriptive User-Agent for direct HTTP calls the app makes itself | P1 |
+
+### 4.6 Manga details and chapters (FR-DET)
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-DET-01 | Header: cover, title, author, artist, status, genre chips, source name, 18+ badge when applicable | P0 |
+| FR-DET-02 | Description collapsed to 4 lines with "Show more" | P0 |
+| FR-DET-03 | Actions: **Add to Library** / **In Library** (with category picker), **Favourite** heart, **Continue reading** / **Start reading**, overflow menu (refresh, open in browser, download) | P0 |
+| FR-DET-04 | Chapter list: virtualized scroll (no pagination), search, sort asc/desc, filters (unread, downloaded, bookmarked), read/unread styling, upload date, scanlator when provided | P0 |
+| FR-DET-05 | Per-chapter download icon with state (not downloaded, queued, downloading, downloaded); per-chapter read toggle | P0 |
+| FR-DET-06 | Bulk select (checkboxes): mark read/unread, download, delete download, mark previous as read | P1 |
+| FR-DET-07 | Source selector on the page when the same manga exists in several sources (migrate/switch source) | P2 |
+| FR-DET-08 | **Community** section (likes, comments) rendered only when `FEATURE_COMMUNITY` is on (section 4.17) | P1 |
+| FR-DET-09 | No ratings, view counts, author biographies, character lists, or "More like this" in v1 | P0 |
+
+### 4.7 Reader (FR-RDR)
+The reader is the signature feature.
+
+**Modes**
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-RDR-01 | **Webtoon (vertical) mode**: continuous scroll of all pages in the chapter, with pages stacked without gaps (configurable gap, default 0) | P0 |
+| FR-RDR-02 | **Paged mode**: single page at a time; direction **LTR** or **RTL**; click zones and arrow keys | P0 |
+| FR-RDR-03 | Double-page spread for landscape windows | P2 |
+| FR-RDR-04 | Fit modes: fit width, fit height, original size; zoom in/out (Ctrl + / -, Ctrl+0 resets to fit width), pinch/wheel zoom with Ctrl | P0 |
+| FR-RDR-05 | Background color options (dark, grey, sepia, white, custom) | P1 |
+| FR-RDR-06 | Image filters (brightness, grayscale, invert) and border cropping | P2 |
+
+**Auto-scroll** (webtoon mode first, paged mode as auto page-turn)
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-RDR-10 | **Space** starts/pauses auto-scroll. A floating control bar shows play/pause, speed slider (1 to 10), current speed label, previous/next chapter | P0 |
+| FR-RDR-11 | Speed MUST map to pixels per second (target: speed 1 ≈ 30 px/s, speed 10 ≈ 400 px/s, exponential curve, tunable constants in one config file) | P0 |
+| FR-RDR-12 | Implementation MUST use `requestAnimationFrame` with delta time (not `setInterval`) so speed is identical across refresh rates, with sub-pixel accumulation to avoid stutter at low speeds | P0 |
+| FR-RDR-13 | While auto-scroll is active, **Up/Down** change speed by 1; when inactive they scroll normally | P0 |
+| FR-RDR-14 | Auto-scroll pauses on mouse-wheel input, scrollbar drag, text selection drag, or key navigation; **Space** resumes. Setting: "Pause when window loses focus" (default on) | P0 |
+| FR-RDR-15 | At the end of a chapter: show a "Next chapter" prompt with a 5 s countdown (setting: Prompt / Continue automatically / Stop; default Prompt) | P0 |
+| FR-RDR-16 | The control bar fades after 2 s of no mouse movement and reappears on movement; never covers the progress scrubber | P0 |
+| FR-RDR-17 | Paged mode auto page-turn interval 2 to 30 s (default 8 s), same Space behaviour | P1 |
+| FR-RDR-18 | Auto-scroll lives in a standalone hook/module (`useAutoScroll`) independent of reader mode so it can be reused | P0 |
+| FR-RDR-19 | Speed and mode are remembered per manga (FR-RDR-30) with a global default | P0 |
+
+**Navigation and progress**
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-RDR-20 | Page scrubber with current page / total pages; drag to jump | P0 |
+| FR-RDR-21 | Previous/next chapter via **[** and **]**, arrow keys at boundaries in paged mode, and on-screen buttons | P0 |
+| FR-RDR-22 | **Ctrl+G** go to chapter; chapter picker dialog | P1 |
+| FR-RDR-23 | Preload: next 3 pages (configurable 1 to 6) and the first pages of the next chapter; release decoded images outside a window of pages around the viewport | P0 |
+| FR-RDR-24 | Progress (chapter read, last page) MUST be written to Suwayomi and to YomuVerse events, except in Incognito. A chapter counts as read when the last page is reached (or 95% scrolled in webtoon mode) | P0 |
+| FR-RDR-25 | Reopening a chapter resumes at the saved page/scroll position | P0 |
+
+**Chrome and controls**
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-RDR-26 | **F** and **F11** toggle fullscreen; **H** toggles focus mode (hides all UI except pages); **Esc** exits fullscreen/focus, then returns to the previous screen | P0 |
+| FR-RDR-27 | **B** bookmarks the current page (stored with chapter and page index) | P1 |
+| FR-RDR-28 | Quick controls panel (reading direction, page layout, fit, zoom, background, auto-scroll settings) opened from a gear icon | P0 |
+| FR-RDR-29 | Top bar (auto-hides): back, manga title, chapter label, mode toggle, settings, fullscreen | P0 |
+| FR-RDR-30 | Per-manga reader preferences (mode, direction, fit, zoom, auto-scroll speed) stored in `reader_prefs`; "Use defaults" resets | P1 |
+| FR-RDR-31 | Failed page load shows an inline placeholder with Retry; the reader never blanks the whole chapter for one failed image | P0 |
+| FR-RDR-32 | Optional "Data saver" mode requests lower-quality images where the source supports it (**VERIFY** feasibility through extensions) | P2 |
+
+### 4.8 Library, favourites, categories, recent (FR-LIB)
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-LIB-01 | Library grid of covers with title, unread-count badge, and optional progress bar; adjustable grid density | P0 |
+| FR-LIB-02 | Top chips: **Favourites** (built-in), **All**, then user categories; "+" opens category management. Favourites is a filter chip, not a sidebar item | P0 |
+| FR-LIB-03 | Toolbar: search in library, sort (last read, unread count, date added, title), filters (unread, downloaded, completed, status), **Downloaded only** chip | P0 |
+| FR-LIB-04 | A single **Continue reading** strip may appear above the grid; no right-hand panel, no Trending or "Quick access" block | P0 |
+| FR-LIB-05 | Heart on each cover toggles Favourite (stored in `favourites`); long-press/right-click context menu: open, add/remove from library, change category, mark read, download | P0 |
+| FR-LIB-06 | **Categories** screen (sidebar): create, rename, reorder, delete, choose default category for new additions, color. Seed categories: Reading, Plan to read, Finished. Favourites is built-in and cannot be deleted. Categories are user shelves, not genres | P0 |
+| FR-LIB-07 | **Recent** screen: history grouped by day, with cover, chapter, page, time, and a resume button; derived from `events` | P0 |
+| FR-LIB-08 | **Incognito mode** (toggle in Library toolbar and Settings): no history, events, progress writes, or statistics while on; a visible indicator is shown | P1 |
+| FR-LIB-09 | Library-wide actions: mark all read, download unread, remove from library with confirm | P1 |
+| FR-LIB-10 | Empty library state with a link to Extensions/Browse | P0 |
+
+### 4.9 Updates (FR-UPD)
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-UPD-01 | Scheduled library refresh via Suwayomi: every 6 h, 12 h, 24 h, or manual only (default 12 h). Runs only while the app (or its tray instance) is running | P1 |
+| FR-UPD-02 | Completed manga are skipped in scheduled checks (setting) | P1 |
+| FR-UPD-03 | **Updates** screen: new chapters grouped by date with cover, manga, chapter, read/download actions; "Check now" button with progress | P1 |
+| FR-UPD-04 | Windows notification when new chapters arrive ("3 new chapters: Title"); clicking opens the chapter. Setting to disable | P1 |
+| FR-UPD-05 | Unread badge on library covers, a count on the Updates sidebar item, and a dot on the tray icon | P1 |
+| FR-UPD-06 | Per-manga toggle: auto-download new chapters | P1 |
+| FR-UPD-07 | Settings: **Start minimized to tray** and **Launch at Windows startup**; closing the window MAY minimize to tray (setting) | P1 |
+| FR-UPD-08 | Extension update checks run on the same schedule and feed FR-EXT-06 | P1 |
+
+### 4.10 Downloads and local files (FR-DL)
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-DL-01 | **Downloads** screen (sidebar): active/waiting list with progress, speed, size; pause/resume all, per-item pause, reorder, retry failed, remove, clear queue | P0 |
+| FR-DL-02 | Download single, multiple, or "next N unread" chapters from the chapter list and Library | P0 |
+| FR-DL-03 | Offline reading: downloaded chapters open with the network off | P0 |
+| FR-DL-04 | Settings: max concurrent downloads (default 2), auto-download next chapter, keep files after reading (default on), compress to `.cbz` (optional) | P1 |
+| FR-DL-05 | Drag-and-drop a `.cbz`, `.zip`, or image folder onto the window to add it as a local item readable in the reader (**VERIFY** Suwayomi local-source behaviour; otherwise implement a minimal local reader) | P1 |
+| FR-DL-06 | Export a downloaded chapter or manga to `.cbz` | P2 |
+| FR-DL-07 | Free-space check before queuing large batches; clear error when the disk is full | P1 |
+
+### 4.11 Statistics (FR-STAT)
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-STAT-01 | Cards: titles in library, chapters read, total chapters, reading time | P1 |
+| FR-STAT-02 | Charts: reading status breakdown, top genres, reading time per day (range selector 7/30/90 days) | P1 |
+| FR-STAT-03 | Top 5 manga by chapters read; recent activity feed; current and longest reading streak | P1 |
+| FR-STAT-04 | Data comes from `events` and `reading_time`; nothing is collected while Incognito is on | P1 |
+| FR-STAT-05 | Reading time counts only while the reader window is focused and the user is interacting or auto-scroll is running (idle after 2 minutes stops the clock) | P1 |
+
+### 4.12 Command palette (FR-CMD)
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-CMD-01 | **Ctrl+K** opens a palette searching: library manga, screens (every sidebar item), and actions (toggle sidebar, check for updates, open data folder, toggle Incognito) | P1 |
+| FR-CMD-02 | Keyboard-only operation: arrows, Enter, Esc | P1 |
+
+### 4.13 Data and storage (FR-DATA)
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-DATA-01 | Show current **Data folder** and **Downloads folder** paths with "Change" buttons | P0 |
+| FR-DATA-02 | Changing the **Downloads folder**: choose a new folder, optionally move existing downloads (progress, cancel, verify) or only change the location for new downloads | P0 |
+| FR-DATA-03 | Changing the **Data folder**: stop the engine, copy data to the new location, verify checksums/sizes, update `bootstrap.json`, restart the engine, and only then offer to delete the old folder. On any failure, roll back and keep the old location | P0 |
+| FR-DATA-04 | Disk usage panel: Library data, Downloads, Page cache, Cover cache, with sizes and a total; computed asynchronously and cached; shows free space on the target drive | P0 |
+| FR-DATA-05 | **Clear** buttons for page cache and cover cache; cache size limit (default 500 MB, adjustable) with least-recently-used eviction | P0 |
+| FR-DATA-06 | **Backup**: "Create backup" produces one `.zip` containing the engine's backup, `yomuverse.db`, and `settings.json`. **Downloads and caches are excluded** and the UI says so | P1 |
+| FR-DATA-07 | **Restore** from a backup file with a confirmation dialog and a pre-restore automatic backup | P1 |
+| FR-DATA-08 | Auto-backup: Off / Daily / Weekly, keep last N (default 5), backup folder selectable (default under Data folder) | P1 |
+| FR-DATA-09 | Backup history list with date, size, Restore and Delete | P1 |
+| FR-DATA-10 | "Clean up orphaned files" tool removes files no longer referenced (dry-run summary first) | P2 |
+| FR-DATA-11 | Database schema migrations run on startup using a `schema_version` table; a failed migration aborts startup with a clear message and keeps a pre-migration copy | P0 |
+| FR-DATA-12 | Uninstalling MUST NOT delete the Data or Downloads folders by default (`deleteAppDataOnUninstall: false`) | P0 |
+
+### 4.14 Settings (FR-SET)
+Settings has its own inner menu (not part of the sidebar): Appearance, Reader, Keyboard shortcuts, Downloads, Content, Advanced.
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-SET-01 | **Appearance**: theme (Dark default, Light, System), accent color, font size (80 to 130%), sidebar style (default/compact) | P1 |
+| FR-SET-02 | **Reader**: default mode, direction, fit, background, preload count, auto-scroll defaults (speed, pause on blur, end-of-chapter behaviour, page-turn interval) | P0 |
+| FR-SET-03 | **Keyboard shortcuts**: table of actions with **rebindable** keys (click, press new key, conflict detection, "Reset to defaults"); defaults per section 9 | P1 |
+| FR-SET-04 | **Downloads**: concurrency, auto-download, keep files, compression, location shortcut to Data and storage | P1 |
+| FR-SET-05 | **Content**: Show 18+ content, blur 18+ covers, Incognito default | P0 |
+| FR-SET-06 | **Advanced**: engine status (FR-ENG-01), debug mode, GPU acceleration toggle (restart required), update channel (Stable), "Re-run setup", "Reset to defaults", "Clear app data" (danger zone with typed confirmation) | P1 |
+| FR-SET-07 | Settings search box | P2 |
+
+### 4.15 18+ content (FR-NSFW)
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-NSFW-01 | Adult content is **off by default**. While off, 18+ extensions, sources, and manga are hidden in Extensions, Browse, search, and quick search | P0 |
+| FR-NSFW-02 | Turning it on shows a dialog: "I confirm I am 18 or older" with Cancel and Confirm. The choice is stored locally. This is a self-declaration, not verification | P0 |
+| FR-NSFW-03 | 18+ badge on sources, extensions, and manga whose source flags them adult (**VERIFY** which flags the engine exposes at source and manga level). The app MUST NOT claim a per-manga content rating unless the source supplies one | P0 |
+| FR-NSFW-04 | Optional **Blur 18+ covers** setting | P1 |
+| FR-NSFW-05 | One-click **Hide 18+ content** re-locks everything and requires the confirmation dialog again to re-enable | P0 |
+| FR-NSFW-06 | Community comments on 18+ titles hidden unless the viewer has confirmed (applies when Community goes live) | P2 |
+| FR-NSFW-07 | Public/distributed builds MUST ship with adult content off and an empty repo list (section 8) | P0 |
+
+### 4.16 System integration (FR-SYS)
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-SYS-01 | System tray icon with menu: Open, Check for updates, Pause downloads, Quit. Closing to tray is a setting | P1 |
+| FR-SYS-02 | **Boss key** (Ctrl+Shift+H, global): hides the window to tray; pressing again restores | P1 |
+| FR-SYS-03 | Windows notifications via Electron `Notification`, one aggregated notification per update check | P1 |
+| FR-SYS-04 | Installer creates desktop and Start menu shortcuts named "YomuVerse" | P1 |
+| FR-SYS-05 | Window size, position, and maximized state remembered | P1 |
+| FR-SYS-06 | Native folder-picker dialogs for all folder choices | P0 |
+
+### 4.17 Community demo (FR-COM) — feature flagged
+`FEATURE_COMMUNITY` defaults to **false** in real builds and **true** in demo builds.
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-COM-01 | All community data access goes through a `CommunityApi` interface. v1 ships only a **mock implementation** with seeded demo data held in memory (resets on restart) | P1 |
+| FR-COM-02 | UI on Manga details: Like button with count, comment composer, comment list with sorting (Top / Newest), replies, Report action, "Sign in to comment" signed-out state | P1 |
+| FR-COM-03 | When the flag is off, none of this UI renders and no placeholder buttons appear | P1 |
+| FR-COM-04 | When a real backend is added (Stage 9) only the `CommunityApi` implementation changes; screens stay as they are | P2 |
+| FR-COM-05 | Real backend MUST include moderation basics: report, delete own/others' comments by admin, rate limits | P2 |
+
+### 4.18 About and app updates (FR-ABOUT)
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-ABOUT-01 | About screen: `logo-full.png`, app version, engine version, runtime version | P1 |
+| FR-ABOUT-02 | Buttons: Check for updates, Open data folder, View logs, Copy diagnostics (versions, OS, paths, engine state, no personal data) | P1 |
+| FR-ABOUT-03 | Credits and licenses: built on Suwayomi-Server (license notice included), inspired by Mihon, open-source libraries list generated at build time | P1 |
+| FR-ABOUT-04 | Disclaimer text: "YomuVerse does not host or provide any manga content. Sources come from extensions you install yourself." | P1 |
+| FR-ABOUT-05 | App auto-update via `electron-updater` (GitHub Releases): check on start and from About, download in background, prompt to restart | P1 |
+
+### 4.19 Shared UI states (FR-UI)
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-UI-01 | Reusable components for loading (skeletons), empty states (illustration + action), error states (message + Retry), and confirm dialogs, used by every screen | P0 |
+| FR-UI-02 | Destructive actions (delete downloads, clear data, remove from library, restore backup) require confirmation | P0 |
+| FR-UI-03 | Toast notifications for non-blocking results (backup created, extension installed) | P0 |
+
+---
+
+## 5. Data requirements
+
+### 5.1 Disk layout
+```
+<Data folder>/                    (default %APPDATA%\YomuVerse)
+  yomuverse.db                    YomuVerse SQLite (extras)
+  settings.json                   app settings
+  suwayomi/                       engine data (library, extensions, config, local sources)
+  cache/pages/  cache/covers/     LRU-managed caches
+  backups/                        default backup location
+  logs/                           rotating logs
+<Downloads folder>/               (default under Data folder; user may point to another drive)
+%APPDATA%\YomuVerse\bootstrap.json   { "dataDir": "<path>" }  (always in default userData)
+```
+
+### 5.2 Identity keys
+- `manga_key` = `<sourceId>:<mangaUrl>` (stable across engine reinstalls; engine numeric IDs are resolved at runtime and never persisted in our DB).
+- `chapter_key` = `<manga_key>#<chapterUrl>`.
+- All YomuVerse tables reference these keys so that a future sync layer can use them unchanged.
+
+### 5.3 YomuVerse SQLite schema (v1)
+```sql
+CREATE TABLE schema_version (version INTEGER NOT NULL, applied_at INTEGER NOT NULL);
+
+CREATE TABLE favourites (
+  manga_key TEXT PRIMARY KEY,
+  title     TEXT,
+  added_at  INTEGER NOT NULL
+);
+
+CREATE TABLE bookmarks (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  manga_key  TEXT NOT NULL,
+  chapter_key TEXT NOT NULL,
+  page_index INTEGER NOT NULL,
+  note       TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX idx_bookmarks_manga ON bookmarks(manga_key);
+
+CREATE TABLE reader_prefs (
+  manga_key        TEXT PRIMARY KEY,
+  mode             TEXT,      -- 'webtoon' | 'paged'
+  direction        TEXT,      -- 'ltr' | 'rtl'
+  fit              TEXT,      -- 'width' | 'height' | 'original'
+  zoom             REAL,
+  autoscroll_speed INTEGER,   -- 1..10
+  updated_at       INTEGER NOT NULL
+);
+
+CREATE TABLE events (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts          INTEGER NOT NULL,
+  type        TEXT NOT NULL,  -- see 5.4
+  manga_key   TEXT,
+  chapter_key TEXT,
+  page_index  INTEGER,
+  payload     TEXT            -- small JSON, optional
+);
+CREATE INDEX idx_events_ts   ON events(ts);
+CREATE INDEX idx_events_manga ON events(manga_key, ts);
+
+CREATE TABLE reading_time (
+  day       TEXT NOT NULL,    -- YYYY-MM-DD, local time
+  manga_key TEXT NOT NULL,
+  seconds   INTEGER NOT NULL,
+  PRIMARY KEY (day, manga_key)
+);
+```
+
+### 5.4 Event types
+`chapter_opened`, `chapter_read`, `library_added`, `library_removed`, `favourited`, `unfavourited`, `download_completed`, `bookmark_added`. Page-level progress is **not** an event; it is stored by the engine and in reader state. Events are never written in Incognito.
+
+### 5.5 `settings.json` (v1 keys)
+```json
+{
+  "version": 1,
+  "sidebarCollapsed": false,
+  "theme": "dark",
+  "accent": "blue",
+  "fontScale": 1.0,
+  "showAdultContent": false,
+  "adultConfirmedAt": null,
+  "blurAdultCovers": true,
+  "incognito": false,
+  "setupCompleted": false,
+  "reader": {
+    "mode": "webtoon", "direction": "ltr", "fit": "width", "background": "dark",
+    "preloadPages": 3, "autoScrollSpeed": 4, "pauseOnBlur": true,
+    "endOfChapter": "prompt", "pageTurnSeconds": 8
+  },
+  "updates": { "intervalHours": 12, "skipCompleted": true, "notify": true },
+  "tray": { "startMinimized": false, "closeToTray": false, "launchAtLogin": false },
+  "downloads": { "maxConcurrent": 2, "autoDownloadNext": false, "keepAfterRead": true, "compress": false },
+  "storage": { "cacheLimitMb": 500, "autoBackup": "off", "keepBackups": 5, "backupDir": null },
+  "shortcuts": {}
+}
+```
+
+### 5.6 Data integrity
+| ID | Requirement | Pri |
+|---|---|---|
+| DAT-01 | SQLite opened with WAL mode and foreign-key/pragma defaults set once in the data layer | P0 |
+| DAT-02 | Every write to `events`/`reading_time` is skipped when Incognito is on | P1 |
+| DAT-03 | `settings.json` writes are atomic (write temp file, then rename) and validated against a schema on load; invalid files fall back to defaults and are backed up | P0 |
+| DAT-04 | No user data is sent anywhere. The only outbound traffic is to the user's sources/extension repos, GitHub Releases (app updates), and the loopback engine | P0 |
+
+---
+
+## 6. External interface requirements
+
+### 6.1 User interface and design system
+Visual style is defined by the mockup boards in `info/`; layout and component styling follow them, subject to section 11.
+
+| Token | Value (confirm by sampling the logo) |
+|---|---|
+| Background | `#050B1F` |
+| Surface | `#0B1533` |
+| Accent blue | `#2EA8FF` |
+| Accent purple | `#7C5CFF` |
+| Text | `#FFFFFF` (secondary text at least 4.5:1 contrast on surfaces) |
+| Radius | 12 px cards, 999 px chips/pills |
+| Body text | at least 14 px, user-scalable 80 to 130% |
+| Motion | Framer Motion for sidebar, dialogs, toasts; MUST respect `prefers-reduced-motion` |
+
+Define tokens once as Tailwind v4 theme variables. Light theme is P1 and MUST reuse the same component structure.
+
+### 6.2 Engine interface (Suwayomi GraphQL)
+| ID | Requirement | Pri |
+|---|---|---|
+| INT-01 | A typed GraphQL client is generated from the running engine's schema (introspection) and committed; queries live in feature folders | P0 |
+| INT-02 | Server-state caching and request de-duplication SHOULD use TanStack Query (or equivalent) so screens stay responsive while the engine is busy | P0 |
+| INT-03 | Page images are loaded from the engine's image endpoints through `<img>` with lazy loading and decode hints; no base64 inlining | P0 |
+| INT-04 | The implementing agent MUST produce `docs/engine-api-notes.md` listing the exact queries/mutations used and any **VERIFY** results (config keys for repos, root/data directory, downloads path, backup/restore, local source, NSFW flags, library update trigger and status) | P0 |
+
+### 6.3 Operating-system interface
+Tray, notifications, global shortcut, login item (`app.setLoginItemSettings`), native dialogs, file drag-and-drop, `shell.openPath` for folders. All behind the typed `window.api` bridge.
+
+### 6.4 Installer
+NSIS, per-user install by default with option to change directory, desktop and Start menu shortcuts, `deleteAppDataOnUninstall: false`, bundled JRE and engine as `extraResources`. Target installer size at most about 350 MB (trim the JRE with `jlink` if needed).
+
+---
+
+## 7. Non-functional requirements
+
+| ID | Category | Requirement (targets measured on a CPU-only Windows 11 laptop) | Pri |
+|---|---|---|---|
+| NFR-01 | Performance | Window with UI visible within 3 s of launch; engine ready within 15 s, with skeleton states in between | P0 |
+| NFR-02 | Performance | Reader first page visible within 1.5 s after the source responds; scrolling and auto-scroll hold 60 fps on integrated graphics with 100+ page chapters | P0 |
+| NFR-03 | Performance | Library of 500 titles scrolls smoothly (virtualized grid); chapter lists of 1,500 rows are virtualized | P1 |
+| NFR-04 | Memory | Reader keeps decoded images within a window around the viewport; a long webtoon chapter MUST NOT grow memory unbounded | P0 |
+| NFR-05 | Reliability | Engine crash or source failure never crashes the UI; every network error has a visible, recoverable state | P0 |
+| NFR-06 | Reliability | Data-folder moves and restores are transactional (verify, then switch, then delete) | P0 |
+| NFR-07 | Security | Renderer sandboxed, strict CSP, no remote code, IPC input validated, engine loopback-only, external links opened in the system browser | P0 |
+| NFR-08 | Security | No secrets in the repo; `seed-repos.json` and any local config listed in `.gitignore` | P0 |
+| NFR-09 | Privacy | No telemetry or analytics in v1. Any future analytics MUST be opt-in | P0 |
+| NFR-10 | Usability | All primary actions reachable by keyboard; visible focus rings; text contrast at least 4.5:1; hit targets at least 32 px | P0 |
+| NFR-11 | Usability | Works at 1100 x 700 up to 4K; sidebar adapts (FR-NAV-04) | P1 |
+| NFR-12 | Compatibility | Windows 10 21H2+ and Windows 11, x64 | P0 |
+| NFR-13 | Localization | English only in v1; all user-visible strings in one module so translation can be added | P2 |
+| NFR-14 | Maintainability | TypeScript strict, no `any`, small files, feature-folder structure (below), lint and typecheck pass in CI | P0 |
+| NFR-15 | Testability | Unit tests for: auto-scroll math, schema migrations, key mapping, settings validation, folder-move logic. Smoke test: app starts, engine becomes ready, GraphQL ping succeeds | P1 |
+
+Suggested source structure:
+```
+src/
+  main/        db/ engine/ ipc/ services/ (tray, updater, backup, storage)
+  preload/
+  shared/      config.ts (APP_NAME, flags), types
+  renderer/src/
+    app/ components/ store/ lib/ (graphql client, shortcuts)
+    features/  library/ updates/ recent/ browse/ details/ reader/
+               downloads/ extensions/ categories/ stats/ storage/
+               settings/ about/ setup/ community/
+```
+
+---
+
+## 8. Legal, distribution, and configuration
+
+### 8.1 Position
+YomuVerse is a reader. It hosts no content and ships no extensions or content sources. Extensions are installed by the user from repos the user (or, in the owner's private build, the local seed file) supplies. Many third-party sources host unlicensed material; that is outside our control, so the public build stays clean.
+
+### 8.2 Build variants
+| Setting | Owner's private build | Public/distributed build |
+|---|---|---|
+| `seed-repos.json` | Present (local only, git-ignored) | **Absent**: repo list starts empty |
+| Adult content | Off until enabled and confirmed | Off, same behaviour |
+| `FEATURE_COMMUNITY` | Off (on for demos) | Off until backend exists |
+| Cover/demo art | Real covers appear only from the user's own sources | Placeholder art only in repo, screenshots, store listings |
+| Branding | YomuVerse name and logo | Same. Mihon's name and logo MUST NOT be used |
+
+### 8.3 Obligations
+1. Preserve license and copyright notices for Suwayomi-Server and any bundled library; list them in About (FR-ABOUT-03). Confirm exact license obligations of the Suwayomi release being bundled before shipping.
+2. Disclaimer in About and in the first-launch wizard.
+3. 18+ gate is self-declared (FR-NSFW-02); do not describe it as age verification.
+4. Check the "YomuVerse" name, domain, and GitHub repo availability before public release.
+5. No real manga covers or pages in the repository, demo data, or public screenshots.
+
+### 8.4 Configuration flags
+| Flag | Where | Default |
+|---|---|---|
+| `APP_NAME` | `src/shared/config.ts` | `"YomuVerse"` |
+| `FEATURE_COMMUNITY` | `src/shared/config.ts` / build env | `false` |
+| `SEED_REPOS_FILE` | build-time path to `seed-repos.json` | unset (public) |
+| `ADULT_DEFAULT` | config | `false` |
+
+---
+
+## 9. Keyboard shortcuts (defaults; all rebindable except Esc)
+
+| Action | Default | Scope |
+|---|---|---|
+| Library / Updates / Recent / Browse / Downloads / Extensions | Ctrl+1 / 2 / 3 / 4 / 5 / 6 | Global |
+| Settings | Ctrl+, | Global |
+| Quick search | Ctrl+K | Global |
+| Toggle sidebar | Ctrl+B | Global |
+| Boss key (hide to tray, press again to restore) | Ctrl+Shift+H | System-wide |
+| Start / pause auto-scroll | Space | Reader |
+| Scroll, or change auto-scroll speed while active | Up / Down | Reader |
+| Previous / next page (chapter in webtoon mode) | Left / Right | Reader |
+| Previous / next chapter | `[` / `]` | Reader |
+| Fullscreen | F, F11 | Reader |
+| Focus mode (hide all UI) | H | Reader |
+| Bookmark page | B | Reader |
+| Go to chapter | Ctrl+G | Reader |
+| Zoom in / out / reset to fit width | Ctrl+= / Ctrl+- / Ctrl+0 | Reader |
+| Exit fullscreen or focus, then go back | Esc | Reader and dialogs |
+
+---
+
+## 10. Screen inventory
+
+| Screen | Route | Mockup reference in `info/` | Notes |
+|---|---|---|---|
+| First launch wizard | `/setup` | Settings/First launch board | **Redo as full-screen** (no sidebar); add repos and 18+ steps |
+| Library | `/library` | Library concept (first board) | **Redo**: no right panel, heart + unread badge, Favourites chip |
+| Updates | `/updates` | none | Build from design system |
+| Recent | `/recent` | none | Build from design system |
+| Browse + search results | `/browse` | Browse/Search board | Per-source, remove ratings/trending |
+| Manga details + chapters | `/manga/:key` | Details/Chapters board | Remove ratings/bios/related/share; add Community (flagged) |
+| Reader | `/read/:chapterKey` | Reader boards | **Add auto-scroll bar and scrubber** |
+| Downloads | `/downloads` | Download queue board | As drawn |
+| Extensions | `/extensions` | none (Settings > Sources board is wrong) | New: repos, install, update, 18+ |
+| Categories | `/categories` | Categories board | Seed with user shelves, not genres |
+| Statistics | `/statistics` | Statistics board | As drawn |
+| Data and storage | `/storage` | Data and storage board | Backups exclude downloads |
+| Settings | `/settings/*` | Settings boards | Appearance, Reader, Shortcuts (rebindable), Downloads, Content, Advanced |
+| About | `/about` | none | FR-ABOUT |
+| Empty / loading / error / confirm | n/a | none | Shared components (FR-UI) |
+
+---
+
+## 11. Design overrides (apply to every mockup)
+
+```
+DESIGN OVERRIDES
+- Mockups are visual style only. All data comes from Suwayomi-Server GraphQL; do not render fields it cannot supply.
+- Navigation: flat, collapsible sidebar. No "More" page. No user/"Online" badge.
+- Remove: ratings, rating counts, view counts, author bios, "More like this", trending/top-rated/new-release banners, share buttons, genre-as-category entries.
+- Browse is per source: source picker, Popular/Latest tabs, search, source-provided filters only.
+- Manga details: virtualized chapter list (no pagination), bulk select, source selector (later), 18+ badge, Community section behind FEATURE_COMMUNITY.
+- Reader: add floating auto-scroll bar (play/pause, speed 1-10), page scrubber with page count, focus mode, bookmark. Sidebar hidden in reader.
+- Settings > Sources is replaced by the Extensions screen (repos, install/update, language filter, 18+ toggle with confirmation).
+- First launch is a full-screen wizard without sidebar.
+- Backups exclude downloads. Categories are user shelves plus built-in Favourites.
+- Shortcuts are rebindable.
+- Use placeholder art in demo/dev data.
+```
+
+---
+
+## 12. Acceptance criteria and MVP
+
+### 12.1 MVP (all P0 requirements) is done when
+1. A clean Windows 11 laptop runs `npm run dev` and the YomuVerse window opens with the flat, collapsible sidebar.
+2. First-launch wizard completes, engine starts, preloaded repos appear.
+3. An extension can be installed from the Extensions screen.
+4. Browsing a source, searching, and opening a manga shows details and a virtualized chapter list.
+5. A chapter opens in webtoon mode; Space starts auto-scroll, Up/Down change speed, wheel input pauses it, end of chapter prompts for the next.
+6. Paged mode works in LTR and RTL; fullscreen and focus mode work; progress resumes after restart.
+7. Manga can be added to the Library with categories; Favourites heart works; unread badges and Recent update correctly.
+8. Data and Downloads folders can be chosen at setup and changed afterwards without data loss.
+9. Adult content is hidden by default and the confirmation dialog gates it.
+10. No `localStorage` use, no engine exposure beyond loopback, no crashes when the network drops.
+
+### 12.2 Definition of done for any feature
+Implements the cited requirement IDs, has loading/empty/error states, is keyboard operable, passes typecheck and lint, includes tests where NFR-15 lists them, matches the mockup style after section 11 overrides, and documents any **VERIFY** result in `docs/engine-api-notes.md`.
+
+---
+
+## 13. Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Suwayomi API or config differs from assumptions | Rework of Stage 1 to 2 | Verify first (INT-04); isolate behind the data layer |
+| Extensions break or disappear | Sources stop working | Extension update badge, multiple repos, local `.cbz` fallback |
+| Cold start slow on CPU-only machines | Poor first impression | Skeleton UI, engine start in parallel, show progress |
+| Installer size (JRE) | Large download | `jlink`-trimmed runtime, measure early |
+| Unsigned exe triggers SmartScreen or antivirus warnings | Install friction | Document "More info, Run anyway"; consider code signing before public release |
+| Data-folder move corrupts data | Data loss | Copy, verify, switch, keep old copy until user confirms; backup before move |
+| Repos contain unlicensed or adult sources | Legal/safety exposure | Public build ships empty repos; adult gate; disclaimer |
+| Port conflicts or leftover Java processes | Engine fails to start | Dynamic port, orphan cleanup on launch |
+| Scope creep (Trending, accounts) | Delays MVP | Strictly P2; community behind a flag |
+
+---
+
+## 14. Open questions and assumptions
+
+| # | Item | Working assumption |
+|---|---|---|
+| 1 | Reader priority | Webtoon-first, paged mode fully supported |
+| 2 | Distribution | Personal use first; public build kept clean per section 8 |
+| 3 | **VERIFY** list | Config keys for repos and paths, root/data directory option, downloads path, backup/restore API, local-source behaviour, NSFW flags at source and manga level, library-update trigger/status, cache ownership, current JRE minimum |
+| 4 | Font | A single clean UI font (for example Inter), chosen in Stage 0 |
+| 5 | Name and domain | "YomuVerse" availability not yet checked |
+| 6 | Code signing | Not planned for v1 |
+| 7 | Platforms | Windows only in v1; macOS/Linux later if wanted |
+| 8 | Stage plan | To be re-cut from this SRS (P0 to P2 and requirement IDs) before OpenCode starts |
+
+---
+
+## 15. Change log
+
+| Version | Date | Notes |
+|---|---|---|
+| 0.1 | 2026-10-12 | First draft from planning conversation and mockup review |

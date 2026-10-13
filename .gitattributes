@@ -1,0 +1,23 @@
+# Normalize line endings: store LF in the repo, check out native per platform.
+* text=auto
+
+# Windows scripts must keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets - never touch.
+*.png binary
+*.ico binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.jar binary
+*.exe binary
+*.dll binary
+*.apk binary
+*.zip binary
+
+# Lockfiles: keep them diffable, don't merge them.
+package-lock.json text eol=lf merge=binary linguist-generated=true
+pnpm-lock.yaml text eol=lf merge=binary linguist-generated=true

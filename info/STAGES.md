@@ -1,0 +1,424 @@
+# YomuVerse — Stage Tracker
+
+| | |
+|---|---|
+| **Purpose** | Track what is built, what passed, and what went wrong |
+| **Source of build order** | `info/ROADMAP.md` |
+| **Contract** | `info/YomuVerse-SRS.md` |
+| **Version** | 0.2 |
+| **Date** | 2026-10-13 |
+
+Build **one stage at a time**. A stage is done only when every "Done when" box is ticked *and* the agent has reported the requirement IDs covered, deviations, and VERIFY findings.
+
+Tick a box only on **evidence**: a command output, a screenshot, a number. Paste the evidence under the stage's Report. Not "it should work".
+
+---
+
+## Status board
+
+| Stage | Name | MVP? | Status | Blocked by |
+|---|---|---|---|---|
+| Pre | Housekeeping + **engine spike (Step A)** | ✅ | ⬜ Not started | none |
+| 0 | Foundation + scroll-performance spike | ✅ | ⬜ Not started | Pre |
+| 1a | Engine: sidecar, loopback, auth, repo reconcile | ✅ | ⬜ Not started | Pre (spike answers), Stage 0 |
+| 1b | Storage: SQLite, settings, bootstrap, GraphQL client, logging | ✅ | ⬜ Not started | 1a |
+| 1c | First-launch wizard + folder choice | ✅ | ⬜ Not started | 1b |
+| 2 | Discovery | ✅ | ⬜ Not started | 1c |
+| 3 | Reader | ✅ | ⬜ Not started | Stage 2, Stage 0 perf spike passed |
+| 4 | Library | ✅ | ⬜ Not started | Stage 3 |
+| — | **MVP complete** | | | after Stage 4 |
+| 5 | Offline | v1 | ⬜ Not started | Stage 4 |
+| 6 | Updates | v1 | ⬜ Not started | Stage 4 |
+| 7 | Polish, backup/restore, data-folder move | v1 | ⬜ Not started | Stage 4 |
+| 8 | Ship | v1 | ⬜ Not started | 5, 6, 7 |
+| 9 | Backend | Later | 🔒 Not specced | New SRS sections + privacy policy |
+
+**Status key:** ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
+
+---
+
+## Pre-work (gates everything)
+
+### Housekeeping
+- [ ] Rename `Info\` to `info\` (case-sensitive on GitHub). Do this before `git init`
+- [ ] `git init` + `.gitignore` including `seed-repos.json`
+- [ ] SRS edits applied from the review decisions (see Decision log below)
+- [ ] Mockup images renamed to meaningful names; `info/README.md` points at SRS, PRD, ROADMAP, STAGES
+- [ ] Real manga art kept out of the repo (placeholders only). **Blocks Stage 8**
+
+### Engine spike (Stage 1a, Step A: do this BEFORE Stage 0 code)
+Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs/engine-api-notes.md`. If any answer contradicts the SRS, stop and update the SRS and ROADMAP first.
+
+- [ ] Engine runs from a bundled or downloaded JRE; JRE minimum recorded
+- [ ] `server.ip=127.0.0.1` honored; `server.authMode=basic_auth` works; unauthenticated GraphQL request returns 401
+- [ ] `server.webUIEnabled=false` stops WebUI serving/download
+- [ ] Repo/store configuration key identified for the installed version; behavior across engine upgrade understood (repos may migrate to Extension Stores)
+- [ ] Index formats the engine accepts recorded (`index.min.json`, `index.json`, `index.pb`)
+- [ ] Data/root directory option and `server.downloadsPath` confirmed
+- [ ] Backup/restore API, local source behavior, NSFW flags (source and manga level), library-update trigger/status, cache ownership, install-extension-from-file API confirmed
+- [ ] GraphQL can look up a manga by `sourceId` + `url` (needed to resolve `manga_key` to an engine ID)
+- [ ] Cold-start time measured on the reference laptop (replaces the 15 s guess in NFR-01)
+
+---
+
+## Stage 0: Foundation + scroll-performance spike
+
+**Goal:** An empty but real app (shell, tokens, plumbing), plus proof that the reader's performance claim is realistic.
+
+**SRS IDs:** FR-NAV-01, 02, 03, 05, 06, 07, 08; FR-UI-01, 02, 03; FR-SYS-06; SYS-07; SYS-10 (structure only); NFR-14; NFR-08; SRS 6.1; SRS 8.4; SRS 7 folders
+
+**Status:** ⬜ Not started
+
+### Done when
+- [ ] `npm run dev` opens a window titled YomuVerse with the logo and flat sidebar
+- [ ] Sidebar collapses/expands via button and Ctrl+B, remembers state after restart, shows tooltips when collapsed
+- [ ] Every sidebar route renders a placeholder inside the shared layout
+- [ ] Shared components demonstrated on a hidden `/dev/components` route
+- [ ] `npm run build`, typecheck, and lint pass
+- [ ] **Scroll spike** (throwaway page, real laptop): 150 tall placeholder images, native scroll driven by `requestAnimationFrame`. Pass bar set before measuring (suggested: under 2% of frames above 20 ms). Result recorded below
+- [ ] If the spike fails, mitigations tried in this order: `content-visibility: auto` and `decoding="async"`, then `createImageBitmap` resize to display width, then a smaller decoded-image window. Custom compositor only if all fail
+
+### Measurements (required evidence)
+- Reference laptop / display / refresh rate:
+- Pass bar (set before measuring):
+- Frame-time result (p95, % frames over 20 ms):
+- Memory after 150 images:
+- Mitigations used:
+
+### Report
+- Requirement IDs covered:
+- Deviations from SRS:
+- VERIFY results:
+
+---
+
+## Stage 1a: Engine
+
+**Goal:** The bundled engine runs safely and survives problems.
+
+**SRS IDs:** SYS-01..06, SYS-08, SYS-09; FR-ENG-02, 03; INT-04; repo reconcile (decision D-02)
+
+**Status:** ⬜ Not started
+
+### Done when
+- [ ] Engine starts on app launch, passes a health check, and status shows in the UI
+- [ ] Engine is bound to `127.0.0.1` only (confirm with `netstat -ano` output) on a dynamic port
+- [ ] An unauthenticated GraphQL request is rejected (401); the app's requests succeed with the per-launch credentials
+- [ ] Engine's own web UI is disabled
+- [ ] Killing the engine triggers automatic restart; after 3 failures an error screen with Retry and View logs appears
+- [ ] No orphan Java process after quitting, or after a forced kill and relaunch
+- [ ] Repo list is stored in `settings.json`; deleting repos from the engine and relaunching restores them (reconcile test)
+- [ ] JVM `-Xmx` cap set and documented; memory use recorded
+- [ ] Second app launch focuses the existing window (single instance)
+- [ ] `docs/engine-api-notes.md` covers every VERIFY item
+
+### Report
+- Requirement IDs covered:
+- Deviations from SRS:
+- VERIFY results (table from `engine-api-notes.md`):
+
+---
+
+## Stage 1b: Storage
+
+**Goal:** Data has a safe, migratable home and a typed way to reach the engine.
+
+**SRS IDs:** INT-01..03; DAT-01, 03, 04; FR-DATA-11, 12; SRS 5 (schema, settings, bootstrap)
+
+**Status:** ⬜ Not started
+
+### Done when
+- [ ] SQLite opens in WAL mode; migrations run on startup from `schema_version`; migration unit tests pass
+- [ ] `settings.json` writes are atomic; a corrupt file falls back to defaults and is backed up
+- [ ] `bootstrap.json` in default `userData` points to the Data folder and is honored on launch
+- [ ] Typed GraphQL client generated from the engine schema and committed; TanStack Query in place
+- [ ] Images load from the engine with auth injected only for the loopback origin (`onBeforeSendHeaders`)
+- [ ] Rotating logs written (max 5 x 2 MB) to the Data folder
+- [ ] Uninstall config keeps user data (`deleteAppDataOnUninstall: false`) verified on a test install
+
+### Report
+- Requirement IDs covered:
+- Deviations from SRS:
+- VERIFY results:
+
+---
+
+## Stage 1c: First-launch wizard + folder choice
+
+**Goal:** A new user can set up and land in the app.
+
+**SRS IDs:** FR-SETUP-01..07; FR-DATA-01, 02 (change location for new downloads), 04 (basic disk usage)
+
+**Status:** ⬜ Not started
+
+### Done when
+- [ ] Full-screen wizard (no sidebar): welcome, folders (with free-space and write checks), engine start with progress, repos, 18+ choice, install-first-extension
+- [ ] Wizard is resumable if closed mid-way
+- [ ] Preloaded repos appear when `seed-repos.json` exists; the list is empty with an Add repo field when it does not
+- [ ] Data and Downloads folders can be chosen at setup; Downloads folder can be changed later for new downloads
+- [ ] Data and storage screen shows both folders and basic disk usage
+- [ ] The Data-folder **move** is NOT built here (deferred to Stage 7)
+
+### Report
+- Requirement IDs covered:
+- Deviations from SRS:
+- VERIFY results:
+
+---
+
+## Stage 2: Discovery
+
+**Goal:** From a fresh install to an open manga page with chapters, safely.
+
+**SRS IDs:** FR-EXT-01..08, **FR-EXT-09 (install from .apk, P1)**; FR-NSFW-01..05, 07; FR-BRW-01..05, 07; FR-DET-01..06, 08, 09; FR-COM-01..03; FR-NAV-07
+
+**Status:** ⬜ Not started
+
+### Done when
+- [ ] From a clean install, the user can install an extension from the preloaded list with one tap
+- [ ] Adding a repo validates HTTPS only, hands the URL to the engine, and shows the engine's result (our app does not parse index files)
+- [ ] Adding a repo and installing from a local `.apk` both show an untrusted-code warning
+- [ ] Adult extensions, sources, and titles are invisible until the confirmation dialog is accepted; re-lock hides them again
+- [ ] A source can be browsed (Popular, Latest), searched, and filtered; failures show Retry
+- [ ] A manga page shows description, genres, status, and a chapter list that scrolls smoothly with 1,500 rows
+- [ ] Routes use numeric engine IDs (`/manga/:id`); opening from a stored `manga_key` resolves it to an ID
+- [ ] With `FEATURE_COMMUNITY=true` the Community section renders with demo data; with it false nothing appears
+
+### Report
+- Requirement IDs covered:
+- Deviations from SRS:
+- VERIFY results:
+
+---
+
+## Stage 3: Reader
+
+**Goal:** The signature feature.
+
+**SRS IDs:** FR-RDR-01, 02, 04, 05, 10..16, 17..22, 23..26, 28, 29, 31; FR-SET-02; NFR-02, NFR-04; shortcut registry (SRS 9)
+
+**Status:** ⬜ Not started · requires the Stage 0 scroll spike to have passed
+
+### Done when
+- [ ] A chapter opens in webtoon mode; Space starts auto-scroll; Up/Down change speed; wheel input pauses; Space resumes; end of chapter prompts for the next
+- [ ] Auto-scroll holds 60 fps on a 100+ page chapter, and moves at the same speed on 60 Hz and 144 Hz displays
+- [ ] Memory stays bounded across a long chapter
+- [ ] Paged mode works in LTR and RTL; fullscreen and focus mode work; Esc behaves as specified
+- [ ] Closing and reopening resumes at the saved position
+- [ ] One failed page shows a placeholder with Retry, not a broken chapter
+- [ ] Unit tests for the auto-scroll speed curve and delta-time accumulation pass
+
+### Measurements (required evidence)
+- Reference laptop / display:
+- fps in a 100+ page webtoon chapter:
+- Same speed at 60 Hz vs 144 Hz:
+- Memory growth over a long chapter:
+
+### Report
+- Requirement IDs covered:
+- Deviations from SRS:
+- VERIFY results:
+
+---
+
+## Stage 4: Library
+
+**Goal:** Keep what you read. **Completes the MVP.**
+
+**SRS IDs:** FR-LIB-01..10; FR-CMD-01, 02; FR-RDR-27, 30; DAT-02; SRS 5.4 events; FR-DET-03
+
+**Status:** ⬜ Not started
+
+### Done when
+- [ ] Adding a manga puts it in the Library under a chosen category; unread badge matches the engine's unread count
+- [ ] Heart toggles Favourites and the Favourites chip filters correctly
+- [ ] Closing and reopening the app keeps library, categories, progress, and Recent
+- [ ] Incognito reading leaves no new rows in `events` or `reading_time` and no Recent entry
+- [ ] Ctrl+K finds library titles, screens, and actions with keyboard only
+- [ ] The whole MVP checklist below passes
+
+### Report
+- Requirement IDs covered:
+- Deviations from SRS:
+- VERIFY results:
+
+---
+
+## 🏁 MVP checkpoint (SRS 12.1, revised)
+
+All ten items must pass before Stage 5.
+
+- [ ] 1. Clean laptop runs `npm run dev`, window opens with flat collapsible sidebar
+- [ ] 2. First-launch wizard completes, engine starts, preloaded repos appear
+- [ ] 3. An extension can be installed from the Extensions screen
+- [ ] 4. Browse, search, open a manga, details + virtualized chapter list
+- [ ] 5. Chapter in webtoon mode; Space auto-scrolls; Up/Down speed; wheel pauses; end prompts next
+- [ ] 6. Paged LTR + RTL; fullscreen and focus mode; progress resumes after restart
+- [ ] 7. Library with categories; Favourites heart; unread badges; Recent updates
+- [ ] 8. Data and Downloads folders chosen at setup; Downloads folder changeable later for new downloads *(Data-folder move is v1, Stage 7)*
+- [ ] 9. Adult content hidden by default, confirmation dialog gates it
+- [ ] 10. No `localStorage`; engine bound to loopback **and requires auth**; no crashes when the network drops
+
+**Then: use the app for real reading for a few days. Write down what annoys you. Feed it into Stage 5.**
+
+---
+
+## Stage 5: Offline
+
+**Goal:** Read without internet, keep disk use under control.
+
+**SRS IDs:** FR-DL-01..05, 07; FR-DATA-05; FR-SET-04; FR-LIB-03 (Downloaded-only wiring)
+
+**Status:** ⬜ Not started
+
+### Done when
+- [ ] A chapter downloaded with Wi-Fi on opens and reads with Wi-Fi off
+- [ ] Pause, reorder, retry, and clear work on a queue of five chapters
+- [ ] Dropping a `.cbz` onto the window opens it in the reader
+- [ ] Cache stays under the limit; Clear empties it
+- [ ] Low disk space shows a clear error instead of failing silently
+
+### Report
+- Requirement IDs covered:
+- Deviations from SRS:
+- VERIFY results (local source behavior):
+
+---
+
+## Stage 6: Updates
+
+**Goal:** The app tells you when something is new, even from the tray.
+
+**SRS IDs:** FR-UPD-01..08; FR-SYS-01, 02, 03; FR-EXT-06; FR-NAV-05 (live badges)
+
+**Status:** ⬜ Not started
+
+### Done when
+- [ ] With the interval set to a short test value, a new chapter appears in Updates and triggers one notification
+- [ ] Clicking the notification opens that chapter
+- [ ] Closing to tray keeps checks running; the tray menu works; the boss key hides and restores the window
+- [ ] Launch-at-startup and start-minimized work after a Windows restart
+- [ ] Completed manga are skipped when the setting is on
+
+### Report
+- Requirement IDs covered:
+- Deviations from SRS:
+- VERIFY results (library update trigger and status):
+
+---
+
+## Stage 7: Polish, backup/restore, data-folder move
+
+**Goal:** Statistics, backups, themes, rebindable shortcuts, About, and safe folder moves.
+
+**SRS IDs:** FR-STAT-01..05; FR-DATA-03 (**moved here, now P1**), FR-DATA-06..09; FR-SET-01, 03, 04, 06; FR-ABOUT-01..04; FR-NAV-04, 09; FR-SYS-05; FR-ENG-01; NFR-03, 10, 11
+
+**Status:** ⬜ Not started
+
+### Done when
+- [ ] Data-folder move: stop engine, copy, verify, switch, restart; a simulated failure rolls back cleanly and keeps the old location
+- [ ] A backup created on one machine restores library, categories, progress, favourites, and settings on another, with downloads absent and clearly stated as excluded
+- [ ] Backup does **not** contain `bootstrap.json`; restore regenerates it for the chosen Data folder
+- [ ] A failed restore leaves the previous state intact
+- [ ] Every default shortcut can be rebound and conflicts are caught
+- [ ] Light theme renders every screen correctly
+- [ ] Statistics numbers match the underlying events for a hand-checked sample
+- [ ] All screens pass a keyboard-only walkthrough
+
+### Report
+- Requirement IDs covered:
+- Deviations from SRS:
+- VERIFY results:
+
+---
+
+## Stage 8: Ship
+
+**Goal:** A clean installer anyone can run, with a safe public variant.
+
+**SRS IDs:** SRS 6.4; FR-SYS-04; FR-ABOUT-05; SYS-08; NFR-12, NFR-15; SRS 8.2; SRS 12.1
+
+**Status:** ⬜ Not started
+
+### Done when
+- [ ] The installer works on a clean Windows 11 machine with no Java or other prerequisites
+- [ ] Uninstalling leaves the Data and Downloads folders intact
+- [ ] An update published to GitHub Releases is detected, downloaded, and installed
+- [ ] Before install, the app stops the engine and waits for it to exit; no locked-file error during update
+- [ ] The updater is disabled when `!app.isPackaged`; a failed update check never crashes the app
+- [ ] `nsis.differentialPackage` setting verified; actual update download size recorded (do not assume savings)
+- [ ] Unsigned-installer update tested and the SmartScreen behavior documented
+- [ ] Engine data is backed up before an engine version bump; extension list verified after the bump
+- [ ] `dist:public` contains no seed repos and no real manga art; adult content off, empty repo list
+- [ ] About lists licenses (including Suwayomi's) with a source link; the exact license obligations were checked
+- [ ] The full MVP checkpoint passes on the installed build
+
+### Release gate (revised)
+- [ ] Every stage's Done-when checks (0 to 8) are ticked with evidence
+- [ ] MVP checkpoint passes on a clean Windows 11 laptop
+- [ ] Installer works with no prerequisites
+- [ ] Public-build variant built and checked
+- [ ] About includes required licenses and disclaimer
+
+### Report
+- Requirement IDs covered:
+- Deviations from SRS:
+- VERIFY results:
+
+---
+
+## Stage 9: Backend 🔒
+
+**Goal:** Optional online features without breaking local-first.
+
+**Status:** Not started, and **not yet specified.**
+
+Before starting: write the new SRS sections and a privacy policy (opt-in analytics, what is stored, how to delete it), then re-cut this stage into smaller ones. Do not begin from the current outline.
+
+---
+
+## VERIFY tracker
+
+| # | Item | Status | Answer (fill from `engine-api-notes.md`) |
+|---|---|---|---|
+| V-01 | Repo / Extension Store config key and upgrade behavior | ⬜ Open | |
+| V-02 | Index formats accepted (`.min.json`, `.json`, `.pb`) | ⬜ Open | |
+| V-03 | Data/root directory option; `server.downloadsPath` | ⬜ Open | |
+| V-04 | Auth mode and loopback binding behavior | ⬜ Open | |
+| V-05 | Backup/restore API | ⬜ Open | |
+| V-06 | Local source (`.cbz`, folders) | ⬜ Open | |
+| V-07 | NSFW flags at source and manga level | ⬜ Open | |
+| V-08 | Library-update trigger and status | ⬜ Open | |
+| V-09 | Cache ownership (pages, covers) | ⬜ Open | |
+| V-10 | Install extension from local `.apk` API | ⬜ Open | |
+| V-11 | Manga lookup by `sourceId` + `url` | ⬜ Open | |
+| V-12 | JRE minimum, default port, cold-start time | ⬜ Open | |
+| V-13 | Engine license obligations (MPL) for bundling | ⬜ Open | |
+
+---
+
+## Decision log
+
+| ID | Decision | Affects |
+|---|---|---|
+| D-01 | Engine binds `127.0.0.1`, `authMode=basic_auth` with random per-launch password, web UI disabled; image requests get auth via `onBeforeSendHeaders` (loopback only) | SYS-02, Stage 1a/1b |
+| D-02 | Repo list lives in `settings.json` and is reconciled into the engine on every launch | FR-EXT, Stage 1a |
+| D-03 | Our app does not parse repo indexes; HTTPS check, then the engine validates | FR-EXT-04 |
+| D-04 | Add FR-EXT-09: install from local `.apk` (P1) with untrusted-code warning | Stage 2 |
+| D-05 | Routes use numeric engine IDs; `manga_key` stays in the DB (base64url as fallback) | SRS 10, Stage 2/3 |
+| D-06 | Data-folder move moves to Stage 7 (FR-DATA-03 now P1); Stage 1 split into 1a/1b/1c | SRS 4.13, ROADMAP |
+| D-07 | `bootstrap.json` is NOT backed up; regenerated on restore | FR-DATA-06/07 |
+| D-08 | Sidebar wordmark is a React component; About/splash use `logo-full.png` | FR-ABOUT-01 |
+| D-09 | Updater stops the engine before install; engine data backed up before engine bumps; hosting decided in Stage 8 | FR-ABOUT-05 |
+| D-10 | Scroll-performance spike at end of Stage 0, real laptop, pass bar set first | Stage 0/3 |
+| D-11 | Unit tests move earlier: migrations in 1b, auto-scroll math in Stage 3 | NFR-15 |
+| D-12 | PRD positioning corrected (Moku and Tachidesk-JUI exist); release gate reworded to "each stage's Done-when + MVP checkpoint" | PRD 3, 12 |
+
+---
+
+## Change log
+
+| Version | Date | Notes |
+|---|---|---|
+| 0.1 | 2026-10-12 | First tracker cut from ROADMAP 0.1 |
+| 0.2 | 2026-10-13 | Applied review decisions: engine spike gate, Stage 1 split, Stage 0 perf spike, loopback + auth, repo reconcile, data-folder move to Stage 7, VERIFY tracker, decision log; fixed stale open items |

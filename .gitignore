@@ -1,0 +1,42 @@
+# ---- Secrets and owner-local config (SRS 8.2, NFR-08) ----
+# The owner's preloaded extension repos. Never commit this.
+seed-repos.json
+*.local.json
+.env
+.env.*
+!.env.example
+
+# ---- Dependencies ----
+node_modules/
+.pnpm-store/
+
+# ---- Build output ----
+out/
+dist/
+release/
+*.tsbuildinfo
+
+# ---- Engine bundle (downloaded in Stage 1a, not committed) ----
+# Bundled runtime + Suwayomi jar live here as electron-builder extraResources.
+resources/engine/
+resources/runtime/
+*.jar
+*.jre
+
+# ---- Local spike scratch (Stage 0 perf spike, Stage 1a engine spike) ----
+spike/
+docs/spike-*
+
+# ---- Test output ----
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+
+# ---- Editor / OS ----
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
+.DS_Store
