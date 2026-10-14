@@ -5,7 +5,7 @@
 | **Purpose** | Track what is built, what passed, and what went wrong |
 | **Source of build order** | `info/ROADMAP.md` |
 | **Contract** | `info/YomuVerse-SRS.md` |
-| **Version** | 0.2.1 |
+| **Version** | 0.3 |
 | **Date** | 2026-10-14 |
 
 Build **one stage at a time**. A stage is done only when every "Done when" box is ticked *and* the agent has reported the requirement IDs covered, deviations, and VERIFY findings.
@@ -18,7 +18,7 @@ Tick a box only on **evidence**: a command output, a screenshot, a number. Paste
 
 | Stage | Name | MVP? | Status | Blocked by |
 |---|---|---|---|---|
-| Pre | Housekeeping + **engine spike (Step A)** | ✅ | ⬜ Not started | none |
+| Pre | Housekeeping + **engine spike (Step A)** | ✅ | 🟡 Spike done, housekeeping open | none |
 | 0 | Foundation + scroll-performance spike | ✅ | ⬜ Not started | Pre |
 | 1a | Engine: sidecar, loopback, auth, repo reconcile | ✅ | ⬜ Not started | Pre (spike answers), Stage 0 |
 | 1b | Storage: SQLite, settings, bootstrap, GraphQL client, logging | ✅ | ⬜ Not started | 1a |
@@ -40,24 +40,26 @@ Tick a box only on **evidence**: a command output, a screenshot, a number. Paste
 ## Pre-work (gates everything)
 
 ### Housekeeping
-- [ ] Rename `Info\` to `info\` (case-sensitive on GitHub). Do this before `git init`
-- [ ] `git init` + `.gitignore` including `seed-repos.json`
-- [ ] SRS edits applied from the review decisions (see Decision log below)
-- [ ] Mockup images renamed to meaningful names; `info/README.md` points at SRS, PRD, ROADMAP, STAGES
-- [ ] Real manga art kept out of the repo (placeholders only). **Blocks Stage 8**
+- [ ] Rename `Info\` to `info\` (case-sensitive on GitHub). Do this before `git init` — **done** (`85099dc`)
+- [x] `git init` + `.gitignore` including `seed-repos.json` — **done**, verified untracked
+- [x] SRS edits applied from the review decisions (see Decision log below) — **done**, v0.2 applied; v0.3 now adds D-13…D-20
+- [x] Mockup images renamed to meaningful names; `info/README.md` points at SRS, PRD, ROADMAP, STAGES — **done** (`board-*.png`, `ref-*.png`)
+- [ ] Real manga art kept out of the repo (placeholders only). **Blocks Stage 8** — boards still contain real covers
 
 ### Engine spike (Stage 1a, Step A: do this BEFORE Stage 0 code)
 Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs/engine-api-notes.md`. If any answer contradicts the SRS, stop and update the SRS and ROADMAP first.
 
-- [ ] Engine runs from a bundled or downloaded JRE; JRE minimum recorded
-- [ ] `server.ip=127.0.0.1` honored; `server.authMode=basic_auth` works; unauthenticated GraphQL request returns 401
-- [ ] `server.webUIEnabled=false` stops WebUI serving/download
-- [ ] Repo/store configuration key identified for the installed version; behavior across engine upgrade understood (repos may migrate to Extension Stores)
-- [ ] Index formats the engine accepts recorded (`index.min.json`, `index.json`, `index.pb`)
-- [ ] Data/root directory option and `server.downloadsPath` confirmed
-- [ ] Backup/restore API, local source behavior, NSFW flags (source and manga level), library-update trigger/status, cache ownership, install-extension-from-file API confirmed
-- [ ] GraphQL can look up a manga by `sourceId` + `url` (needed to resolve `manga_key` to an engine ID)
-- [ ] Cold-start time measured on the reference laptop (replaces the 15 s guess in NFR-01)
+**Result: complete.** All 13 VERIFY items answered in `docs/engine-api-notes.md`. Six SRS corrections applied (v0.3).
+
+- [x] Engine runs from a bundled or downloaded JRE; JRE minimum recorded — **JRE 21+, ran on 21.0.9** (`aboutServer.platformInfo.jvm`)
+- [x] `server.ip=127.0.0.1` honored; `server.authMode=basic_auth` works; unauthenticated GraphQL request returns 401 — **enum is `BASIC_AUTH`**; 401 confirmed
+- [x] `server.webUIEnabled=false` stops WebUI serving/download — confirmed, WebUI paths 404
+- [x] Repo/store configuration key identified; behavior across engine upgrade understood — **`server.extensionStores`** + `addExtensionStore`; drop-on-upgrade could not be reproduced (no real 2.3→2.4 upgrade available)
+- [x] Index formats recorded — **`index.pb` and `index.json`/`repo.json` both accepted** (200s in boot log)
+- [x] Data/root directory option and `server.downloadsPath` confirmed — `server.rootDir`; downloadsPath empty by default
+- [x] Backup/restore API, local source behavior, NSFW flags, library-update trigger/status, cache ownership, install-extension-from-file API confirmed — see V-05…V-10
+- [x] GraphQL can look up a manga by `sourceId` + `url` — **V-11 confirmed**, D-05 holds
+- [x] Cold-start time measured on the reference laptop — **11.4 / 10.3 / 11.7 s**; NFR-01 retargeted to 20 s
 
 ---
 
@@ -379,21 +381,21 @@ Before starting: write the new SRS sections and a privacy policy (opt-in analyti
 
 ## VERIFY tracker
 
-| # | Item | Status | Answer (fill from `engine-api-notes.md`) |
+| # | Item | Status | Answer (from `docs/engine-api-notes.md`) |
 |---|---|---|---|
-| V-01 | Repo / Extension Store config key and upgrade behavior | ⬜ Open | |
-| V-02 | Index formats accepted (`.min.json`, `.json`, `.pb`) | ⬜ Open | |
-| V-03 | Data/root directory option; `server.downloadsPath` | ⬜ Open | |
-| V-04 | Auth mode and loopback binding behavior | ⬜ Open | |
-| V-05 | Backup/restore API | ⬜ Open | |
-| V-06 | Local source (`.cbz`, folders) | ⬜ Open | |
-| V-07 | NSFW flags at source and manga level | ⬜ Open | |
-| V-08 | Library-update trigger and status | ⬜ Open | |
-| V-09 | Cache ownership (pages, covers) | ⬜ Open | |
-| V-10 | Install extension from local `.apk` API | ⬜ Open | |
-| V-11 | Manga lookup by `sourceId` + `url` | ⬜ Open | |
-| V-12 | JRE minimum, default port, cold-start time | ⬜ Open | |
-| V-13 | Engine license obligations (MPL) for bundling | ⬜ Open | |
+| V-01 | Repo / Extension Store config key and upgrade behavior | ✅ Answered | `server.extensionStores`; `addExtensionStore(indexUrl:)` / `removeExtensionStore(indexUrl:)`; `isLegacy` exists. Drop-on-upgrade **not reproducible** without a real 2.3→2.4 upgrade |
+| V-02 | Index formats accepted (`.min.json`, `.json`, `.pb`) | ✅ Answered | **`index.pb` and `index.json`/`repo.json` accepted** (both 200 at boot). `.min.json` untested |
+| V-03 | Data/root directory option; `server.downloadsPath` | ✅ Answered | `server.rootDir` = whole data root; `downloadsPath` separate, empty by default; `localSourcePath` and `backupPath` also exist |
+| V-04 | Auth mode and loopback binding behavior | ✅ Answered | Enum `NONE`/`BASIC_AUTH`/`SIMPLE_LOGIN`/`UI_LOGIN`, default **`NONE`**; `ip=127.0.0.1` → single loopback listener; unauthenticated → **401**. **SRS correction: `BASIC_AUTH` uppercase** |
+| V-05 | Backup/restore API | ✅ Answered | `createBackup`, `restoreBackup(backup: Upload)`, `validateBackup`, `restoreStatus(id)`; `PartialBackupFlagsInput` maps onto FR-DATA-06 |
+| V-06 | Local source (`.cbz`, folders) | ⚠️ **API exists, not exercised** | `Local source` present as a source row with **id `"0"`**; `server.localSourcePath` exists. Registration of a dropped `.cbz` **untested — Stage 5 blocker** |
+| V-07 | NSFW flags at source and manga level | ✅ Answered | **Three-state enum `SAFE`/`MIXED`/`NSFW`** on source and extension. Manga level unusable → per-manga badge removed. Observed `{SAFE:1, MIXED:61, NSFW:0}` |
+| V-08 | Library-update trigger and status | ✅ Answered | `updateLibrary` + `settings.globalUpdateInterval`; `libraryUpdateStatus.jobsInfo` + per-manga `MangaJobStatus` |
+| V-09 | Cache ownership (pages, covers) | ✅ Answered | **Engine owns both** — `clearCachedImages(cachedPages, cachedThumbnails, downloadedThumbnails)`. **No engine cache-size setting found** → LRU demoted |
+| V-10 | Install extension from local `.apk` API | ⚠️ **API exists, not exercised** | `installExternalExtension(extensionFile: Upload)` present; `apkUrl`/`apkName` exposed. **Never called — Stage 2 blocker** |
+| V-11 | Manga lookup by `sourceId` + `url` | ✅ Answered — **D-05 validated** | `MangaFilterInput.sourceId` + `.url` (and `realUrl`). **Base64url fallback removed** |
+| V-12 | JRE minimum, default port, cold-start time | ✅ Answered | JRE **21+** (ran 21.0.9); default port **4567**, bind **0.0.0.0**, default auth **NONE** (insecure by default); cold start **11.4/10.3/11.7 s** |
+| V-13 | Engine license obligations (MPL) for bundling | ⚠️ **Read from source, re-check LICENSE in Stage 8** | MPL-2.0; bundling requires preserving notices and disclosing source. **Stage 8 must read the LICENSE shipped in the exact bundled release** |
 
 ---
 
@@ -413,6 +415,14 @@ Before starting: write the new SRS sections and a privacy policy (opt-in analyti
 | D-10 | Scroll-performance spike at end of Stage 0, real laptop, pass bar set first | Stage 0/3 |
 | D-11 | Unit tests move earlier: migrations in 1b, auto-scroll math in Stage 3 | NFR-15 |
 | D-12 | PRD positioning corrected (Moku and Tachidesk-JUI exist); release gate reworded to "each stage's Done-when + MVP checkpoint" | PRD 3, 12 |
+| **D-13** | **KCEF off by default.** `server.kcefEnabled` defaults to `true` and costs a 268 MB download plus ~2.5 min of first boot for a WebView we never use. Disabled by default; opt-in toggle in Settings > Advanced | SYS-13 (new), FR-SET-06, FR-DATA-04, NFR-01 |
+| **D-14** | **Kill the whole Java process tree on exit.** The engine spawns a launcher plus a CEF child. Terminate via `taskkill /PID <pid> /T /F` on quit and as an orphan-cleanup pass on the next launch | SYS-04 |
+| **D-15** | **Safe-at-rest config + post-start self-test.** `server.conf` holds credentials in plaintext, so rewrite it with `127.0.0.1` / `BASIC_AUTH` / throwaway password before every launch, pass real credentials via `-D` only, then self-test: unauthenticated request must return 401 and the port must be loopback-only. Kill the engine and show an error if either fails | SYS-02, SYS-02a |
+| **D-16** | **Group by extension, default to English.** One installed extension produced **62** per-language source rows; a flat list is unusable. Sources and extensions group by extension, language filter defaults to English, extension list is virtualized (1,433 rows) | FR-BRW-01, FR-EXT-01, FR-EXT-03 |
+| **D-17** | **Three-state NSFW.** Engine exposes `SAFE`/`MIXED`/`NSFW`, not a binary flag. `NSFW` hidden until confirmed; `MIXED` shown with a badge and a one-time notice. Per-manga 18+ badge **removed** (no trustworthy engine data); optional P2 genre heuristic labelled best-effort | FR-NSFW-01, FR-NSFW-03, FR-NSFW-05 |
+| **D-18** | **Engine owns its caches.** Clear via `clearCachedImages`, measure the engine's cache folder. No engine cache-size setting exists, so an app-side LRU limit is demoted to P2 | FR-DATA-05, FR-DATA-04 |
+| **D-19** | **NFR-01 retargeted from measurement.** UI visible within 3 s; engine ready within **20 s** (measured 11.4/10.3/11.7 s); **60 s hard timeout** then the error screen | NFR-01, SYS-03 |
+| **D-20** | **D-05 validated, fallback deleted.** `MangaFilterInput.sourceId` + `.url` resolves `manga_key` → engine ID, so the base64url route fallback is removed | SRS 5.2, FR-DET routes |
 
 ---
 
@@ -423,3 +433,4 @@ Before starting: write the new SRS sections and a privacy policy (opt-in analyti
 | 0.1 | 2026-10-12 | First tracker cut from ROADMAP 0.1 |
 | 0.2 | 2026-10-13 | Applied review decisions: engine spike gate, Stage 1 split, Stage 0 perf spike, loopback + auth, repo reconcile, data-folder move to Stage 7, VERIFY tracker, decision log; fixed stale open items |
 | 0.2.1 | 2026-10-14 | Renamed `bootstrap.json` → `data-location.json` throughout; D-01…D-12 confirmed applied to SRS/ROADMAP/PRD |
+| 0.3 | 2026-10-14 | **Stage 1a engine spike complete** against Suwayomi-Server v2.4.2366. `docs/engine-api-notes.md` written: V-01…V-13 answered, V-06/V-10 marked "API exists, not exercised", V-13 marked "read from source, re-check LICENSE in Stage 8". Measured: cold start 11.4/10.3/11.7 s, 1,433 extensions, 62 sources from one extension, MangaDex install 2.9 s. Pre-work spike boxes ticked with evidence. Added D-13…D-20 and applied six SRS corrections (see SRS v0.3 row). **Still open:** `fetchSourceManga` NPE (Stage 2 blocker), V-06 (Stage 5), V-10 (Stage 2), `-Xmx` headroom (Stage 3), unexplained engine process death, `logo-full.png` missing |

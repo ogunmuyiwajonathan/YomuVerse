@@ -147,12 +147,21 @@ Verify with: npm run dev, npm run build, typecheck, lint.
 - Answer every VERIFY item in SRS 14.1, with evidence (config file excerpt, introspection query, log line).
 - Record **measured** engine-ready time on the reference laptop with and without an `-Xmx` cap (NFR-01).
 
-**Done when**
-1. `docs/engine-api-notes.md` exists and answers all 27 items in SRS 14.1.
-2. Every answer cites how it was found (config file, introspection, log, docs link). No guesses.
-3. Every point where reality contradicts the SRS is listed under **"SRS corrections needed"**.
-4. Measured engine-ready time recorded, and NFR-01 retargeted to the real number.
-5. Default port and default auth behaviour known, so SYS-02 can be written against facts.
+**Done when — COMPLETE 2026-10-14 (see `docs/engine-api-notes.md`)**
+1. ~~`docs/engine-api-notes.md` exists and answers all 27 items in SRS 14.1.~~ Written against Suwayomi-Server v2.4.2366.
+2. ~~Every answer cites how it was found. No guesses.~~ Every answer carries its evidence (config excerpt, introspection, log line, `netstat`, HTTP status).
+3. ~~Every contradiction listed under "SRS corrections needed".~~ **Six corrections**, that file §7 — including the GraphQL path being `/api/graphql` (not `/api/v1/graphql`) and `authMode` being the uppercase enum `BASIC_AUTH`.
+4. ~~Measured engine-ready time recorded, NFR-01 retargeted.~~ **11.4 / 10.3 / 11.7 s**; NFR-01 → **20 s target, 60 s hard timeout**.
+5. ~~Default port and auth behaviour known.~~ Port **4567**, bind **0.0.0.0**, auth **NONE** — the shipped defaults are insecure and every one is overridden.
+
+**Carried forward — these did NOT close**
+- **`fetchSourceManga` is currently broken** — NPE at `SourceMutation.kt:264` on POPULAR, LATEST and SEARCH even with a fully-populated filter object. An earlier engine instance returned real results through the same query. **Stage 2 must re-test before building Browse** (`docs/engine-api-notes.md` §5.5).
+- **V-06** local-source registration for a dropped `.cbz` — schema confirmed, never exercised → **blocks Stage 5**.
+- **V-10** `installExternalExtension` with a real `.apk` — schema confirmed, never exercised → **blocks Stage 2**.
+- **V-13** MPL obligations — read from source, **must be re-read from the LICENSE in the exact bundled release in Stage 8**.
+- **`-Xmx` headroom** untested at 512/768 MB → 1024 MB is still an unvalidated default → **Stage 3**. The test was blocked by the broken browse path.
+- **Engine process death** observed once with no stack trace → SYS-03 restart is untested against a real crash.
+- **GraphQL calling convention:** input variables must be declared `NON_NULL`, and `FetchSourceMangaInput.filters` is deeply required — see §5.4 of the notes before generating the client.
 
 **Prompt**
 ```
@@ -200,47 +209,57 @@ STOP and report before any Stage 0 code is written.
 - Disk usage panel (read-only — folder moves are Stage 7).
 
 **Done when**
-1. Engine runs only on `127.0.0.1`; no orphan Java process after quitting or after a forced kill and relaunch.
-2. Killing the engine triggers automatic restart; after 3 failures an error screen with Retry and View logs appears.
+1. Engine runs only on `127.0.0.1`; **the whole Java process tree is killed** with `taskkill /PID <pid> /T /F` on quit and on the next launch's orphan-cleanup pass — no orphan java/CEF process after a normal quit, a forced kill, or a relaunch (SYS-04, D-14).
+2. Killing the engine triggers automatic restart; after 3 failures an error screen with Retry and View logs appears. **Also start the engine with a 60 s hard timeout** — if it has not become ready, treat it as a failure (SYS-03, D-19).
 3. Auth works: page and cover images load in the renderer through the injected header, **and the CSP is not relaxed to achieve it**.
-4. Deleting the engine's store list and relaunching restores it from `settings.json` (SYS-12 proven).
-5. Migrations run on startup and are unit-tested; a corrupt `settings.json` falls back to defaults and is backed up.
-6. Uninstall does not delete user data (`deleteAppDataOnUninstall: false`).
-7. Engine-dependent screens show a skeleton while starting and the shared ErrorState on failure.
+4. **Safe-at-rest config:** before every launch `server.conf` is rewritten with `ip = 127.0.0.1`, `authMode = BASIC_AUTH` and a throwaway password; real per-launch credentials are passed via `-D` only and never written to disk. **After start, self-test that an unauthenticated `/api/graphql` request returns 401 and the listening socket is loopback-only — kill the engine and show an error if either fails** (SYS-02, D-15).
+5. `server.kcefEnabled=false` is set on every launch; the engine's embedded browser is only enabled when the user turns it on in Settings > Advanced (SYS-13, FR-SET-06, D-13).
+6. Deleting the engine's store list and relaunching restores it from `settings.json` via `addExtensionStore(indexUrl:)` (SYS-12 proven).
+7. Migrations run on startup and are unit-tested; a corrupt `settings.json` falls back to defaults and is backed up.
+8. Uninstall does not delete user data (`deleteAppDataOnUninstall: false`).
+9. Engine-dependent screens show a skeleton while starting and the shared ErrorState on failure.
 
 **Prompt**
 ```
 STAGE 1b — Engine and storage.
-Implement SRS IDs: SYS-01..06, SYS-08, SYS-09, SYS-11, SYS-12, SYS-02a, SYS-02b;
-FR-ENG-02,03; INT-01..04; DAT-01,03,04; FR-DATA-01,04,11,12.
+Implement SRS IDs: SYS-01..06, SYS-08, SYS-09, SYS-11, SYS-12, SYS-13, SYS-02a, SYS-02b;
+FR-ENG-02,03; INT-01..04; DAT-01,03,04; FR-DATA-01, 04, 05, 11, 12.
 
 Base every engine detail on docs/engine-api-notes.md from Stage 1a. If you need something that is
 not in it, stop and add it to that file first.
 
-1. Sidecar manager in src/main/engine: spawn the bundled runtime with -Xmx from config,
-   server.ip=127.0.0.1, authMode=basic_auth and a random per-launch password,
-   server.webUIEnabled=false; dynamic loopback port; health check; status events to the renderer;
-   restart up to 3 times; orphan cleanup on launch; graceful shutdown. Capture logs into rotating
-   app logs (max 5 x 2 MB) in the Data folder.
-2. In main, register session.webRequest.onBeforeSendHeaders to add the Authorization header for
+1. Sidecar manager in src/main/engine: spawn the bundled runtime with -Xmx from config on a dynamic
+   loopback port; rewrite server.conf with safe-at-rest values (127.0.0.1 / BASIC_AUTH / throwaway
+   password) first; pass real per-launch credentials via -D flags ONLY; set webUIEnabled=false,
+   initialOpenInBrowserEnabled=false, systemTrayEnabled=false, kcefEnabled=false. Health check with
+   a 60 s hard timeout; status events to the renderer; restart up to 3 times; orphan cleanup on
+   launch; graceful shutdown using `taskkill /PID <pid> /T /F` so the whole process tree dies.
+   Capture logs into rotating app logs (max 5 x 2 MB) in the Data folder.
+2. POST-START SELF-TEST (D-15): once ready, assert (a) an unauthenticated POST to
+   /api/graphql returns 401 and (b) the listening socket is loopback-only. If either fails, kill
+   the engine and surface an error. Never continue in a known-unsafe state.
+3. In main, register session.webRequest.onBeforeSendHeaders to add the Authorization header for
    requests to the engine's loopback origin ONLY. Verify a non-loopback request is untouched.
-3. Bundle runtime + jar as electron-builder extraResources; resolve paths in dev and packaged mode.
+   NOTE: the GraphQL path is /api/graphql, NOT /api/v1/graphql.
+4. Bundle runtime + jar as electron-builder extraResources; resolve paths in dev and packaged mode.
    Add "postinstall": "electron-builder install-app-deps".
-4. Generate a typed GraphQL client from the running engine schema (introspection) and commit it;
-   set up TanStack Query.
-5. SQLite via better-sqlite3 in src/main/db: WAL, schema_version migrations, exact v1 schema from
+5. Generate a typed GraphQL client from the running engine schema (introspection) and commit it;
+   set up TanStack Query. Keep the introspection dump as a regeneration script.
+6. SQLite via better-sqlite3 in src/main/db: WAL, schema_version migrations, exact v1 schema from
    SRS 5.3. Write unit tests for the migrations in this stage.
-6. settings.json (SRS 5.5, including the new `repos` key) with atomic writes, validation, and
+7. settings.json (SRS 5.5, including the new `repos` key) with atomic writes, validation, and
    fallback-to-defaults with a backup of the bad file. data-location.json in default userData holding
    dataDir.
-7. Reconcile settings.json `repos` into the engine on every launch (SYS-12). Prove it by deleting
-   the engine-side list and relaunching.
-8. Single-instance lock; second launch focuses the window.
-9. /storage screen: both folders and disk usage (async, cached). NO folder-move logic here —
-   FR-DATA-02/03 are Stage 7.
-10. Uninstall must not delete user data (deleteAppDataOnUninstall: false).
+8. Reconcile settings.json `repos` into the engine on every launch via addExtensionStore(indexUrl:)
+   (SYS-12). Prove it by deleting the engine-side list and relaunching.
+9. Single-instance lock; second launch focuses the window.
+10. /storage screen: both folders and disk usage (async, cached). Page/cover cache sizes are
+    measured from the ENGINE's cache folder; Clear calls clearCachedImages(cachedPages,
+    cachedThumbnails). Do not delete engine cache files directly and do not build an app-side LRU
+    (no engine setting exists — that is P2). NO folder-move logic here — FR-DATA-02/03 are Stage 7.
+11. Uninstall must not delete user data (deleteAppDataOnUninstall: false).
 
-Verify with the seven "Done when" checks for Stage 1b.
+Verify with the nine "Done when" checks for Stage 1b.
 ```
 
 ---
@@ -296,28 +315,50 @@ Verify with the five "Done when" checks for Stage 1c.
 
 **Done when**
 1. From a clean install, the user can install an extension from the preloaded list with one tap.
-2. Adult extensions, sources, and titles are invisible until the confirmation dialog is accepted; re-lock hides them again.
-3. A source can be browsed (Popular, Latest), searched, and filtered; failures show Retry.
-4. A manga page shows description, genres, status, and a chapter list that scrolls smoothly with 1,500 rows.
-5. With `FEATURE_COMMUNITY=true` the Community section renders with demo data; with it false nothing appears.
+2. **The Extensions list is virtualized and grouped by extension, with a language filter defaulting to English.** One installed extension produced **62 per-language source rows** and one store produced **1,433 extensions** — a flat list is unusable (FR-EXT-01, D-16).
+3. Adult content handled as **three states**: `NSFW` hidden until the 18+ confirmation is accepted; `SAFE` shown normally; `MIXED` shown **with a badge and a one-time notice**. Re-lock hides `NSFW` again. **No per-manga 18+ badge** — the engine exposes no trustworthy per-title rating (FR-NSFW-01/03, D-17).
+4. A source can be browsed (Popular, Latest), searched, and filtered; failures show Retry. **Source filters are a GraphQL union of 8 types** (`CheckBoxFilter`, `SelectFilter`, `TextFilter`, `SortFilter`, `TriStateFilter`, `HeaderFilter`, `SeparatorFilter`, `GroupFilter`) — render them generically via `... on X`.
+5. A manga page shows description, genres, status, and a chapter list that scrolls smoothly with 1,500 rows.
+6. Routes use numeric engine IDs (`/manga/:id`); opening from a stored `manga_key` resolves it via `mangas(filter: { sourceId, url })` — **the base64url fallback is gone** (D-05/D-20).
+7. `installExternalExtension(extensionFile: Upload)` is exercised with a real `.apk` behind the untrusted-code warning. **This is a Stage 2 blocker left open by Stage 1a (V-10)** — if the upload path does not work, record it and implement the documented fallback.
+8. With `FEATURE_COMMUNITY=true` the Community section renders with demo data; with it false nothing appears.
 
 **Prompt**
 ```
 STAGE 2 — Discovery.
-Implement SRS IDs: FR-EXT-01..10; FR-NSFW-01..05,07; FR-BRW-01..05,07; FR-DET-01..06,08,09; FR-COM-01..03; FR-NAV-07.
+Implement SRS IDs: FR-EXT-01..10; FR-NSFW-01..05,07; FR-BRW-01..05,07; FR-DET-01..06,08,09;
+FR-COM-01..03; FR-NAV-07.
 
-1. Extensions screen (/extensions) per FR-EXT. Repo URL validation is HTTPS + well-formed only —
-   never download or parse an index file. Hand the URL to the engine and show the engine's own
-   result (FR-EXT-04a). A failed repo must not block others. De-duplicate by package name across
-   repos (FR-EXT-10). Adding a repo shows an untrusted-code warning dialog first (FR-EXT-04).
-   Local .apk install with its own untrusted-code warning (FR-EXT-09).
-2. 18+ handling per FR-NSFW: settings.content store, confirmation dialog ("I confirm I am 18 or older", Cancel/Confirm), hide adult extensions/sources/manga when off, 18+ badge from the engine's NSFW flags (use whatever flags engine-api-notes.md says exist; do not invent per-manga ratings), blur-cover option, Hide 18+ content button.
-3. Browse (/browse) per FR-BRW: per-source, Popular/Latest, search, source-provided filters rendered dynamically (text, checkbox, select, sort, group), result cards with cover, title, "In library" marker only. Central request queue with retry/backoff for any direct HTTP calls.
-4. Manga details (/manga/:key) per FR-DET: header, collapsible description, Add to Library (category picker comes in Stage 4, use a simple add for now), Continue/Start reading (opens the reader route placeholder), virtualized chapter list with search, sort, filters, per-chapter read toggle and download icon, bulk select. No ratings, view counts, bios, related, or share.
-5. Community demo per FR-COM: CommunityApi interface + in-memory mock with seeded demo comments; Like, composer, list with Top/Newest sort, replies, Report, signed-out state. Render only when FEATURE_COMMUNITY is true.
+Base engine behaviour on docs/engine-api-notes.md. Do not guess field names — use the committed
+typed client.
+
+1. Extensions screen (/extensions) per FR-EXT. The store yields ~1,433 rows: VIRTUALIZE the list,
+   GROUP BY EXTENSION, and default the language filter to English (FR-EXT-01, D-16). Repo URL
+   validation is HTTPS + well-formed only — never download or parse an index file. Hand the URL to
+   the engine and show the engine's own result (FR-EXT-04a); the engine accepts index.pb and
+   index.json (FR-EXT-04a hint text). A failed repo must not block others. De-duplicate by package
+   name across repos (FR-EXT-10). Adding a repo shows an untrusted-code warning dialog first.
+   Local .apk install via installExternalExtension(input: { extensionFile: Upload }) — EXERCISE IT
+   with a real .apk (V-10 is still unproven) before marking FR-EXT-09 done.
+2. 18+ handling per FR-NSFW, three states. settings.content store, confirmation dialog ("I confirm
+   I am 18 or older", Cancel/Confirm). NSFW hidden while off. SAFE normal. MIXED shown with a badge
+   and a one-time notice. Badge comes from the engine's ContentWarning on SourceType and
+   ExtensionType (FR-NSFW-03). NO per-manga badge — the engine has no trustworthy per-title rating.
+   Optional blur-cover option, Hide 18+ content button.
+3. Browse (/browse) per FR-BRW: sources GROUPED BY EXTENSION with a language filter defaulting to
+   English (one extension = 62 per-language sources). Popular/Latest per source, search, and
+   source-provided filters rendered GENERICALLY from the Filter union (8 concrete types; SelectFilter
+   values are plain strings, SortFilter.default is SortSelection { ascending, index }). Result cards
+   with cover, title, "In library" marker only. Central request queue with retry/backoff.
+4. Manga details (/manga/:id) per FR-DET: header, collapsible description, Add to Library,
+   Continue/Start reading, virtualized chapter list with search, sort, filters, per-chapter read
+   toggle and download icon, bulk select. No ratings, view counts, bios, related, or share.
+5. Community demo per FR-COM: CommunityApi interface + in-memory mock with seeded demo comments;
+   Like, composer, list with Top/Newest sort, replies, Report, signed-out state. Only when
+   FEATURE_COMMUNITY is true.
 6. Top-bar search box searches the active source on Browse.
 
-Verify with the five "Done when" checks for Stage 2.
+Verify with the eight "Done when" checks for Stage 2.
 ```
 
 ---

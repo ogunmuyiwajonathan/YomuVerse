@@ -3,12 +3,12 @@
 | | |
 |---|---|
 | **Product** | YomuVerse — desktop manga reader for Windows |
-| **Document version** | 0.2 (draft for review) |
+| **Document version** | 0.3 (post-spike) |
 | **Date** | 2026-10-14 |
 | **Owner** | Jonathan Ogunmuyiwa |
 | **Audience** | Owner, Claude (architecture and prompts), OpenCode (implementation agent) |
 | **Location in repo** | `info/YomuVerse-SRS.md` |
-| **Next gate** | Stage 1a Step A — answer §14.1 and record in `docs/engine-api-notes.md` **before** Stage 0 code |
+| **Next gate** | Stage 1a **complete** — all §14.1 items answered in `docs/engine-api-notes.md`. Stage 0 may begin |
 
 ---
 
@@ -110,7 +110,7 @@ There is one local user. No roles or permissions in v1.
 | Shell | Electron, built with electron-vite (`react-ts` template) |
 | UI | React 19, TypeScript (strict), Tailwind v4, Zustand, Framer Motion, React Router (**HashRouter** — required so `loadURL` works against `file://` in production) |
 | Own data | SQLite via `better-sqlite3` (rebuilt for Electron with `electron-builder install-app-deps`) |
-| Engine | Suwayomi-Server bundle with JRE 21 or newer (**VERIFY** current minimum), launched as a child process |
+| Engine | Suwayomi-Server v2.4.2366 (verified) with a bundled JRE 21+ (verified: 21.0.9), launched as a child process |
 | Packaging | electron-builder, NSIS installer, `electron-updater` via GitHub Releases |
 | Forbidden | `localStorage`/`sessionStorage` for app data; `nodeIntegration`; remote code loading; binding the engine to non-loopback addresses |
 
@@ -127,11 +127,11 @@ There is one local user. No roles or permissions in v1.
 | ID | Requirement | Pri |
 |---|---|---|
 | SYS-01 | Main process MUST start the engine on app launch, wait for a health check, and expose its status to the UI (starting, ready, failed) | P0 |
-| SYS-02 | The engine MUST be launched with `server.ip=127.0.0.1`, `authMode=basic_auth` using a **random password generated per launch**, and `server.webUIEnabled=false`, on a free port chosen at launch. The port MUST NOT be reachable from the network | P0 |
+| SYS-02 | The engine MUST be launched on a free port with `server.ip=127.0.0.1`, `authMode=BASIC_AUTH` (**enum value is uppercase — lowercase `basic_auth` is rejected**), and `server.webUIEnabled=false`. Real credentials MUST be passed as `-D` system properties only and MUST NOT be written to disk. Before every launch the app MUST rewrite `server.conf` with safe-at-rest values (`ip = 127.0.0.1`, `authMode = BASIC_AUTH`, a throwaway password) because the engine persists its config in plaintext. After the engine reports ready the app MUST **self-test**: an unauthenticated request to `/api/graphql` MUST return **401**, and the listening socket MUST be loopback-only. If either check fails the engine MUST be killed and an error surfaced — never continue in a known-unsafe state. The port MUST NOT be reachable from the network | P0 |
 | SYS-02a | Because the engine requires auth, the renderer MUST obtain a working session. Image and cover loads from the engine MUST carry an `Authorization` header injected in the main process via `session.webRequest.onBeforeSendHeaders`, **scoped to the engine's loopback origin only** — never to any other request | P0 |
-| SYS-02b | The engine JVM MUST be launched with an explicit `-Xmx` cap (value in `src/shared/config.ts`, default 1024 MB, **VERIFY** against a real chapter read on the reference laptop) | P0 |
+| SYS-02b | The engine JVM MUST be launched with an explicit `-Xmx` cap (value in `src/shared/config.ts`, default 1024 MB). The cap was **not yet validated against a real long chapter** during Stage 1a (see `docs/engine-api-notes.md` §8) and MUST be re-measured during Stage 3 | P0 |
 | SYS-03 | If the engine exits unexpectedly the app MUST restart it up to 3 times, then show an error screen with "Retry", "View logs", and "Copy diagnostics" | P0 |
-| SYS-04 | On app quit the engine MUST be terminated cleanly, with no orphan Java processes (also when the app is killed or crashes, handled on next launch) | P0 |
+| SYS-04 | On app quit the engine MUST be terminated cleanly, with no orphan Java processes. The engine is known to spawn a **process tree** (a `java` launcher plus a JCEF/CEF child), so the app MUST track the spawned pid and terminate the whole tree (`taskkill /PID <pid> /T /F` on Windows), both on exit and as an orphan-cleanup pass on the next launch | P0 |
 | SYS-05 | Engine paths (data, downloads) MUST be passed at launch from the user's settings; changing them requires a controlled engine restart (FR-DATA) | P0 |
 | SYS-06 | The renderer MUST NOT talk to the engine directly with unrestricted access; GraphQL calls go through a typed client in the renderer targeting the loopback URL provided by main, with CSP limiting connections to that origin plus the image hosts needed for covers/pages | P0 |
 | SYS-07 | `contextIsolation: true`, `nodeIntegration: false`, sandboxed renderer, typed `window.api` bridge; every IPC channel validated | P0 |
@@ -139,7 +139,8 @@ There is one local user. No roles or permissions in v1.
 | SYS-09 | A central logger writes rotating log files (max 5 files, 2 MB each) to the Data folder; "View logs" opens the folder | P1 |
 | SYS-10 | All persistent app code paths MUST go through a **data layer** (repository modules), never ad-hoc storage calls, so a sync layer can be added in Stage 9 without touching UI | P0 |
 | SYS-11 | The extension repo/store list is owned by **YomuVerse** and lives in `settings.json` (key `repos`). The engine is treated as a cache of it | P0 |
-| SYS-12 | On **every** launch, once the engine is ready, YomuVerse MUST reconcile `settings.json` `repos` into the engine: any repo/store present in settings but missing from the engine MUST be re-added. This exists because **engine 2.3+ migrates the old "repos" model to "Extension Stores" and may drop entries on upgrade** (**VERIFY** exact behaviour and the API used to re-add) | P0 |
+| SYS-12 | On **every** launch, once the engine is ready, YomuVerse MUST reconcile `settings.json` `repos` into the engine: any repo/store present in settings but missing from the engine MUST be re-added via `addExtensionStore(indexUrl:)`. This exists because **engine 2.3+ migrates the old "repos" model to "Extension Stores" and may drop entries on upgrade** (**the exact drop behaviour could not be reproduced in Stage 1a — it needs a real 2.3→2.4 upgrade; see `docs/engine-api-notes.md` §8**) | P0 |
+| SYS-13 | The engine's embedded CEF browser (`server.kcefEnabled`) MUST be **disabled by default** and exposed only as an opt-in toggle in Settings > Advanced (FR-SET-06). Enabled, it downloads ~268 MB and adds roughly 2.5 minutes to first boot for a WebView YomuVerse does not use (it renders pages itself) | P0 |
 
 ---
 
@@ -187,7 +188,7 @@ Sidebar entry **Extensions**.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| FR-EXT-01 | Show all extensions available from configured repos with name, language, version, 18+ badge, and state (Not installed, Installed, Update available) | P0 |
+| FR-EXT-01 | Show all extensions available from configured repos with name, language, version, 18+ badge, and state (Not installed, Installed, Update available). **The list contains ~1,433 rows for a single well-known store and MUST be virtualized**, filterable by search and **language (default English)**, and **grouped by extension** so per-language source variants do not read as duplicates | P0 |
 | FR-EXT-02 | **Install**, **Update**, and **Uninstall** actions with progress and error states | P0 |
 | FR-EXT-03 | Search box and language filter; "Update all" button | P1 |
 | FR-EXT-04 | Repo/store list panel: view, add, remove. Adding a repo MUST show an **untrusted-code warning dialog** before it is added. Preloaded repos are marked "preloaded" but can still be removed | P0 |
@@ -204,7 +205,7 @@ Browse is **per source**, not a unified feed.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| FR-BRW-01 | Source picker (only installed sources; adult sources hidden unless enabled), remembers last used | P0 |
+| FR-BRW-01 | Source picker listing **only installed sources**, **grouped by the extension that provides them** (one installed extension can expose many per-language sources — MangaDex alone produced 62). Includes a **language filter defaulting to English**, remembers the last used source. Adult sources hidden unless enabled (FR-NSFW) | P0 |
 | FR-BRW-02 | Tabs **Popular** and **Latest** per source (when the source supports them) | P0 |
 | FR-BRW-03 | Search within the selected source, paginated or infinite scroll, with loading, empty ("No results"), and error (with Retry) states | P0 |
 | FR-BRW-04 | Filter panel renders the filters **provided by the source** (text, checkbox, select, sort, group) | P1 |
@@ -342,8 +343,8 @@ The reader is the signature feature.
 | FR-DATA-01 | Show current **Data folder** and **Downloads folder** paths with "Change" buttons | P0 |
 | FR-DATA-02 | Changing the **Downloads folder**: choose a new folder, optionally move existing downloads (progress, cancel, verify) or only change the location for new downloads | P0 |
 | FR-DATA-03 | Changing the **Data folder**: stop the engine, copy data to the new location, verify checksums/sizes, update `data-location.json`, restart the engine, and only then offer to delete the old folder. On any failure, roll back and keep the old location. **Built in Stage 7 alongside backup/restore, not in Stage 1** | P1 |
-| FR-DATA-04 | Disk usage panel: Library data, Downloads, Page cache, Cover cache, with sizes and a total; computed asynchronously and cached; shows free space on the target drive | P0 |
-| FR-DATA-05 | **Clear** buttons for page cache and cover cache; cache size limit (default 500 MB, adjustable) with least-recently-used eviction | P0 |
+| FR-DATA-04 | Disk usage panel: Library data, Downloads, Page cache, Cover cache, with sizes and a total; computed asynchronously and cached; shows free space on the target drive. Both caches are **engine-owned**, so their size is measured from the engine's cache folder and not from YomuVerse bookkeeping (FR-DATA-05). The engine's disabled CEF runtime (SYS-13) must not appear as YomuVerse data | P0 |
+| FR-DATA-05 | **Clear** buttons for page cache and cover cache. The engine owns both caches and exposes **`clearCachedImages(input: { cachedPages, cachedThumbnails, downloadedThumbnails })`**, which the app MUST call — YomuVerse never deletes engine cache files directly. Sizes come from measuring the engine's cache folder. **A cache size limit with LRU eviction is demoted to P2**: Stage 1a found no engine setting for it, so app-side eviction would fight the engine rather than bound it | P1 |
 | FR-DATA-06 | **Backup**: "Create backup" produces one `.zip` containing the engine's backup, `yomuverse.db`, and `settings.json`. **Downloads and caches are excluded** and the UI says so. **`data-location.json` is deliberately NOT included** — it is machine-local state (see FR-DATA-07) | P1 |
 | FR-DATA-07 | **Restore** from a backup file with a confirmation dialog and a pre-restore automatic backup. On restore, `data-location.json` MUST be **regenerated from the location the user chooses for the restored data**, not copied from the archive — a restored backup must be able to land on a different machine and a different path | P1 |
 | FR-DATA-08 | Auto-backup: Off / Daily / Weekly, keep last N (default 5), backup folder selectable (default under Data folder) | P1 |
@@ -362,16 +363,16 @@ Settings has its own inner menu (not part of the sidebar): Appearance, Reader, K
 | FR-SET-03 | **Keyboard shortcuts**: table of actions with **rebindable** keys (click, press new key, conflict detection, "Reset to defaults"); defaults per section 9 | P1 |
 | FR-SET-04 | **Downloads**: concurrency, auto-download, keep files, compression, location shortcut to Data and storage | P1 |
 | FR-SET-05 | **Content**: Show 18+ content, blur 18+ covers, Incognito default | P0 |
-| FR-SET-06 | **Advanced**: engine status (FR-ENG-01), debug mode, GPU acceleration toggle (restart required), update channel (Stable), "Re-run setup", "Reset to defaults", "Clear app data" (danger zone with typed confirmation) | P1 |
+| FR-SET-06 | **Advanced**: engine status (FR-ENG-01), debug mode, GPU acceleration toggle (restart required), **embedded engine browser (KCEF) — off by default, opt-in, restart required (SYS-13)**, update channel (Stable), "Re-run setup", "Reset to defaults", "Clear app data" (danger zone with typed confirmation) | P1 |
 | FR-SET-07 | Settings search box | P2 |
 
 ### 4.15 18+ content (FR-NSFW)
 
 | ID | Requirement | Pri |
 |---|---|---|
-| FR-NSFW-01 | Adult content is **off by default**. While off, 18+ extensions, sources, and manga are hidden in Extensions, Browse, search, and quick search | P0 |
+| FR-NSFW-01 | Adult content is **off by default**. The engine exposes a three-state `ContentWarning` per source and per extension — **`SAFE` / `MIXED` / `NSFW`** (not a binary flag). While adult content is off: `NSFW` extensions, sources, and manga are hidden everywhere. `SAFE` shows normally. `MIXED` shows **with a visible badge and a one-time notice**, because most real sources are `MIXED` and hiding them would gut the app | P0 |
 | FR-NSFW-02 | Turning it on shows a dialog: "I confirm I am 18 or older" with Cancel and Confirm. The choice is stored locally. This is a self-declaration, not verification | P0 |
-| FR-NSFW-03 | 18+ badge on sources, extensions, and manga whose source flags them adult (**VERIFY** which flags the engine exposes at source and manga level). The app MUST NOT claim a per-manga content rating unless the source supplies one | P0 |
+| FR-NSFW-03 | 18+ badges on **sources and extensions**, driven by the engine's `ContentWarning` field. **There is no per-manga 18+ badge in v1** — Stage 1a found the engine exposes no trustworthy per-title rating (`MangaType.age` is not usable), and inventing one would misrepresent the source. An **optional P2** best-effort heuristic may infer a hint from genre tags; when present it MUST be labelled as best-effort in the UI | P0 |
 | FR-NSFW-04 | Optional **Blur 18+ covers** setting | P1 |
 | FR-NSFW-05 | One-click **Hide 18+ content** re-locks everything and requires the confirmation dialog again to re-enable | P0 |
 | FR-NSFW-06 | Community comments on 18+ titles hidden unless the viewer has confirmed (applies when Community goes live) | P2 |
@@ -457,11 +458,11 @@ which splits into extra path segments.
 YomuVerse resolves `manga_key` → engine ID at runtime, in one place, before navigating.
 Resolution MUST go through the data layer; components never see a `manga_key` in a URL.
 
-**VERIFY:** that the engine's GraphQL API can filter manga by **`sourceId` + source-relative URL**
-(a stable lookup), since that is what the key→ID resolution depends on.
-**Fallback if that filter does not exist:** base64url-encode the key into the route
-(`/read/:key`) and decode in one helper. This is still preferred over putting the raw key in the
-path, and is only used if the lookup fails.
+**Verified in Stage 1a (D-05 confirmed):** the engine's `MangaFilterInput` exposes **`sourceId`** and
+**`url`** (plus `realUrl`), so `mangas(filter: { sourceId: { equalTo: … }, url: { equalTo: … } })`
+resolves a `manga_key` to an engine numeric ID.
+**The base64url route fallback previously described here is removed** — routes carry engine numeric
+IDs and the resolution is done once, in the data layer. See `docs/engine-api-notes.md` V-11.
 
 ### 5.3 YomuVerse SQLite schema (v1)
 ```sql
@@ -591,7 +592,7 @@ NSIS, per-user install by default with option to change directory, desktop and S
 
 | ID | Category | Requirement (targets measured on a CPU-only Windows 11 laptop) | Pri |
 |---|---|---|---|
-| NFR-01 | Performance | Window with UI visible within 3 s of launch. **Engine-ready time MUST be measured on the reference laptop, not assumed** — record the real figure in `docs/engine-api-notes.md` and set the target from it (15 s is a placeholder, not a commitment). Skeleton states MUST show in between. The `-Xmx` cap (SYS-02b) is part of this measurement: an uncapped JVM can exceed any reasonable budget | P0 |
+| NFR-01 | Performance | Window with UI visible within **3 s** of launch. **Engine-ready time measured on the reference laptop: 11.4 s / 10.3 s / 11.7 s across three cold starts** (`docs/engine-api-notes.md` §3.1), so the committed target is **engine ready within 20 s**, with a **hard timeout of 60 s** after which the error screen (SYS-03) appears. Skeleton states MUST show in between. The `-Xmx` cap (SYS-02b) is part of this measurement and remains unvalidated against a long chapter | P0 |
 | NFR-01a | Performance | Scroll performance is **verified by a throwaway spike at the end of Stage 0** on the reference laptop, before reader code is written: 150 tall placeholder images, native scroll + rAF. The **pass bar MUST be fixed and written down before measuring**. If it fails, apply mitigation in this order: `content-visibility` → `decoding=async` → `createImageBitmap` resize → smaller decoded-image window | P0 |
 | NFR-02 | Performance | Reader first page visible within 1.5 s after the source responds; scrolling and auto-scroll hold 60 fps on integrated graphics with 100+ page chapters | P0 |
 | NFR-03 | Performance | Library of 500 titles scrolls smoothly (virtualized grid); chapter lists of 1,500 rows are virtualized | P1 |
@@ -758,7 +759,7 @@ Implements the cited requirement IDs, has loading/empty/error states, is keyboar
 |---|---|---|
 | 1 | Reader priority | Webtoon-first, paged mode fully supported |
 | 2 | Distribution | Personal use first; public build kept clean per section 8 |
-| 3 | **VERIFY** list | Answers are recorded in `docs/engine-api-notes.md` (Stage 1a Step A, run **before** any Stage 0 code). See §14.1 for the authoritative list |
+| 3 | **VERIFY** list | **Answered.** All items recorded in `docs/engine-api-notes.md` (Stage 1a, completed 2026-10-14). Six corrections flowed back into this SRS — see that file §7 and §15 |
 | 4 | Font | A single clean UI font (for example Inter), chosen in Stage 0 |
 | 5 | Name and domain | "YomuVerse" availability not yet checked |
 | 6 | Code signing | Not planned for v1 |
@@ -770,8 +771,9 @@ Implements the cited requirement IDs, has loading/empty/error states, is keyboar
 ## 14.1 VERIFY list (authoritative)
 
 Every item below is answered by running the real engine and recorded in `docs/engine-api-notes.md`.
-**This happens in Stage 1a Step A, before Stage 0 writes any code.** If reality contradicts this
-SRS, stop and report — do not work around it silently.
+**Stage 1a is complete (2026-10-14).** Six assumptions were wrong and were corrected into this SRS
+— see `docs/engine-api-notes.md` §7. Two items (V-06 local source, V-10 local `.apk`) are
+**"API exists, not exercised"** and gate Stages 5 and 2 respectively.
 
 ### Engine configuration
 1. `server.ip` — confirm `127.0.0.1` binds and the port is unreachable from the network
@@ -818,3 +820,4 @@ SRS, stop and report — do not work around it silently.
 |---|---|---|
 | 0.1 | 2026-10-12 | First draft from planning conversation and mockup review |
 | 0.2 | 2026-10-12 | Applied external design review: loopback auth + `webRequest` header injection (SYS-02/02a/02b); YomuVerse owns the repo list, reconciled into the engine each launch (SYS-11/12); app stops parsing index files (FR-EXT-04a); new FR-EXT-09 (local APK) and FR-EXT-10 (de-dupe); routes now carry engine numeric IDs, keys stay in the DB (§5.2, §10); FR-DATA-03 moved to P1/Stage 7; `data-location.json` excluded from backup and regenerated on restore; About uses `logo-full.png` while the sidebar wordmark is a component (FR-ABOUT-01, FR-NAV-02a); updater lifecycle and safety rules (FR-ABOUT-05a..05e); engine-ready time is measured, not assumed (NFR-01); Stage 0 scroll spike with a pre-set pass bar (NFR-01a); tests move earlier (NFR-15) |
+| 0.3 | 2026-10-14 | **Applied Stage 1a engine spike results** (`docs/engine-api-notes.md`, engine v2.4.2366). GraphQL is at `/api/graphql`, not `/api/v1/graphql` (§6.2). **SYS-02** rewritten: `BASIC_AUTH` uppercase enum, safe-at-rest `server.conf` rewrite before each launch, real credentials via `-D` only, post-start 401 + loopback self-test that kills the engine on failure. **SYS-04** now requires killing the whole Java process tree via `taskkill /T`. **SYS-13** (new): KCEF off by default, opt-in in FR-SET-06, FR-DATA-04 updated. **FR-BRW-01 / FR-EXT-01**: group by extension, language filter defaults to English, virtualized 1,433-row extension list. **FR-NSFW-01**: three states `SAFE`/`MIXED`/`NSFW`; **FR-NSFW-03**: per-manga badge removed, P2 best-effort genre heuristic instead. **FR-DATA-05**: clear via the engine's `clearCachedImages` mutation, LRU limit demoted to P1/P2. **NFR-01**: measured 11.4/10.3/11.7 s, target 20 s with a 60 s hard timeout. **D-05 confirmed by V-11** — `manga_key`→ID resolves via the `sourceId`+`url` filter; base64url fallback removed (§5.2) |
