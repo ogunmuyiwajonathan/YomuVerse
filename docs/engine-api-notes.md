@@ -5,7 +5,7 @@
 | **Purpose** | Sole record of how the real Suwayomi-Server behaved (SRS §14.1 VERIFY list, INT-04) |
 | **Stage** | 1a — engine spike. Ran **before** any Stage 0 code |
 | **Answered** | 2026-10-14 |
-| **Status** | V-01…V-13 answered. V-06, V-10 exist in the schema but were not exercised. |
+| **Status** | **Complete.** V-01…V-13 all answered. Two were corrected by direct experiment: V-10 (`.jar`, not `.apk`) and the `fetchSourceManga` NPE (§5.5). V-06 remains unexercised. |
 
 **Rule (SRS 1.5 / README):** where reality contradicted the SRS, the contradiction is recorded here
 and the SRS was updated — never worked around silently.
@@ -103,30 +103,43 @@ orphan-cleanup sweep on the next launch. Killing the tracked pid alone is not su
 
 ## 3. Measured numbers (reference laptop: Windows 11 Home 25H2, CPU-only, no GPU)
 
-### 3.1 Cold start — process spawn → "Listening on"
+### 3.1 Cold start — spawn → first authenticated GraphQL 200
 
-| Run | Log file created | Listening | Elapsed |
-|---|---|---|---|
-| 1 (first boot, 65 migrations) | 01:11:18.913 | 01:11:30.275 | **11.4 s** |
-| 2 (warm) | 01:11:39.076 | 01:11:49.327 | **10.3 s** |
-| 3 (warm) | 01:11:57.905 | 01:12:09.582 | **11.7 s** |
+**Method (defined for reproducibility):** wall clock starts at `Start-Process java`, and stops at
+the first response to `POST /api/graphql` carrying `{"query":"{ aboutServer { version } }"}` **with
+Basic credentials** that returns **HTTP 200** and a body containing `"version"`. Polled every
+200 ms. Config: `ip=127.0.0.1`, `authMode=BASIC_AUTH`, `webUIEnabled=false`, `kcefEnabled=false`,
+`-Xmx1024m`, warm H2 DB, **one extension installed and one store configured**.
 
-Measured **without** `-Xmx` headroom concerns but **with** CEF disabled. The very first run also
-included the 268 MB CEF download; `kcefEnabled=false` removes that cost entirely.
+| Run | Engine-ready | Note |
+|---|---|---|
+| 1 | **15,133 ms** | stores configured, extension installed |
+| 2 | **15,564 ms** | |
+| 3 | **15,057 ms** | |
 
-**NFR-01 retargeted:** UI visible within **3 s**, engine ready within **20 s**, hard timeout **60 s**
-then the error screen. The measured ~11 s leaves comfortable headroom; the 15 s placeholder in the
-SRS was about right, and 20 s is the committed target.
+Median **15,133 ms**, total spread under 0.5 s.
+
+For contrast, an earlier measurement with **stores wiped and 0 extensions** gave 11.4 / 10.3 /
+11.7 s — but that was timed to the log line `Listening on`, not to an authenticated response.
+
+**The difference is the work, not the noise.** With no stores and no extensions the engine does
+almost nothing at boot (≈11 s). With a store configured it fetches and parses `index.pb`, and with
+an extension installed it has 62 sources plus one loaded extension class to register — which
+brings it to **≈15 s**. **15 s is the number a real user sees, not 11 s.**
+
+**NFR-01 impact:** the committed 20 s target still holds but the margin is now ~5 s, not ~9 s.
+The 60 s hard timeout (D-19) is doing real work. Recorded in the SRS.
 
 ### 3.2 Content scale
 
 | Metric | Value |
 |---|---|
-| Extensions across configured stores | **1,433** |
+| Extensions across the configured Keiyoushi store | **1,430** (a second store previously added to 1,433) |
 | Sources after installing 1 extension | **62** (61 language variants of MangaDex + 1 Local source) |
-| MangaDex install | **2.9 s** |
+| MangaDex install (`.jar` upload) | **1.1 s** |
+| Store index fetch at boot | 110 KB `index.pb`, ~0.5 s |
 
-**1,433 extensions means the Extensions screen must be virtualized.** It also means a `Map`/array
+**1,430 extensions means the Extensions screen must be virtualized.** It also means a `Map`/array
 built naively over the whole list will stall the renderer.
 
 ### 3.3 Language variant finding — **SRS correction**
@@ -153,6 +166,50 @@ This contradicts the SRS's binary "flagged adult / not adult" model. New behavio
 Per-manga NSFW is **not** available at a usable level — `MangaType.age` exists but the engine gives
 no trustworthy per-title rating, so the per-manga badge was **removed** (FR-NSFW-03). A P2
 best-effort genre-tag heuristic replaces it and is labelled as such in the UI.
+
+### 3.5 Heap test — browse + read one chapter page at 512 / 768 / 1024 MB
+
+Flow, identical at every size: `fetchSourceManga POPULAR` → `fetchMangaAndChapters` →
+`fetchChapterPages`. Warm DB, one extension installed, one store configured. Peak RSS sampled
+every 150 ms while the flow ran.
+
+| `-Xmx` | Flow | Flow time | Idle RSS | Peak RSS |
+|---|---|---|---|---|
+| **1024m** | ✅ | 8.1 s | 465 MB | **592 MB** |
+| **768m** | ✅ | 9.1 s | 496 MB | **592 MB** |
+| **512m** | ✅ | 6.7 s | 435 MB | **590 MB** |
+
+Per-step at 1024m: POPULAR 20 results 4.2 s · 3 chapters at 5.6 s · 32 pages at 6.5 s.
+
+**No `OutOfMemoryError` at any size.** No heap dump was produced despite
+`-XX:+HeapDumpOnOutOfMemoryError`, which also rules memory out as the cause of the one unexplained
+engine death (§8).
+
+**Conclusion: the default stays at 1024 MB — it did not fail.** But peak RSS is ~590 MB at *every*
+cap: for a flow this size the JVM's fixed overhead (metaspace, code cache, GC structures, the
+Kotlin/OkHttp stack) dominates the live heap, so a lower cap would not have saved real memory.
+512 MB is adequate here, but **a 100+ page webtoon chapter is still unmeasured**, so 1024 MB is
+kept until Stage 3 has evidence either way.
+
+### 3.6 Pages and covers are PROXIED through the engine — a strict CSP is possible
+
+`fetchChapterPages` returns **engine-relative paths**, not upstream URLs:
+
+```json
+{ "pages": ["/api/v1/manga/1/chapter/3/page/0", … ] }   // 32 pages
+```
+
+So a chapter page renders as `<img src="http://127.0.0.1:4571/api/v1/manga/1/chapter/3/page/0">`.
+**Every byte the renderer displays is served from loopback** — the extension fetches from the
+source host inside the JVM, and YomuVerse never needs to allow `mangadex.network`,
+`uploads.mangadex.org`, or any other third-party image host in its CSP.
+
+This resolves the CSP question in SYS-06 / NFR-07 and means the `onBeforeSendHeaders`
+`Authorization` injection (SYS-02a) has exactly one job: authenticate `/api/v1/**` on the loopback
+origin. `connect-src` can stay `self` plus the loopback origin.
+
+> Note the asymmetry: the **GraphQL API is at `/api/graphql`** but the **REST image endpoints are
+> under `/api/v1/`**. Both live on the same origin.
 
 ---
 
@@ -274,21 +331,131 @@ mutation($i: FetchSourceMangaInput!) {
 `filters: {}` → `Field 'position' has coerced Null value for NonNull type 'Int!'`
 omitted entirely → **`java.lang.NullPointerException` server-side** (`SourceMutation.kt:264`).
 
-### 5.5 Open engine bug found
+### 5.5 The `fetchSourceManga` NPE — root cause found, **not an engine bug in the browse path**
 
-`fetchSourceManga` returned an **NPE on every attempt**, including a fully-populated filter object
-and all three modes (`POPULAR`, `LATEST`, `SEARCH`):
+**Resolved 2026-10-14. Exit criterion (a): working call with a documented cause.**
+The NPE was **our bug, not the engine's.** It was never an API-contract problem.
+
+#### The line
+
+`server/src/main/kotlin/suwayomi/tachidesk/graphql/mutations/SourceMutation.kt` @ `v2.4.2366`:
+
+```kotlin
+260:     fun fetchSourceManga(input: FetchSourceMangaInput): CompletableFuture<FetchSourceMangaPayload?> {
+261:         val (clientMutationId, sourceId, type, page, query, filters) = input
+262:
+263:         return future {
+264:             val source = GetSource.getSourceOrNull(sourceId)!!     // ← NPE
+265:             val mangasPage =
+266:                 when (type) {
+267:                     FetchSourceMangaType.SEARCH -> source.getSearchManga(
+268:                             page = page, query = query.orEmpty(),
+271:                             filters = updateFilterList(source, filters))
+275:                     FetchSourceMangaType.POPULAR -> source.getPopularManga(page)
+278:                     FetchSourceMangaType.LATEST  -> { … source.getLatestUpdates(page) }
+```
+
+Line **264 exactly**, matching the stack trace. `getSourceOrNull` returns `null` when the source
+is **not currently loaded**, and the `!!` turns that into a bare `NullPointerException` with no
+message. *Any* invalid sourceId produces an unhelpful NPE.
+
+#### The actual cause
+
+The cold-start timing runs in the previous session reset the data directory, which wiped the H2
+database **and** `server.extensionStores`:
 
 ```
-ERROR suwayomi.tachidesk.graphql.server.TachideskGraphQLServer -- GraphQL execution failed due to
-java.lang.NullPointerException
-    at suwayomi.tachidesk.graphql.mutations.SourceMutation$fetchSourceManga$1.invokeSuspend(SourceMutation.kt:264)
+# what the WORKING instance had
+server.extensionStores = [ "…/keiyoushi/extensions/raw/repo/index.pb",
+                           "…/raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb" ]
+# what it had after the reset — and what we were running against
+server.extensionStores = []
 ```
 
-An earlier engine instance (before the data directory was reset for the cold-start timing runs)
-returned real MangaDex results through the same call, so the schema and arguments are correct.
-**Stage 2 must re-test this before building Browse on it.** If it persists, the fallback is the
-source-specific fetch path or a different engine build — not a silent workaround.
+With no store configured, `fetchExtensions` returned nothing, **0 extensions were installed**, and
+the source list collapsed to just `Local source` (id `"0"`). Every call still used
+`2499283573021220255` — a MangaDex source that **no longer existed**.
+
+Chain: *wiped store list → no extensions → no sources → stale id → `getSourceOrNull` → `!!` → NPE.*
+
+#### One-setting-at-a-time isolation
+
+| # | Change | Result |
+|---|---|---|
+| 1 | Baseline: wiped stores, 0 extensions, source `2499283573021220255` | **NPE** |
+| 2 | Query `sources` before calling | `1` source — only `Local source` id `"0"` |
+| 3 | Same call, `source: "0"` (exists) | **OK — 0 results** ✅ call shape is correct |
+| 4 | Same call, `source: "2499283573021220255"` (stale) | **NPE** |
+| 5 | `-Xmx512m` instead of `1024m` | no change — **not memory** |
+| 6 | `kcefEnabled` false vs true | no change — **not KCEF** |
+| 7 | webUI enabled vs disabled | no change — **not webUI** |
+| 8 | `authMode` BASIC_AUTH vs NONE | no change — **not auth** |
+| 9 | Store restored in `server.conf` + `fetchExtensions` | 1,430 available, still **0 installed** |
+| 10 | MangaDex installed (`.jar` — see V-10) | **62 sources**, MangaDex(en) = `2499283573021220255` |
+| 11 | `fetchSourceManga` POPULAR / LATEST / SEARCH | **20 / 75 / 20 results** ✅ |
+
+Only the *installed extension* mattered. Steps 5–8 changed one setting each and changed nothing.
+
+#### Key insight: the sourceId is deterministic, not random
+
+After wiping and reinstalling, MangaDex(en) got **the same id** `2499283573021220255`. The id is
+derived from package name + language, so it survives a DB reset. That is what made the stale id so
+easy to miss: it *looks* valid and only fails at call time.
+
+#### The working call shape
+
+```graphql
+mutation($i: FetchSourceMangaInput!) {
+  fetchSourceManga(input: $i) { hasNextPage mangas { id title url realUrl sourceId age genre status } }
+}
+```
+```json
+{ "i": { "source": "2499283573021220255", "type": "POPULAR", "page": 1,
+          "filters": [ { "position": 0, "checkBoxState": false, "selectState": 0,
+                         "textState": "", "triState": "IGNORE",
+                         "sortState": { "ascending": true, "index": 0 } } ] } }
+```
+
+Observed: POPULAR 20 results / 2.5 s · LATEST 75 results / 2.2 s · SEARCH "one piece" 20 results / 0.9 s.
+
+#### Two corrections this changes
+
+1. **`filters` is a LIST, not an object.** The Kotlin signature is `filters: List<FilterChange>? = null`.
+   Introspection reports `FilterChangeInput!` (non-null), which is misleading — it is a **list**,
+   and the element fields are individually non-null. POPULAR and LATEST **ignore `filters`
+   entirely**; only SEARCH reads it. `MangaType.age` came back as a **timestamp** (`1791973793`),
+   not a rating, and `genre` was empty — consistent with V-07.
+2. **Guard in YomuVerse, not in the engine.** The engine keeps answering with a bare NPE for a bad
+   source id. The data layer must resolve source ids from the *live* `sources` list and surface a
+   real error when an extension was uninstalled. Treat "NPE from fetchSourceManga" as
+   **"stale source id"** until proven otherwise.
+
+#### Related shape gotchas found while chasing this
+
+| Trap | Reality |
+|---|---|
+| `fetchSourceManga.filters` | A **LIST** of `FilterChange` (`List<FilterChange>?`), not one object. Introspection's `FilterChangeInput!` is misleading. POPULAR/LATEST ignore it; only SEARCH reads it. |
+| `fetchSourceManga.mangas` | A **plain list**, not a Relay connection. No `nodes` / `totalCount`. |
+| `fetchMangaAndChapters` | Takes `{ id: Int, fetchManga: Boolean, fetchChapters: Boolean }` — **an existing engine manga id**, *not* `{ source, url }`. |
+| `fetchMangaAndChapters.chapters` | Also a plain list. |
+| `fetchExtensions` | Requires an `input` argument: `mutation($i: FetchExtensionsInput!){ fetchExtensions(input: $i){ clientMutationId } }`. |
+| `fetchChapterPages` | `{ chapterId: Int, format: String }`. |
+
+**Order of operations for a fresh install** (proven):
+
+1. ensure `server.extensionStores` is set, then boot
+2. `fetchExtensions` → 1,430 available, 0 installed
+3. install an extension (`.jar` upload, §6.1) → **62 sources appear**
+4. `sources` → pick a `sourceId`
+5. `fetchSourceManga` → works
+
+Step 3 is the one that is easy to miss: **installing the extension is what creates the sources.**
+
+#### Remaining engine-quality complaint (worth reporting upstream)
+
+`getSourceOrNull(sourceId)!!` should raise a typed "unknown source id" error. It is an API
+robustness bug, not a behavioural one — the browse path itself is sound, which is why
+**we do not need to pin a different engine version**.
 
 ---
 
@@ -305,10 +472,72 @@ source-specific fetch path or a different engine build — not a silent workarou
 | **V-07** | NSFW flags at source and manga level | ✅ Answered | Source level: **`ContentWarning` enum `SAFE`/`MIXED`/`NSFW`** on `SourceType` and `ExtensionType`, filterable via `SourceFilterInput.contentWarning`. Manga level: `MangaType.age` exists but exposes no trustworthy rating — **per-manga badge removed** (FR-NSFW-03). Observed `{SAFE:1, MIXED:61, NSFW:0}`. |
 | **V-08** | Library-update trigger and status | ✅ Answered | Trigger: `updateLibrary` mutation + `settings.globalUpdateInterval`. Status: `libraryUpdateStatus { jobsInfo { isRunning totalJobs finishedJobs skippedMangasCount skippedCategoriesCount } }` with per-manga `MangaJobStatus` (`PENDING`/`RUNNING`/`COMPLETE`/`FAILED`/`SKIPPED`). |
 | **V-09** | Cache ownership (pages, covers) | ✅ Answered | **Engine owns both.** `clearCachedImages(input: { cachedPages, cachedThumbnails, downloadedThumbnails })` proves the engine holds them. FR-DATA-05 now calls that mutation instead of deleting files itself. **No engine cache-size limit setting was found** → YomuVerse-side LRU limit demoted to P2. |
-| **V-10** | Install extension from local `.apk` | ⚠️ **API exists, not exercised** | `installExternalExtension(input: { extensionFile: Upload })` is present in the schema, and `ExtensionType.apkUrl`/`apkName` are exposed. **Not called in this spike** — Stage 2 must exercise it with a real `.apk` upload before FR-EXT-09 is called done. |
+| **V-10** | Install extension from local `.apk` | ✅ **Answered — and the SRS was wrong** | `installExternalExtension(input: { extensionFile: Upload })` works over a GraphQL multipart upload, **but it requires a `.jar`, not a `.apk`.** Uploading the `.apk` fails with `java.lang.VerifyError: Bad type on operand stack` inside the extension's own constructor — APK bytecode is not JVM-loadable. Uploading `jarUrl` installed MangaDex in **1.1 s**. Two client gotchas in §6.1. **FR-EXT-09 must say `.jar`.** |
 | **V-11** | Manga lookup by `sourceId` + `url` | ✅ Answered — **validates D-05** | `MangaFilterInput` has **`sourceId: LongFilterInput`** and **`url: StringFilterInput`** (plus `realUrl`). So `mangas(filter: { sourceId: { equalTo: … }, url: { equalTo: … } })` resolves a `manga_key` to an engine ID. **The base64url route fallback in SRS §5.2 is removed.** |
 | **V-12** | JRE minimum, default port, cold start | ✅ Answered | JRE **21+** (ran on 21.0.9). Default port **4567**, bind `0.0.0.0`, default auth **`NONE`** — i.e. the shipped defaults are *insecure* and every one must be overridden. Cold start **11.4 / 10.3 / 11.7 s**. |
 | **V-13** | Engine license obligations (MPL) for bundling | ⚠️ **Read from source, re-check LICENSE in Stage 8** | Sources ship MPL headers and the project is MPL-2.0. Bundling requires preserving the license/copyright notice and disclosing source. **Stage 8 must re-read the LICENSE file shipped in the exact release being bundled** and confirm obligations (notably whether the bundled-runtime and unmodified-binary clauses are met). |
+
+---
+
+## 6.1 V-10 recipe — installing a local extension file (Stage 2, copy this)
+
+Three things must all be true. Each was found the hard way.
+
+**1. The file must be a `.jar`, not a `.apk`.**
+
+`ExtensionType` exposes both `apkUrl` and `jarUrl`. The engine loads extensions on the JVM, so only
+`jarUrl` works. Uploading the `.apk` (98 KB) returns:
+
+```
+java.lang.VerifyError: Bad type on operand stack
+    at eu.kanade.tachiyomi.extension.all.mangadex.MangaDex.<init>(Unknown Source)
+    at suwayomi.tachidesk.manga.impl.extension.Extension.setupJar(Extension.kt:520)
+```
+
+The stack trace looks like a corrupt file. It is not — it is the wrong artifact type.
+**Accept `.jar` only, and say so in the file dialog.**
+
+**2. The `Upload` variable must be declared at the TOP level.**
+
+The engine's multipart parser (`JavalinGraphQLRequestParser.modifyFiles`) substitutes files into
+**top-level variables only** — its own source comments say `TODO nested objects`. Since
+`InstallExternalExtensionInput.extensionFile` is a *nested* field, the documented
+`map: {"0": ["variables.input.extensionFile"]}` shape silently leaves it `null`:
+
+```
+Field 'extensionFile' has coerced Null value for NonNull type 'Upload!'
+```
+
+Workaround — hoist the variable and reference it inside the input literal:
+
+```graphql
+mutation($extensionFile: Upload!) {
+  installExternalExtension(input: { extensionFile: $extensionFile }) {
+    extension { pkgName name versionName isInstalled }
+  }
+}
+```
+```
+POST /api/graphql   multipart/form-data
+  operations = {"query": "<the above>", "variables": {"extensionFile": null}}
+  map        = {"0":["variables.extensionFile"]}
+  0          = <the .jar bytes>
+```
+
+**3. `fetchExtensions` must run first** to populate the index from the configured stores.
+
+**Verified working result:**
+
+```
+INSTALL (1103 ms) -> 200
+{"data":{"installExternalExtension":{"extension":{"pkgName":"eu.kanade.tachiyomi.extension.all.mangadex",
+  "name":"MangaDex","versionName":"1.6.0","isInstalled":true}}}}
+installed: [ 'eu.kanade.tachiyomi.extension.all.mangadex@1.6.0' ]
+sources: 62
+```
+
+There is **no REST install route** — `POST /api/v1/extension/install` and
+`POST /api/v1/extension/install/<pkgName>` both return 404. GraphQL multipart is the only way.
 
 ---
 
@@ -324,34 +553,39 @@ source-specific fetch path or a different engine build — not a silent workarou
 | 6 | Engine cache limit under app control | No engine setting found | LRU limit → P2 |
 | 7 | KCEF silent | On by default, costs 268 MB + ~2.5 min | Off by default, opt-in setting |
 | 8 | Flat source list | 62 rows for 1 extension (per-language) | Group by extension + language filter |
+| 9 | FR-EXT-09 installs a local **`.apk`** | the engine needs a **`.jar`** (`.apk` → `VerifyError`) | FR-EXT-09 rewritten (§6.1) |
+| 10 | Browse NPE looked like an engine bug | **our bug** — stale source id after a store-list wipe | FR-EXT-11 added; guard in the data layer (D-22) |
+| 11 | 1,433 extensions | **1,430** from a single store | Counts corrected |
+| 12 | Cold start ≈ 11 s | **≈ 15 s** with a store + one extension, and 11 s was timed to a log line, not an auth'd response | NFR-01 method and numbers corrected |
 
 ---
 
 ## 8. Still unproven
 
-1. **`fetchSourceManga` is broken right now** — NPE at `SourceMutation.kt:264` on all three modes
-   (§5.5). An earlier engine instance returned real results through the same query, so this looks
-   like an engine or data-state bug rather than a wrong call. **Stage 2 blocker.**
-2. **V-06 local source registration** — schema confirms a `Local source` id `0`, but how a
-   dropped `.cbz` gets registered was not exercised. Stage 5 blocker.
-3. **V-10 local `.apk` upload** — mutation exists, never called. Stage 2 blocker.
-4. **Heap headroom** — the `-Xmx512m` / `768m` browse + read-one-page test was **not completed**.
-   It needs a working browse path, which is blocked by item 1. **1024 MB remains an unvalidated
-   default** and SYS-02b stays open until Stage 3.
-5. **Engine process death** — the java process exited once during the spike (mid chapter download,
-   no stack trace, clean logs). **Cause unknown.** SYS-03 restart is untested against a real crash.
-6. **Extension store upgrade-drop behaviour** (SYS-12's premise) — could not be tested without a
+1. **V-06 local source registration** — the source is live and queryable (`source: "0"` returns
+   OK, 0 results), but registering a dropped `.cbz` was never exercised. Stage 5 blocker.
+2. **Extension store upgrade-drop behaviour** (SYS-12's premise) — could not be tested without a
    real 2.3→2.4 upgrade.
-7. **`logo-full.png` does not exist** — needed for About (FR-ABOUT-01). Still outstanding.
-8. **V-13 license obligations** — read from source headers, not from the LICENSE file in the
+3. **Long-chapter heap behaviour** — the heap test in §3.5 covers one 32-page chapter only. A
+   100+ page webtoon chapter is still unmeasured; SYS-02b / NFR-04 stay open until Stage 3.
+4. **Engine process death** — the java process exited once mid-download with no stack trace and no
+   `hs_err_pid*.log` anywhere (spike tree and `%USERPROFILE%` both checked). No `OutOfMemoryError`
+   in any log, and later runs with `-XX:+HeapDumpOnOutOfMemoryError` produced no dump. **Cause
+   still unknown.** SYS-03 restart is untested against a real crash.
+5. **`logo-full.png` does not exist** — needed for About (FR-ABOUT-01). Still outstanding.
+6. **V-13 license obligations** — read from source headers, not from the LICENSE file in the
    release. Stage 8 must do that properly.
 
-### 8.1 Two operational notes for Stage 1b
+### 8.1 Three operational notes for Stage 1b
 
 - **Path with spaces breaks `-jar`.** The project lives at `…\Still working on Project\YomuVerse`.
   Passing the absolute jar path caused `Could not find or load main class working`. Use a
   **relative** jar name with `cwd` set, and quote every `-D` value (`rootDir` contains spaces too).
   YomuVerse's own launch path may hit this — worth a unit test on the spawn argument builder.
-- **`-D` values override `server.conf`.** Confirmed working; this is what makes the
-  safe-at-rest approach in §2.1 possible.
+- **Do not pass HOCON lists through `-D`.** `-D...extensionStores=["a","b"]` must contain **no
+  spaces** or the launcher splits it and the engine dies at startup with
+  `ConfigException$WrongType: hardcoded value: internal has type STRING rather than LIST`.
+  Write the list into `server.conf` instead — which the SRS already mandates (D-15).
+- **`-D` values do override `server.conf`.** Confirmed working; this is what makes the
+  safe-at-rest approach in §2.3 possible.
 

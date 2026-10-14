@@ -151,17 +151,20 @@ Verify with: npm run dev, npm run build, typecheck, lint.
 1. ~~`docs/engine-api-notes.md` exists and answers all 27 items in SRS 14.1.~~ Written against Suwayomi-Server v2.4.2366.
 2. ~~Every answer cites how it was found. No guesses.~~ Every answer carries its evidence (config excerpt, introspection, log line, `netstat`, HTTP status).
 3. ~~Every contradiction listed under "SRS corrections needed".~~ **Six corrections**, that file §7 — including the GraphQL path being `/api/graphql` (not `/api/v1/graphql`) and `authMode` being the uppercase enum `BASIC_AUTH`.
-4. ~~Measured engine-ready time recorded, NFR-01 retargeted.~~ **11.4 / 10.3 / 11.7 s**; NFR-01 → **20 s target, 60 s hard timeout**.
+4. ~~Measured engine-ready time recorded, NFR-01 retargeted.~~ **Method: wall clock from process spawn to the first successful AUTHENTICATED GraphQL response (`{ aboutServer { version } }` returning HTTP 200).** Numbers in `docs/engine-api-notes.md` §3.2.
 5. ~~Default port and auth behaviour known.~~ Port **4567**, bind **0.0.0.0**, auth **NONE** — the shipped defaults are insecure and every one is overridden.
 
 **Carried forward — these did NOT close**
-- **`fetchSourceManga` is currently broken** — NPE at `SourceMutation.kt:264` on POPULAR, LATEST and SEARCH even with a fully-populated filter object. An earlier engine instance returned real results through the same query. **Stage 2 must re-test before building Browse** (`docs/engine-api-notes.md` §5.5).
-- **V-06** local-source registration for a dropped `.cbz` — schema confirmed, never exercised → **blocks Stage 5**.
-- **V-10** `installExternalExtension` with a real `.apk` — schema confirmed, never exercised → **blocks Stage 2**.
+- **V-06** local-source registration for a dropped `.cbz` — the source is live and queryable (`source: "0"` returns OK), but registering a dropped file is **untested → blocks Stage 5**.
 - **V-13** MPL obligations — read from source, **must be re-read from the LICENSE in the exact bundled release in Stage 8**.
-- **`-Xmx` headroom** untested at 512/768 MB → 1024 MB is still an unvalidated default → **Stage 3**. The test was blocked by the broken browse path.
+- **`-Xmx` headroom** — **measured**: browse + read-a-page passes at **1024m / 768m / 512m**, peak RSS ~590 MB at every cap, no OOM, so the default stays 1024 MB. A 100+ page webtoon chapter is still unmeasured (**Stage 3**).
 - **Engine process death** observed once with no stack trace → SYS-03 restart is untested against a real crash.
-- **GraphQL calling convention:** input variables must be declared `NON_NULL`, and `FetchSourceMangaInput.filters` is deeply required — see §5.4 of the notes before generating the client.
+- **GraphQL calling convention:** input variables must be declared `NON_NULL`, and list-returning payload fields (`mangas`, `chapters`) are **plain lists, not Relay connections** — see §5.4 of the notes before generating the client.
+
+**Closed since the first spike write-up**
+- ~~`fetchSourceManga` NPE~~ — **our bug, not the engine's**; `getSourceOrNull(id)!!` at `SourceMutation.kt:264` rejects ids whose extension is not installed. Fixed; browse verified on POPULAR/LATEST/SEARCH. Notes §5.5.
+- ~~V-10 local install~~ — **the SRS was wrong**: the engine needs a **`.jar`, not a `.apk`** (`.apk` → `java.lang.VerifyError`). Install verified working. Notes §6.1.
+- **No engine version pin required** — the browse path is sound.
 
 **Prompt**
 ```
@@ -320,8 +323,9 @@ Verify with the five "Done when" checks for Stage 1c.
 4. A source can be browsed (Popular, Latest), searched, and filtered; failures show Retry. **Source filters are a GraphQL union of 8 types** (`CheckBoxFilter`, `SelectFilter`, `TextFilter`, `SortFilter`, `TriStateFilter`, `HeaderFilter`, `SeparatorFilter`, `GroupFilter`) — render them generically via `... on X`.
 5. A manga page shows description, genres, status, and a chapter list that scrolls smoothly with 1,500 rows.
 6. Routes use numeric engine IDs (`/manga/:id`); opening from a stored `manga_key` resolves it via `mangas(filter: { sourceId, url })` — **the base64url fallback is gone** (D-05/D-20).
-7. `installExternalExtension(extensionFile: Upload)` is exercised with a real `.apk` behind the untrusted-code warning. **This is a Stage 2 blocker left open by Stage 1a (V-10)** — if the upload path does not work, record it and implement the documented fallback.
-8. With `FEATURE_COMMUNITY=true` the Community section renders with demo data; with it false nothing appears.
+7. Local extension install via `installExternalExtension` — **the file is a `.jar`, not a `.apk`**, over a GraphQL multipart POST with the `Upload` declared as a **top-level** variable. There is no REST install route. Copy the recipe from `docs/engine-api-notes.md` §6.1. Dialog filter `.jar`; untrusted-code warning first (FR-EXT-09, D-21).
+8. **Resolve every source id from the live `sources` list before calling `fetchSourceManga`.** Ids are deterministic and survive a DB reset, so an uninstalled extension leaves a plausible-looking id that the engine rejects with a bare NPE. Never surface that NPE raw (FR-EXT-11, D-22).
+9. With `FEATURE_COMMUNITY=true` the Community section renders with demo data; with it false nothing appears.
 
 **Prompt**
 ```
@@ -332,7 +336,7 @@ FR-COM-01..03; FR-NAV-07.
 Base engine behaviour on docs/engine-api-notes.md. Do not guess field names — use the committed
 typed client.
 
-1. Extensions screen (/extensions) per FR-EXT. The store yields ~1,433 rows: VIRTUALIZE the list,
+1. Extensions screen (/extensions) per FR-EXT. The store yields ~1,430 rows: VIRTUALIZE the list,
    GROUP BY EXTENSION, and default the language filter to English (FR-EXT-01, D-16). Repo URL
    validation is HTTPS + well-formed only — never download or parse an index file. Hand the URL to
    the engine and show the engine's own result (FR-EXT-04a); the engine accepts index.pb and
@@ -343,13 +347,15 @@ typed client.
 2. 18+ handling per FR-NSFW, three states. settings.content store, confirmation dialog ("I confirm
    I am 18 or older", Cancel/Confirm). NSFW hidden while off. SAFE normal. MIXED shown with a badge
    and a one-time notice. Badge comes from the engine's ContentWarning on SourceType and
-   ExtensionType (FR-NSFW-03). NO per-manga badge — the engine has no trustworthy per-title rating.
+   ExtensionType (FR-NSFW-03). NO per-manga badge — `MangaType.age` came back as a TIMESTAMP, not a rating.
    Optional blur-cover option, Hide 18+ content button.
 3. Browse (/browse) per FR-BRW: sources GROUPED BY EXTENSION with a language filter defaulting to
    English (one extension = 62 per-language sources). Popular/Latest per source, search, and
    source-provided filters rendered GENERICALLY from the Filter union (8 concrete types; SelectFilter
    values are plain strings, SortFilter.default is SortSelection { ascending, index }). Result cards
    with cover, title, "In library" marker only. Central request queue with retry/backoff.
+   NOTE: `fetchSourceManga.filters` is a LIST of FilterChange, and POPULAR/LATEST ignore it entirely.
+   NOTE: payload list fields (`mangas`, `chapters`) are plain lists, NOT Relay connections.
 4. Manga details (/manga/:id) per FR-DET: header, collapsible description, Add to Library,
    Continue/Start reading, virtualized chapter list with search, sort, filters, per-chapter read
    toggle and download icon, bulk select. No ratings, view counts, bios, related, or share.

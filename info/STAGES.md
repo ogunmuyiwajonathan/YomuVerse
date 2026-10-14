@@ -5,7 +5,7 @@
 | **Purpose** | Track what is built, what passed, and what went wrong |
 | **Source of build order** | `info/ROADMAP.md` |
 | **Contract** | `info/YomuVerse-SRS.md` |
-| **Version** | 0.3 |
+| **Version** | 0.4 |
 | **Date** | 2026-10-14 |
 
 Build **one stage at a time**. A stage is done only when every "Done when" box is ticked *and* the agent has reported the requirement IDs covered, deviations, and VERIFY findings.
@@ -59,7 +59,7 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 - [x] Data/root directory option and `server.downloadsPath` confirmed — `server.rootDir`; downloadsPath empty by default
 - [x] Backup/restore API, local source behavior, NSFW flags, library-update trigger/status, cache ownership, install-extension-from-file API confirmed — see V-05…V-10
 - [x] GraphQL can look up a manga by `sourceId` + `url` — **V-11 confirmed**, D-05 holds
-- [x] Cold-start time measured on the reference laptop — **11.4 / 10.3 / 11.7 s**; NFR-01 retargeted to 20 s
+- [x] Cold-start time measured on the reference laptop — **15,133 / 15,564 / 15,057 ms** (spawn → first authenticated GraphQL 200, stores configured, extension installed); NFR-01 retargeted to 20 s with a 60 s hard timeout
 
 ---
 
@@ -388,13 +388,13 @@ Before starting: write the new SRS sections and a privacy policy (opt-in analyti
 | V-03 | Data/root directory option; `server.downloadsPath` | ✅ Answered | `server.rootDir` = whole data root; `downloadsPath` separate, empty by default; `localSourcePath` and `backupPath` also exist |
 | V-04 | Auth mode and loopback binding behavior | ✅ Answered | Enum `NONE`/`BASIC_AUTH`/`SIMPLE_LOGIN`/`UI_LOGIN`, default **`NONE`**; `ip=127.0.0.1` → single loopback listener; unauthenticated → **401**. **SRS correction: `BASIC_AUTH` uppercase** |
 | V-05 | Backup/restore API | ✅ Answered | `createBackup`, `restoreBackup(backup: Upload)`, `validateBackup`, `restoreStatus(id)`; `PartialBackupFlagsInput` maps onto FR-DATA-06 |
-| V-06 | Local source (`.cbz`, folders) | ⚠️ **API exists, not exercised** | `Local source` present as a source row with **id `"0"`**; `server.localSourcePath` exists. Registration of a dropped `.cbz` **untested — Stage 5 blocker** |
-| V-07 | NSFW flags at source and manga level | ✅ Answered | **Three-state enum `SAFE`/`MIXED`/`NSFW`** on source and extension. Manga level unusable → per-manga badge removed. Observed `{SAFE:1, MIXED:61, NSFW:0}` |
+| V-06 | Local source (`.cbz`, folders) | ⚠️ **API exists, not exercised** | `Local source` present as a source row with **id `"0"`**; `server.localSourcePath` exists. `fetchSourceManga` on `source: "0"` returns **OK, 0 results** — the source is live and queryable. Registering a dropped `.cbz` still **untested — Stage 5 blocker** |
+| V-07 | NSFW flags at source and manga level | ✅ Answered | **Three-state enum `SAFE`/`MIXED`/`NSFW`** on source and extension. MangaDex(en) is `MIXED`. Manga-level unusable — `MangaType.age` returned a **timestamp** (`1791973793`), not a rating → per-manga badge removed. Observed `{SAFE:1, MIXED:61, NSFW:0}` |
 | V-08 | Library-update trigger and status | ✅ Answered | `updateLibrary` + `settings.globalUpdateInterval`; `libraryUpdateStatus.jobsInfo` + per-manga `MangaJobStatus` |
 | V-09 | Cache ownership (pages, covers) | ✅ Answered | **Engine owns both** — `clearCachedImages(cachedPages, cachedThumbnails, downloadedThumbnails)`. **No engine cache-size setting found** → LRU demoted |
-| V-10 | Install extension from local `.apk` API | ⚠️ **API exists, not exercised** | `installExternalExtension(extensionFile: Upload)` present; `apkUrl`/`apkName` exposed. **Never called — Stage 2 blocker** |
+| V-10 | Install extension from local `.apk` API | ✅ **Answered — SRS was wrong** | `installExternalExtension(extensionFile: Upload)` works via GraphQL multipart, **but needs a `.jar`, not a `.apk`** — an `.apk` dies with `java.lang.VerifyError`. `jarUrl` installed MangaDex in **1.1 s**. No REST route exists. Engine substitutes files into **top-level variables only**, so the `Upload` must be hoisted out of the input object. **FR-EXT-09 rewritten** |
 | V-11 | Manga lookup by `sourceId` + `url` | ✅ Answered — **D-05 validated** | `MangaFilterInput.sourceId` + `.url` (and `realUrl`). **Base64url fallback removed** |
-| V-12 | JRE minimum, default port, cold-start time | ✅ Answered | JRE **21+** (ran 21.0.9); default port **4567**, bind **0.0.0.0**, default auth **NONE** (insecure by default); cold start **11.4/10.3/11.7 s** |
+| V-12 | JRE minimum, default port, cold-start time | ✅ Answered | JRE **21+** (ran 21.0.9); default port **4567**, bind **0.0.0.0**, default auth **NONE** (insecure by default). **Cold start by the agreed method (spawn → first authenticated GraphQL 200): 15,133 / 15,564 / 15,057 ms** with a store configured and an extension installed. An earlier ~11 s figure was timed to a log line with nothing loaded and is **not** the user-visible number |
 | V-13 | Engine license obligations (MPL) for bundling | ⚠️ **Read from source, re-check LICENSE in Stage 8** | MPL-2.0; bundling requires preserving notices and disclosing source. **Stage 8 must read the LICENSE shipped in the exact bundled release** |
 
 ---
@@ -421,8 +421,10 @@ Before starting: write the new SRS sections and a privacy policy (opt-in analyti
 | **D-16** | **Group by extension, default to English.** One installed extension produced **62** per-language source rows; a flat list is unusable. Sources and extensions group by extension, language filter defaults to English, extension list is virtualized (1,433 rows) | FR-BRW-01, FR-EXT-01, FR-EXT-03 |
 | **D-17** | **Three-state NSFW.** Engine exposes `SAFE`/`MIXED`/`NSFW`, not a binary flag. `NSFW` hidden until confirmed; `MIXED` shown with a badge and a one-time notice. Per-manga 18+ badge **removed** (no trustworthy engine data); optional P2 genre heuristic labelled best-effort | FR-NSFW-01, FR-NSFW-03, FR-NSFW-05 |
 | **D-18** | **Engine owns its caches.** Clear via `clearCachedImages`, measure the engine's cache folder. No engine cache-size setting exists, so an app-side LRU limit is demoted to P2 | FR-DATA-05, FR-DATA-04 |
-| **D-19** | **NFR-01 retargeted from measurement.** UI visible within 3 s; engine ready within **20 s** (measured 11.4/10.3/11.7 s); **60 s hard timeout** then the error screen | NFR-01, SYS-03 |
+| **D-19** | **NFR-01 retargeted from measurement.** UI visible within 3 s; engine ready within **20 s** (measured 15,133 / 15,564 / 15,057 ms); **60 s hard timeout** then the error screen. Margin is ~5 s, and boot cost scales with engine load — re-measure on engine or extension-count change | NFR-01, SYS-03 |
 | **D-20** | **D-05 validated, fallback deleted.** `MangaFilterInput.sourceId` + `.url` resolves `manga_key` → engine ID, so the base64url route fallback is removed | SRS 5.2, FR-DET routes |
+| **D-21** | **Extension install takes a `.jar`, not a `.apk`.** Verified by experiment: an uploaded `.apk` fails with `java.lang.VerifyError` inside the extension constructor; the `jarUrl` artifact installs in 1.1 s. FR-EXT-09 rewritten. Also: the engine's multipart parser only substitutes files into **top-level** variables, so the `Upload` must be declared outside the input object | FR-EXT-09, Stage 2 |
+| **D-22** | **Treat a bare NPE from `fetchSourceManga` as "stale source id".** Source ids are deterministic and survive a DB reset, so an uninstalled extension leaves a plausible-looking id that the engine rejects with `getSourceOrNull(id)!!` and no message. Browse must re-resolve ids from the live `sources` list. **No engine version pin needed** — the browse path itself is sound | FR-EXT-11 (new), FR-BRW-01, Stage 2 |
 
 ---
 
@@ -433,4 +435,5 @@ Before starting: write the new SRS sections and a privacy policy (opt-in analyti
 | 0.1 | 2026-10-12 | First tracker cut from ROADMAP 0.1 |
 | 0.2 | 2026-10-13 | Applied review decisions: engine spike gate, Stage 1 split, Stage 0 perf spike, loopback + auth, repo reconcile, data-folder move to Stage 7, VERIFY tracker, decision log; fixed stale open items |
 | 0.2.1 | 2026-10-14 | Renamed `bootstrap.json` → `data-location.json` throughout; D-01…D-12 confirmed applied to SRS/ROADMAP/PRD |
-| 0.3 | 2026-10-14 | **Stage 1a engine spike complete** against Suwayomi-Server v2.4.2366. `docs/engine-api-notes.md` written: V-01…V-13 answered, V-06/V-10 marked "API exists, not exercised", V-13 marked "read from source, re-check LICENSE in Stage 8". Measured: cold start 11.4/10.3/11.7 s, 1,433 extensions, 62 sources from one extension, MangaDex install 2.9 s. Pre-work spike boxes ticked with evidence. Added D-13…D-20 and applied six SRS corrections (see SRS v0.3 row). **Still open:** `fetchSourceManga` NPE (Stage 2 blocker), V-06 (Stage 5), V-10 (Stage 2), `-Xmx` headroom (Stage 3), unexplained engine process death, `logo-full.png` missing |
+| 0.3 | 2026-10-14 | **Stage 1a engine spike complete** against Suwayomi-Server v2.4.2366. `docs/engine-api-notes.md` written: V-01…V-13 answered, V-06/V-10 marked "API exists, not exercised", V-13 marked "read from source, re-check LICENSE in Stage 8". Measured: cold start 11.4/10.3/11.7 s, 1,433 extensions, 62 sources from one extension, MangaDex install 2.9 s. Pre-work spike boxes ticked with evidence. Added D-13…D-20 and applied six SRS corrections (see SRS v0.3 row) |
+| 0.4 | 2026-10-14 | **fetchSourceManga NPE investigated and resolved.** Root cause: **ours, not the engine's** — `SourceMutation.kt:264` is `GetSource.getSourceOrNull(sourceId)!!`, and the store list had been wiped by an earlier cold-start run, so the extension was never installed and the source id was stale. Proven by one-setting-at-a-time isolation (`-Xmx`, `kcefEnabled`, webUI, `authMode` all irrelevant; installing the extension was decisive). Browse now verified on POPULAR/LATEST/SEARCH. **V-10 closed and the SRS was wrong**: the engine needs a **`.jar`, not a `.apk`** (`.apk` → `java.lang.VerifyError`); install verified at 1.1 s. **V-13 still open** for Stage 8. Added **D-21** (`.jar` not `.apk`) and **D-22** (treat a bare NPE as a stale source id). New **FR-EXT-11**. Heap test run at 1024/768/512 MB. **No engine version pin required.** Remaining open: V-06, V-13, long-chapter heap, unexplained engine death, `logo-full.png` |
