@@ -1,0 +1,20 @@
+{
+  "name": "yomuverse",
+  "version": "0.0.1",
+  "description": "Desktop manga reader for Windows",
+  "main": "./out/main/index.js",
+  "author": "Jonathan Ogunmuyiwa",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
+    "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
+    "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  }
+}
