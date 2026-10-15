@@ -18,8 +18,8 @@ Tick a box only on **evidence**: a command output, a screenshot, a number. Paste
 
 | Stage | Name | MVP? | Status | Blocked by |
 |---|---|---|---|---|
-| Pre | Housekeeping + **engine spike (Step A)** | ✅ | 🟡 Spike done, housekeeping open | none |
-| 0 | Foundation + scroll-performance spike | ✅ | ⬜ Not started | Pre |
+| Pre | Housekeeping + **engine spike (Step A)** | ✅ | ✅ Done (real manga art still in boards) | none |
+| 0 | Foundation + scroll-performance spike | ✅ | 🟡 In progress — window unverified | Pre |
 | 1a | Engine: sidecar, loopback, auth, repo reconcile | ✅ | ⬜ Not started | Pre (spike answers), Stage 0 |
 | 1b | Storage: SQLite, settings, bootstrap, GraphQL client, logging | ✅ | ⬜ Not started | 1a |
 | 1c | First-launch wizard + folder choice | ✅ | ⬜ Not started | 1b |
@@ -69,20 +69,20 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 
 **SRS IDs:** FR-NAV-01, 02, 03, 05, 06, 07, 08; FR-UI-01, 02, 03; FR-SYS-06; SYS-07; SYS-10 (structure only); NFR-14; NFR-08; SRS 6.1; SRS 8.4; SRS 7 folders
 
-**Status:** ⬜ Not started
+**Status:** 🟡 In progress — code complete and building; window not yet verified (Electron binary downloading)
 
 ### Done when
 - [ ] `npm run dev` opens a window titled YomuVerse with the logo and flat sidebar
 - [ ] Sidebar collapses/expands via button and Ctrl+B, remembers state after restart, shows tooltips when collapsed
-- [ ] Every sidebar route renders a placeholder inside the shared layout
-- [ ] Shared components demonstrated on a hidden `/dev/components` route
-- [ ] `npm run build`, typecheck, and lint pass
+- [x] Every sidebar route renders a placeholder inside the shared layout — 14 routes in `src/renderer/src/app/AppRoutes.tsx`, all inside `AppLayout`; `/read/:id` hides the sidebar (FR-NAV-06)
+- [x] Shared components demonstrated on a hidden `/dev/components` route — `src/renderer/src/features/dev/DevComponents.tsx` shows Skeleton, EmptyState, ErrorState+Retry, ConfirmDialog, Toast and the timeout pattern
+- [x] `npm run build`, typecheck, and lint pass — build: main 4.61 kB / preload 0.76 kB / renderer 1.09 MB; `tsc` clean on both projects; `eslint` clean; `vitest` 7 tests passing
 - [ ] **Scroll spike** (throwaway page, real laptop): 150 tall placeholder images, native scroll driven by `requestAnimationFrame`. Pass bar set before measuring (suggested: under 2% of frames above 20 ms). Result recorded below
 - [ ] If the spike fails, mitigations tried in this order: `content-visibility: auto` and `decoding="async"`, then `createImageBitmap` resize to display width, then a smaller decoded-image window. Custom compositor only if all fail
 
 ### Measurements (required evidence)
 - Reference laptop / display / refresh rate: **Windows 11 Home, Intel Core i5-8365U (4C/8T, 1.60 GHz), Intel UHD Graphics 620 (integrated, no discrete GPU), 15.8 GB RAM, single display 1920x1080 @ 60 Hz.** Chosen deliberately as a worst realistic case: integrated graphics is exactly where 150 decoded page bitmaps will hurt.
-- Pass bar (set before measuring): **Written 2026-10-15 10:0x, BEFORE any measurement was taken.** Pass requires all three:
+- Pass bar (set before measuring): **Written 2026-10-15 10:00, BEFORE any measurement was taken.** Pass requires all three:
   1. **>= 55 fps sustained** while the rAF auto-scroller scrolls 150 tall placeholder images for 12 s.
   2. **< 2% of frames above 20 ms** (p95 frame time <= 20 ms).
   3. **Flat memory**: after 3 full passes, used JS heap grows < 10% between pass 1 and pass 3.
@@ -92,9 +92,14 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 - Mitigations used: _(pending)_
 
 ### Report
-- Requirement IDs covered:
-- Deviations from SRS:
-- VERIFY results:
+- **Requirement IDs covered:** FR-NAV-01 (3 groups + dividers + version at bottom, no "More", no user badge), 02 (240/64 px, tooltip with name + shortcut when collapsed), **02a** (wordmark composed in code from `logo-mark.png` + styled text, not an image), 03 (toggle button + Ctrl+B, persisted), 05 (badge slots on Updates/Downloads, visible when collapsed), 06 (`/read/:id` hides the sidebar), 07 (all SRS §10 routes), 08 (no account badge); FR-UI-01/02/03; FR-SYS-06; SYS-07; SYS-10 (folder skeleton, `SettingsRepo` boundary); SYS-13/14 groundwork; SYS-06a (CSP shaped, port injected in Stage 1b); NFR-14; NFR-08; SRS 6.1 tokens; SRS 7 folders; SRS 8.4 flags; NFR-15 (Vitest wired).
+- **Deviations from SRS:**
+  - **`logo-full.png` does not exist in `info/`**, so it could not be copied. FR-ABOUT-01 still needs it; About and splash are Stage 7. Not a Stage 0 blocker.
+  - `settings.json` lives in the default `userData` for now. Stage 1b moves it to the Data folder with atomic writes and corrupt-file backup (DAT-03); the `SettingsRepo` interface is what stays.
+  - CSP allows `style-src 'unsafe-inline'` because Tailwind injects a stylesheet at runtime. Review before Stage 8.
+  - Scroll-spike page lives at `spike/scroll-spike.html` (git-ignored, as the ROADMAP requires) rather than in the app.
+- **VERIFY results:** none this stage; all 13 items closed in Stage 1a.
+- **Still open:** the window has not been seen running — Electron's binary failed to download during `npm install`, so `npm run dev` could not launch. Boxes 1 and 2 stay unticked until it does.
 
 ---
 
