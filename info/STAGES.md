@@ -77,8 +77,8 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 - [x] Every sidebar route renders a placeholder inside the shared layout — 14 routes in `src/renderer/src/app/AppRoutes.tsx`, all inside `AppLayout`; `/read/:id` hides the sidebar (FR-NAV-06)
 - [x] Shared components demonstrated on a hidden `/dev/components` route — `src/renderer/src/features/dev/DevComponents.tsx` shows Skeleton, EmptyState, ErrorState+Retry, ConfirmDialog, Toast and the timeout pattern
 - [x] `npm run build`, typecheck, and lint pass — build: main 4.61 kB / preload 0.76 kB / renderer 1.09 MB; `tsc` clean on both projects; `eslint` clean; `vitest` 7 tests passing
-- [ ] **Scroll spike** (throwaway page, real laptop): 150 tall placeholder images, native scroll driven by `requestAnimationFrame`. Pass bar set before measuring (suggested: under 2% of frames above 20 ms). Result recorded below
-- [ ] If the spike fails, mitigations tried in this order: `content-visibility: auto` and `decoding="async"`, then `createImageBitmap` resize to display width, then a smaller decoded-image window. Custom compositor only if all fail
+- [x] **Scroll spike** (throwaway page, real laptop): 150 tall placeholder images, native scroll driven by `requestAnimationFrame`. Pass bar set before measuring (suggested: under 2% of frames over 20 ms). **PASS - baseline hit 59.5-60.1 fps, p95 16.8 ms, 0-0.6% of frames over 20 ms, flat heap.** Route `/dev/scroll-spike` in `src/renderer/src/features/dev/ScrollSpike.tsx`; numbers below
+- [x] If the spike fails, mitigations tried in this order: `content-visibility: auto` and `decoding="async"`, then `createImageBitmap` resize to display width, then a smaller decoded-image window. **Not triggered - the baseline passed. All four modes were measured anyway; `content-visibility` and the decoded-image window are both regressions (see table)**
 
 ### Measurements (required evidence)
 - Reference laptop / display / refresh rate: **Windows 11 Home, Intel Core i5-8365U (4C/8T, 1.60 GHz), Intel UHD Graphics 620 (integrated, no discrete GPU), 15.8 GB RAM, single display 1920x1080 @ 60 Hz.** Chosen deliberately as a worst realistic case: integrated graphics is exactly where 150 decoded page bitmaps will hurt.
@@ -87,9 +87,26 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
   2. **< 2% of frames above 20 ms** (p95 frame time <= 20 ms).
   3. **Flat memory**: after 3 full passes, used JS heap grows < 10% between pass 1 and pass 3.
   All three must hold on the **baseline** (mode 1, no mitigation) for the spike to pass outright. If baseline fails, mitigations are applied in the documented order and the smallest sufficient mitigation is the outcome. **This bar was not relaxed after seeing the numbers.**
-- Frame-time result (p95, % frames over 20 ms): _(pending - measured after this line was written)_
-- Memory after 150 images: _(pending)_
-- Mitigations used: _(pending)_
+- Frame-time result (p95, % frames over 20 ms): **PASS. Baseline (mode 1) across 3 passes of 12 s: fps 59.5 / 60.1 / 60.1, p95 16.8 ms, mean 16.7-16.8 ms, frames over 20 ms 0.6% / 0% / 0%, frames captured 712 / 720 / 720.** 720 frames is exactly 12 s at 60 Hz, which also proves the tab was not being rAF-throttled. Full table for all four modes:
+
+  | Mode | Pass | fps | p95 ms | mean ms | % >20 ms | frames | JS heap MB |
+  |---|---|---|---|---|---|---|---|
+  | 1 · Baseline (plain `<img>`, native scroll) | 1 | **59.5** | 16.8 | 16.8 | **0.6** | 712 | 6.4 |
+  | 1 · Baseline | 2 | **60.1** | 16.8 | 16.7 | **0.0** | 720 | 6.2 |
+  | 1 · Baseline | 3 | **60.1** | 16.8 | 16.7 | **0.0** | 720 | 6.6 |
+  | 2 · `content-visibility:auto` + `decoding="async"` | 1 | 60.1 | 16.8 | 16.7 | 0.0 | 720 | 6.2 |
+  | 2 · same | 2 | **42.4** | 33.5 | 23.6 | **29.1** | 426 | 6.5 |
+  | 2 · same | 3 | **26.7** | 33.5 | 37.5 | **100** | 212 | 6.6 |
+  | 3 · `createImageBitmap` resize to display width | 1 | 53.4 | 33.3 | 18.7 | 12.2 | 639 | 6.5 |
+  | 3 · same | 2 | 60.0 | 16.8 | 16.7 | 0.1 | 719 | 6.7 |
+  | 3 · same | 3 | 55.2 | 16.8 | 18.1 | 1.0 | 500 | 6.3 |
+  | 4 · decoded-image window (±4 pages) | 1 | **4.0** | 250 | 250 | **100** | 11 | 5.6 |
+  | 4 · same | 2 | 28.1 | 250 | 35.6 | 9.6 | 115 | 5.7 |
+  | 4 · same | 3 | 53.8 | 16.8 | 18.6 | 0.8 | 480 | 6.1 |
+
+  **Two mitigations actively made it worse.** Mode 2 *degrades on every pass* (720 → 426 → 212 frames), so `content-visibility` on tall pages is a regression for this workload, not an optimisation. Mode 4 pass 1 collapses to 4 fps because the window creates and destroys `<img>` elements every frame — per-frame DOM churn costs far more than the decode it saves. **Stage 3 must not reach for either.**
+- Memory after 150 images: **JS heap 5.6-6.7 MB, flat** - baseline 6.4 → 6.2 → 6.6 MB, a 3% swing against a 10% budget, so criterion 3 passes. **Honest limit:** the 150 pages are SVG data-URL placeholders, so this measures the compositor and scroll path, *not* real image decode cost. Real chapters are JPEG/PNG and their decoded bitmaps plus GPU textures are **still unmeasured - that stays a Stage 3 risk and must be re-measured with real pages before NFR-02 is called proven.**
+- Mitigations used: **None. The baseline passed outright**, so per the roadmap order no mitigation was applied to the reader path. Modes 2, 3 and 4 were measured for comparison only, and are recorded above so nobody re-discovers the two regressions the hard way.
 
 ### Report
 - **Requirement IDs covered:** FR-NAV-01 (3 groups + dividers + version at bottom, no "More", no user badge), 02 (240/64 px, tooltip with name + shortcut when collapsed), **02a** (wordmark composed in code from `logo-mark.png` + styled text, not an image), 03 (toggle button + Ctrl+B, persisted), 05 (badge slots on Updates/Downloads, visible when collapsed), 06 (`/read/:id` hides the sidebar), 07 (all SRS §10 routes), 08 (no account badge); FR-UI-01/02/03; FR-SYS-06; SYS-07; SYS-10 (folder skeleton, `SettingsRepo` boundary); SYS-13/14 groundwork; SYS-06a (CSP shaped, port injected in Stage 1b); NFR-14; NFR-08; SRS 6.1 tokens; SRS 7 folders; SRS 8.4 flags; NFR-15 (Vitest wired).

@@ -1,10 +1,11 @@
 import { app, BrowserWindow, shell } from 'electron'
-import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { APP_NAME, ENGINE_DEV_PORT } from '@shared/config'
 import { registerIpc } from '@main/ipc'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
+// NOTE: do NOT declare __dirname here. electron-vite injects a CommonJS shim that already
+// defines it for the ESM main bundle, and redeclaring it is a fatal SyntaxError at startup
+// ("Identifier '__dirname' has already been declared") that silently kills the whole app.
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({

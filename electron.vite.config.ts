@@ -49,6 +49,6 @@ export default defineConfig({
         '@shared': resolve(__dirname, 'src/shared')
       }
     },
-    plugins: [react(), tailwindcss()]
+    plugins: [tailwindcss(), react()]
   }
 })
