@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AppRoutes } from '@/app/AppRoutes'
 import { ToastHost } from '@/components/Toast'
+import type { AppApi } from '@shared/api'
 
 export default function App() {
   const [version, setVersion] = useState('0.0.0')
@@ -8,13 +9,17 @@ export default function App() {
   // FR-ABOUT-01 reads the version from Electron, not package.json.
   useEffect(() => {
     let cancelled = false
-    window.api
+    // The bridge only exists inside Electron. Guarding here keeps the shell renderable in a
+    // plain browser (dev preview, /dev routes) instead of blanking the whole tree.
+    const api: AppApi | undefined = window.api
+    if (!api) return
+    api
       .getVersion()
       .then((v) => {
         if (!cancelled) setVersion(v)
       })
       .catch(() => {
-        // Outside Electron (e.g. a browser preview) the bridge is absent; the shell still renders.
+        // A failed version read must never take the shell down with it.
       })
     return () => {
       cancelled = true
