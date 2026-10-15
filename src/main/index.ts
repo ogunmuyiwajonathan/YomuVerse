@@ -20,7 +20,8 @@ function createWindow(): BrowserWindow {
     backgroundColor: '#050B1F',
     icon: join(__dirname, '../../resources/icon.ico'),
     webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
+      // CommonJS, because a sandboxed renderer cannot load an ESM preload (SYS-07).
+      preload: join(__dirname, '../preload/index.cjs'),
       // SYS-07: the renderer is untrusted.
       contextIsolation: true,
       nodeIntegration: false,

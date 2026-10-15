@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './AppLayout'
 import { PagePlaceholder } from '@/components/PagePlaceholder'
 import { DevComponents } from '@/features/dev/DevComponents'
+import { ScrollSpike } from '@/features/dev/ScrollSpike'
 
 /**
  * Routes per SRS §10. `:id` segments carry the ENGINE's numeric ids only —
@@ -38,6 +39,9 @@ export function AppRoutes({ version }: { version: string }) {
 
         {/* Hidden developer route: every shared component on one page (FR-UI-01). */}
         <Route path="/dev/components" element={<DevComponents />} />
+
+        {/* Hidden developer route: Stage 0 scroll-performance spike (NFR-02, D-10). */}
+        <Route path="/dev/scroll-spike" element={<ScrollSpike />} />
       </Route>
     </Routes>
   )

@@ -22,7 +22,11 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin()],
     build: {
       rollupOptions: {
-        input: { index: resolve(__dirname, 'src/preload/index.ts') }
+        input: { index: resolve(__dirname, 'src/preload/index.ts') },
+        // Electron cannot load an ESM preload into a SANDBOXED renderer (SYS-07 requires
+        // sandbox: true). "type": "module" would otherwise emit index.mjs and the bridge
+        // would silently never appear on window.api. Force CommonJS + .cjs.
+        output: { format: 'cjs', entryFileNames: '[name].cjs' }
       }
     },
     resolve: {
