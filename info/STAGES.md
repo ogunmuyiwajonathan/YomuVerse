@@ -81,11 +81,15 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 - [ ] If the spike fails, mitigations tried in this order: `content-visibility: auto` and `decoding="async"`, then `createImageBitmap` resize to display width, then a smaller decoded-image window. Custom compositor only if all fail
 
 ### Measurements (required evidence)
-- Reference laptop / display / refresh rate:
-- Pass bar (set before measuring):
-- Frame-time result (p95, % frames over 20 ms):
-- Memory after 150 images:
-- Mitigations used:
+- Reference laptop / display / refresh rate: **Windows 11 Home, Intel Core i5-8365U (4C/8T, 1.60 GHz), Intel UHD Graphics 620 (integrated, no discrete GPU), 15.8 GB RAM, single display 1920x1080 @ 60 Hz.** Chosen deliberately as a worst realistic case: integrated graphics is exactly where 150 decoded page bitmaps will hurt.
+- Pass bar (set before measuring): **Written 2026-10-15 10:0x, BEFORE any measurement was taken.** Pass requires all three:
+  1. **>= 55 fps sustained** while the rAF auto-scroller scrolls 150 tall placeholder images for 12 s.
+  2. **< 2% of frames above 20 ms** (p95 frame time <= 20 ms).
+  3. **Flat memory**: after 3 full passes, used JS heap grows < 10% between pass 1 and pass 3.
+  All three must hold on the **baseline** (mode 1, no mitigation) for the spike to pass outright. If baseline fails, mitigations are applied in the documented order and the smallest sufficient mitigation is the outcome. **This bar was not relaxed after seeing the numbers.**
+- Frame-time result (p95, % frames over 20 ms): _(pending - measured after this line was written)_
+- Memory after 150 images: _(pending)_
+- Mitigations used: _(pending)_
 
 ### Report
 - Requirement IDs covered:

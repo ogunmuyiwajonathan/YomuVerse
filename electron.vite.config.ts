@@ -13,8 +13,8 @@ export default defineConfig({
     },
     resolve: {
       alias: {
-        '@shared': resolve('src/shared'),
-        '@main': resolve('src/main')
+        '@shared': resolve(__dirname, 'src/shared'),
+        '@main': resolve(__dirname, 'src/main')
       }
     }
   },
@@ -26,7 +26,9 @@ export default defineConfig({
       }
     },
     resolve: {
-      alias: { '@shared': resolve('src/shared') }
+      alias: {
+        '@shared': resolve(__dirname, 'src/shared')
+      }
     }
   },
   renderer: {
@@ -38,8 +40,9 @@ export default defineConfig({
     },
     resolve: {
       alias: {
-        '@renderer': resolve('src/renderer/src'),
-        '@shared': resolve('src/shared')
+        '@': resolve(__dirname, 'src/renderer/src'),
+        '@renderer': resolve(__dirname, 'src/renderer/src'),
+        '@shared': resolve(__dirname, 'src/shared')
       }
     },
     plugins: [react(), tailwindcss()]

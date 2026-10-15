@@ -1,0 +1,75 @@
+import { useEffect } from 'react'
+import { Outlet, useLocation } from 'react-router-dom'
+import { Sidebar } from '@/components/Sidebar'
+import { useSettings } from '@/store/settings'
+import { GLOBAL_SHORTCUTS, matchesShortcut } from '@/lib/shortcuts'
+
+const SHORTCUT_PATHS: Record<string, string> = {
+  'nav.library': '/library',
+  'nav.updates': '/updates',
+  'nav.recent': '/recent',
+  'nav.browse': '/browse',
+  'nav.downloads': '/downloads',
+  'nav.extensions': '/extensions',
+  'nav.settings': '/settings'
+}
+
+/** The shared shell every screen renders inside (FR-NAV-01). */
+export function AppLayout({ version }: { version: string }) {
+  const collapsed = useSettings((s) => s.sidebarCollapsed) ?? false
+  const setCollapsed = useSettings((s) => s.setSidebarCollapsed)
+  const load = useSettings((s) => s.load)
+  const loaded = useSettings((s) => s.loaded)
+  const location = useLocation()
+
+  // FR-NAV-03: state is persisted, so it survives a restart.
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  // FR-NAV-03: Ctrl+B, plus the Ctrl+1..6 / Ctrl+, navigation hints.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      for (const s of GLOBAL_SHORTCUTS) {
+        if (!matchesShortcut(e, s)) continue
+        if (s.id === 'nav.toggleSidebar') {
+          e.preventDefault()
+          void setCollapsed(!collapsed)
+          return
+        }
+        const path = SHORTCUT_PATHS[s.id]
+        if (path) {
+          e.preventDefault()
+          window.location.hash = `#${path}`
+          return
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [collapsed, setCollapsed])
+
+  // FR-NAV-06: the reader owns the whole window — no sidebar while reading.
+  const isReader = location.pathname.startsWith('/read')
+
+  if (!loaded) {
+    return <div className="h-full w-full bg-bg" aria-busy="true" aria-label="Loading YomuVerse" />
+  }
+
+  if (isReader) {
+    return (
+      <main className="h-full w-full overflow-hidden bg-bg">
+        <Outlet />
+      </main>
+    )
+  }
+
+  return (
+    <div className="flex h-full w-full bg-bg">
+      <Sidebar collapsed={collapsed} onToggle={() => void setCollapsed(!collapsed)} version={version} />
+      <main className="min-w-0 flex-1 overflow-y-auto">
+        <Outlet />
+      </main>
+    </div>
+  )
+}

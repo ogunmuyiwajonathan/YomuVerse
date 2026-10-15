@@ -16,6 +16,8 @@ out/
 dist/
 release/
 *.tsbuildinfo
+*.tsbuildinfo.json
+.vite/
 
 # ---- Engine bundle (downloaded in Stage 1a, not committed) ----
 # Bundled runtime + Suwayomi jar live here as electron-builder extraResources.
