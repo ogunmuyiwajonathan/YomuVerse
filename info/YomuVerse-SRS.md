@@ -3,12 +3,12 @@
 | | |
 |---|---|
 | **Product** | YomuVerse — desktop manga reader for Windows |
-| **Document version** | 0.4 (post-NPE-investigation) |
+| **Document version** | 0.5 (plan v0.5) |
 | **Date** | 2026-10-14 |
 | **Owner** | Jonathan Ogunmuyiwa |
 | **Audience** | Owner, Claude (architecture and prompts), OpenCode (implementation agent) |
 | **Location in repo** | `info/YomuVerse-SRS.md` |
-| **Next gate** | Stage 1a **complete**. Stage 0 may begin. Remaining open items are listed in `docs/engine-api-notes.md` §8 |
+| **Next gate** | **Stage 0 — Foundation.** Stage 1a is complete (`docs/engine-api-notes.md`); remaining open items are listed in its §8 |
 
 ---
 
@@ -134,13 +134,15 @@ There is one local user. No roles or permissions in v1.
 | SYS-04 | On app quit the engine MUST be terminated cleanly, with no orphan Java processes. The engine is known to spawn a **process tree** (a `java` launcher plus a JCEF/CEF child), so the app MUST track the spawned pid and terminate the whole tree (`taskkill /PID <pid> /T /F` on Windows), both on exit and as an orphan-cleanup pass on the next launch | P0 |
 | SYS-05 | Engine paths (data, downloads) MUST be passed at launch from the user's settings; changing them requires a controlled engine restart (FR-DATA) | P0 |
 | SYS-06 | The renderer MUST NOT talk to the engine directly with unrestricted access; GraphQL calls go through a typed client in the renderer targeting the loopback URL provided by main, with CSP limiting connections to that origin plus the image hosts needed for covers/pages | P0 |
+| SYS-06a | **CSP is exact, not permissive.** Because the engine proxies chapter pages and covers (verified: `fetchChapterPages` returns engine-relative `/api/v1/**` paths — `docs/engine-api-notes.md` §3.6), the renderer needs **no third-party image host at all**. The CSP MUST set `img-src 'self' http://127.0.0.1:<port>` and `connect-src 'self' http://127.0.0.1:<port>` and nothing broader. The port is dynamic, so main MUST inject the live port into the policy. Relaxing either directive to work around a missing header is forbidden (SYS-02a) | P0 |
 | SYS-07 | `contextIsolation: true`, `nodeIntegration: false`, sandboxed renderer, typed `window.api` bridge; every IPC channel validated | P0 |
 | SYS-08 | The app MUST be single-instance; a second launch focuses the existing window | P1 |
-| SYS-09 | A central logger writes rotating log files (max 5 files, 2 MB each) to the Data folder; "View logs" opens the folder | P1 |
+| SYS-09 | A central logger writes rotating log files (max 5 files, 2 MB each) to the Data folder; "View logs" opens the folder. **On every unexpected engine exit the app MUST record the process exit code and the last 50 lines of engine log output**, so a silent death (already observed once during Stage 1a, with no stack trace and no `hs_err_pid*.log`) is at minimum diagnosable | P1 |
 | SYS-10 | All persistent app code paths MUST go through a **data layer** (repository modules), never ad-hoc storage calls, so a sync layer can be added in Stage 9 without touching UI | P0 |
 | SYS-11 | The extension repo/store list is owned by **YomuVerse** and lives in `settings.json` (key `repos`). The engine is treated as a cache of it | P0 |
 | SYS-12 | On **every** launch, once the engine is ready, YomuVerse MUST reconcile `settings.json` `repos` into the engine: any repo/store present in settings but missing from the engine MUST be re-added via `addExtensionStore(indexUrl:)`. This exists because **engine 2.3+ migrates the old "repos" model to "Extension Stores" and may drop entries on upgrade** (**the exact drop behaviour could not be reproduced in Stage 1a — it needs a real 2.3→2.4 upgrade; see `docs/engine-api-notes.md` §8**) | P0 |
 | SYS-13 | The engine's embedded CEF browser (`server.kcefEnabled`) MUST be **disabled by default** and exposed only as an opt-in toggle in Settings > Advanced (FR-SET-06). Enabled, it downloads ~268 MB and adds roughly 2.5 minutes to first boot for a WebView YomuVerse does not use (it renders pages itself) | P0 |
+| SYS-14 | **The engine version is pinned.** The build MUST pin exactly `Suwayomi-Server v2.4.2366` and record its SHA256 (`af9feb20af9d7ebe9e30769e6c6ebc7fc7ab1c447388d42e0280b1da5fe07bfd`) in the build config. The launcher MUST verify the jar hash **before** starting and refuse to run on a mismatch. Upgrades are **deliberate, never automatic**: an engine upgrade requires re-running the Stage 1a VERIFY checks, re-reading `docs/engine-api-notes.md`, backing up engine data, and updating this table | P0 |
 
 ---
 
@@ -197,7 +199,7 @@ Sidebar entry **Extensions**.
 | FR-EXT-06 | A badge on the Extensions sidebar item shows the number of available updates | P1 |
 | FR-EXT-07 | The app MUST NOT bundle extension packages in the installer; extensions are always installed from repos at runtime | P0 |
 | FR-EXT-08 | Each repo's contents are unverified; installation failures from one repo MUST NOT block others | P0 |
-| FR-EXT-09 | **Install an extension from a local extension file** chosen through a native file dialog. The engine loads extensions on the JVM, so the file MUST be a **`.jar`, not a `.apk`** — verified: uploading the `.apk` fails with `java.lang.VerifyError` inside the extension's constructor, while `jarUrl` installs correctly (1.1 s). The dialog filter is `.jar`, and the untrusted-code warning MUST name the file and its source before installing. Transport is a GraphQL multipart upload to `installExternalExtension`; there is **no REST install route**. See `docs/engine-api-notes.md` §6.1 for the exact recipe, including the engine's top-level-variable-only upload quirk | P1 |
+| FR-EXT-09 | **Install an extension from a local `.jar` file** chosen through a native file dialog. **`.jar` only — an `.apk` fails** with `java.lang.VerifyError` inside the extension's constructor, because the engine loads extensions on the JVM (verified, `docs/engine-api-notes.md` §6.1). The dialog filter is `.jar`; the untrusted-code warning MUST name the file and its source before installing. Transport is a GraphQL multipart upload to `installExternalExtension`; there is **no REST install route**, and the engine substitutes files into **top-level** variables only. **Demoted P1 → P2**: the normal path is installing from a store, and one well-known store already carries 1,430 extensions, so local-file install is a power-user convenience rather than an MVP need | P2 |
 | FR-EXT-10 | Extensions MUST be de-duplicated across repos by **package name** (`ExtensionType.pkgName`, confirmed present and unique — one store exposed **1,430** extensions). Where the same package appears in more than one repo, the app MUST show it once and indicate which repos offer it | P1 |
 | FR-EXT-11 | **Browse calls MUST resolve the source id from the live `sources` list immediately before use.** Engine source ids are deterministic (derived from package name + language) and therefore *survive* a database reset while the source itself may not exist. `fetchSourceManga` answers an unknown id with a bare `NullPointerException` (`SourceMutation.kt:264`, `getSourceOrNull(sourceId)!!`) and no message, so the data layer MUST NOT let an NPE reach the UI as a raw error — it means "stale source id", i.e. the extension was uninstalled | P0 |
 
@@ -213,6 +215,7 @@ Browse is **per source**, not a unified feed.
 | FR-BRW-05 | Result cards: cover, title, "In library" indicator; no ratings or counts | P0 |
 | FR-BRW-06 | Global search across all installed sources, results grouped per source, loaded concurrently with a concurrency cap (default 3) | P2 |
 | FR-BRW-07 | A central request queue with retry, backoff, and a descriptive User-Agent for direct HTTP calls the app makes itself | P1 |
+| FR-BRW-08 | **Source availability guard.** Before *any* engine call that takes a `sourceId` (browse, popular/latest, search, filters, manga fetch), the data layer MUST confirm the source is present in the engine's loaded-`sources` list. If it is missing, or if the engine returns a bare `NullPointerException` (FR-EXT-11), the app MUST show **"Source unavailable — install the extension"** with a link to Extensions, and MUST NOT surface a crash or a raw NPE. This is the single highest-frequency error a user will hit, because uninstalling an extension silently invalidates its source ids | P0 |
 
 ### 4.6 Manga details and chapters (FR-DET)
 
@@ -294,6 +297,7 @@ The reader is the signature feature.
 | FR-LIB-08 | **Incognito mode** (toggle in Library toolbar and Settings): no history, events, progress writes, or statistics while on; a visible indicator is shown | P1 |
 | FR-LIB-09 | Library-wide actions: mark all read, download unread, remove from library with confirm | P1 |
 | FR-LIB-10 | Empty library state with a link to Extensions/Browse | P0 |
+| FR-LIB-11 | **Missing-extension state.** A library item whose source extension is no longer installed MUST show a **"Missing extension"** badge on its cover, and opening it MUST show **"Source unavailable — install the extension"** with a direct link to Extensions (FR-BRW-08). Unread and progress data is retained and reappears if the extension is reinstalled — the item is never silently dropped from the library | P0 |
 
 ### 4.9 Updates (FR-UPD)
 
@@ -305,7 +309,7 @@ The reader is the signature feature.
 | FR-UPD-04 | Windows notification when new chapters arrive ("3 new chapters: Title"); clicking opens the chapter. Setting to disable | P1 |
 | FR-UPD-05 | Unread badge on library covers, a count on the Updates sidebar item, and a dot on the tray icon | P1 |
 | FR-UPD-06 | Per-manga toggle: auto-download new chapters | P1 |
-| FR-UPD-07 | Settings: **Start minimized to tray** and **Launch at Windows startup**; closing the window MAY minimize to tray (setting) | P1 |
+| FR-UPD-07 | Settings: **Start minimized to tray** and **Launch at Windows startup**; closing the window MAY minimize to tray (setting). **When closing to tray the engine keeps running** — that is the point of the tray: the scheduled library check (FR-UPD-01) and any in-flight download (FR-DL-01) must continue while the window is hidden. Only Quit terminates the engine (SYS-04) | P1 |
 | FR-UPD-08 | Extension update checks run on the same schedule and feed FR-EXT-06 | P1 |
 
 ### 4.10 Downloads and local files (FR-DL)
@@ -792,7 +796,7 @@ Every item below is answered by running the real engine and recorded in `docs/en
 12. **Engine 2.3+ migration of repos → Extension Stores**, and whether entries are dropped on upgrade (SYS-12)
 13. API for listing stores and their extensions
 14. API for installing / updating / uninstalling an extension
-15. **API for installing an extension from a local `.apk`** (FR-EXT-09) — or confirmation none exists
+15. ~~**API for installing an extension from a local `.apk`**~~ — **ANSWERED, and the assumption was wrong.** The API is `installExternalExtension(input: { extensionFile: Upload })` over a GraphQL multipart request, and it needs a **`.jar`, not a `.apk`** (an `.apk` throws `java.lang.VerifyError` in the extension's constructor). No REST install route exists, and the engine's parser substitutes files into **top-level** variables only. See FR-EXT-09 and `docs/engine-api-notes.md` §6.1
 16. Package name exposed per extension, for de-duplication (FR-EXT-10)
 17. Extension update-check trigger and status
 
@@ -822,3 +826,4 @@ Every item below is answered by running the real engine and recorded in `docs/en
 | 0.2 | 2026-10-12 | Applied external design review: loopback auth + `webRequest` header injection (SYS-02/02a/02b); YomuVerse owns the repo list, reconciled into the engine each launch (SYS-11/12); app stops parsing index files (FR-EXT-04a); new FR-EXT-09 (local APK) and FR-EXT-10 (de-dupe); routes now carry engine numeric IDs, keys stay in the DB (§5.2, §10); FR-DATA-03 moved to P1/Stage 7; `data-location.json` excluded from backup and regenerated on restore; About uses `logo-full.png` while the sidebar wordmark is a component (FR-ABOUT-01, FR-NAV-02a); updater lifecycle and safety rules (FR-ABOUT-05a..05e); engine-ready time is measured, not assumed (NFR-01); Stage 0 scroll spike with a pre-set pass bar (NFR-01a); tests move earlier (NFR-15) |
 | 0.3 | 2026-10-14 | **Applied Stage 1a engine spike results** (`docs/engine-api-notes.md`, engine v2.4.2366). GraphQL is at `/api/graphql`, not `/api/v1/graphql` (§6.2). **SYS-02** rewritten: `BASIC_AUTH` uppercase enum, safe-at-rest `server.conf` rewrite before each launch, real credentials via `-D` only, post-start 401 + loopback self-test that kills the engine on failure. **SYS-04** now requires killing the whole Java process tree via `taskkill /T`. **SYS-13** (new): KCEF off by default, opt-in in FR-SET-06, FR-DATA-04 updated. **FR-BRW-01 / FR-EXT-01**: group by extension, language filter defaults to English, virtualized 1,433-row extension list. **FR-NSFW-01**: three states `SAFE`/`MIXED`/`NSFW`; **FR-NSFW-03**: per-manga badge removed, P2 best-effort genre heuristic instead. **FR-DATA-05**: clear via the engine's `clearCachedImages` mutation, LRU limit demoted to P1/P2. **NFR-01**: measured 11.4/10.3/11.7 s, target 20 s with a 60 s hard timeout. **D-05 confirmed by V-11** — `manga_key`→ID resolves via the `sourceId`+`url` filter; base64url fallback removed (§5.2) |
 | 0.4 | 2026-10-14 | **fetchSourceManga NPE investigation.** Root cause was **ours, not the engine's**: `SourceMutation.kt:264` is `GetSource.getSourceOrNull(sourceId)!!`, and the id belonged to an extension that was no longer installed (the store list had been wiped by an earlier cold-start run). Source ids are deterministic and survive a DB reset, which is what made the stale id so hard to see. **FR-EXT-11 (new)**: browse must re-resolve ids from the live `sources` list and must never surface that NPE raw. **FR-EXT-09 rewritten**: the engine loads extensions on the JVM, so the uploaded file must be a **`.jar`, not a `.apk`** (an `.apk` fails with `java.lang.VerifyError`); there is no REST install route, and the multipart parser only substitutes files into **top-level** variables. **FR-EXT-10** count corrected to 1,430. Also recorded: chapter pages are served as engine-relative `/api/v1/**` paths, so **images are proxied through loopback and a strict CSP is viable**. **No engine version pin required** |
+| 0.5 | 2026-10-14 | **Plan v0.5, from the engine investigation.** **FR-EXT-09 demoted P1 → P2** and rewritten `.jar`-only (an `.apk` dies with `java.lang.VerifyError`). **FR-BRW-08 (new)**: source-availability guard — confirm a `sourceId` is in the engine's loaded list before any call that takes one, and map a missing source or a bare NPE to **"Source unavailable — install the extension"** with a link to Extensions, never a crash. **FR-LIB-11 (new)**: library items whose extension is uninstalled get a **"Missing extension"** badge, offer a route to Extensions, and keep their progress data. **SYS-14 (new)**: the engine is **pinned to v2.4.2366 with SHA256 `af9feb20…7bfd`**, verified before launch, upgrades deliberate only. **SYS-06a (new)**: CSP is exact — `img-src` and `connect-src` limited to `'self'` and `http://127.0.0.1:<port>`, with main injecting the dynamic port, because the engine proxies pages and covers. **SYS-09**: on every unexpected engine exit, log the exit code and the last 50 engine log lines. **FR-UPD-07**: closing to tray keeps the engine running so scheduled checks and downloads continue |

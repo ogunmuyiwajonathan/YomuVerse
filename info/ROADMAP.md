@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Version** | 0.2 (draft) |
-| **Date** | 2026-10-14 |
+| **Version** | 0.3 (draft) |
+| **Date** | 2026-10-15 |
 | **Source of truth** | `info/YomuVerse-SRS.md` (requirement IDs below refer to it) |
 | **Product context** | `info/PRD.md` |
 | **Progress** | `info/STAGES.md` |
@@ -75,9 +75,11 @@ WHEN FINISHED, REPORT:
 **Goal:** An empty but real app: correct shell, tokens, and plumbing everything else hangs on.
 
 **SRS IDs:** FR-NAV-01, 02, 02a, 03, 05, 06, 07, 08; FR-UI-01, 02, 03; FR-SYS-06; SYS-07; SYS-10 (structure only); NFR-14; NFR-08; NFR-15 (runner wiring only); NFR-01a (the spike); SRS 6.1 (tokens); SRS 8.4 (flags); SRS 7 (folder structure).
+**Also lays groundwork for:** SYS-14 (pin `v2.4.2366` + SHA256 in the build config now, so Stage 1b only implements the verify), SYS-06a (CSP shape).
 
 **Deliverables**
 - Project scaffolded with electron-vite (`react-ts`), Tailwind v4, Zustand, Framer Motion, React Router (HashRouter), electron-builder config skeleton.
+- **Engine pin recorded in the build config** (SYS-14): `Suwayomi-Server v2.4.2366`, SHA256 `af9feb20af9d7ebe9e30769e6c6ebc7fc7ab1c447388d42e0280b1da5fe07bfd`. Stage 1b implements the verify-before-launch.
 - **`vitest` configured** (NFR-15) so later stages can write tests in the stage that owns the code.
 - `src/shared/config.ts` with `APP_NAME = "YomuVerse"`, `FEATURE_COMMUNITY = false`, `ADULT_DEFAULT = false`, `ENGINE_MAX_HEAP_MB = 1024`.
 - Branding assets wired: window icon, sidebar logo, About-ready `logo-full.png`. **Sidebar wordmark is composed in code** from `logo-mark.png` + styled text (FR-NAV-02a).
@@ -86,6 +88,7 @@ WHEN FINISHED, REPORT:
 - Routes with placeholder pages for every sidebar item.
 - Shared components: skeleton, empty state, error state with Retry, confirm dialog, toast.
 - Typed IPC bridge (`window.api`), contextIsolation on, nodeIntegration off, one test channel, native folder-picker channel.
+- **CSP scaffold shaped for SYS-06a**: `img-src` and `connect-src` limited to `'self'` plus the engine loopback origin (Stage 1b injects the live dynamic port; for now a placeholder loopback origin).
 - Data-layer folder skeleton (no SQLite yet).
 
 ### Throwaway scroll-performance spike (end of Stage 0)
@@ -218,9 +221,11 @@ STOP and report before any Stage 0 code is written.
 4. **Safe-at-rest config:** before every launch `server.conf` is rewritten with `ip = 127.0.0.1`, `authMode = BASIC_AUTH` and a throwaway password; real per-launch credentials are passed via `-D` only and never written to disk. **After start, self-test that an unauthenticated `/api/graphql` request returns 401 and the listening socket is loopback-only — kill the engine and show an error if either fails** (SYS-02, D-15).
 5. `server.kcefEnabled=false` is set on every launch; the engine's embedded browser is only enabled when the user turns it on in Settings > Advanced (SYS-13, FR-SET-06, D-13).
 6. Deleting the engine's store list and relaunching restores it from `settings.json` via `addExtensionStore(indexUrl:)` (SYS-12 proven).
-7. Migrations run on startup and are unit-tested; a corrupt `settings.json` falls back to defaults and is backed up.
-8. Uninstall does not delete user data (`deleteAppDataOnUninstall: false`).
-9. Engine-dependent screens show a skeleton while starting and the shared ErrorState on failure.
+7. **The jar's SHA256 is verified against the pinned value before launch** (`v2.4.2366`, `af9feb20…7bfd`); a mismatch refuses to start and says so (SYS-14, D-26).
+8. **Every unexpected engine exit records the process exit code and the last 50 engine log lines** (SYS-09, D-27) — a silent death must be diagnosable.
+9. Migrations run on startup and are unit-tested; a corrupt `settings.json` falls back to defaults and is backed up.
+10. Uninstall does not delete user data (`deleteAppDataOnUninstall: false`).
+11. Engine-dependent screens show a skeleton while starting and the shared ErrorState on failure.
 
 **Prompt**
 ```
@@ -262,7 +267,7 @@ not in it, stop and add it to that file first.
     (no engine setting exists — that is P2). NO folder-move logic here — FR-DATA-02/03 are Stage 7.
 11. Uninstall must not delete user data (deleteAppDataOnUninstall: false).
 
-Verify with the nine "Done when" checks for Stage 1b.
+Verify with the eleven "Done when" checks for Stage 1b.
 ```
 
 ---
@@ -323,9 +328,10 @@ Verify with the five "Done when" checks for Stage 1c.
 4. A source can be browsed (Popular, Latest), searched, and filtered; failures show Retry. **Source filters are a GraphQL union of 8 types** (`CheckBoxFilter`, `SelectFilter`, `TextFilter`, `SortFilter`, `TriStateFilter`, `HeaderFilter`, `SeparatorFilter`, `GroupFilter`) — render them generically via `... on X`.
 5. A manga page shows description, genres, status, and a chapter list that scrolls smoothly with 1,500 rows.
 6. Routes use numeric engine IDs (`/manga/:id`); opening from a stored `manga_key` resolves it via `mangas(filter: { sourceId, url })` — **the base64url fallback is gone** (D-05/D-20).
-7. Local extension install via `installExternalExtension` — **the file is a `.jar`, not a `.apk`**, over a GraphQL multipart POST with the `Upload` declared as a **top-level** variable. There is no REST install route. Copy the recipe from `docs/engine-api-notes.md` §6.1. Dialog filter `.jar`; untrusted-code warning first (FR-EXT-09, D-21).
-8. **Resolve every source id from the live `sources` list before calling `fetchSourceManga`.** Ids are deterministic and survive a DB reset, so an uninstalled extension leaves a plausible-looking id that the engine rejects with a bare NPE. Never surface that NPE raw (FR-EXT-11, D-22).
-9. With `FEATURE_COMMUNITY=true` the Community section renders with demo data; with it false nothing appears.
+7. **Source-availability guard**: every call that takes a `sourceId` first checks the engine's loaded-`sources` list. Uninstall an extension mid-session and the affected screen shows **"Source unavailable — install the extension"** with a link to Extensions — **no crash, no raw NPE** (FR-BRW-08, FR-EXT-11, D-22, D-24).
+8. With `FEATURE_COMMUNITY=true` the Community section renders with demo data; with it false nothing appears.
+
+**Deferred to Stage 8 (now P2):** local `.jar` install (FR-EXT-09). Recipe is in `docs/engine-api-notes.md` §6.1 — dialog filter `.jar`, never `.apk`.
 
 **Prompt**
 ```
@@ -342,8 +348,8 @@ typed client.
    the engine and show the engine's own result (FR-EXT-04a); the engine accepts index.pb and
    index.json (FR-EXT-04a hint text). A failed repo must not block others. De-duplicate by package
    name across repos (FR-EXT-10). Adding a repo shows an untrusted-code warning dialog first.
-   Local .apk install via installExternalExtension(input: { extensionFile: Upload }) — EXERCISE IT
-   with a real .apk (V-10 is still unproven) before marking FR-EXT-09 done.
+   Source-availability guard on every sourceId call (FR-BRW-08) — see the Done-when list.
+   Local `.jar` install is **Stage 8 (P2)**, not this stage (FR-EXT-09).
 2. 18+ handling per FR-NSFW, three states. settings.content store, confirmation dialog ("I confirm
    I am 18 or older", Cancel/Confirm). NSFW hidden while off. SAFE normal. MIXED shown with a badge
    and a one-time notice. Badge comes from the engine's ContentWarning on SourceType and
@@ -435,7 +441,8 @@ Verify with the six "Done when" checks for Stage 3. Report measured fps and memo
 3. Closing and reopening the app keeps library, categories, progress, and Recent.
 4. Incognito reading leaves no new rows in `events` or `reading_time` and no Recent entry.
 5. Ctrl+K finds library titles, screens, and actions with keyboard only.
-6. The whole MVP checklist (SRS 12.1) passes.
+6. **Uninstalling an extension badged its library items "Missing extension"; opening one offered a route to Extensions, and progress data survived reinstall** (FR-LIB-11, D-25).
+7. The whole MVP checklist (SRS 12.1) passes.
 
 **Prompt**
 ```
@@ -450,8 +457,9 @@ Implement SRS IDs: FR-LIB-01..10; FR-CMD-01,02; FR-RDR-27,30; DAT-02; event reco
 6. Bookmarks (B in reader) and per-manga reader prefs table (mode, direction, fit, zoom, autoscroll_speed) with "Use defaults".
 7. Ctrl+K palette: library manga, screens, actions (toggle sidebar, open data folder, toggle Incognito); keyboard-only.
 8. Empty library state linking to Extensions/Browse.
+9. Missing-extension state (FR-LIB-11): an item whose source extension is not installed shows a "Missing extension" badge and offers a route to Extensions; unread counts and progress are preserved and reappear if the extension is reinstalled.
 
-Verify with the six "Done when" checks for Stage 4, then run through SRS 12.1 and report each item pass/fail.
+Verify with the seven "Done when" checks for Stage 4, then run through SRS 12.1 and report each item pass/fail.
 ```
 
 ---
@@ -513,7 +521,7 @@ Verify with the five "Done when" checks for Stage 5.
 **Done when**
 1. With the interval set to a short test value, a new chapter appears in Updates and triggers one notification.
 2. Clicking the notification opens that chapter.
-3. Closing to tray keeps checks running; the tray menu works; the boss key hides and restores the window.
+3. Closing to tray **keeps the engine running** — checks continue, in-flight downloads are unaffected, and only Quit stops the engine (FR-UPD-07, D-29); the tray menu works; the boss key hides and restores the window.
 4. Launch-at-startup and start-minimized work after a Windows restart.
 5. Completed manga are skipped when the setting is on.
 
@@ -527,7 +535,7 @@ Implement SRS IDs: FR-UPD-01..08; FR-SYS-01,02,03; FR-EXT-06; live badges (FR-NA
 3. Notifications: one aggregated Windows notification per check ("3 new chapters: Title"); click opens the chapter; setting to disable.
 4. Badges: unread on covers, count on sidebar Updates, dot on tray icon.
 5. Per-manga auto-download toggle.
-6. Tray: icon + menu (Open, Check for updates, Pause downloads, Quit); settings Start minimized to tray, Launch at Windows startup (app.setLoginItemSettings), Close to tray.
+6. Tray: icon + menu (Open, Check for updates, Pause downloads, Quit); settings Start minimized to tray, Launch at Windows startup (app.setLoginItemSettings), Close to tray. **Closing to tray hides the window and leaves the engine running** so checks and downloads continue; only Quit stops the engine (FR-UPD-07, D-29).
 7. Boss key Ctrl+Shift+H via globalShortcut: hide to tray, press again to restore.
 8. Extension update checks on the same schedule feeding the Extensions badge.
 
@@ -601,9 +609,10 @@ Verify with the six "Done when" checks for Stage 7.
 **Prompt**
 ```
 STAGE 8 — Ship.
-Implement SRS 6.4; FR-SYS-04; FR-ABOUT-05; SYS-08; NFR-12; NFR-15; build variants per SRS 8.2.
+Implement SRS 6.4; FR-SYS-04; FR-ABOUT-05; SYS-08; SYS-14; FR-EXT-09 (now P2); NFR-12; NFR-15; build variants per SRS 8.2.
 
-1. electron-builder NSIS config: appId com.ogunmuyiwajonathan.yomuverse, productName YomuVerse, per-user install, allowToChangeInstallationDirectory, createDesktopShortcut always, createStartMenuShortcut, shortcutName YomuVerse, icon resources/icon.ico, deleteAppDataOnUninstall false; bundled runtime and engine as extraResources.
+1. electron-builder NSIS config: appId com.ogunmuyiwajonathan.yomuverse, productName YomuVerse, per-user install, allowToChangeInstallationDirectory, createDesktopShortcut always, createStartMenuShortcut, shortcutName YomuVerse, icon resources/icon.ico, deleteAppDataOnUninstall false; bundled runtime and engine as extraResources. The bundled engine stays pinned to v2.4.2366 with its SHA256 in the build config (SYS-14, D-26).
+6. Local extension install (FR-EXT-09, P2): dialog filter `.jar` ONLY. `.apk` files fail with java.lang.VerifyError because the engine loads extensions on the JVM. GraphQL multipart upload to installExternalExtension with the Upload declared as a TOP-LEVEL variable; no REST route exists. Untrusted-code warning naming the file first. Copy the recipe verbatim from docs/engine-api-notes.md §6.1.
 2. electron-updater: check on start and from About, download in background, prompt to restart.
    MUST be a no-op when !app.isPackaged (FR-ABOUT-05a). MUST stop the engine and wait for exit before
    quitAndInstall (FR-ABOUT-05b). MUST back up engine data first when an update also bumps the engine
@@ -614,8 +623,9 @@ Implement SRS 6.4; FR-SYS-04; FR-ABOUT-05; SYS-08; NFR-12; NFR-15; build variant
 4. Scripts: dist:private (includes seed-repos.json from a local path) and dist:public (no seed file, ADULT_DEFAULT false, FEATURE_COMMUNITY false, placeholder art only). Prove the public build has no seed repos and no real manga art.
 5. Tests per NFR-15 (auto-scroll math, migrations, key mapping, settings validation, folder-move logic) plus a smoke test: start app, wait for engine ready, GraphQL ping.
 6. Write docs/QA-checklist.md (the SRS 12.1 items plus install/uninstall/update checks) and docs/KNOWN-ISSUES.md; update README with build and release steps and SmartScreen/antivirus notes.
+7. Verify the engine jar SHA256 at build time and at launch against the pinned v2.4.2366 value; a mismatch must fail loudly (SYS-14, D-26).
 
-Verify with the five "Done when" checks for Stage 8.
+Verify with the five "Done when" checks for Stage 8 plus item 6 above (local .jar install) and item 7 (hash verification).
 ```
 
 ---
@@ -650,3 +660,4 @@ Verify with the five "Done when" checks for Stage 8.
 |---|---|---|
 | 0.1 | 2026-10-12 | First roadmap cut from SRS 0.1 |
 | 0.2 | 2026-10-14 | Applied decisions D-01 to D-11: new Stage 1a engine spike as a gate that runs **before** Stage 0 code; Stage 1 split into 1b (engine + storage) and 1c (first launch); data-folder move moved to the Polish stage (D-06); Stage 0 gained the throwaway scroll spike and Vitest wiring (D-10, D-11); shared prompt header now states the engine auth/repo-ownership/routing rules; `bootstrap.json` renamed `data-location.json` throughout |
+| 0.3 | 2026-10-15 | **Stage 1a closed; plan v0.5.** Stage 1a marked complete with its answers in `docs/engine-api-notes.md`. Applied D-13…D-29: KCEF off by default (SYS-13/FR-SET-06), process-tree kill on exit (SYS-04), safe-at-rest `server.conf` + post-start 401/loopback self-test (SYS-02), group sources by extension with a language filter defaulting to English (FR-BRW-01/FR-EXT-01), three-state NSFW (FR-NSFW-01/03), engine-owned caches (FR-DATA-05), NFR-01 retargeted to a measured ~15 s with a 60 s hard timeout, D-05 confirmed, **`.jar`-only local install demoted to Stage 8 P2**, source-availability guard (FR-BRW-08), missing-extension badge (FR-LIB-11), **engine pinned to v2.4.2366 + SHA256 (SYS-14)**, exact CSP (SYS-06a), exit diagnostics (SYS-09), and closing-to-tray keeps the engine alive (FR-UPD-07). Stage 0 is now unblocked |
