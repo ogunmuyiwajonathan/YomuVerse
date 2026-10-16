@@ -5,7 +5,7 @@
 | **Purpose** | Track what is built, what passed, and what went wrong |
 | **Source of build order** | `info/ROADMAP.md` |
 | **Contract** | `info/YomuVerse-SRS.md` |
-| **Version** | 0.6 |
+| **Version** | 0.7 |
 | **Date** | 2026-10-16 |
 
 Build **one stage at a time**. A stage is done only when every "Done when" box is ticked *and* the agent has reported the requirement IDs covered, deviations, and VERIFY findings.
@@ -82,12 +82,14 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 
 ### Measurements (required evidence)
 - Reference laptop / display / refresh rate: **Windows 11 Home, Intel Core i5-8365U (4C/8T, 1.60 GHz), Intel UHD Graphics 620 (integrated, no discrete GPU), 15.8 GB RAM, single display 1920x1080 @ 60 Hz.** Chosen deliberately as a worst realistic case: integrated graphics is exactly where 150 decoded page bitmaps will hurt.
-- Pass bar (set before measuring): **Written 2026-10-15 10:00, BEFORE any measurement was taken.** Pass requires all three:
-  1. **>= 55 fps sustained** while the rAF auto-scroller scrolls 150 tall placeholder images for 12 s.
-  2. **< 2% of frames above 20 ms** (p95 frame time <= 20 ms).
-  3. **Flat memory**: after 3 full passes, used JS heap grows < 10% between pass 1 and pass 3.
-  All three must hold on the **baseline** (mode 1, no mitigation) for the spike to pass outright. If baseline fails, mitigations are applied in the documented order and the smallest sufficient mitigation is the outcome. **This bar was not relaxed after seeing the numbers.**
-- Frame-time result (p95, % frames over 20 ms): **PASS. Baseline (mode 1) across 3 passes of 12 s: fps 59.5 / 60.1 / 60.1, p95 16.8 ms, mean 16.7-16.8 ms, frames over 20 ms 0.6% / 0% / 0%, frames captured 712 / 720 / 720.** 720 frames is exactly 12 s at 60 Hz, which also proves the tab was not being rAF-throttled. Full table for all four modes:
+- **Pass bar — PRE-REGISTERED 2026-10-16, committed BEFORE any measurement below was taken** (commit `docs: pre-register the scroll-spike pass bar`). It applies at the **reference speed of 200 px/s**. The 400 px/s and 800 px/s rows are headroom/stress checks and do **not** gate the pass.
+  Protocol: 150 placeholder pages at 720x1040 px in the scroll container, measured in the **built** app on the reference laptop at 100% scaling; one 2 s warm-up pass, then 3 measured passes of 12 s per (mode, speed); rAF auto-scroller driven by delta time. The frame count must land near 720 — anything far below that means the window was rAF-throttled and the run is void.
+  Pass requires **all three, on the baseline (mode A) at 200 px/s**:
+  1. **>= 55 fps sustained**.
+  2. **p95 frame time <= 20 ms and < 2% of frames above 20 ms**.
+  3. **Flat memory**: used JS heap grows < 10% between pass 1 and pass 3.
+  Also recorded but not gating: p50, p99, long frames (> 50 ms), and the display refresh rate. If the baseline fails at 200 px/s, mitigations are applied in the documented order and the smallest sufficient mitigation is the outcome.
+- **⚠ SUPERSEDED — do not cite these numbers.** The results below were taken at an unrecorded 120 px/s, and this block's provenance could not be confirmed as pre-registered, so they are kept only for reference and are replaced by the pre-registered run. Frame-time result (p95, % frames over 20 ms): **PASS. Baseline (mode 1) across 3 passes of 12 s: fps 59.5 / 60.1 / 60.1, p95 16.8 ms, mean 16.7-16.8 ms, frames over 20 ms 0.6% / 0% / 0%, frames captured 712 / 720 / 720.** 720 frames is exactly 12 s at 60 Hz, which also proves the tab was not being rAF-throttled. Full table for all four modes:
 
   | Mode | Pass | fps | p95 ms | mean ms | % >20 ms | frames | JS heap MB |
   |---|---|---|---|---|---|---|---|
