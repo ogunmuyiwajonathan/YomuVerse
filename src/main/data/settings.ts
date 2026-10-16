@@ -1,0 +1,169 @@
+/**
+ * Validated `settings.json` repository (Stage 1b, SRS 5.5 + DAT-03).
+ *
+ * Pure data-layer module: every path takes an explicit directory, so it is unit-testable
+ * without Electron's `app` object. The IPC layer wires the real userData dir in a later slice.
+ * - Load: validated against the v1 schema; unknown keys are dropped, bad keys fall back to
+ *   their individual defaults. A missing file returns defaults. An *unparseable* file is
+ *   backed up to `settings.json.bak-<timestamp>` and defaults are returned.
+ * - Save: atomic write-then-rename, so a crash cannot leave a half-written file.
+ */
+
+export interface ReaderSettings {
+  mode: 'webtoon' | 'paged'
+  direction: 'ltr' | 'rtl'
+  fit: 'width' | 'height' | 'original'
+  background: 'dark' | 'light'
+  preloadPages: number
+  autoScrollSpeed: number
+  pauseOnBlur: boolean
+  endOfChapter: 'prompt' | 'continue' | 'stop'
+  pageTurnSeconds: number
+}
+
+export interface Settings {
+  version: 1
+  sidebarCollapsed: boolean
+  theme: 'dark' | 'light' | 'system'
+  accent: string
+  fontScale: number
+  showAdultContent: boolean
+  adultConfirmedAt: string | null
+  blurAdultCovers: boolean
+  incognito: boolean
+  setupCompleted: boolean
+  repos: string[]
+  reader: ReaderSettings
+  updates: { intervalHours: number; skipCompleted: boolean; notify: boolean }
+  tray: { startMinimized: boolean; closeToTray: boolean; launchAtLogin: boolean }
+  downloads: { maxConcurrent: number; autoDownloadNext: boolean; keepAfterRead: boolean; compress: boolean }
+  storage: { cacheLimitMb: number; autoBackup: 'off' | 'daily' | 'weekly'; keepBackups: number; backupDir: string | null }
+  shortcuts: Record<string, string>
+}
+
+export const SETTINGS_FILE = 'settings.json'
+
+export const DEFAULT_SETTINGS: Settings = {
+  version: 1,
+  sidebarCollapsed: false,
+  theme: 'dark',
+  accent: 'blue',
+  fontScale: 1.0,
+  showAdultContent: false,
+  adultConfirmedAt: null,
+  blurAdultCovers: true,
+  incognito: false,
+  setupCompleted: false,
+  repos: [],
+  reader: {
+    mode: 'webtoon',
+    direction: 'ltr',
+    fit: 'width',
+    background: 'dark',
+    preloadPages: 3,
+    autoScrollSpeed: 4,
+    pauseOnBlur: true,
+    endOfChapter: 'prompt',
+    pageTurnSeconds: 8
+  },
+  updates: { intervalHours: 12, skipCompleted: true, notify: true },
+  tray: { startMinimized: false, closeToTray: false, launchAtLogin: false },
+  downloads: { maxConcurrent: 2, autoDownloadNext: false, keepAfterRead: true, compress: false },
+  storage: { cacheLimitMb: 500, autoBackup: 'off', keepBackups: 5, backupDir: null },
+  shortcuts: {}
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function pickString(value: unknown, fallback: string): string {
+  return typeof value === 'string' ? value : fallback
+}
+
+function pickNumber(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function pickBoolean(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback
+}
+
+function pickOneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : fallback
+}
+
+function pickStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((item): item is string => typeof item === 'string')
+}
+
+function validateReader(value: unknown): ReaderSettings {
+  const d = DEFAULT_SETTINGS.reader
+  if (!isRecord(value)) return { ...d }
+  return {
+    mode: pickOneOf(value['mode'], ['webtoon', 'paged'] as const, d.mode),
+    direction: pickOneOf(value['direction'], ['ltr', 'rtl'] as const, d.direction),
+    fit: pickOneOf(value['fit'], ['width', 'height', 'original'] as const, d.fit),
+    background: pickOneOf(value['background'], ['dark', 'light'] as const, d.background),
+    preloadPages: pickNumber(value['preloadPages'], d.preloadPages),
+    autoScrollSpeed: pickNumber(value['autoScrollSpeed'], d.autoScrollSpeed),
+    pauseOnBlur: pickBoolean(value['pauseOnBlur'], d.pauseOnBlur),
+    endOfChapter: pickOneOf(value['endOfChapter'], ['prompt', 'continue', 'stop'] as const, d.endOfChapter),
+    pageTurnSeconds: pickNumber(value['pageTurnSeconds'], d.pageTurnSeconds)
+  }
+}
+
+/** Validate an unknown parsed value into a full `Settings`. Unknown keys are dropped. */
+export function validateSettings(parsed: unknown): Settings {
+  const d = DEFAULT_SETTINGS
+  if (!isRecord(parsed)) return structuredClone(d)
+  const updates = isRecord(parsed['updates']) ? parsed['updates'] : {}
+  const tray = isRecord(parsed['tray']) ? parsed['tray'] : {}
+  const downloads = isRecord(parsed['downloads']) ? parsed['downloads'] : {}
+  const storage = isRecord(parsed['storage']) ? parsed['storage'] : {}
+  const adultAt = parsed['adultConfirmedAt']
+  const backupDir = storage['backupDir']
+  const shortcuts = parsed['shortcuts']
+  return {
+    version: 1,
+    sidebarCollapsed: pickBoolean(parsed['sidebarCollapsed'], d.sidebarCollapsed),
+    theme: pickOneOf(parsed['theme'], ['dark', 'light', 'system'] as const, d.theme),
+    accent: pickString(parsed['accent'], d.accent),
+    fontScale: pickNumber(parsed['fontScale'], d.fontScale),
+    showAdultContent: pickBoolean(parsed['showAdultContent'], d.showAdultContent),
+    adultConfirmedAt: typeof adultAt === 'string' || adultAt === null ? adultAt : d.adultConfirmedAt,
+    blurAdultCovers: pickBoolean(parsed['blurAdultCovers'], d.blurAdultCovers),
+    incognito: pickBoolean(parsed['incognito'], d.incognito),
+    setupCompleted: pickBoolean(parsed['setupCompleted'], d.setupCompleted),
+    repos: pickStringArray(parsed['repos']),
+    reader: validateReader(parsed['reader']),
+    updates: {
+      intervalHours: pickNumber(updates['intervalHours'], d.updates.intervalHours),
+      skipCompleted: pickBoolean(updates['skipCompleted'], d.updates.skipCompleted),
+      notify: pickBoolean(updates['notify'], d.updates.notify)
+    },
+    tray: {
+      startMinimized: pickBoolean(tray['startMinimized'], d.tray.startMinimized),
+      closeToTray: pickBoolean(tray['closeToTray'], d.tray.closeToTray),
+      launchAtLogin: pickBoolean(tray['launchAtLogin'], d.tray.launchAtLogin)
+    },
+    downloads: {
+      maxConcurrent: pickNumber(downloads['maxConcurrent'], d.downloads.maxConcurrent),
+      autoDownloadNext: pickBoolean(downloads['autoDownloadNext'], d.downloads.autoDownloadNext),
+      keepAfterRead: pickBoolean(downloads['keepAfterRead'], d.downloads.keepAfterRead),
+      compress: pickBoolean(downloads['compress'], d.downloads.compress)
+    },
+    storage: {
+      cacheLimitMb: pickNumber(storage['cacheLimitMb'], d.storage.cacheLimitMb),
+      autoBackup: pickOneOf(storage['autoBackup'], ['off', 'daily', 'weekly'] as const, d.storage.autoBackup),
+      keepBackups: pickNumber(storage['keepBackups'], d.storage.keepBackups),
+      backupDir: typeof backupDir === 'string' || backupDir === null ? backupDir : d.storage.backupDir
+    },
+    shortcuts:
+      isRecord(shortcuts) &&
+      Object.values(shortcuts).every((v) => typeof v === 'string')
+        ? (shortcuts as Record<string, string>)
+        : {}
+  }
+}

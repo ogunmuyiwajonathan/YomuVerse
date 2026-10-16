@@ -30,6 +30,8 @@ resources/runtime/
 /spike/
 docs/spike-*
 !docs/spike-howto.md
+# Dry-run wiring scratch stays local; real (non-dry) spike runs are committed.
+docs/evidence/spike/*-dry/
 
 # ---- Test output ----
 coverage/
