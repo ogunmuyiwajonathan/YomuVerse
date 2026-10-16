@@ -159,108 +159,35 @@ try {
       break
     }
 
-    case 'spike-run': {
-      // The WHOLE measurement runs inside ONE CDP session. Emulation overrides are scoped to the
-      // session, so setting focus emulation in one invocation and polling from another would
-      // silently drop it -- the renderer then reverts to "hidden", Chromium throttles rAF, and
-      // the run yields ~1 fps garbage instead of frame times.
-      const HZ = `new Promise((resolve) => {
-        let n = 0
-        const t0 = performance.now()
-        const f = () => {
-          n++
-          const e = performance.now() - t0
-          if (e < 1500) requestAnimationFrame(f)
-          else resolve({ frames: n, elapsedMs: Math.round(e), hz: Math.round((n * 1000 / e) * 10) / 10 })
-        }
-        requestAnimationFrame(f)
-      })`
-      const POLL = `(() => {
-        const s = window.__spike
-        return {
-          passes: s ? s.results().length : -1,
-          done: !!window.__spikeDone,
-          hasFocus: document.hasFocus(),
-          visibility: document.visibilityState,
-          log: document.querySelector('[data-testid="spike-log"]')?.textContent ?? null
-        }
-      })()`
-
-      await cdp.send('Page.enable')
-      await cdp.send('Page.bringToFront')
-      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-      try {
-        await cdp.send('Emulation.setIdleOverride', { isUserActive: true, isScreenUnlocked: true })
-      } catch {
-        // Optional; not all Electron builds expose it.
-      }
-
-      await evaluate(cdp, `window.location.hash = '#/dev/scroll-spike'; 'ok'`)
-      await new Promise((r) => setTimeout(r, 3000))
-
-      console.log(
-        'preflight:',
-        fmt(
-          await evaluate(
-            cdp,
-            `(() => ({
-              hook: typeof window.__spike,
-              hasFocus: document.hasFocus(),
-              visibility: document.visibilityState,
-              dpr: window.devicePixelRatio,
-              viewport: innerWidth + 'x' + innerHeight
-            }))()`
-          )
-        )
+    case 'spike-status': {
+      // Read-only dump of a hand-run spike cell. Deliberately changes NOTHING about the
+      // window: no bringToFront, no focus emulation, no firing. The owner runs the cells
+      // from the Start button; this only reads back what is already there (D-35).
+      const status = await evaluate(
+        cdp,
+        `(() => {
+          const s = window.__spike
+          return {
+            hook: typeof window.__spike,
+            cells: s ? s.results().length : -1,
+            visibility: document.visibilityState,
+            dpr: window.devicePixelRatio,
+            log: document.querySelector('[data-testid="spike-log"]')?.textContent ?? null
+          }
+        })()`
       )
-      console.log('refresh-rate:', fmt(await evaluate(cdp, HZ)))
-
-      for (const speed of [200, 400, 800]) {
-        // Gate required by the pass bar: never record a throttled run.
-        const gate = await evaluate(cdp, HZ)
-        console.log(`gate @ ${speed} px/s:`, fmt(gate))
-        if (!gate || gate.hz < 55) {
-          console.log(
-            `ABORT: rAF is ${gate ? gate.hz : '?'} Hz at ${speed} px/s, below the 60 Hz display rate. No numbers recorded for this speed or later.`
-          )
-          break
-        }
-        console.log(
-          `fire @ ${speed} px/s:`,
-          await evaluate(
-            cdp,
-            `(() => { const s = window.__spike; if (!s) return 'NO HOOK'; window.__spike.run(${speed}); return 'fired' })()`
-          )
-        )
-        // 4 modes x 3 passes per speed, cumulative.
-        const target = 12 * ([200, 400, 800].indexOf(speed) + 1)
-        for (let i = 0; i < 90; i++) {
-          await new Promise((r) => setTimeout(r, 15000))
-          const p = await evaluate(cdp, POLL)
-          console.log(`  t=${(i + 1) * 15}s`, fmt(p))
-          if (p && (p.passes >= target || p.done)) break
-        }
-        // Re-assert front so a mid-run occlusion cannot silently throttle the next speed.
-        await cdp.send('Page.bringToFront')
-        // Incremental save: if the app dies mid-run, everything up to here survives on disk.
-        const got = await evaluate(cdp, `window.__spike ? window.__spike.results() : []`)
-        const outFile = `docs/evidence/spike-${speed}px.json`
-        writeFileSync(outFile, JSON.stringify(got, null, 2))
-        console.log(`saved ${outFile} (${Array.isArray(got) ? got.length : '?'} passes total)`)
+      console.log(fmt(status))
+      const cells = await evaluate(cdp, `window.__spike ? window.__spike.results() : []`)
+      if (Array.isArray(cells) && cells.length > 0) {
+        const outFile = `docs/evidence/spike-cells.json`
+        writeFileSync(outFile, JSON.stringify(cells, null, 2))
+        console.log(`saved ${outFile} (${cells.length} cell(s))`)
       }
-
-      console.log('RESULTS_JSON_BEGIN')
-      console.log(JSON.stringify(await evaluate(cdp, `window.__spike ? window.__spike.results() : []`)))
-      console.log('RESULTS_JSON_END')
       break
     }
 
     case 'focus': {
-      // The pass bar requires an unthrottled window. A hidden/occluded renderer has its rAF
-      // throttled, which would silently produce ~1-2 fps and void the run.
-      await cdp.send('Page.enable')
-      await cdp.send('Page.bringToFront')
-      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+      // Observer only: reports focus/visibility/scaling without moving or raising the window.
       const r = await evaluate(cdp, `(() => ({
         hasFocus: document.hasFocus(),
         visibility: document.visibilityState,
@@ -272,11 +199,8 @@ try {
     }
 
     case 'hz': {
-      // Self-contained on purpose: the focus override must be set in the SAME session as the
-      // measurement, or the renderer is treated as hidden and rAF is throttled to ~0 fps.
-      await cdp.send('Page.enable')
-      await cdp.send('Page.bringToFront')
-      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+      // Observer only: samples the live rAF rate without moving or raising the window.
+      // Run it while the window is visible and unoccluded; ~1 Hz means throttled.
       const r = await evaluate(cdp, `new Promise((resolve) => {
         let n = 0
         const t0 = performance.now()

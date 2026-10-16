@@ -8,6 +8,17 @@ import { registerIpc } from '@main/ipc'
 // defines it for the ESM main bundle, and redeclaring it is a fatal SyntaxError at startup
 // ("Identifier '__dirname' has already been declared") that silently kills the whole app.
 
+// Spike-only flags. Set ONLY via the `YOMU_SPIKE=1` environment variable when the owner runs
+// the Stage 3 scroll spike by hand; never set in production builds, installers, or previews.
+// They keep Chromium compositing while the window is occluded so rAF keeps ticking, which is
+// exactly what a frame-timing measurement needs and exactly what production must NOT do.
+const spikeMode = process.env['YOMU_SPIKE'] === '1'
+if (spikeMode) {
+  app.commandLine.appendSwitch('disable-renderer-backgrounding')
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+}
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280,
@@ -28,8 +39,18 @@ function createWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      webSecurity: true
+      webSecurity: true,
+      // Spike only: lets rAF tick while occluded. Production keeps the default (true).
+      backgroundThrottling: !spikeMode
     }
+  })
+
+  // Always on: if the renderer ever dies, say why instead of going silently blank.
+  // (This is what finally settles "crash" vs "closed from the outside".)
+  win.webContents.on('render-process-gone', (_event, details) => {
+    console.error(
+      `[main] render-process-gone: reason=${details.reason} exitCode=${details.exitCode}`
+    )
   })
 
   win.once('ready-to-show', () => win.show())
