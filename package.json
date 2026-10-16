@@ -19,7 +19,8 @@
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "spike": "node scripts/spike-runner.mjs"
   },
   "build": {
     "appId": "com.ogunmuyiwajonathan.yomuverse",

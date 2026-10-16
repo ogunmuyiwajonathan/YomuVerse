@@ -88,7 +88,7 @@ interface MemoryLike {
 declare global {
   interface Window {
     /** Read-only hook so results can be dumped later without touching the run. */
-    __spike?: { results: () => CellResult[] }
+    __spike?: { results: () => CellResult[]; running: () => boolean }
   }
 }
 
@@ -412,6 +412,8 @@ function gateVerdict(
 export function ScrollSpike() {
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const abortRef = useRef(false)
+  const runningRef = useRef(false)
+  const autoStartedRef = useRef(false)
   const urlsRef = useRef<string[]>([])
   const resultsRef = useRef<CellResult[]>([])
   const [results, setResults] = useState<CellResult[]>([])
@@ -438,11 +440,13 @@ export function ScrollSpike() {
 
   useEffect(() => () => clear(), [clear])
 
-  const runCell = useCallback(async (): Promise<void> => {
-    const scroller = scrollerRef.current
-    if (!scroller || running) return
-    const spec = MODES.find((m) => m.id === mode)
-    if (!spec) return
+  const runCell = useCallback(
+    async (selMode: ModeId, selSpeed: number, selDurationMs: number): Promise<void> => {
+      const scroller = scrollerRef.current
+      if (!scroller || runningRef.current) return
+      const spec = MODES.find((m) => m.id === selMode)
+      if (!spec) return
+      const durationMs = Math.min(Math.max(Math.round(selDurationMs), 1000), 120_000)
 
     // Pre-run rAF gate: never record a throttled cell.
     setLog('Pre-run gate: sampling rAF… (keep the window visible)')
@@ -465,10 +469,11 @@ export function ScrollSpike() {
     }
 
     abortRef.current = false
+    runningRef.current = true
     setRunning(true)
     setHeapLine('')
     try {
-      setLog(`${spec.name} @ ${speed} px/s: preparing 150 pages…`)
+      setLog(`${spec.name} @ ${selSpeed} px/s: preparing 150 pages…`)
       releaseUrls()
       const pageUrls = pageBlobUrls()
       urlsRef.current = pageUrls
@@ -478,7 +483,7 @@ export function ScrollSpike() {
         // Resize every page to display size first (draw BEFORE close), then window them.
         const resized: string[] = []
         for (let i = 0; i < pageUrls.length; i++) {
-          setLog(`${spec.name} @ ${speed} px/s: resizing page ${i + 1}/${pageUrls.length}…`)
+          setLog(`${spec.name} @ ${selSpeed} px/s: resizing page ${i + 1}/${pageUrls.length}…`)
           resized.push(await resizedDataUrl(pageUrls[i] ?? ''))
           if (abortRef.current) break
         }
@@ -492,10 +497,10 @@ export function ScrollSpike() {
 
       scroller.replaceChildren(buildPages(spec.id, urls))
       scroller.scrollTop = 0
-      setLog(`${spec.name} @ ${speed} px/s: running 45 s — press Esc to stop.`)
+      setLog(`${spec.name} @ ${selSpeed} px/s: running ${Math.round(durationMs / 1000)} s — press Esc to stop.`)
 
-      const partial = await measure(scroller, spec, CELL_DURATION_MS, urls, {
-        speed,
+      const partial = await measure(scroller, spec, durationMs, urls, {
+        speed: selSpeed,
         shouldAbort: () => abortRef.current,
         onSecond: (heapMb, elapsedMs) =>
           setHeapLine(`t=${elapsedMs}ms heap=${heapMb === null ? 'n/a' : `${heapMb} MB`}`)
@@ -503,8 +508,8 @@ export function ScrollSpike() {
 
       const verdict = partial.invalid
         ? 'N/A'
-        : gateVerdict(spec.id, speed, partial.fps, partial.over20Pct, partial.p95Ms, partial.heapGrowthPct)
-      const row: CellResult = { mode: spec.id, modeName: spec.name, speed, ...partial, verdict }
+        : gateVerdict(spec.id, selSpeed, partial.fps, partial.over20Pct, partial.p95Ms, partial.heapGrowthPct)
+      const row: CellResult = { mode: spec.id, modeName: spec.name, speed: selSpeed, ...partial, verdict }
       resultsRef.current = [...resultsRef.current, row]
       setResults(resultsRef.current)
       setLog(
@@ -515,9 +520,10 @@ export function ScrollSpike() {
             : `Done: ${partial.frames} frames, ${partial.fps} fps, p95 ${partial.p95Ms} ms — ${verdict}.`
       )
     } finally {
+      runningRef.current = false
       setRunning(false)
     }
-  }, [mode, speed, running, releaseUrls])
+  }, [releaseUrls])
 
   // Esc aborts cleanly and keeps the partial cell.
   useEffect(() => {
@@ -530,10 +536,37 @@ export function ScrollSpike() {
 
   // Read-only hook for a later, non-intrusive results dump.
   useEffect(() => {
-    window.__spike = { results: () => resultsRef.current }
+    window.__spike = { results: () => resultsRef.current, running: () => runningRef.current }
     return () => {
       delete window.__spike
     }
+  }, [])
+
+  // One-command runner support: `#/dev/scroll-spike?autostart=1&mode=1&speed=200&duration=45`.
+  // No clicking, no focus tricks — the page starts its own cell on mount.
+  const runCellRef = useRef(runCell)
+  useEffect(() => {
+    runCellRef.current = runCell
+  })
+  useEffect(() => {
+    const hash = window.location.hash
+    if (!/[?&]autostart=1/.test(hash)) return
+    if (autoStartedRef.current) return
+    autoStartedRef.current = true
+    const param = (name: string): string | null => {
+      const m = hash.match(new RegExp(`[?&]${name}=([^&]*)`))
+      return m ? decodeURIComponent(m[1] ?? '') : null
+    }
+    const qMode = Number(param('mode'))
+    const qSpeed = Number(param('speed'))
+    const qDuration = Number(param('duration'))
+    const useMode: ModeId = qMode === 2 || qMode === 3 || qMode === 4 ? qMode : 1
+    const useSpeed = [200, 400, 800].includes(qSpeed) ? qSpeed : 200
+    const useDuration = Number.isFinite(qDuration) ? qDuration * 1000 : CELL_DURATION_MS
+    setMode(useMode)
+    setSpeed(useSpeed)
+    const t = setTimeout(() => void runCellRef.current(useMode, useSpeed, useDuration), 2000)
+    return () => clearTimeout(t)
   }, [])
 
   const copyJson = useCallback((): void => {
@@ -608,7 +641,7 @@ export function ScrollSpike() {
         <button
           type="button"
           disabled={running}
-          onClick={() => void runCell()}
+          onClick={() => void runCell(mode, speed, CELL_DURATION_MS)}
           data-testid="spike-start"
           className="hit-target cursor-pointer rounded-pill bg-accent px-4 text-sm font-semibold text-bg disabled:opacity-50"
         >
