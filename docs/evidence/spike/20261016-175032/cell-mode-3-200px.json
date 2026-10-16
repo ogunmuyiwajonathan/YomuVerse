@@ -1,0 +1,20 @@
+{
+  "mode": 3,
+  "modeName": "C · createImageBitmap resize + window",
+  "speed": 200,
+  "fps": 60,
+  "p50Ms": 16.7,
+  "p95Ms": 16.9,
+  "p99Ms": 17.1,
+  "meanMs": 16.7,
+  "over20Pct": 0,
+  "longFrames": 0,
+  "frames": 2702,
+  "hiddenFrames": 0,
+  "invalid": false,
+  "aborted": false,
+  "heapStartMb": 29.8,
+  "heapEndMb": 29.8,
+  "heapGrowthPct": 0,
+  "verdict": "N/A"
+}

@@ -243,6 +243,9 @@ The scroll spike gates Stage 3 entry, not the Stage 0 tag. The bar was pre-regis
 - [ ] **Diagnosis:** render-process-gone reason/exit code logged from main; JS heap logged every second (first-third vs last-third for the < 10% growth check). If mode C still dies after ~15 min of work, record it untestable and move on.
 - [ ] **Pass bar (baseline, mode A, 200 px/s):** ≥ 55 fps sustained; p95 ≤ 20 ms with < 2% of frames above 20 ms; JS heap growth < 10%. A FAIL at 150% is not final — re-run at 100% before changing the reader plan.
 
+### Recorded runs
+- **2026-10-16 `docs/evidence/spike/20261016-175032/` — NON-VALID (battery, pre-fix runner).** Owner ran full ~45 s cells on battery (`--allow-battery`, owner-typed YES for Best performance + screen/sleep never, unverified by the harness). Mode A cell INVALID — no cell JSON was produced, cause undiagnosed. B/C/D completed: B 59.4 fps / p95 16.9 ms / 0.2% >20 ms, D 60.0 fps / p95 17.0 ms / 0.1%, C 60.0 fps / p95 16.9 ms / 0.0%; heap growth 0% in all three; 0 hidden frames. Per the pre-registered rule a battery run proves nothing: **no conclusions drawn, the gate stays open.** A valid AC + Best-performance run with the fixed runner (`693e403`) is still required.
+
 ### Done when
 - [ ] A chapter opens in webtoon mode; Space starts auto-scroll; Up/Down change speed; wheel input pauses; Space resumes; end of chapter prompts for the next
 - [ ] Auto-scroll holds 60 fps on a 100+ page chapter, and moves at the same speed on 60 Hz and 144 Hz displays
