@@ -72,31 +72,60 @@ async function preflight() {
   env.vite = pkg.devDependencies?.vite ?? '?'
   env.node = process.version
 
-  const battery = ps(
+  // AC detection: PowerOnline (root/wmi) is primary; Win32_Battery codes are fallback.
+  // Codes: 2 = on AC, 3 = fully charged on AC, 6/7/8/9 = charging on AC, 11 = partially
+  // charged on AC; 1/4/5 = discharging/critical/low. Anything unreadable = UNKNOWN => refuse.
+  const powerOnlineRaw = ps(
+    `Get-CimInstance -Namespace root/wmi -ClassName BatteryStatus -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty PowerOnline`
+  ).trim().toUpperCase()
+  const batteryRaw = ps(
     `$b = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue; if ($b) { $b | ForEach-Object { $_.BatteryStatus } } else { 'NO_BATTERY' }`
   )
-  const statuses = battery.split(/\s+/).filter(Boolean)
-  env.batteryStatus = battery || '(none reported)'
-  const onAc = statuses.length === 0 || statuses.includes('NO_BATTERY') || statuses.includes('2')
-  env.powerSource = onAc ? 'AC' : 'BATTERY'
-  if (!onAc && !ALLOW_BATTERY) {
+  const statuses = batteryRaw.split(/\s+/).filter(Boolean)
+  env.batteryStatus = `PowerOnline=${powerOnlineRaw || '?'} Win32_Battery=[${statuses.join(',') || 'none'}]`
+  const AC_CODES = new Set(['2', '3', '6', '7', '8', '9', '11'])
+  const BAT_CODES = new Set(['1', '4', '5'])
+  let powerSource = 'UNKNOWN'
+  if (powerOnlineRaw === 'TRUE') powerSource = 'AC'
+  else if (powerOnlineRaw === 'FALSE') powerSource = 'BATTERY'
+  else if (statuses.includes('NO_BATTERY')) powerSource = 'AC'
+  else if (statuses.some((s) => AC_CODES.has(s))) powerSource = 'AC'
+  else if (statuses.some((s) => BAT_CODES.has(s))) powerSource = 'BATTERY'
+  const onAc = powerSource === 'AC'
+  const unknownPower = powerSource === 'UNKNOWN'
+  env.powerSource = powerSource
+  if (unknownPower && !ALLOW_BATTERY) {
     console.log(
-      'REFUSING TO RUN: the laptop is on battery (status: ' +
+      'REFUSING TO RUN: could not determine AC/battery state (PowerOnline unreadable: ' +
         env.batteryStatus +
-        '). Frame timing on battery is not comparable. Plug in and run again.'
+        '). Plug in and run again; refusing rather than recording a meaningless run.'
     )
     process.exit(2)
   }
-  if (!onAc) {
+  if (!onAc && !unknownPower && !ALLOW_BATTERY) {
+    const state = statuses.includes('1') ? 'discharging' : 'not on AC'
+    console.log(
+      `REFUSING TO RUN: the laptop is ${state} (${env.batteryStatus}). ` +
+        'Frame timing off AC is not comparable. Plug in (PowerOnline must read True) and run again.'
+    )
+    process.exit(2)
+  }
+  if (unknownPower) {
+    env.valid = false
+    env.notes.push('Power state UNKNOWN — NON-VALID by rule.')
+  }
+  if (!onAc && !unknownPower) {
     env.valid = false
     env.notes.push('Recorded on BATTERY — NON-VALID by rule.')
   }
 
+  const scheme = ps('powercfg /getactivescheme')
+  if (scheme) env.powerScheme = scheme.split('\n')[0].trim()
   const overlay = ps('powercfg /getactiveoverlayscheme 2>$null')
   if (overlay) {
-    env.powerMode = overlay.split('\n')[0].trim()
+    env.powerMode = overlay.split('\n')[0].trim() + (env.powerScheme ? ` | plan: ${env.powerScheme}` : '')
   } else if (DRY) {
-    env.powerMode = 'unconfirmed (dry run, NON-VALID)'
+    env.powerMode = `unconfirmed (dry run, NON-VALID)${env.powerScheme ? ` | plan: ${env.powerScheme}` : ''}`
     env.valid = false
   } else {
     const ok = await askYes(
@@ -233,12 +262,17 @@ async function runCell(mode, speed, durationS, outDir, retries) {
 let displayInfo = null
 
 // ---------- verdict (mirrors the STAGES.md bar; the bar itself is untouched) ----------
+// The GATE is mode A at 200 px/s only (STAGES.md). The same thresholds are reused below as the
+// escalation check so any mode passing at 200 earns its 400 cell, and at 400 earns its 800 cell.
+function passesBar(cell) {
+  if (cell.fps < 55 || cell.p95Ms > 20 || cell.over20Pct >= 2) return { pass: false, reason: '' }
+  if (cell.heapGrowthPct === null) return { pass: false, reason: '-no-heap' }
+  if (cell.heapGrowthPct >= 10) return { pass: false, reason: '' }
+  return { pass: true, reason: '' }
+}
 function verdictOf(cell) {
-  if (cell.mode !== 1 || cell.speed !== 200) return 'N/A'
-  if (cell.fps < 55 || cell.p95Ms > 20 || cell.over20Pct >= 2) return 'FAIL'
-  if (cell.heapGrowthPct === null) return 'FAIL-no-heap'
-  if (cell.heapGrowthPct >= 10) return 'FAIL'
-  return 'PASS'
+  const r = passesBar(cell)
+  return r.pass ? 'PASS' : `FAIL${r.reason}`
 }
 
 // ---------- summary ----------

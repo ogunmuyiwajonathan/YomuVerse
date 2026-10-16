@@ -27,8 +27,9 @@ resources/runtime/
 *.jre
 
 # ---- Local spike scratch (Stage 0 perf spike, Stage 1a engine spike) ----
-spike/
+/spike/
 docs/spike-*
+!docs/spike-howto.md
 
 # ---- Test output ----
 coverage/
