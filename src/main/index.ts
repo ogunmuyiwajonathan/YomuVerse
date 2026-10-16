@@ -1,6 +1,7 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'node:path'
 import { APP_NAME, ENGINE_DEV_PORT } from '@shared/config'
+import { buildCsp } from '@main/csp'
 import { registerIpc } from '@main/ipc'
 
 // NOTE: do NOT declare __dirname here. electron-vite injects a CommonJS shim that already
@@ -39,27 +40,22 @@ function createWindow(): BrowserWindow {
     return { action: 'deny' }
   })
 
-  // SYS-06a: the renderer only ever needs 'self' and the engine's loopback origin.
-  // Stage 1b replaces the placeholder port with the live one; the port is injected by main
-  // so this policy is never widened by hand.
-  const engineOrigin = `http://127.0.0.1:${ENGINE_DEV_PORT}`
+  // SYS-06a / D-30. `isDev` is explicit, not guessed from NODE_ENV: the Vite dev server is the
+  // only thing that needs the wider policy (inline Fast Refresh preamble + HMR websocket), and
+  // it is exactly the case in which electron-vite hands the renderer a dev-server URL. A built
+  // app never sets it, so the dev policy cannot leak into a build. See src/main/csp.ts and the
+  // guarantees asserted in src/main/csp.test.ts.
+  //
+  // Stage 1b replaces the placeholder engine port with the live one; main injects it so this
+  // policy is never widened by hand.
+  const isDev = Boolean(process.env['ELECTRON_RENDERER_URL'])
+  const csp = buildCsp({ isDev, engineOrigin: `http://127.0.0.1:${ENGINE_DEV_PORT}` })
+
   win.webContents.session.webRequest.onHeadersReceived((details, callback) => {
     callback({
       responseHeaders: {
         ...details.responseHeaders,
-        'Content-Security-Policy': [
-          [
-            "default-src 'self'",
-            `img-src 'self' data: blob: ${engineOrigin}`,
-            `connect-src 'self' ${engineOrigin}`,
-            "font-src 'self' data:",
-            "style-src 'self' 'unsafe-inline'", // Tailwind injects a stylesheet at runtime
-            "script-src 'self'",
-            "object-src 'none'",
-            "frame-src 'none'",
-            "base-uri 'none'"
-          ].join('; ')
-        ]
+        'Content-Security-Policy': [csp]
       }
     })
   })
