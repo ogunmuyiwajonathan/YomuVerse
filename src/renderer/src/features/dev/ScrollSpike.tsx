@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 /**
  * Stage 0 throwaway scroll spike (NFR-02, D-10).
@@ -7,17 +7,19 @@ import { useCallback, useRef, useState } from 'react'
  * auto-scroller that uses delta time, and measures frame times. Everything here is
  * imperative DOM on purpose: React re-renders would pollute the numbers being measured.
  *
- * The pass bar was written into info/STAGES.md BEFORE this was ever run.
+ * The pass bar was PRE-REGISTERED and committed into info/STAGES.md before this ran.
  */
 
 const PAGE_COUNT = 150
 const DISPLAY_WIDTH = 720
 const PAGE_HEIGHT = 1040
-const SCROLL_SPEED_PX_PER_SEC = 120
 const PASS_DURATION_MS = 12_000
 const PASS_COUNT = 3
 /** Mode 4 only: how many pages either side of the viewport keep a decoded image. */
 const WINDOW_RADIUS = 4
+
+/** 200 px/s is the reference speed the pass bar is written against; the others are headroom. */
+const SPEEDS = [200, 400, 800] as const
 
 type ModeId = 1 | 2 | 3 | 4
 
@@ -30,33 +32,38 @@ interface ModeSpec {
 const MODES: readonly ModeSpec[] = [
   {
     id: 1,
-    name: '1 · Baseline',
+    name: 'A · Baseline',
     detail: 'Plain <img> elements, native scroll. No mitigation.'
   },
   {
     id: 2,
-    name: '2 · content-visibility + decoding=async',
+    name: 'B · content-visibility + decoding=async',
     detail: 'Adds content-visibility:auto with contain-intrinsic-size on each page, plus decoding="async".'
   },
   {
     id: 3,
-    name: '3 · createImageBitmap resize',
+    name: 'C · createImageBitmap resize',
     detail: 'Each page is decoded, resized to display width and re-encoded, so the browser decodes a display-sized bitmap instead of a 2x one.'
   },
   {
     id: 4,
-    name: '4 · Decoded-image window',
+    name: 'D · Decoded-image window',
     detail: 'Only pages within a window of the viewport hold a decoded image; the rest are solid placeholders released from memory.'
   }
 ]
 
 interface PassStats {
   readonly mode: ModeId
+  readonly modeName: string
+  readonly speed: number
   readonly pass: number
   readonly fps: number
+  readonly p50Ms: number
   readonly p95Ms: number
+  readonly p99Ms: number
   readonly meanMs: number
   readonly over20Pct: number
+  readonly longFrames: number
   readonly frames: number
   readonly usedHeapMb: number | null
 }
@@ -65,9 +72,22 @@ interface MemoryLike {
   readonly usedJSHeapSize: number
 }
 
+declare global {
+  interface Window {
+    /** CDP driver hook for the spike; only exists while the /dev/scroll-spike route is mounted. */
+    __spike?: { run: (speed: number) => Promise<PassStats[]>; results: () => PassStats[] }
+  }
+}
+
 function readHeapMb(): number | null {
   const perf = performance as Performance & { memory?: MemoryLike }
   return perf.memory ? Math.round((perf.memory.usedJSHeapSize / 1024 / 1024) * 10) / 10 : null
+}
+
+/** Nearest-rank quantile over an already-sorted array. */
+function quantile(sorted: readonly number[], q: number): number {
+  if (sorted.length === 0) return 0
+  return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))] ?? 0
 }
 
 /** Deterministic, network-free placeholder page art. Never a real cover (shared prompt header). */
@@ -170,9 +190,10 @@ function updateWindow(wrap: HTMLElement, urls: readonly string[], tops: boolean[
 
 function measure(
   scroller: HTMLElement,
-  mode: ModeId,
+  spec: ModeSpec,
   ms: number,
-  urls: readonly string[]
+  urls: readonly string[],
+  speed: number
 ): Promise<PassStats> {
   const wrap = scroller.firstElementChild as HTMLElement | null
   const tops = new Array<boolean>(PAGE_COUNT).fill(false)
@@ -189,11 +210,11 @@ function measure(
       last = now
       deltas.push(dt)
 
-      scroller.scrollTop += (SCROLL_SPEED_PX_PER_SEC * dt) / 1000
+      scroller.scrollTop += (speed * dt) / 1000
       if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1) {
         scroller.scrollTop = 0
       }
-      if (mode === 4 && wrap instanceof HTMLElement) updateWindow(wrap, urls, tops)
+      if (spec.id === 4 && wrap instanceof HTMLElement) updateWindow(wrap, urls, tops)
 
       if (now - started < ms) {
         rafId = requestAnimationFrame(step)
@@ -205,16 +226,22 @@ function measure(
       const sorted = [...usable].sort((a, b) => a - b)
       const sum = usable.reduce((acc, d) => acc + d, 0)
       const mean = sum / Math.max(usable.length, 1)
-      const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? 0
       const over = usable.filter((d) => d > 20).length
+      const long = usable.filter((d) => d > 50).length
+      const round = (n: number): number => Math.round(n * 10) / 10
 
       resolve({
-        mode,
+        mode: spec.id,
+        modeName: spec.name,
+        speed,
         pass: 0,
-        fps: Math.round((1000 / Math.max(mean, 0.001)) * 10) / 10,
-        p95Ms: Math.round(p95 * 10) / 10,
-        meanMs: Math.round(mean * 10) / 10,
-        over20Pct: Math.round((over / Math.max(usable.length, 1)) * 1000) / 10,
+        fps: round(1000 / Math.max(mean, 0.001)),
+        p50Ms: round(quantile(sorted, 0.5)),
+        p95Ms: round(quantile(sorted, 0.95)),
+        p99Ms: round(quantile(sorted, 0.99)),
+        meanMs: round(mean),
+        over20Pct: round((over / Math.max(usable.length, 1)) * 100),
+        longFrames: long,
         frames: usable.length,
         usedHeapMb: readHeapMb()
       })
@@ -226,6 +253,9 @@ function measure(
 
 export function ScrollSpike() {
   const scrollerRef = useRef<HTMLDivElement | null>(null)
+  const busyRef = useRef(false)
+  /** Every pass collected so far, so a scripted run can be polled instead of awaited for 10 min. */
+  const allRef = useRef<PassStats[]>([])
   const [results, setResults] = useState<PassStats[]>([])
   const [running, setRunning] = useState(false)
   const [log, setLog] = useState<string>('Idle.')
@@ -243,74 +273,75 @@ export function ScrollSpike() {
     setLog('Cleared.')
   }, [])
 
-  const runOne = useCallback(
-    async (mode: ModeId): Promise<void> => {
+  /** Runs all four modes at one speed: 1 warm-up + 3 measured passes each. */
+  const runAtSpeed = useCallback(
+    async (speed: number): Promise<PassStats[]> => {
       const scroller = scrollerRef.current
-      if (!scroller || running) return
+      if (!scroller || busyRef.current) return []
+      busyRef.current = true
       setRunning(true)
+      const collected: PassStats[] = []
       try {
-        setLog(`Mode ${mode}: preparing 150 pages…`)
-        const urls =
-          mode === 3
-            ? await Promise.all(Array.from({ length: PAGE_COUNT }, (_, i) => resizedDataUrl(i)))
-            : Array.from({ length: PAGE_COUNT }, (_, i) => pageDataUrl(i, DISPLAY_WIDTH, PAGE_HEIGHT))
+        for (const spec of MODES) {
+          setLog(`${spec.name} @ ${speed} px/s: preparing 150 pages…`)
+          const urls =
+            spec.id === 3
+              ? await Promise.all(Array.from({ length: PAGE_COUNT }, (_, i) => resizedDataUrl(i)))
+              : Array.from({ length: PAGE_COUNT }, (_, i) =>
+                  pageDataUrl(i, DISPLAY_WIDTH, PAGE_HEIGHT)
+                )
 
-        mount(mode, urls)
-        // One warm-up pass so first-layout cost is not billed to the measurement.
-        setLog(`Mode ${mode}: warm-up…`)
-        await measure(scroller, mode, 2_000, urls)
+          mount(spec.id, urls)
+          // One warm-up pass so first-layout cost is not billed to the measurement.
+          setLog(`${spec.name} @ ${speed} px/s: warm-up…`)
+          await measure(scroller, spec, 2_000, urls, speed)
 
-        const passResults: PassStats[] = []
-        for (let p = 1; p <= PASS_COUNT; p++) {
-          setLog(`Mode ${mode}: pass ${p} of ${PASS_COUNT}…`)
-          const stats = await measure(scroller, mode, PASS_DURATION_MS, urls)
-          passResults.push({ ...stats, pass: p })
+          for (let p = 1; p <= PASS_COUNT; p++) {
+            setLog(`${spec.name} @ ${speed} px/s: pass ${p}/${PASS_COUNT}…`)
+            const stats = await measure(scroller, spec, PASS_DURATION_MS, urls, speed)
+            collected.push({ ...stats, pass: p })
+          }
         }
-        setResults((prev) => [...prev, ...passResults])
-        setLog(`Mode ${mode}: done.`)
+        setResults((prev) => [...prev, ...collected])
+        allRef.current = [...allRef.current, ...collected]
+        setLog(`Done @ ${speed} px/s.`)
       } finally {
+        busyRef.current = false
         setRunning(false)
       }
+      return collected
     },
-    [mount, running]
+    [mount]
   )
 
-  const runAll = useCallback(async (): Promise<void> => {
-    for (const spec of MODES) {
-      await runOne(spec.id)
+  // CDP driver: lets the measurement be scripted and captured verbatim instead of hand-clicked.
+  useEffect(() => {
+    window.__spike = { run: runAtSpeed, results: () => allRef.current }
+    return () => {
+      delete window.__spike
     }
-    setLog('All modes complete.')
-  }, [runOne])
-
-  const byMode = (mode: ModeId): PassStats[] => results.filter((r) => r.mode === mode)
+  }, [runAtSpeed])
 
   return (
     <div className="flex h-full flex-col">
       <header className="border-b border-border px-6 py-4">
         <h1 className="text-lg font-semibold">Scroll spike</h1>
         <p className="font-mono text-xs text-text-subtle">
-          /dev/scroll-spike · {PAGE_COUNT} pages · {DISPLAY_WIDTH}x{PAGE_HEIGHT} · {SCROLL_SPEED_PX_PER_SEC} px/s
+          /dev/scroll-spike · {PAGE_COUNT} pages · {DISPLAY_WIDTH}x{PAGE_HEIGHT} ·{' '}
+          {SPEEDS.join(' / ')} px/s
         </p>
       </header>
 
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-6 py-3">
-        <button
-          type="button"
-          disabled={running}
-          onClick={() => void runAll()}
-          className="hit-target cursor-pointer rounded-pill bg-accent px-4 text-sm font-semibold text-bg disabled:opacity-50"
-        >
-          Run all four modes
-        </button>
-        {MODES.map((m) => (
+        {SPEEDS.map((s) => (
           <button
-            key={m.id}
+            key={s}
             type="button"
             disabled={running}
-            onClick={() => void runOne(m.id)}
-            className="hit-target cursor-pointer rounded-pill border border-border px-3 text-sm disabled:opacity-50"
+            onClick={() => void runAtSpeed(s)}
+            className="hit-target cursor-pointer rounded-pill bg-accent px-4 text-sm font-semibold text-bg disabled:opacity-50"
           >
-            {m.name}
+            Run 4 modes @ {s} px/s
           </button>
         ))}
         <button
@@ -339,24 +370,30 @@ export function ScrollSpike() {
             <thead>
               <tr className="border-b border-border text-left text-text-subtle">
                 <th className="py-1 pr-2">Mode</th>
+                <th className="py-1 pr-2">px/s</th>
                 <th className="py-1 pr-2">Pass</th>
                 <th className="py-1 pr-2">fps</th>
-                <th className="py-1 pr-2">p95 ms</th>
-                <th className="py-1 pr-2">mean ms</th>
+                <th className="py-1 pr-2">p50</th>
+                <th className="py-1 pr-2">p95</th>
+                <th className="py-1 pr-2">p99</th>
                 <th className="py-1 pr-2">% &gt;20ms</th>
+                <th className="py-1 pr-2">&gt;50ms</th>
                 <th className="py-1 pr-2">frames</th>
                 <th className="py-1">heap MB</th>
               </tr>
             </thead>
             <tbody>
               {results.map((r) => (
-                <tr key={`${r.mode}-${r.pass}`} className="border-b border-border/50">
+                <tr key={`${r.speed}-${r.mode}-${r.pass}`} className="border-b border-border/50">
                   <td className="py-1 pr-2">{r.mode}</td>
+                  <td className="py-1 pr-2">{r.speed}</td>
                   <td className="py-1 pr-2">{r.pass}</td>
                   <td className="py-1 pr-2">{r.fps}</td>
+                  <td className="py-1 pr-2">{r.p50Ms}</td>
                   <td className="py-1 pr-2">{r.p95Ms}</td>
-                  <td className="py-1 pr-2">{r.meanMs}</td>
+                  <td className="py-1 pr-2">{r.p99Ms}</td>
                   <td className="py-1 pr-2">{r.over20Pct}</td>
+                  <td className="py-1 pr-2">{r.longFrames}</td>
                   <td className="py-1 pr-2">{r.frames}</td>
                   <td className="py-1">{r.usedHeapMb ?? 'n/a'}</td>
                 </tr>
@@ -372,15 +409,6 @@ export function ScrollSpike() {
               </li>
             ))}
           </ul>
-
-          {/* Machine-readable dump so the numbers can be copied straight into the Stage 0 report. */}
-          <pre className="mt-6 max-h-64 overflow-auto rounded-card border border-border bg-surface p-3 text-[11px]">
-            {JSON.stringify(
-              MODES.map((m) => ({ mode: m.id, name: m.name, passes: byMode(m.id) })),
-              null,
-              2
-            )}
-          </pre>
         </div>
       </div>
     </div>

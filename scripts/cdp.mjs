@@ -159,6 +159,127 @@ try {
       break
     }
 
+    case 'spike-run': {
+      // The WHOLE measurement runs inside ONE CDP session. Emulation overrides are scoped to the
+      // session, so setting focus emulation in one invocation and polling from another would
+      // silently drop it -- the renderer then reverts to "hidden", Chromium throttles rAF, and
+      // the run yields ~1 fps garbage instead of frame times.
+      const HZ = `new Promise((resolve) => {
+        let n = 0
+        const t0 = performance.now()
+        const f = () => {
+          n++
+          const e = performance.now() - t0
+          if (e < 1500) requestAnimationFrame(f)
+          else resolve({ frames: n, elapsedMs: Math.round(e), hz: Math.round((n * 1000 / e) * 10) / 10 })
+        }
+        requestAnimationFrame(f)
+      })`
+      const POLL = `(() => {
+        const s = window.__spike
+        return {
+          passes: s ? s.results().length : -1,
+          done: !!window.__spikeDone,
+          hasFocus: document.hasFocus(),
+          visibility: document.visibilityState,
+          log: document.querySelector('[data-testid="spike-log"]')?.textContent ?? null
+        }
+      })()`
+
+      await cdp.send('Page.enable')
+      await cdp.send('Page.bringToFront')
+      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+      try {
+        await cdp.send('Emulation.setIdleOverride', { isUserActive: true, isScreenUnlocked: true })
+      } catch {
+        // Optional; not all Electron builds expose it.
+      }
+
+      await evaluate(cdp, `window.location.hash = '#/dev/scroll-spike'; 'ok'`)
+      await new Promise((r) => setTimeout(r, 3000))
+
+      console.log(
+        'preflight:',
+        fmt(
+          await evaluate(
+            cdp,
+            `(() => ({
+              hook: typeof window.__spike,
+              hasFocus: document.hasFocus(),
+              visibility: document.visibilityState,
+              dpr: window.devicePixelRatio,
+              viewport: innerWidth + 'x' + innerHeight
+            }))()`
+          )
+        )
+      )
+      console.log('refresh-rate:', fmt(await evaluate(cdp, HZ)))
+
+      const fired = await evaluate(
+        cdp,
+        `(() => {
+          const s = window.__spike
+          if (!s) return 'NO HOOK'
+          window.__spikeDone = false
+          window.__spikeRun = (async () => {
+            for (const speed of [200, 400, 800]) await s.run(speed)
+            window.__spikeDone = true
+          })()
+          return 'fired'
+        })()`
+      )
+      console.log('fire:', fired)
+
+      for (let i = 0; i < 80; i++) {
+        await new Promise((r) => setTimeout(r, 15000))
+        const p = await evaluate(cdp, POLL)
+        console.log(`t=${(i + 1) * 15}s`, fmt(p))
+        if (p && p.done) break
+      }
+
+      console.log('RESULTS_JSON_BEGIN')
+      console.log(JSON.stringify(await evaluate(cdp, `window.__spike ? window.__spike.results() : []`)))
+      console.log('RESULTS_JSON_END')
+      break
+    }
+
+    case 'focus': {
+      // The pass bar requires an unthrottled window. A hidden/occluded renderer has its rAF
+      // throttled, which would silently produce ~1-2 fps and void the run.
+      await cdp.send('Page.enable')
+      await cdp.send('Page.bringToFront')
+      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+      const r = await evaluate(cdp, `(() => ({
+        hasFocus: document.hasFocus(),
+        visibility: document.visibilityState,
+        dpr: window.devicePixelRatio,
+        viewport: innerWidth + 'x' + innerHeight,
+      }))()`)
+      console.log(fmt(r))
+      break
+    }
+
+    case 'hz': {
+      // Self-contained on purpose: the focus override must be set in the SAME session as the
+      // measurement, or the renderer is treated as hidden and rAF is throttled to ~0 fps.
+      await cdp.send('Page.enable')
+      await cdp.send('Page.bringToFront')
+      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+      const r = await evaluate(cdp, `new Promise((resolve) => {
+        let n = 0
+        const t0 = performance.now()
+        const f = () => {
+          n++
+          const elapsed = performance.now() - t0
+          if (elapsed < 1500) requestAnimationFrame(f)
+          else resolve({ frames: n, elapsedMs: Math.round(elapsed), hz: Math.round((n * 1000 / elapsed) * 10) / 10, visibility: document.visibilityState, hasFocus: document.hasFocus() })
+        }
+        requestAnimationFrame(f)
+      })`)
+      console.log(fmt(r))
+      break
+    }
+
     case 'press': {
       const combo = String(args[0] ?? '').toLowerCase()
       const parts = combo.split('+')
