@@ -17,7 +17,10 @@ interface TimeoutBoundaryProps {
  * A skeleton that never resolves must not spin forever — the engine can fail to start, and a
  * permanent shimmer is the worst possible feedback (NFR-01, SYS-03, FR-UI-01).
  *
- * To start a fresh attempt, give this component a new `key`; that resets the internal state.
+ * IMPORTANT: give this component a new `key` for every load attempt. A timeout is remembered in
+ * state and the component cannot clear it itself (calling setState in an effect is a lint error
+ * — react-hooks/set-state-in-effect), so reusing a key after a timeout shows the stale error
+ * immediately on the next load instead of a fresh skeleton.
  */
 export function TimeoutBoundary({
   loading,

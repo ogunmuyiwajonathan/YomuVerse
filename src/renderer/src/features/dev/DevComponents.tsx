@@ -23,7 +23,8 @@ function Row({ title, children }: { title: string; children: React.ReactNode }) 
 export function DevComponents() {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [loading, setLoading] = useState(false)
-  // Bumping this gives TimeoutBoundary a fresh key, restarting its timeout.
+  // Every load attempt gets a fresh key: TimeoutBoundary remembers that it timed out and only a
+  // remount clears that, so reusing a key would show the stale error instead of a new skeleton.
   const [attempt, setAttempt] = useState(0)
 
   return (
@@ -122,7 +123,10 @@ export function DevComponents() {
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => setLoading(true)}
+              onClick={() => {
+                setAttempt((n) => n + 1)
+                setLoading(true)
+              }}
               className="hit-target cursor-pointer rounded-pill border border-border px-3 text-sm"
             >
               Start loading (3s timeout)
