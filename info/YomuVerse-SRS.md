@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Product** | YomuVerse — desktop manga reader for Windows |
-| **Document version** | 0.5 (plan v0.5) |
-| **Date** | 2026-10-14 |
+| **Document version** | 0.6 |
+| **Date** | 2026-10-16 |
 | **Owner** | Jonathan Ogunmuyiwa |
 | **Audience** | Owner, Claude (architecture and prompts), OpenCode (implementation agent) |
 | **Location in repo** | `info/YomuVerse-SRS.md` |
@@ -243,21 +243,23 @@ The reader is the signature feature.
 | FR-RDR-03 | Double-page spread for landscape windows | P2 |
 | FR-RDR-04 | Fit modes: fit width, fit height, original size; zoom in/out (Ctrl + / -, Ctrl+0 resets to fit width), pinch/wheel zoom with Ctrl | P0 |
 | FR-RDR-05 | Background color options (dark, grey, sepia, white, custom) | P1 |
-| FR-RDR-06 | Image filters (brightness, grayscale, invert) and border cropping | P2 |
+| FR-RDR-06a | Page brightness (dim 20 to 100% via an overlay) and a warm night tint, with sliders in the reader's gear panel and rebindable shortcuts (suggest Alt+Up / Alt+Down). Split out of the old FR-RDR-06 per owner wording | P1 |
+| FR-RDR-06b | Invert colors and brighten-above-100%. Stays pending a performance measurement | P2 |
+| FR-RDR-07 | **Horizontal scroll mode**: pages fit the window height, laid out side by side, continuous. Direction LTR or RTL (RTL lays pages out right-to-left and scrolls leftward; the scrubber mirrors). Mouse-wheel deltaY maps to horizontal scroll. Warn, or default to vertical, for very tall pages (webtoon strips). New row, owner-approved wording | P1 |
 
 **Auto-scroll** (webtoon mode first, paged mode as auto page-turn)
 
 | ID | Requirement | Pri |
 |---|---|---|
-| FR-RDR-10 | **Space** starts/pauses auto-scroll. A floating control bar shows play/pause, speed slider (1 to 10), current speed label, previous/next chapter | P0 |
-| FR-RDR-11 | Speed MUST map to pixels per second (target: speed 1 ≈ 30 px/s, speed 10 ≈ 400 px/s, exponential curve, tunable constants in one config file) | P0 |
+| FR-RDR-10 | **Space** starts/pauses auto-scroll. A floating control bar shows play/pause, speed slider (1 to 10), current speed label, previous/next chapter. The floating bar also holds a mode toggle (Vertical / Horizontal / Paged) and a direction toggle (LTR / RTL). All settings adjust live over the pages without leaving the reader, and the bar can be pinned open | P0 |
+| FR-RDR-11 | Speed 1..10 maps exponentially between a configurable MIN (default 30 px/s) and MAX (default 400 px/s). Max-speed presets: Normal 400 / Fast 800 / Turbo 1200. Constants live in one config file | P0 |
 | FR-RDR-12 | Implementation MUST use `requestAnimationFrame` with delta time (not `setInterval`) so speed is identical across refresh rates, with sub-pixel accumulation to avoid stutter at low speeds | P0 |
 | FR-RDR-13 | While auto-scroll is active, **Up/Down** change speed by 1; when inactive they scroll normally | P0 |
 | FR-RDR-14 | Auto-scroll pauses on mouse-wheel input, scrollbar drag, text selection drag, or key navigation; **Space** resumes. Setting: "Pause when window loses focus" (default on) | P0 |
 | FR-RDR-15 | At the end of a chapter: show a "Next chapter" prompt with a 5 s countdown (setting: Prompt / Continue automatically / Stop; default Prompt) | P0 |
 | FR-RDR-16 | The control bar fades after 2 s of no mouse movement and reappears on movement; never covers the progress scrubber | P0 |
 | FR-RDR-17 | Paged mode auto page-turn interval 2 to 30 s (default 8 s), same Space behaviour | P1 |
-| FR-RDR-18 | Auto-scroll lives in a standalone hook/module (`useAutoScroll`) independent of reader mode so it can be reused | P0 |
+| FR-RDR-18 | Auto-scroll lives in a standalone hook/module (`useAutoScroll`) independent of reader mode so it can be reused. `useAutoScroll` is axis-aware (`{ axis: 'y' \| 'x', reverse: boolean }`) with unit tests for both axes | P0 |
 | FR-RDR-19 | Speed and mode are remembered per manga (FR-RDR-30) with a global default | P0 |
 
 **Navigation and progress**
@@ -279,9 +281,11 @@ The reader is the signature feature.
 | FR-RDR-27 | **B** bookmarks the current page (stored with chapter and page index) | P1 |
 | FR-RDR-28 | Quick controls panel (reading direction, page layout, fit, zoom, background, auto-scroll settings) opened from a gear icon | P0 |
 | FR-RDR-29 | Top bar (auto-hides): back, manga title, chapter label, mode toggle, settings, fullscreen | P0 |
-| FR-RDR-30 | Per-manga reader preferences (mode, direction, fit, zoom, auto-scroll speed) stored in `reader_prefs`; "Use defaults" resets | P1 |
+| FR-RDR-30 | Per-manga reader preferences (mode is `'webtoon'` \| `'horizontal'` \| `'paged'`, plus direction, fit, zoom, auto-scroll speed) stored in `reader_prefs`; "Use defaults" resets | P1 |
 | FR-RDR-31 | Failed page load shows an inline placeholder with Retry; the reader never blanks the whole chapter for one failed image | P0 |
 | FR-RDR-32 | Optional "Data saver" mode requests lower-quality images where the source supports it (**VERIFY** feasibility through extensions) | P2 |
+| FR-RDR-33 | Switching mode or direction mid-chapter preserves the reading position. New row, owner-approved wording | P1 |
+| FR-RDR-34 | Stall-aware auto-scroll: if the next page is not loaded, auto-scroll pauses and resumes automatically when it loads, with a small "waiting for page" indicator. New row, owner-approved wording | P1 |
 
 ### 4.8 Library, favourites, categories, recent (FR-LIB)
 
@@ -491,7 +495,7 @@ CREATE INDEX idx_bookmarks_manga ON bookmarks(manga_key);
 
 CREATE TABLE reader_prefs (
   manga_key        TEXT PRIMARY KEY,
-  mode             TEXT,      -- 'webtoon' | 'paged'
+  mode             TEXT,      -- 'webtoon' | 'horizontal' | 'paged'
   direction        TEXT,      -- 'ltr' | 'rtl'
   fit              TEXT,      -- 'width' | 'height' | 'original'
   zoom             REAL,
@@ -827,3 +831,4 @@ Every item below is answered by running the real engine and recorded in `docs/en
 | 0.3 | 2026-10-14 | **Applied Stage 1a engine spike results** (`docs/engine-api-notes.md`, engine v2.4.2366). GraphQL is at `/api/graphql`, not `/api/v1/graphql` (§6.2). **SYS-02** rewritten: `BASIC_AUTH` uppercase enum, safe-at-rest `server.conf` rewrite before each launch, real credentials via `-D` only, post-start 401 + loopback self-test that kills the engine on failure. **SYS-04** now requires killing the whole Java process tree via `taskkill /T`. **SYS-13** (new): KCEF off by default, opt-in in FR-SET-06, FR-DATA-04 updated. **FR-BRW-01 / FR-EXT-01**: group by extension, language filter defaults to English, virtualized 1,433-row extension list. **FR-NSFW-01**: three states `SAFE`/`MIXED`/`NSFW`; **FR-NSFW-03**: per-manga badge removed, P2 best-effort genre heuristic instead. **FR-DATA-05**: clear via the engine's `clearCachedImages` mutation, LRU limit demoted to P1/P2. **NFR-01**: measured 11.4/10.3/11.7 s, target 20 s with a 60 s hard timeout. **D-05 confirmed by V-11** — `manga_key`→ID resolves via the `sourceId`+`url` filter; base64url fallback removed (§5.2) |
 | 0.4 | 2026-10-14 | **fetchSourceManga NPE investigation.** Root cause was **ours, not the engine's**: `SourceMutation.kt:264` is `GetSource.getSourceOrNull(sourceId)!!`, and the id belonged to an extension that was no longer installed (the store list had been wiped by an earlier cold-start run). Source ids are deterministic and survive a DB reset, which is what made the stale id so hard to see. **FR-EXT-11 (new)**: browse must re-resolve ids from the live `sources` list and must never surface that NPE raw. **FR-EXT-09 rewritten**: the engine loads extensions on the JVM, so the uploaded file must be a **`.jar`, not a `.apk`** (an `.apk` fails with `java.lang.VerifyError`); there is no REST install route, and the multipart parser only substitutes files into **top-level** variables. **FR-EXT-10** count corrected to 1,430. Also recorded: chapter pages are served as engine-relative `/api/v1/**` paths, so **images are proxied through loopback and a strict CSP is viable**. **No engine version pin required** |
 | 0.5 | 2026-10-14 | **Plan v0.5, from the engine investigation.** **FR-EXT-09 demoted P1 → P2** and rewritten `.jar`-only (an `.apk` dies with `java.lang.VerifyError`). **FR-BRW-08 (new)**: source-availability guard — confirm a `sourceId` is in the engine's loaded list before any call that takes one, and map a missing source or a bare NPE to **"Source unavailable — install the extension"** with a link to Extensions, never a crash. **FR-LIB-11 (new)**: library items whose extension is uninstalled get a **"Missing extension"** badge, offer a route to Extensions, and keep their progress data. **SYS-14 (new)**: the engine is **pinned to v2.4.2366 with SHA256 `af9feb20…7bfd`**, verified before launch, upgrades deliberate only. **SYS-06a (new)**: CSP is exact — `img-src` and `connect-src` limited to `'self'` and `http://127.0.0.1:<port>`, with main injecting the dynamic port, because the engine proxies pages and covers. **SYS-09**: on every unexpected engine exit, log the exit code and the last 50 engine log lines. **FR-UPD-07**: closing to tray keeps the engine running so scheduled checks and downloads continue |
+| 0.6 | 2026-10-16 | **Reader additions, owner-approved wording, docs only — nothing implemented.** **FR-RDR-07 (new, P1)**: horizontal scroll mode (fit height, side-by-side, LTR/RTL with mirrored scrubber, wheel deltaY maps to horizontal, warn or default to vertical for webtoon strips). **FR-RDR-10 amended**: floating bar also holds a Vertical/Horizontal/Paged toggle and an LTR/RTL toggle; settings adjust live; bar pinnable. **FR-RDR-11 amended**: speed 1..10 maps exponentially between configurable MIN (default 30 px/s) and MAX (default 400 px/s); presets Normal 400 / Fast 800 / Turbo 1200; constants in one config file. **FR-RDR-18 amended**: `useAutoScroll` is axis-aware (`{ axis: 'y' \| 'x', reverse: boolean }`) with unit tests for both axes. **FR-RDR-33 (new, P1)**: mode/direction switch mid-chapter preserves position. **FR-RDR-34 (new, P1)**: stall-aware auto-scroll with a "waiting for page" indicator. **FR-RDR-06 split**: 06a (P1) page brightness overlay 20–100% + warm night tint, gear-panel sliders, rebindable shortcuts; 06b (P2) invert + brighten-above-100% pending a perf measurement. `reader_prefs.mode` allows `'webtoon' \| 'horizontal' \| 'paged'`. Chapter navigation confirmed as already planned (no rows changed) |

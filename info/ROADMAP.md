@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 0.3 (draft) |
+| **Version** | 0.4 (draft) |
 | **Date** | 2026-10-15 |
 | **Source of truth** | `info/YomuVerse-SRS.md` (requirement IDs below refer to it) |
 | **Product context** | `info/PRD.md` |
@@ -379,11 +379,12 @@ Verify with the eight "Done when" checks for Stage 2.
 
 **Goal:** The signature feature. Reading feels smooth and auto-scroll feels great.
 
-**SRS IDs (P0 unless noted):** FR-RDR-01, 02, 04, 10 to 16, 18 to 21, 23 to 26, 28, 29, 31; P1: FR-RDR-05, 17, 22; FR-SET-02; NFR-02, NFR-04; shortcut registry (SRS 9).
+**SRS IDs (P0 unless noted):** FR-RDR-01, 02, 04, 10 to 16 (10/11 amended: floating bar holds the mode + direction toggles, adjusts live, pinnable; speed maps 1..10 between configurable MIN/MAX with Normal 400 / Fast 800 / Turbo 1200 presets), 18 (amended: `useAutoScroll` axis-aware with unit tests for both axes) to 21, 23 to 26, 28, 29, 31; P1: FR-RDR-05, 06a (brightness + night tint), 07 (horizontal scroll mode — built after the Stage 3 checks pass), 17, 22, 33 (position-preserving mode/direction switch), 34 (stall-aware auto-scroll); FR-RDR-06b stays P2; FR-SET-02; NFR-02, NFR-04; shortcut registry (SRS 9).
 
 **Deliverables**
 - Webtoon and paged (LTR/RTL) modes, fit modes, zoom, backgrounds.
-- Auto-scroll engine (`useAutoScroll`, rAF + delta time), floating control bar, speed 1 to 10, pause rules, end-of-chapter prompt, paged auto page-turn.
+- Auto-scroll engine (`useAutoScroll`, rAF + delta time, axis-aware from the start with unit tests for both axes), floating control bar (play/pause, mode toggle Vertical/Horizontal/Paged, direction toggle LTR/RTL, speed 1 to 10 between configurable MIN/MAX with Normal 400 / Fast 800 / Turbo 1200 presets), pause rules, stall-aware pausing with a "waiting for page" indicator, end-of-chapter prompt, paged auto page-turn.
+- Horizontal scroll mode (FR-RDR-07, P1, **after the Stage 3 checks pass**): pages fit height and sit side by side; RTL lays out right-to-left with a mirrored scrubber; wheel deltaY maps to horizontal scroll; warn or default to vertical for webtoon strips. Horizontal performance is measured in Stage 3 — the Stage 0 spike only tested vertical.
 - Page scrubber, chapter navigation, Go to chapter, preload and image-window memory management.
 - Progress written to the engine (and ready for events in Stage 4), resume position.
 - Fullscreen, focus mode, top bar that auto-hides, quick controls panel, per-image Retry.
@@ -397,6 +398,9 @@ Verify with the eight "Done when" checks for Stage 2.
 4. Paged mode works in LTR and RTL; fullscreen and focus mode work; Esc behaves as specified.
 5. Closing and reopening resumes at the saved position.
 6. One failed page shows a placeholder with Retry, not a broken chapter.
+7. **Horizontal mode (P1, after 1–6 pass):** mode/direction switch preserves position; horizontal auto-scroll holds its frame budget on a measured run in Stage 3.
+
+**Stage 3 note (from owner-approved wording):** build `useAutoScroll` axis-aware from the start. Vertical and paged first; horizontal mode is a P1 add after the Stage 3 checks pass. The Stage 0 scroll spike only tests vertical, so horizontal performance is measured in Stage 3.
 
 **Prompt**
 ```
@@ -405,8 +409,8 @@ Implement SRS IDs: FR-RDR-01,02,04,05,10..16,17,18..21,22,23..26,28,29,31; FR-SE
 
 1. Route /read/:chapterKey; sidebar hidden; top bar auto-hides.
 2. Webtoon mode: continuous column, pages stacked, lazy loading, decoded-image window around the viewport to bound memory. Paged mode: single page, LTR/RTL, click zones, arrow keys. Fit width/height/original, Ctrl+= / Ctrl+- / Ctrl+0.
-3. useAutoScroll hook (standalone, mode-independent): requestAnimationFrame with delta time and sub-pixel accumulation; speed 1..10 mapped by an exponential curve (about 30 px/s to 400 px/s) from one config file; Space toggles; Up/Down change speed while active; pause on wheel/scrollbar drag/selection drag/key navigation; Space resumes; pause on window blur (setting, default on); end-of-chapter prompt with 5 s countdown (Prompt / Continue / Stop setting); paged mode auto page-turn 2..30 s (default 8).
-4. Floating control bar: play/pause, speed slider with label, previous/next chapter; fades after 2 s without mouse movement; never covers the scrubber.
+3. useAutoScroll hook (standalone, mode-independent, **axis-aware from the start**: `{ axis: 'y' | 'x', reverse: boolean }`, with unit tests for both axes): requestAnimationFrame with delta time and sub-pixel accumulation; speed 1..10 mapped by an exponential curve between a configurable MIN (default 30 px/s) and MAX (default 400 px/s) from one config file, with max-speed presets Normal 400 / Fast 800 / Turbo 1200; Space toggles; Up/Down change speed while active; pause on wheel/scrollbar drag/selection drag/key navigation; Space resumes; pause on window blur (setting, default on); stall-aware: if the next page is not loaded, pause and resume automatically with a "waiting for page" indicator (FR-RDR-34); end-of-chapter prompt with 5 s countdown (Prompt / Continue / Stop setting); paged mode auto page-turn 2..30 s (default 8).
+4. Floating control bar: play/pause, mode toggle (Vertical / Horizontal / Paged), direction toggle (LTR / RTL), speed slider with label, previous/next chapter; all settings adjust live without leaving the reader; pinnable; fades after 2 s without mouse movement; never covers the scrubber. Switching mode or direction mid-chapter preserves the reading position (FR-RDR-33).
 5. Page scrubber with current/total and drag to jump; [ and ] chapter navigation; Ctrl+G go-to-chapter dialog.
 6. Preload next N pages (default 3) and the start of the next chapter.
 7. Write progress to the engine (mark chapter read at last page or 95% scrolled; store last page); resume on reopen. Leave a clean hook where Stage 4 will record events and honor Incognito.
@@ -661,3 +665,4 @@ Verify with the five "Done when" checks for Stage 8 plus item 6 above (local .ja
 | 0.1 | 2026-10-12 | First roadmap cut from SRS 0.1 |
 | 0.2 | 2026-10-14 | Applied decisions D-01 to D-11: new Stage 1a engine spike as a gate that runs **before** Stage 0 code; Stage 1 split into 1b (engine + storage) and 1c (first launch); data-folder move moved to the Polish stage (D-06); Stage 0 gained the throwaway scroll spike and Vitest wiring (D-10, D-11); shared prompt header now states the engine auth/repo-ownership/routing rules; `bootstrap.json` renamed `data-location.json` throughout |
 | 0.3 | 2026-10-15 | **Stage 1a closed; plan v0.5.** Stage 1a marked complete with its answers in `docs/engine-api-notes.md`. Applied D-13…D-29: KCEF off by default (SYS-13/FR-SET-06), process-tree kill on exit (SYS-04), safe-at-rest `server.conf` + post-start 401/loopback self-test (SYS-02), group sources by extension with a language filter defaulting to English (FR-BRW-01/FR-EXT-01), three-state NSFW (FR-NSFW-01/03), engine-owned caches (FR-DATA-05), NFR-01 retargeted to a measured ~15 s with a 60 s hard timeout, D-05 confirmed, **`.jar`-only local install demoted to Stage 8 P2**, source-availability guard (FR-BRW-08), missing-extension badge (FR-LIB-11), **engine pinned to v2.4.2366 + SHA256 (SYS-14)**, exact CSP (SYS-06a), exit diagnostics (SYS-09), and closing-to-tray keeps the engine alive (FR-UPD-07). Stage 0 is now unblocked |
+| 0.4 | 2026-10-16 | **Reader additions, owner-approved wording, docs only — nothing implemented.** Stage 3 now carries the amended FR-RDR-10/11/18, the new FR-RDR-07 (horizontal mode, P1 after the checks pass) and FR-RDR-33/34 (P1), plus the FR-RDR-06a/06b split (brightness + night tint P1, invert + brighten P2). `useAutoScroll` is built axis-aware from the start with unit tests for both axes; horizontal performance is measured in Stage 3 because the Stage 0 spike only tests vertical |

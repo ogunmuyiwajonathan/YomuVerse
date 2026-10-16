@@ -5,7 +5,7 @@
 | **Purpose** | Track what is built, what passed, and what went wrong |
 | **Source of build order** | `info/ROADMAP.md` |
 | **Contract** | `info/YomuVerse-SRS.md` |
-| **Version** | 0.7 |
+| **Version** | 0.8 |
 | **Date** | 2026-10-16 |
 
 Build **one stage at a time**. A stage is done only when every "Done when" box is ticked *and* the agent has reported the requirement IDs covered, deviations, and VERIFY findings.
@@ -77,8 +77,7 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 - [x] Every sidebar route renders a placeholder inside the shared layout — 14 routes in `src/renderer/src/app/AppRoutes.tsx`, all inside `AppLayout`; `/read/:id` hides the sidebar (FR-NAV-06)
 - [x] Shared components demonstrated on a hidden `/dev/components` route — `src/renderer/src/features/dev/DevComponents.tsx` shows Skeleton, EmptyState, ErrorState+Retry, ConfirmDialog, Toast and the timeout pattern
 - [x] `npm run build`, typecheck, and lint pass — build: main 4.86 kB / preload 0.78 kB / renderer 1.11 MB; `tsc` clean on both projects; `eslint` clean; `vitest` 14 tests passing (includes the 7 CSP guarantees in `src/main/csp.test.ts`)
-- [ ] **Scroll spike** (throwaway route, real laptop): 150 tall placeholder images, native scroll driven by `requestAnimationFrame`. Pass bar pre-registered and committed before measuring. **NOT MEASURED — blocked by a throttled window (see "Still open"). The previous PASS claim in this file is SUPERSEDED and must not be cited.** Route `/dev/scroll-spike` in `src/renderer/src/features/dev/ScrollSpike.tsx`, now parameterised by 200/400/800 px/s and scriptable via `scripts/cdp.mjs spike-run`
-- [ ] If the spike fails, mitigations tried in this order: `content-visibility: auto` and `decoding="async"`, then `createImageBitmap` resize to display width, then a smaller decoded-image window. **NOT DETERMINED** — it depends on a valid baseline run. All four modes are implemented and can be measured in one scripted pass
+- **Scroll-spike gate → moved to Stage 3 (D-34).** The spike gates Stage 3 entry, not the Stage 0 tag — see "Stage 3 entry gate" under Stage 3 below.
 
 ### Measurements (required evidence)
 - Reference laptop / display / refresh rate: **Windows 11 Home, Intel Core i5-8365U (4C/8T, 1.60 GHz), Intel UHD Graphics 620 (integrated, no discrete GPU), 15.8 GB RAM, single display 1920x1080 @ 60 Hz.** Chosen deliberately as a worst realistic case: integrated graphics is exactly where 150 decoded page bitmaps will hurt. **Measured 2026-10-16: this display is running at 150% scaling** — the physical panel is 1920x1080 but the logical viewport is 1280x720 (`devicePixelRatio` 1.5), so the pre-registered bar's "100% scaling" does not hold and results taken now are the stricter case.
@@ -117,10 +116,10 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
   - **`logo-full.png` does not exist in `info/`**, so it could not be copied. FR-ABOUT-01 still needs it; About and splash are Stage 7. Not a Stage 0 blocker.
   - `settings.json` lives in the default `userData` for now. Stage 1b moves it to the Data folder with atomic writes and corrupt-file backup (DAT-03); the `SettingsRepo` interface is what stays.
   - CSP allows `style-src 'unsafe-inline'` because Tailwind injects a stylesheet at runtime. Review before Stage 8.
-  - Scroll-spike page lives at `spike/scroll-spike.html` (git-ignored, as the ROADMAP requires) rather than in the app.
+  - Scroll-spike harness now lives in the app at `/dev/scroll-spike`, driven by a scripted single-session CDP run (`scripts/cdp.mjs spike-run`) — this supersedes the old git-ignored `spike/scroll-spike.html` approach.
 - **VERIFY results:** none this stage; all 13 items closed in Stage 1a.
 - **Resolved 2026-10-16 — the window had never been seen running.** Electron's binary had failed to download during `npm install`, and that hid three defects which build, typecheck and lint cannot catch. Once it launched: (1) the preload was emitted as ESM and a **sandboxed** renderer silently refuses that, so `window.api` did not exist at all; (2) a duplicate `__dirname` in main was a fatal startup `SyntaxError`; (3) the window still stayed blank because **our own CSP** blocked Vite's inline Fast Refresh preamble, so `window.$RefreshReg$` was never set and every JSX module threw *"can't detect preamble"* — proven by CDP `Page.setBypassCSP` (bypassed → 2 root children; restored → blank). See D-30…D-33.
-- **BLOCKED — the scroll spike cannot be measured in this environment.** The pre-registered bar requires an unthrottled 60 Hz frame clock, but the app's window is **minimized** (`IsIconic = true`, window rect parked at −21333,−21333), so Chromium produces no BeginFrames and `requestAnimationFrame` ticks at **~1 Hz even with `visibility: "visible"` and `hasFocus: true`** (measured: 2 frames in 2009 ms). Frame timing is therefore unmeasurable until the window is restored and foregrounded on a real display. Separately, the reference display is at **150% scaling** (1920x1080 physical → 1280x720 logical, `devicePixelRatio` 1.5), not the 100% the bar assumed. No numbers are recorded from a throttled run; the earlier table above is marked SUPERSEDED. The spike route was re-worked to be driven by a scripted CDP session (`scripts/cdp.mjs spike-run`), is parameterised by 200/400/800 px/s, and now records p50/p99/long-frames, so the run is reproducible the moment it is executed on an unthrottled window.
+- **Stage 3 entry gate (not a Stage 0 blocker) — the scroll spike.** Two scripted runs both died at ~t=120 s with the app fully exiting (0 electron procs, port 9334 dead, no crash message). The watchdog showed the window being minimized repeatedly right before it vanished, then closed — so at least the second death looks like closure from the outside, not a renderer crash; `render-process-gone` logging will settle it. Pre-run rAF gate passes once the window is maximized + topmost (measured 60.2 Hz vs the 60 Hz panel). Harness now publishes per pass and saves incremental per-speed JSON so a death cannot lose the run again. No numbers recorded; the earlier table above is marked SUPERSEDED.
 - The `/dev/components` defect found during this verification was fixed and committed separately (`fix(stage0): restart the TimeoutBoundary demo on every load attempt`).
 
 ---
@@ -228,9 +227,20 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 
 **Goal:** The signature feature.
 
-**SRS IDs:** FR-RDR-01, 02, 04, 05, 10..16, 17..22, 23..26, 28, 29, 31; FR-SET-02; NFR-02, NFR-04; shortcut registry (SRS 9)
+**SRS IDs:** FR-RDR-01, 02, 04, 05, 06a, 07 (P1, after the checks pass), 10..16 (10/11/18 amended), 17..22, 23..26, 28, 29, 31, 33, 34 (P1); FR-SET-02; NFR-02, NFR-04; shortcut registry (SRS 9)
 
-**Status:** ⬜ Not started · requires the Stage 0 scroll spike to have passed
+**Status:** ⬜ Not started · requires the Stage 0 tag **and** the Stage 3 entry gate (scroll spike) below
+
+### Stage 3 entry gate (D-34)
+
+The scroll spike gates Stage 3 entry, not the Stage 0 tag. All of this was pre-registered and committed **before** any number was taken; the full bar lives under Stage 0 "Measurements" above.
+
+- [ ] **Scroll spike, raster placeholders:** ~10 distinct JPEG encodings (1000x1500 manga page, 800x4000 webtoon strip, noise + line content for realistic file sizes), each of the 150 pages its own byte-unique blob URL so decode cost and memory are real. 150 pages at 720x1040 display size in `/dev/scroll-spike`, built app, reference laptop at its real 150% scaling (a pass implies a pass at 100%).
+- [ ] **Modes, run A/B/D first and C last, one mode per app launch:** A baseline, B content-visibility + decoding async, D bounded decoded-image window (FR-RDR-23), C createImageBitmap resize to display width with the window bounded. A crash loses only one cell.
+- [ ] **Speeds:** 200 px/s for all modes first; 400 and 800 px/s only for modes that pass at 200.
+- [ ] **Gates per run:** rAF verified at/above the display refresh rate before each speed or abort; laptop on **AC + Best performance + screen/sleep never** — a battery run is marked non-valid and no conclusions are drawn from it; AC/battery + power mode recorded with the results.
+- [ ] **Diagnosis:** render-process-gone reason/exit code logged from main; JS heap logged every second. If mode C still dies after ~15 min of work, record it untestable and move on.
+- [ ] **Pass bar (baseline, mode A, 200 px/s):** ≥ 55 fps sustained; p95 ≤ 20 ms with < 2% of frames above 20 ms; JS heap growth < 10% between pass 1 and pass 3. A FAIL at 150% is not final — re-run at 100% before changing the reader plan.
 
 ### Done when
 - [ ] A chapter opens in webtoon mode; Space starts auto-scroll; Up/Down change speed; wheel input pauses; Space resumes; end of chapter prompts for the next
@@ -239,7 +249,8 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 - [ ] Paged mode works in LTR and RTL; fullscreen and focus mode work; Esc behaves as specified
 - [ ] Closing and reopening resumes at the saved position
 - [ ] One failed page shows a placeholder with Retry, not a broken chapter
-- [ ] Unit tests for the auto-scroll speed curve and delta-time accumulation pass
+- [ ] Unit tests for the auto-scroll speed curve and delta-time accumulation pass, for both axes
+- [ ] Horizontal mode (P1, after the checks above pass): mode/direction switch preserves position; horizontal auto-scroll holds its frame budget on a measured Stage 3 run
 
 ### Measurements (required evidence)
 - Reference laptop / display:
@@ -358,6 +369,17 @@ All ten items must pass before Stage 5.
 - [ ] Statistics numbers match the underlying events for a hand-checked sample
 - [ ] All screens pass a keyboard-only walkthrough
 
+### Polish session — OPEN items (not worked this session)
+
+Deferred follow-ups, each its own commit when taken up:
+
+1. **CSP inline styles:** identify which element/library creates each of the four `style-src` violations in the built app; try `style-src-attr 'unsafe-inline'` and report whether the errors go away; keep `'unsafe-inline'` for style-src only if needed, recorded as a known relaxation with the reason; re-check in Stage 8.
+2. **CSP engine port:** make the engine port a function parameter (no hard-coded 4571 outside the tests); add a test that the port appears only in `connect-src` and `img-src`.
+3. **App name:** set `productName`/app name to "YomuVerse" so userData resolves to `%APPDATA%\YomuVerse`; migrate or delete the old lowercase folder (it holds only a test `settings.json`) — owner confirmed: **delete, no migration**.
+4. Sidebar proportions/arrangement vs the mockup.
+5. Window must respect the taskbar/usable area.
+6. Dark thin scrollbar.
+
 ### Report
 - Requirement IDs covered:
 - Deviations from SRS:
@@ -467,6 +489,7 @@ Before starting: write the new SRS sections and a privacy policy (opt-in analyti
 | **D-31** | **Never declare `__dirname` in the main process.** electron-vite injects a CommonJS shim that already defines it for the ESM main bundle; a second declaration is a fatal `SyntaxError: Identifier '__dirname' has already been declared` at startup that kills the app before any window appears. Invisible to build/typecheck/lint — only a real launch catches it | SYS-07 |
 | **D-32** | **The CSP must differ between dev and production — the blank window was ours, not Vite's.** `script-src 'self'` (SYS-06a) blocked the **inline** Fast Refresh preamble that Vite injects, so `window.$RefreshReg$` was never set and every JSX module threw *"can't detect preamble"*; `#root` stayed empty. Proven with CDP `Page.setBypassCSP`, no code change: bypassed → `#root` has 2 children and a working sidebar; restored → blank. Production keeps `script-src 'self'` (the built `index.html` contains no inline scripts); dev additionally allows `'unsafe-inline'` for scripts plus `http://localhost:*` / `ws://localhost:*`. `style-src` keeps `'unsafe-inline'` in **both**, because with `style-src 'self'` the *built* app logs four inline-style CSP violations. Selected by an explicit `isDev` flag (`src/main/csp.ts`), asserted by `src/main/csp.test.ts` | SYS-06a, NFR-07, SYS-07 |
 | **D-33** | **`@vitejs/plugin-react` is pinned to exactly `5.2.0` — and the "6.1.2 Oxc rewrite" hypothesis is REFUTED.** The earlier theory (6.1.2 is an Oxc-based rewrite whose three optional peers — `oxc-transform-react`, `@rolldown/plugin-babel`, `babel-plugin-react-compiler` — were never installed, hence the preamble error) is **wrong**: downgrading to 5.2.0 did **not** fix the blank window; D-32's CSP change did. The exact pin is kept only because 5.2.0 declares `vite: ^8.0.0` support and needs no missing peers, making it the safe line. It is **not** load-bearing for the CSP bug. Do not move to 6.x without re-running the runtime check | SYS-07, toolchain |
+| **D-34** | **The scroll spike gates Stage 3, NOT the Stage 0 tag.** The spike's numbers validate the reader plan (NFR-02), which belongs to Stage 3; nothing else in Stage 0 needs it. After the reader additions land and the shell re-check shows evidence for every shell item, the `stage-0-done` tag is created and the spike boxes live on as the "Stage 3 entry gate". Decided 2026-10-16 | NFR-02, process |
 
 ---
 
@@ -481,3 +504,5 @@ Before starting: write the new SRS sections and a privacy policy (opt-in analyti
 | 0.4 | 2026-10-14 | **fetchSourceManga NPE investigated and resolved.** Root cause: **ours, not the engine's** — `SourceMutation.kt:264` is `GetSource.getSourceOrNull(sourceId)!!`, and the store list had been wiped by an earlier cold-start run, so the extension was never installed and the source id was stale. Proven by one-setting-at-a-time isolation (`-Xmx`, `kcefEnabled`, webUI, `authMode` all irrelevant; installing the extension was decisive). Browse now verified on POPULAR/LATEST/SEARCH. **V-10 closed and the SRS was wrong**: the engine needs a **`.jar`, not a `.apk`** (`.apk` → `java.lang.VerifyError`); install verified at 1.1 s. **V-13 still open** for Stage 8. Added **D-21** (`.jar` not `.apk`) and **D-22** (treat a bare NPE as a stale source id). New **FR-EXT-11**. Heap test run at 1024/768/512 MB. **No engine version pin required.** Remaining open: V-06, V-13, long-chapter heap, unexplained engine death, `logo-full.png` |
 | 0.5 | 2026-10-14 | **Plan v0.5, from the engine investigation.** Added **D-23…D-29** and four new requirements: **FR-BRW-08** (source-availability guard), **FR-LIB-11** (missing-extension badge), **SYS-14** (engine pinned to v2.4.2366 with SHA256 verification; upgrades deliberate), **SYS-06a** (exact CSP — `img-src`/`connect-src` limited to `'self'` + `http://127.0.0.1:<port>`). **FR-EXT-09 demoted to P2** and rewritten `.jar`-only. **SYS-09** now requires exit code + last 50 engine log lines on an unexpected exit. **FR-UPD-07** notes the engine keeps running when closing to tray. Stage 0 is unblocked |
 | 0.6 | 2026-10-16 | **Stage 0 runtime fixes; the blank window explained.** Electron was finally installed and the app launched for the first time — which immediately exposed three defects that build, typecheck and lint cannot see: an **ESM preload** in a sandboxed renderer (so `window.api` was silently absent), a **duplicate `__dirname`** declaration (fatal `SyntaxError`; no window ever opened), and — the actual cause of the blank window — **our own `script-src 'self'` CSP** blocking Vite's inline Fast Refresh preamble, which made every JSX module throw *"can't detect preamble"*. The **"plugin-react 6.1.2 Oxc rewrite" hypothesis is refuted**: downgrading to 5.2.0 did not fix it, the CSP change did. Added **D-30…D-33** and a dev-vs-production CSP split in `src/main/csp.ts` with unit tests. Verified over CDP in **both** dev and the built app: `#root` renders, the sidebar is visible, `window.api` exposes all five channels, and the console is clean. Screenshots in `docs/evidence/` |
+| 0.7 | 2026-10-16 | **Stage 0 shell verified at runtime; scroll-spike bar pre-registered.** Tick boxes 1–2 on CDP evidence (dev + built app): window title/logo/sidebar, toggle button and Ctrl+B, 11 collapsed tooltips, persistence across restart. Fixed the `/dev/components` stale-timeout defect found during verification. **Pass bar pre-registered and committed before any measurement**, then amended (still pre-measurement) for the real 150% display scaling, the per-speed rAF gate, and AC/battery recording. Previous spike table marked SUPERSEDED |
+| 0.8 | 2026-10-16 | **Reader additions (owner wording, docs only) + tracker restructure. D-34: the scroll spike gates Stage 3, NOT the Stage 0 tag.** SRS v0.6: new FR-RDR-07/33/34, amended FR-RDR-10/11/18/30, FR-RDR-06 split into 06a/06b, `reader_prefs.mode` widened. ROADMAP v0.4: Stage 3 carries the additions. Spike boxes moved from Stage 0 "Done when" to the new "Stage 3 entry gate". Polish session OPEN list added (3 CSP/name follow-ups + sidebar proportions, taskbar usable area, dark thin scrollbar — not worked this session) |
