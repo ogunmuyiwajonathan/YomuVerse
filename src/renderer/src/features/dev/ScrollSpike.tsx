@@ -299,11 +299,14 @@ export function ScrollSpike() {
           for (let p = 1; p <= PASS_COUNT; p++) {
             setLog(`${spec.name} @ ${speed} px/s: pass ${p}/${PASS_COUNT}…`)
             const stats = await measure(scroller, spec, PASS_DURATION_MS, urls, speed)
-            collected.push({ ...stats, pass: p })
+            const row = { ...stats, pass: p }
+            collected.push(row)
+            // Publish per pass, not per speed: a scripted run must be able to see progress
+            // while it is still going, otherwise a poll can never tell how far along it is.
+            allRef.current = [...allRef.current, row]
+            setResults((prev) => [...prev, row])
           }
         }
-        setResults((prev) => [...prev, ...collected])
-        allRef.current = [...allRef.current, ...collected]
         setLog(`Done @ ${speed} px/s.`)
       } finally {
         busyRef.current = false

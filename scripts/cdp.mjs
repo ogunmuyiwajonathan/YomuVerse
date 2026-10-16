@@ -215,26 +215,38 @@ try {
       )
       console.log('refresh-rate:', fmt(await evaluate(cdp, HZ)))
 
-      const fired = await evaluate(
-        cdp,
-        `(() => {
-          const s = window.__spike
-          if (!s) return 'NO HOOK'
-          window.__spikeDone = false
-          window.__spikeRun = (async () => {
-            for (const speed of [200, 400, 800]) await s.run(speed)
-            window.__spikeDone = true
-          })()
-          return 'fired'
-        })()`
-      )
-      console.log('fire:', fired)
-
-      for (let i = 0; i < 80; i++) {
-        await new Promise((r) => setTimeout(r, 15000))
-        const p = await evaluate(cdp, POLL)
-        console.log(`t=${(i + 1) * 15}s`, fmt(p))
-        if (p && p.done) break
+      for (const speed of [200, 400, 800]) {
+        // Gate required by the pass bar: never record a throttled run.
+        const gate = await evaluate(cdp, HZ)
+        console.log(`gate @ ${speed} px/s:`, fmt(gate))
+        if (!gate || gate.hz < 55) {
+          console.log(
+            `ABORT: rAF is ${gate ? gate.hz : '?'} Hz at ${speed} px/s, below the 60 Hz display rate. No numbers recorded for this speed or later.`
+          )
+          break
+        }
+        console.log(
+          `fire @ ${speed} px/s:`,
+          await evaluate(
+            cdp,
+            `(() => { const s = window.__spike; if (!s) return 'NO HOOK'; window.__spike.run(${speed}); return 'fired' })()`
+          )
+        )
+        // 4 modes x 3 passes per speed, cumulative.
+        const target = 12 * ([200, 400, 800].indexOf(speed) + 1)
+        for (let i = 0; i < 90; i++) {
+          await new Promise((r) => setTimeout(r, 15000))
+          const p = await evaluate(cdp, POLL)
+          console.log(`  t=${(i + 1) * 15}s`, fmt(p))
+          if (p && (p.passes >= target || p.done)) break
+        }
+        // Re-assert front so a mid-run occlusion cannot silently throttle the next speed.
+        await cdp.send('Page.bringToFront')
+        // Incremental save: if the app dies mid-run, everything up to here survives on disk.
+        const got = await evaluate(cdp, `window.__spike ? window.__spike.results() : []`)
+        const outFile = `docs/evidence/spike-${speed}px.json`
+        writeFileSync(outFile, JSON.stringify(got, null, 2))
+        console.log(`saved ${outFile} (${Array.isArray(got) ? got.length : '?'} passes total)`)
       }
 
       console.log('RESULTS_JSON_BEGIN')
