@@ -28,6 +28,18 @@
   --ease-sidebar: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
+/*
+ * The skeleton shimmer keyframes live here, in the real stylesheet, and NOT in a
+ * `<style>` element inside Skeleton.tsx. An injected <style> is blocked by the
+ * production CSP (`style-src 'self'`, D-38) and, more importantly, it re-runs for every
+ * skeleton on screen - the page had two copies of it.
+ */
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
 @layer base {
   :root {
     color-scheme: dark;

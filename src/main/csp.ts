@@ -36,7 +36,14 @@ export function buildCsp({ isDev, engineOrigin }: CspOptions): string {
     `img-src 'self' data: blob: ${engineOrigin}`,
     `connect-src ${connectSrc.join(' ')}`,
     "font-src 'self' data:",
-    "style-src 'self' 'unsafe-inline'",
+    // Tightened (D-38). Inline *style attributes* are still allowed because Framer Motion
+    // writes `style="..."` onto every element it animates - the sidebar width, the toast
+    // offsets, the active-row indicator. Inline *style elements* are not needed by a build:
+    // Tailwind emits a real stylesheet file, so production keeps `style-src 'self'`.
+    // Dev is the exception: the Vite React plugin injects its Fast Refresh preamble as a
+    // <style> element, which `style-src 'self'` would block and leave the window blank.
+    `style-src 'self'${isDev ? " 'unsafe-inline'" : ''}`,
+    "style-src-attr 'unsafe-inline'",
     `script-src ${scriptSrc}`,
     "object-src 'none'",
     "frame-src 'none'",

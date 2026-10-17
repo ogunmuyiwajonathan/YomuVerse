@@ -19,7 +19,9 @@ export function Skeleton({ className = '', width, height = 16, radius = 'square'
       style={{ width, height }}
     >
       <div className="absolute inset-0 -translate-x-full animate-[shimmer_1.6s_infinite] bg-gradient-to-r from-transparent via-white/10 to-transparent motion-reduce:animate-none" />
-      <style>{`@keyframes shimmer { 100% { transform: translateX(100%); } }`}</style>
+      {/* The `@keyframes shimmer` rule lives in index.css, not in a <style> element here:
+          an injected <style> is blocked by the production CSP (D-38) and is duplicated once
+          per skeleton on screen. */}
     </div>
   )
 }

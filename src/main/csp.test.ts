@@ -33,9 +33,17 @@ describe('buildCsp (SYS-06a)', () => {
     expect(directive(prod, 'img-src')).toBe(`'self' data: blob: ${ENGINE}`)
   })
 
-  it('allows inline styles in both environments (Tailwind + Framer Motion write styles at runtime)', () => {
-    // Measured: with style-src 'self' the built app logs four CSP violations. See csp.ts.
-    expect(directive(prod, 'style-src')).toBe("'self' 'unsafe-inline'")
+  it('never allows inline style ELEMENTS in a build (Tailwind emits a real stylesheet)', () => {
+    expect(directive(prod, 'style-src')).toBe("'self'")
+    expect(directive(prod, 'style-src')).not.toContain('unsafe-inline')
+  })
+
+  it('still allows inline style ATTRIBUTES, because Framer Motion animates via style=""', () => {
+    // Recorded debt (D-38): if Framer Motion is ever removed or replaced, drop this too.
+    expect(directive(prod, 'style-src-attr')).toBe("'unsafe-inline'")
+  })
+
+  it('only relaxes style-src in dev, for the React Fast Refresh preamble <style>', () => {
     expect(directive(dev, 'style-src')).toBe("'self' 'unsafe-inline'")
   })
 
