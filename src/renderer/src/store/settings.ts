@@ -19,7 +19,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
   load: async () => {
     try {
       const stored = await window.api.settingsGet()
-      const collapsed = stored['sidebarCollapsed'] === true
+      const collapsed = stored.sidebarCollapsed === true
       set({ sidebarCollapsed: collapsed, loaded: true })
     } catch {
       // A failed read must not block the shell; fall back to expanded.

@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { AppApi, PickedFolder } from '@shared/api'
+import type { Settings } from '@shared/settings'
 
 /**
  * The only surface the renderer gets (SYS-07). Every call is a named, validated channel —
@@ -9,9 +10,9 @@ const api: AppApi = {
   getVersion: () => ipcRenderer.invoke('app:getVersion') as Promise<string>,
   pickFolder: (title?: string) =>
     ipcRenderer.invoke('dialog:pickFolder', title) as Promise<PickedFolder>,
-  settingsGet: () => ipcRenderer.invoke('settings:get') as Promise<Record<string, unknown>>,
-  settingsSet: (patch: Record<string, unknown>) =>
-    ipcRenderer.invoke('settings:set', patch) as Promise<void>,
+  settingsGet: () => ipcRenderer.invoke('settings:get') as Promise<Settings>,
+  settingsSet: (patch: Partial<Settings>) =>
+    ipcRenderer.invoke('settings:set', patch) as Promise<Settings>,
   testEcho: (message: string) => ipcRenderer.invoke('test:echo', message) as Promise<string>
 }
 

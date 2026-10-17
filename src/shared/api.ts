@@ -1,5 +1,7 @@
 /** The typed contract exposed to the renderer as `window.api` (SYS-07). */
 
+import type { Settings } from '@shared/settings'
+
 export type PickedFolder =
   | { readonly kind: 'picked'; readonly path: string }
   | { readonly kind: 'cancelled' }
@@ -10,9 +12,10 @@ export interface AppApi {
   getVersion(): Promise<string>
   /** Native folder picker (FR-SYS-06). */
   pickFolder(title?: string): Promise<PickedFolder>
-  /** Stage 0 settings stub. Stage 1b replaces the internals behind SettingsRepo. */
-  settingsGet(): Promise<Record<string, unknown>>
-  settingsSet(patch: Record<string, unknown>): Promise<void>
+  /** Validated `settings.json` read (SRS 5.5, DAT-03). Returns the full settings object. */
+  settingsGet(): Promise<Settings>
+  /** Merge a patch into `settings.json` atomically; resolves with the saved settings. */
+  settingsSet(patch: Partial<Settings>): Promise<Settings>
   /** Round-trip channel proving the bridge works (SYS-07). */
   testEcho(message: string): Promise<string>
 }
