@@ -104,18 +104,34 @@ async function setCollapsed(collapsed) {
       return !!btn;
     })()`)
     if (!clicked) throw new Error('toggle button not found')
-    await sleep(900)
+
+    // Wait for the state to actually settle rather than guessing at a delay: Framer Motion
+    // animates the rail width, and a fixed sleep produced one-step-stale measurements.
+    const deadline = Date.now() + 8000
+    let last = null
+    let stable = 0
+    while (Date.now() < deadline) {
+      await sleep(120)
+      const now = await cdp.eval(
+        '(() => { const a = document.querySelector("aside"); return a ? Math.round(a.getBoundingClientRect().width) : -1; })()'
+      )
+      stable = now === last ? stable + 1 : 0
+      last = now
+      if (now >= 0 && (now < 100) === collapsed && stable >= 2) break
+    }
   }
   return cdp.eval(`(() => {
     const a = document.querySelector('aside');
     const w = a ? a.getBoundingClientRect().width : null;
     const rows = Array.from(document.querySelectorAll('nav a')).slice(0, 2).map(r => Math.round(r.getBoundingClientRect().width));
     const topBar = document.querySelector('[data-testid="top-bar"]');
+    // The version line is rendered only when the rail is expanded (FR-NAV-01).
+    const versionEl = a ? Array.from(a.children).find(c => c.tagName === 'DIV' && c.textContent.trim().startsWith('v')) : null;
     return {
       sidebarWidthPx: w === null ? null : Math.round(w),
       rowWidthsPx: rows,
       topBarHeightPx: topBar ? Math.round(topBar.getBoundingClientRect().height) : null,
-      versionVisible: (document.body.innerText.match(/v\d+\.\d+\.\d+/) || [null])[0]
+      versionText: versionEl ? versionEl.textContent.trim() : null
     };
   })()`)
 }
@@ -132,12 +148,15 @@ for (const size of SIZES) {
 
     for (const collapsed of [false, true]) {
       const metrics = await setCollapsed(collapsed)
-      const state = collapsed ? 'collapsed' : 'expanded'
+      // Trust the measured width, not the requested state: the run starts from whatever
+      // state was persisted, so a label can otherwise be written against the wrong image.
+      const isCollapsed = metrics.sidebarWidthPx !== null && metrics.sidebarWidthPx < 100
+      const state = isCollapsed ? 'collapsed' : 'expanded'
       const file = `${OUT}/${state}-${size.label}-dpr${String(scale).replace('.', '_')}.png`
       const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
       writeFileSync(file, Buffer.from(shot.data, 'base64'))
       report.push({ file, ...metrics, viewport: `${size.w}x${size.h}`, deviceScaleFactor: scale })
-      console.log(`wrote ${file}  sidebar=${metrics.sidebarWidthPx}px rows=${metrics.rowWidthsPx} topBar=${metrics.topBarHeightPx}px version=${metrics.versionVisible}`)
+      console.log(`wrote ${file}  sidebar=${metrics.sidebarWidthPx}px rows=${metrics.rowWidthsPx} topBar=${metrics.topBarHeightPx}px version=${metrics.versionText}`)
     }
   }
 }

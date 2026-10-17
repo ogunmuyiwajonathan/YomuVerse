@@ -263,6 +263,28 @@ try {
       break
     }
 
+    case 'hover': {
+      // Real input, not a synthetic event: the sidebar tooltips are CSS :hover driven, so
+      // only a genuine mouse move can prove they appear.
+      const sel = String(args[0] ?? 'nav a')
+      const pointJs =
+        '(() => { const el = document.querySelector(' +
+        JSON.stringify(sel) +
+        '); if (!el) return null; const r = el.getBoundingClientRect();' +
+        ' return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()'
+      const point = await evaluate(cdp, pointJs)
+      if (!point) throw new Error('no element matched ' + sel)
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y })
+      await new Promise((r) => setTimeout(r, 400))
+      const stateJs =
+        '(() => { const tip = document.querySelector(\'[role="tooltip"]\');' +
+        ' if (!tip) return { found: false }; const cs = getComputedStyle(tip);' +
+        ' return { found: true, text: tip.textContent, display: cs.display,' +
+        ' visibility: cs.visibility, opacity: cs.opacity }; })()'
+      console.log(fmt(await evaluate(cdp, stateJs)))
+      break
+    }
+
     case 'watch': {
       const seconds = Number(args[0] ?? 5)
       const seen = []

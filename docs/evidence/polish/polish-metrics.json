@@ -1,97 +1,97 @@
 [
   {
-    "file": "docs/evidence/polish/expanded-1366x768-dpr1.png",
-    "sidebarWidthPx": 264,
+    "file": "docs/evidence/polish/collapsed-1366x768-dpr1.png",
+    "sidebarWidthPx": 72,
     "rowWidthsPx": [
-      247,
-      247
+      55,
+      55
     ],
     "topBarHeightPx": 64,
-    "versionVisible": null,
+    "versionText": "v0.0.1",
     "viewport": "1366x768",
     "deviceScaleFactor": 1
   },
   {
-    "file": "docs/evidence/polish/collapsed-1366x768-dpr1.png",
-    "sidebarWidthPx": 72,
+    "file": "docs/evidence/polish/expanded-1366x768-dpr1.png",
+    "sidebarWidthPx": 264,
     "rowWidthsPx": [
       48,
       48
     ],
     "topBarHeightPx": 64,
-    "versionVisible": null,
+    "versionText": null,
     "viewport": "1366x768",
     "deviceScaleFactor": 1
-  },
-  {
-    "file": "docs/evidence/polish/expanded-1366x768-dpr1_5.png",
-    "sidebarWidthPx": 264,
-    "rowWidthsPx": [
-      247,
-      247
-    ],
-    "topBarHeightPx": 64,
-    "versionVisible": null,
-    "viewport": "1366x768",
-    "deviceScaleFactor": 1.5
   },
   {
     "file": "docs/evidence/polish/collapsed-1366x768-dpr1_5.png",
     "sidebarWidthPx": 72,
     "rowWidthsPx": [
-      48,
-      48
+      55,
+      55
     ],
     "topBarHeightPx": 64,
-    "versionVisible": null,
+    "versionText": "v0.0.1",
     "viewport": "1366x768",
     "deviceScaleFactor": 1.5
   },
   {
-    "file": "docs/evidence/polish/expanded-1920x1080-dpr1.png",
+    "file": "docs/evidence/polish/expanded-1366x768-dpr1_5.png",
     "sidebarWidthPx": 264,
     "rowWidthsPx": [
-      247,
-      247
+      48,
+      48
     ],
     "topBarHeightPx": 64,
-    "versionVisible": null,
-    "viewport": "1920x1080",
-    "deviceScaleFactor": 1
+    "versionText": null,
+    "viewport": "1366x768",
+    "deviceScaleFactor": 1.5
   },
   {
     "file": "docs/evidence/polish/collapsed-1920x1080-dpr1.png",
     "sidebarWidthPx": 72,
     "rowWidthsPx": [
-      48,
-      48
+      55,
+      55
     ],
     "topBarHeightPx": 64,
-    "versionVisible": null,
+    "versionText": "v0.0.1",
     "viewport": "1920x1080",
     "deviceScaleFactor": 1
   },
   {
-    "file": "docs/evidence/polish/expanded-1920x1080-dpr1_5.png",
+    "file": "docs/evidence/polish/expanded-1920x1080-dpr1.png",
     "sidebarWidthPx": 264,
     "rowWidthsPx": [
-      247,
-      247
+      48,
+      48
     ],
     "topBarHeightPx": 64,
-    "versionVisible": null,
+    "versionText": null,
     "viewport": "1920x1080",
-    "deviceScaleFactor": 1.5
+    "deviceScaleFactor": 1
   },
   {
     "file": "docs/evidence/polish/collapsed-1920x1080-dpr1_5.png",
     "sidebarWidthPx": 72,
     "rowWidthsPx": [
+      55,
+      55
+    ],
+    "topBarHeightPx": 64,
+    "versionText": "v0.0.1",
+    "viewport": "1920x1080",
+    "deviceScaleFactor": 1.5
+  },
+  {
+    "file": "docs/evidence/polish/expanded-1920x1080-dpr1_5.png",
+    "sidebarWidthPx": 264,
+    "rowWidthsPx": [
       48,
       48
     ],
     "topBarHeightPx": 64,
-    "versionVisible": null,
+    "versionText": null,
     "viewport": "1920x1080",
     "deviceScaleFactor": 1.5
   }
