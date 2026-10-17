@@ -1,12 +1,12 @@
 import {
   BarChart3,
+  BookOpen,
   Clock,
   Compass,
   Download,
   FolderOpen,
   HardDrive,
   Info,
-  Library,
   Puzzle,
   RefreshCw,
   Settings,
@@ -30,7 +30,7 @@ export interface NavItem {
  */
 export const NAV_GROUPS: readonly (readonly NavItem[])[] = [
   [
-    { id: 'library', label: 'Library', path: '/library', icon: Library, shortcut: 'Ctrl+1' },
+    { id: 'library', label: 'Library', path: '/library', icon: BookOpen, shortcut: 'Ctrl+1' },
     { id: 'updates', label: 'Updates', path: '/updates', icon: RefreshCw, shortcut: 'Ctrl+2', badge: 0 },
     { id: 'recent', label: 'Recent', path: '/recent', icon: Clock, shortcut: 'Ctrl+3' },
     { id: 'browse', label: 'Browse', path: '/browse', icon: Compass, shortcut: 'Ctrl+4' }
