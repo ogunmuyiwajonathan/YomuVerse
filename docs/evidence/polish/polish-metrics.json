@@ -1,0 +1,98 @@
+[
+  {
+    "file": "docs/evidence/polish/expanded-1366x768-dpr1.png",
+    "sidebarWidthPx": 264,
+    "rowWidthsPx": [
+      247,
+      247
+    ],
+    "topBarHeightPx": 64,
+    "versionVisible": null,
+    "viewport": "1366x768",
+    "deviceScaleFactor": 1
+  },
+  {
+    "file": "docs/evidence/polish/collapsed-1366x768-dpr1.png",
+    "sidebarWidthPx": 72,
+    "rowWidthsPx": [
+      48,
+      48
+    ],
+    "topBarHeightPx": 64,
+    "versionVisible": null,
+    "viewport": "1366x768",
+    "deviceScaleFactor": 1
+  },
+  {
+    "file": "docs/evidence/polish/expanded-1366x768-dpr1_5.png",
+    "sidebarWidthPx": 264,
+    "rowWidthsPx": [
+      247,
+      247
+    ],
+    "topBarHeightPx": 64,
+    "versionVisible": null,
+    "viewport": "1366x768",
+    "deviceScaleFactor": 1.5
+  },
+  {
+    "file": "docs/evidence/polish/collapsed-1366x768-dpr1_5.png",
+    "sidebarWidthPx": 72,
+    "rowWidthsPx": [
+      48,
+      48
+    ],
+    "topBarHeightPx": 64,
+    "versionVisible": null,
+    "viewport": "1366x768",
+    "deviceScaleFactor": 1.5
+  },
+  {
+    "file": "docs/evidence/polish/expanded-1920x1080-dpr1.png",
+    "sidebarWidthPx": 264,
+    "rowWidthsPx": [
+      247,
+      247
+    ],
+    "topBarHeightPx": 64,
+    "versionVisible": null,
+    "viewport": "1920x1080",
+    "deviceScaleFactor": 1
+  },
+  {
+    "file": "docs/evidence/polish/collapsed-1920x1080-dpr1.png",
+    "sidebarWidthPx": 72,
+    "rowWidthsPx": [
+      48,
+      48
+    ],
+    "topBarHeightPx": 64,
+    "versionVisible": null,
+    "viewport": "1920x1080",
+    "deviceScaleFactor": 1
+  },
+  {
+    "file": "docs/evidence/polish/expanded-1920x1080-dpr1_5.png",
+    "sidebarWidthPx": 264,
+    "rowWidthsPx": [
+      247,
+      247
+    ],
+    "topBarHeightPx": 64,
+    "versionVisible": null,
+    "viewport": "1920x1080",
+    "deviceScaleFactor": 1.5
+  },
+  {
+    "file": "docs/evidence/polish/collapsed-1920x1080-dpr1_5.png",
+    "sidebarWidthPx": 72,
+    "rowWidthsPx": [
+      48,
+      48
+    ],
+    "topBarHeightPx": 64,
+    "versionVisible": null,
+    "viewport": "1920x1080",
+    "deviceScaleFactor": 1.5
+  }
+]
