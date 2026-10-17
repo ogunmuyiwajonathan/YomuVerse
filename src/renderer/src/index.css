@@ -58,6 +58,16 @@
 }
 
 @layer components {
+  /* Electron drag regions (FR-NAV-09). Tailwind cannot express -webkit-app-region, so the
+     shell's bars are marked draggable and every control inside them no-drag. */
+  .app-drag {
+    -webkit-app-region: drag;
+  }
+
+  .app-no-drag {
+    -webkit-app-region: no-drag;
+  }
+
   /* Hit targets are at least 32px tall (NFR-10). */
   .hit-target {
     min-height: 32px;

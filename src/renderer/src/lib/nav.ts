@@ -48,5 +48,10 @@ export const NAV_GROUPS: readonly (readonly NavItem[])[] = [
   ]
 ]
 
-export const SIDEBAR_EXPANDED_PX = 240
-export const SIDEBAR_COLLAPSED_PX = 64
+/**
+ * Sidebar geometry is expressed in rem, never px, so the later font-scale setting
+ * (FR-SET) scales the whole shell instead of just the text.
+ * 16.5rem = 264 px and 4.5rem = 72 px at the default 16 px root size.
+ */
+export const SIDEBAR_EXPANDED_REM = '16.5rem'
+export const SIDEBAR_COLLAPSED_REM = '4.5rem'

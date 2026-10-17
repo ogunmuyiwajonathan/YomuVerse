@@ -4,8 +4,8 @@ import { PanelLeft } from 'lucide-react'
 import { Wordmark } from './Wordmark'
 import {
   NAV_GROUPS,
-  SIDEBAR_COLLAPSED_PX,
-  SIDEBAR_EXPANDED_PX,
+  SIDEBAR_COLLAPSED_REM,
+  SIDEBAR_EXPANDED_REM,
   type NavItem
 } from '@/lib/nav'
 
@@ -20,22 +20,27 @@ interface SidebarProps {
 export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarProps) {
   return (
     <motion.aside
-      // FR-NAV-02: 240px expanded, 64px collapsed.
-      animate={{ width: collapsed ? SIDEBAR_COLLAPSED_PX : SIDEBAR_EXPANDED_PX }}
+      animate={{ width: collapsed ? SIDEBAR_COLLAPSED_REM : SIDEBAR_EXPANDED_REM }}
       transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
       className="flex h-full shrink-0 flex-col border-r border-border bg-surface"
       aria-label="Primary"
     >
-      <div className="flex items-center justify-between">
+      {/* Header: 64px tall (4rem). Expanded it is wordmark-left / toggle-right; collapsed the
+          logo centres and the toggle stacks directly beneath it, never side by side. */}
+      <div
+        className={`app-drag flex h-16 shrink-0 ${
+          collapsed ? 'flex-col items-center justify-center gap-1' : 'items-center justify-between px-4'
+        }`}
+      >
         <Wordmark collapsed={collapsed} />
         <button
           type="button"
           onClick={onToggle}
           aria-label={collapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)'}
           aria-pressed={collapsed}
-          className="hit-target mr-2 shrink-0 cursor-pointer rounded-md p-2 text-text-muted transition-colors hover:bg-surface-raised hover:text-text"
+          className="app-no-drag flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-text-muted transition-colors hover:bg-surface-raised hover:text-text"
         >
-          <PanelLeft className="size-4" />
+          <PanelLeft className="size-[1.125rem]" />
         </button>
       </div>
 
