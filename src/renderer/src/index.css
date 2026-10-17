@@ -73,6 +73,41 @@
     min-height: 32px;
   }
 
+  /*
+   * Scrollbars: Chromium's default light bar is glaring against the dark surface, so it is
+   * replaced with a thin bar tinted to the surface colours (D-37). `-webkit-scrollbar` is
+   * the only styling Chromium offers; Firefox falls back to the platform bar until the
+   * app ships a `scrollbar-width`/`scrollbar-color` pair (Stage 8 revisit).
+   */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--color-border);
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--color-text-subtle);
+  }
+
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
   .card {
     background-color: var(--color-surface);
     border: 1px solid var(--color-border);

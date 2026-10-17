@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { APP_NAME, ENGINE_DEV_PORT } from '@shared/config'
 import { buildCsp } from '@main/csp'
@@ -19,6 +19,35 @@ if (spikeMode) {
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 }
 
+/**
+ * Keep the window inside the display's *work area* so it can never sit under the taskbar
+ * (or a second monitor's edge) on open (D-36).
+ *
+ * At 150% scaling a 1366x768 laptop has a work area of roughly 911x455 physical pixels,
+ * and Electron's logical-pixel `height: 800` request would otherwise overrun it. We never
+ * enlarge the window, only shrink it, and we only move it when it would start off-screen.
+ */
+function clampToWorkArea(win: BrowserWindow): void {
+  const bounds = win.getBounds()
+  const area = screen.getDisplayMatching(bounds).workArea
+
+  let width = bounds.width
+  let height = bounds.height
+  if (height > area.height) height = area.height
+  if (width > area.width) width = area.width
+
+  let x = bounds.x
+  let y = bounds.y
+  if (x + width > area.x + area.width) x = area.x + area.width - width
+  if (y + height > area.y + area.height) y = area.y + area.height - height
+  if (x < area.x) x = area.x
+  if (y < area.y) y = area.y
+
+  if (x !== bounds.x || y !== bounds.y || width !== bounds.width || height !== bounds.height) {
+    win.setBounds({ x, y, width, height })
+  }
+}
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280,
@@ -29,7 +58,10 @@ function createWindow(): BrowserWindow {
     show: false,
     // FR-NAV-09: hidden title bar with a Windows 11 overlay, so snap layouts and dragging work.
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#0B1533', symbolColor: '#FFFFFF', height: 40 },
+    // Colour and height must match the renderer's top bar (--color-surface, 4rem = 64px),
+    // otherwise the caption buttons float on a differently-coloured strip and the bar
+    // cannot be used as a drag region (FR-NAV-09).
+    titleBarOverlay: { color: '#0B1533', symbolColor: '#FFFFFF', height: 64 },
     backgroundColor: '#050B1F',
     icon: join(__dirname, '../../resources/icon.ico'),
     webPreferences: {
@@ -53,7 +85,10 @@ function createWindow(): BrowserWindow {
     )
   })
 
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => {
+    clampToWorkArea(win)
+    win.show()
+  })
 
   // NFR-07: external links open in the system browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {

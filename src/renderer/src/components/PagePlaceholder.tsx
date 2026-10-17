@@ -1,5 +1,6 @@
 import { EmptyState } from '@/components/EmptyState'
 import { Skeleton } from '@/components/Skeleton'
+import { TopBar } from '@/components/TopBar'
 
 interface PagePlaceholderProps {
   title: string
@@ -15,15 +16,10 @@ interface PagePlaceholderProps {
 export function PagePlaceholder({ title, route, stage, note }: PagePlaceholderProps) {
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center justify-between border-b border-border px-6 py-4">
-        <div>
-          <h1 className="text-lg font-semibold">{title}</h1>
-          <p className="font-mono text-xs text-text-subtle">{route}</p>
-        </div>
-        <span className="chip border border-border px-3 py-1 text-xs text-text-muted">
-          {stage}
-        </span>
-      </header>
+      <TopBar title={title}>
+        <span className="font-mono text-xs text-text-subtle">{route}</span>
+        <span className="chip border border-border px-3 py-1 text-xs text-text-muted">{stage}</span>
+      </TopBar>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <EmptyState
