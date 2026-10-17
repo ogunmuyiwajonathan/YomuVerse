@@ -3,18 +3,29 @@ import { create } from 'zustand'
 interface SettingsState {
   /** null until the first settings:get round-trip completes. */
   sidebarCollapsed: boolean | null
+  /** The user's saved choice. Never written by auto-collapse (D-42). */
   loaded: boolean
+  /**
+   * Temporary, in-memory only. True while the window is too narrow to carry a 264px rail.
+   * It deliberately does NOT touch `sidebarCollapsed`, so widening the window restores the
+   * saved preference instead of stranding the sidebar open when it no longer fits.
+   */
+  autoCollapsed: boolean
   load: () => Promise<void>
   setSidebarCollapsed: (collapsed: boolean) => Promise<void>
+  setAutoCollapsed: (auto: boolean) => void
 }
 
 /**
  * Stage 0 persists through IPC (settings:get / settings:set), never localStorage (SRS 2.5, NFR-08).
- * Stage 1b keeps this interface and swaps the storage internals.
+ *
+ * A first launch (no settings file) resolves to `sidebarCollapsed: false` - the sidebar
+ * opens EXPANDED. Only afterwards does the app remember the choice (D-42).
  */
 export const useSettings = create<SettingsState>((set, get) => ({
   sidebarCollapsed: null,
   loaded: false,
+  autoCollapsed: false,
 
   load: async () => {
     try {
@@ -28,12 +39,17 @@ export const useSettings = create<SettingsState>((set, get) => ({
   },
 
   setSidebarCollapsed: async (collapsed) => {
-    // Optimistic: the sidebar must respond instantly even while the write is in flight.
-    if (get().sidebarCollapsed !== collapsed) set({ sidebarCollapsed: collapsed })
+    // An explicit choice is the user's: it wins over any temporary auto-collapse and it is
+    // the only thing that is ever persisted.
+    set({ sidebarCollapsed: collapsed, autoCollapsed: false })
     try {
       await window.api.settingsSet({ sidebarCollapsed: collapsed })
     } catch {
-      // Persistence is best-effort in Stage 0; Stage 1b surfaces this.
+      // Persistence is best-effort here; the IPC layer surfaces real failures.
     }
+  },
+
+  setAutoCollapsed: (auto) => {
+    if (get().autoCollapsed !== auto) set({ autoCollapsed: auto })
   }
 }))

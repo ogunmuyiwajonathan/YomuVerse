@@ -1,7 +1,9 @@
 import { motion } from 'framer-motion'
+import { useRef } from 'react'
 import { NavLink } from 'react-router-dom'
 import { PanelLeft } from 'lucide-react'
 import { Wordmark } from './Wordmark'
+import { RailTooltip } from './RailTooltip'
 import {
   NAV_GROUPS,
   SIDEBAR_COLLAPSED_REM,
@@ -18,6 +20,8 @@ interface SidebarProps {
 }
 
 export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarProps) {
+  const toggleRef = useRef<HTMLButtonElement>(null)
+
   return (
     <motion.aside
       animate={{ width: collapsed ? SIDEBAR_COLLAPSED_REM : SIDEBAR_EXPANDED_REM }}
@@ -25,24 +29,32 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
       className="flex h-full shrink-0 flex-col border-r border-border bg-surface"
       aria-label="Primary"
     >
-      {/* Header: 64px tall (4rem). Expanded it is wordmark-left / toggle-right; collapsed the
-          logo centres and the toggle stacks directly beneath it, never side by side. */}
-      <div
-        className={`app-drag flex h-16 shrink-0 ${
-          collapsed ? 'flex-col items-center justify-center gap-1' : 'items-center justify-between px-4'
-        }`}
-      >
-        <Wordmark collapsed={collapsed} />
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-label={collapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)'}
-          aria-pressed={collapsed}
-          className="app-no-drag flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-text-muted transition-colors hover:bg-surface-raised hover:text-text"
-        >
-          <PanelLeft className="size-[1.125rem]" />
-        </button>
+      {/* Header: 64px tall (4rem). Expanded: wordmark left, toggle right. Collapsed: the logo
+          mark only - Wordmark renders it as the expand control, so nothing is stacked. */}
+      <div className={`app-drag flex h-16 shrink-0 ${collapsed ? 'justify-center' : 'items-center justify-between px-4'}`}>
+        {collapsed ? (
+          <Wordmark collapsed onExpand={onToggle} />
+        ) : (
+          <>
+            <Wordmark />
+            <button
+              type="button"
+              ref={toggleRef}
+              onClick={onToggle}
+              aria-label="Collapse sidebar (Ctrl+B)"
+              data-testid="sidebar-toggle"
+              className="app-no-drag flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
+            >
+              <PanelLeft className="size-[1.125rem]" />
+            </button>
+          </>
+        )}
       </div>
+      {/* D-45: the toggle gets the same tooltip as every other rail control, so the rail
+          has one hover language rather than two. */}
+      {collapsed ? null : (
+        <RailTooltip triggerRef={toggleRef} label="Collapse sidebar" shortcut="Ctrl+B" />
+      )}
 
       <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-2">
         {NAV_GROUPS.map((group, index) => (
@@ -81,22 +93,30 @@ function SidebarRow({
 }) {
   const Icon = item.icon
   const hasBadge = typeof badge === 'number' && badge > 0
+  const rowRef = useRef<HTMLAnchorElement>(null)
 
   const row = ({ isActive }: { isActive: boolean }) =>
     // Expanded rows are 44px tall; collapsed rows are 48px hit areas so a 24px icon
-    // still has a comfortable target. Active is a filled accent pill with white text.
-    `relative flex items-center rounded-pill transition-colors ${
-      collapsed
-        ? 'group h-12 w-12 justify-center'
-        : 'h-11 w-full gap-3 px-4'
+    // still has a comfortable target. D-40/D-41: the active row is a 18%-accent tint with a
+    // 3px gradient edge, not a solid cyan pill.
+    `relative flex items-center transition-colors ${
+      collapsed ? 'group h-11 w-12 justify-center rounded-lg' : 'h-11 w-full gap-3 rounded-pill px-4'
     } ${
       isActive
-        ? 'bg-accent text-white'
-        : 'text-text-muted hover:bg-surface-raised hover:text-text'
+        ? 'nav-active text-white'
+        : 'text-text-muted hover:nav-hover hover:text-text'
     }`
 
   const content = ({ isActive }: { isActive: boolean }) => (
     <>
+      {/* D-44: the 3px left edge is a COLLAPSED-rail affordance only. In the expanded rail the
+          tinted pill already marks the active row, and a second bar read as clutter. */}
+      {isActive && collapsed ? (
+        <span
+          aria-hidden="true"
+          className="nav-active-bar absolute inset-y-0 left-0 w-[3px] rounded-l-[inherit]"
+        />
+      ) : null}
       <span className="relative shrink-0">
         <Icon className={collapsed ? 'size-6' : 'size-[1.375rem]'} strokeWidth={isActive ? 2.2 : 1.8} />
         {/* FR-NAV-05: expanded shows a count; the collapsed rail shows a dot. */}
@@ -133,8 +153,8 @@ function SidebarRow({
     </>
   )
 
-  // Expanded rows render plainly. The collapsed rail needs a real tooltip: the native
-  // `title` attribute is delayed by the OS and is not styled, so we render our own.
+  // Expanded rows render plainly. The collapsed rail needs a tooltip, because only the icon
+  // is visible - and it must be the styled one (D-45), never the native `title` box.
   if (!collapsed) {
     return (
       <NavLink to={item.path} aria-label={item.label} className={row}>
@@ -144,21 +164,24 @@ function SidebarRow({
   }
 
   return (
-    <NavLink to={item.path} aria-label={item.label} title={item.label} className={row}>
-      {({ isActive }) => (
-        <>
-          {content({ isActive })}
-          <span
-            role="tooltip"
-            className="pointer-events-none absolute top-1/2 left-[calc(100%+0.5rem)] z-50 hidden -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-md border border-border bg-surface-raised px-2.5 py-1.5 text-xs text-text shadow-lg group-hover:flex"
-          >
-            {item.label}
-            {item.shortcut ? (
-              <span className="text-text-subtle">{item.shortcut}</span>
-            ) : null}
-          </span>
-        </>
-      )}
-    </NavLink>
+    <>
+      <NavLink
+        ref={rowRef}
+        to={item.path}
+        aria-label={item.label}
+        data-testid={`nav-${item.id}`}
+        className={row}
+      >
+        {({ isActive }) => content({ isActive })}
+      </NavLink>
+      <RailTooltip
+        triggerRef={rowRef}
+        label={item.label}
+        shortcut={item.shortcut}
+        // The dot in the collapsed rail has no room for a number, so the count moves into
+        // the tooltip where it is still readable.
+        detail={hasBadge ? `${badge} pending` : undefined}
+      />
+    </>
   )
 }

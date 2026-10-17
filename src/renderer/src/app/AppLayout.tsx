@@ -14,13 +14,22 @@ const SHORTCUT_PATHS: Record<string, string> = {
   'nav.settings': '/settings'
 }
 
+/** Below this the 264px rail would squeeze the content area, so it collapses temporarily. */
+const NARROW_WIDTH_PX = 1000
+
 /** The shared shell every screen renders inside (FR-NAV-01). */
 export function AppLayout({ version }: { version: string }) {
-  const collapsed = useSettings((s) => s.sidebarCollapsed) ?? false
+  const savedCollapsed = useSettings((s) => s.sidebarCollapsed) ?? false
+  const autoCollapsed = useSettings((s) => s.autoCollapsed)
+  const setAutoCollapsed = useSettings((s) => s.setAutoCollapsed)
   const setCollapsed = useSettings((s) => s.setSidebarCollapsed)
   const load = useSettings((s) => s.load)
   const loaded = useSettings((s) => s.loaded)
   const location = useLocation()
+
+  // D-42: the saved choice, OR a temporary narrow-window collapse. The narrow case never
+  // writes settings, so widening the window restores whatever the user last chose.
+  const collapsed = savedCollapsed || autoCollapsed
 
   // FR-NAV-03: state is persisted, so it survives a restart.
   useEffect(() => {
@@ -48,6 +57,14 @@ export function AppLayout({ version }: { version: string }) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [collapsed, setCollapsed])
+
+  // D-42: a narrow window collapses the rail for the current session only.
+  useEffect(() => {
+    const apply = () => setAutoCollapsed(window.innerWidth < NARROW_WIDTH_PX)
+    apply()
+    window.addEventListener('resize', apply)
+    return () => window.removeEventListener('resize', apply)
+  }, [setAutoCollapsed])
 
   // FR-NAV-06: the reader owns the whole window — no sidebar while reading.
   const isReader = location.pathname.startsWith('/read')

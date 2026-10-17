@@ -73,7 +73,7 @@ export function ConfirmDialog({
             type="button"
             onClick={onConfirm}
             className={`hit-target cursor-pointer rounded-pill px-4 text-sm font-semibold transition-opacity hover:opacity-90 ${
-              destructive ? 'bg-danger text-bg' : 'bg-accent text-bg'
+              destructive ? 'bg-danger text-bg' : 'btn-primary'
             }`}
           >
             {confirmLabel}

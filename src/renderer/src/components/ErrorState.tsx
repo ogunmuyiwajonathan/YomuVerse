@@ -39,7 +39,7 @@ export function ErrorState({
           <button
             type="button"
             onClick={onRetry}
-            className="hit-target cursor-pointer rounded-pill bg-accent px-4 text-sm font-semibold text-bg transition-opacity hover:opacity-90"
+            className="hit-target btn-primary cursor-pointer rounded-pill px-4 text-sm font-semibold"
           >
             {retryLabel}
           </button>

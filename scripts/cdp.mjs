@@ -216,6 +216,24 @@ try {
       break
     }
 
+    case 'emulate-focus': {
+      // Treat the page as foreground WITHOUT taking OS focus from the owner (D-35).
+      // An occluded window leaves the renderer `hidden`, Chromium throttles rAF, and any
+      // Framer Motion animation stalls part-applied - which reads as a stale measurement.
+      await cdp.send('Page.enable')
+      await cdp.send('Runtime.enable')
+      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+      await cdp.send('Page.setWebLifecycleState', { state: 'active' })
+      await new Promise((r) => setTimeout(r, 400))
+      const state = await evaluate(cdp, `(() => ({
+        hidden: document.hidden,
+        hasFocus: document.hasFocus(),
+        railWidth: Math.round(document.querySelector('aside')?.getBoundingClientRect().width ?? -1)
+      }))()`)
+      console.log(fmt(state))
+      break
+    }
+
     case 'press': {
       const combo = String(args[0] ?? '').toLowerCase()
       const parts = combo.split('+')
@@ -226,8 +244,21 @@ try {
       if (parts.includes('alt')) modifiers |= 1
       if (parts.includes('meta')) modifiers |= 4
       const isLetter = key.length === 1 && /[a-z]/i.test(key)
-      const code = isLetter ? `Key${key.toUpperCase()}` : key
-      const vk = isLetter ? key.toUpperCase().charCodeAt(0) : key.charCodeAt(0)
+      // Named keys need their real virtual key code. `charCodeAt(0)` would send 116 ('t')
+      // for "tab", which the browser ignores.
+      const NAMED = {
+        tab: { code: 'Tab', vk: 9 },
+        enter: { code: 'Enter', vk: 13 },
+        escape: { code: 'Escape', vk: 27 },
+        space: { code: 'Space', vk: 32 },
+        arrowup: { code: 'ArrowUp', vk: 38 },
+        arrowdown: { code: 'ArrowDown', vk: 40 },
+        arrowleft: { code: 'ArrowLeft', vk: 37 },
+        arrowright: { code: 'ArrowRight', vk: 39 }
+      }
+      const named = NAMED[key]
+      const code = named ? named.code : isLetter ? `Key${key.toUpperCase()}` : key
+      const vk = named ? named.vk : isLetter ? key.toUpperCase().charCodeAt(0) : key.charCodeAt(0)
       const base = { modifiers, key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk }
       await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base })
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
@@ -264,8 +295,8 @@ try {
     }
 
     case 'hover': {
-      // Real input, not a synthetic event: the sidebar tooltips are CSS :hover driven, so
-      // only a genuine mouse move can prove they appear.
+      // Real input, not a synthetic event: the sidebar tooltips open on a real mouseenter,
+      // so only a genuine mouse move can prove they appear.
       const sel = String(args[0] ?? 'nav a')
       const pointJs =
         '(() => { const el = document.querySelector(' +
@@ -274,13 +305,25 @@ try {
         ' return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()'
       const point = await evaluate(cdp, pointJs)
       if (!point) throw new Error('no element matched ' + sel)
+      // Chromium needs a pointer position before it dispatches mouseenter, so land on a
+      // neutral spot first and only then on the target.
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x: point.x + 300,
+        y: point.y + 200
+      })
+      await new Promise((r) => setTimeout(r, 200))
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y })
       await new Promise((r) => setTimeout(r, 400))
+      // The tooltip is portalled to <body> and marked aria-hidden, so it is looked up by
+      // its test id rather than by [role=tooltip].
       const stateJs =
-        '(() => { const tip = document.querySelector(\'[role="tooltip"]\');' +
+        '(() => { const tip = document.querySelector(\'[data-testid="rail-tooltip"]\');' +
         ' if (!tip) return { found: false }; const cs = getComputedStyle(tip);' +
+        ' const r = tip.getBoundingClientRect();' +
         ' return { found: true, text: tip.textContent, display: cs.display,' +
-        ' visibility: cs.visibility, opacity: cs.opacity }; })()'
+        ' position: cs.position, visibility: cs.visibility, opacity: cs.opacity,' +
+        ' inViewport: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight }; })()'
       console.log(fmt(await evaluate(cdp, stateJs)))
       break
     }

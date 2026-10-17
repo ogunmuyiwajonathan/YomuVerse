@@ -1,6 +1,6 @@
 import { app, BrowserWindow, screen, shell } from 'electron'
 import { join } from 'node:path'
-import { APP_NAME, ENGINE_DEV_PORT } from '@shared/config'
+import { APP_NAME, ENGINE_DEV_PORT, SURFACE_HEX, TOP_BAR_PX } from '@shared/config'
 import { buildCsp } from '@main/csp'
 import { registerIpc } from '@main/ipc'
 
@@ -61,7 +61,7 @@ function createWindow(): BrowserWindow {
     // Colour and height must match the renderer's top bar (--color-surface, 4rem = 64px),
     // otherwise the caption buttons float on a differently-coloured strip and the bar
     // cannot be used as a drag region (FR-NAV-09).
-    titleBarOverlay: { color: '#0B1533', symbolColor: '#FFFFFF', height: 64 },
+    titleBarOverlay: { color: SURFACE_HEX, symbolColor: '#FFFFFF', height: TOP_BAR_PX },
     backgroundColor: '#050B1F',
     icon: join(__dirname, '../../resources/icon.ico'),
     webPreferences: {

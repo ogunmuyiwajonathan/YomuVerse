@@ -643,7 +643,7 @@ export function ScrollSpike() {
           disabled={running}
           onClick={() => void runCell(mode, speed, CELL_DURATION_MS)}
           data-testid="spike-start"
-          className="hit-target cursor-pointer rounded-pill bg-accent px-4 text-sm font-semibold text-bg disabled:opacity-50"
+          className="hit-target btn-primary cursor-pointer rounded-pill px-4 text-sm font-semibold disabled:opacity-50"
         >
           Start
         </button>

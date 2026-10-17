@@ -5,6 +5,19 @@
 
 export const APP_NAME = 'YomuVerse'
 
+/**
+ * The sidebar / top-bar surface colour, as a literal for the main process.
+ *
+ * It MUST stay in step with `--color-surface` in `src/renderer/src/index.css`, because
+ * `titleBarOverlay.color` is drawn by Windows on top of the renderer's own header. Keeping
+ * one exported constant is what stops the caption strip from drifting a shade away from the
+ * bar behind it (D-43).
+ */
+export const SURFACE_HEX = '#0B1533'
+
+/** Height of the renderer header AND of the native caption strip, in px (D-43). */
+export const TOP_BAR_PX = 64
+
 /** Community UI is a mock demo. Off in every real build (SRS 4.17, FR-COM-03). */
 export const FEATURE_COMMUNITY = false
 

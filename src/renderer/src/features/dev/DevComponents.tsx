@@ -52,7 +52,7 @@ export function DevComponents() {
               <button
                 type="button"
                 onClick={() => toast.info('Placeholder action')}
-                className="hit-target cursor-pointer rounded-pill bg-accent px-4 text-sm font-semibold text-bg"
+                className="hit-target btn-primary cursor-pointer rounded-pill px-4 text-sm font-semibold"
               >
                 Browse sources
               </button>
@@ -82,7 +82,7 @@ export function DevComponents() {
             <button
               type="button"
               onClick={() => toast.success('Backup created', 'yomuverse-backup.zip')}
-              className="hit-target cursor-pointer rounded-pill bg-accent px-4 text-sm font-semibold text-bg"
+              className="hit-target btn-primary cursor-pointer rounded-pill px-4 text-sm font-semibold"
             >
               Create backup
             </button>

@@ -20,6 +20,25 @@
   --color-success: #35d0a5;
   --color-warning: #ffc65c;
 
+  /*
+   * Active / hover fills (D-40). The solid #2EA8FF block was too loud, so the selected nav
+   * item now uses the accent at 18% over the surface plus a 3px accent edge. Both fills keep
+   * white text far above the 4.5:1 floor - measured 13.36:1 (active) and 15.40:1 (hover).
+   */
+  --color-active-tint: #112f58; /* accent #2EA8FF at 18% over --color-surface */
+  --color-hover-tint: #0f2447; /* accent #2EA8FF at 10% over --color-surface */
+
+  /*
+   * Primary action fill: the logo's blue-to-violet ramp. White text measures 4.85:1 at the
+   * blue end and 6.10:1 at the violet end, so the whole gradient clears WCAG AA.
+   */
+  --color-primary-from: #1e6fd9;
+  --color-primary-to: #6d3be8;
+
+  /* The same ramp as a left edge bar on the active nav item, taken from the logo colours. */
+  --color-active-bar-from: #2ea8ff;
+  --color-active-bar-to: #7c5cff;
+
   /* Radii — 12px cards, 999px chips and pills (SRS 6.1) */
   --radius-card: 12px;
   --radius-pill: 999px;
@@ -124,6 +143,43 @@
     background-color: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-card);
+  }
+
+  /*
+   * Primary action button (D-40): the logo's blue-to-violet ramp with white text, not the
+   * old solid cyan. White on --color-primary-from measures 4.85:1 and on --color-primary-to
+   * 6.10:1, so both ends of the gradient clear WCAG AA for normal text.
+   * Destructive buttons keep `bg-danger` with the dark page colour (6.54:1).
+   */
+  .btn-primary {
+    background-image: linear-gradient(
+      135deg,
+      var(--color-primary-from),
+      var(--color-primary-to)
+    );
+    color: #ffffff;
+  }
+
+  .btn-primary:hover {
+    filter: brightness(1.12);
+  }
+
+  /* Selected nav row: a tint of the accent, never a solid block of it. */
+  .nav-active {
+    background-color: var(--color-active-tint);
+  }
+
+  .nav-hover {
+    background-color: var(--color-hover-tint);
+  }
+
+  /* The 3px left edge on the selected row, in the logo's blue-to-violet ramp. */
+  .nav-active-bar {
+    background-image: linear-gradient(
+      to bottom,
+      var(--color-active-bar-from),
+      var(--color-active-bar-to)
+    );
   }
 
   .chip {
