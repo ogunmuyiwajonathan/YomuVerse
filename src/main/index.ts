@@ -3,6 +3,9 @@ import { join } from 'node:path'
 import { APP_NAME, ENGINE_DEV_PORT, SURFACE_HEX, TOP_BAR_PX } from '@shared/config'
 import { buildCsp } from '@main/csp'
 import { registerIpc } from '@main/ipc'
+import { openDatabase, listTables, DB_FILE } from '@main/db'
+import { currentVersion } from '@main/db/migrations'
+import { resolveDataDir } from '@main/data/dataLocation'
 
 // NOTE: do NOT declare __dirname here. electron-vite injects a CommonJS shim that already
 // defines it for the ESM main bundle, and redeclaring it is a fatal SyntaxError at startup
@@ -127,6 +130,26 @@ function createWindow(): BrowserWindow {
 
 app.whenReady().then(() => {
   registerIpc()
+
+  // Stage 1b: open (and migrate) the SQLite database before any window appears, so a failed
+  // migration stops startup with a clear message and a pre-migration copy (FR-DATA-11)
+  // instead of surfacing later as a missing table.
+  void (async () => {
+    try {
+      const dataDir = await resolveDataDir(app.getPath('userData'))
+      const db = await openDatabase(dataDir)
+      const version = currentVersion(db)
+      console.log(
+        `[main] sqlite ready: ${join(dataDir, DB_FILE)} schema v${version} tables=[${listTables(db).join(',')}]`
+      )
+      app.on('will-quit', () => db.close())
+    } catch (error) {
+      // FR-DATA-11: abort startup rather than run against a half-migrated database.
+      console.error('[main] sqlite failed to open:', error instanceof Error ? error.message : error)
+      app.exit(1)
+    }
+  })()
+
   createWindow()
 
   // macOS re-activate; Stage 6 adds the single-instance lock that focuses the existing window.

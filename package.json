@@ -32,6 +32,9 @@
       "out/**/*",
       "resources/icon.ico"
     ],
+    "asarUnpack": [
+      "**/node_modules/better-sqlite3/**"
+    ],
     "win": {
       "target": [
         {
@@ -66,6 +69,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@tailwindcss/vite": "^4.3.3",
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
@@ -84,6 +88,7 @@
     "vitest": "^5.0.4"
   },
   "dependencies": {
+    "better-sqlite3": "^13.0.3",
     "framer-motion": "^14.2.0",
     "lucide-react": "^1.57.0",
     "react": "^19.3.1",

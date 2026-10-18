@@ -1,0 +1,22 @@
+{
+  "dbFile": "C:\\Users\\User\\AppData\\Roaming\\YomuVerse\\yomuverse.db",
+  "sizeBytes": 4096,
+  "walPresent": true,
+  "journalMode": "wal",
+  "schemaVersion": 1,
+  "appliedAt": 1792352585153,
+  "tables": [
+    "bookmarks",
+    "events",
+    "favourites",
+    "reader_prefs",
+    "reading_time",
+    "schema_version"
+  ],
+  "indexes": [
+    "idx_bookmarks_manga",
+    "idx_events_manga",
+    "idx_events_ts"
+  ],
+  "sqliteVersion": "3.53.4"
+}
