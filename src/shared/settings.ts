@@ -11,7 +11,8 @@
  */
 
 export interface ReaderSettings {
-  mode: 'webtoon' | 'paged'
+  /** FR-RDR-07 / FR-RDR-30: `horizontal` is a first-class mode, not a paged variant. */
+  mode: 'webtoon' | 'horizontal' | 'paged'
   direction: 'ltr' | 'rtl'
   fit: 'width' | 'height' | 'original'
   background: 'dark' | 'light'
@@ -103,7 +104,7 @@ function validateReader(value: unknown): ReaderSettings {
   const d = DEFAULT_SETTINGS.reader
   if (!isRecord(value)) return { ...d }
   return {
-    mode: pickOneOf(value['mode'], ['webtoon', 'paged'] as const, d.mode),
+    mode: pickOneOf(value['mode'], ['webtoon', 'horizontal', 'paged'] as const, d.mode),
     direction: pickOneOf(value['direction'], ['ltr', 'rtl'] as const, d.direction),
     fit: pickOneOf(value['fit'], ['width', 'height', 'original'] as const, d.fit),
     background: pickOneOf(value['background'], ['dark', 'light'] as const, d.background),
