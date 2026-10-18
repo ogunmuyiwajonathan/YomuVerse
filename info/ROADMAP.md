@@ -17,11 +17,11 @@ How to use this file: build **one stage at a time**. Paste the **Shared prompt h
 | Stage | Name | Outcome | MVP? |
 |---|---|---|---|
 | 1a | Engine spike | Download the real engine, answer all 27 VERIFY items, write `docs/engine-api-notes.md`. **Runs before any Stage 0 code** | Gate |
-| 0 | Foundation | App opens with the flat collapsible sidebar, design tokens, shared states, branding, throwaway scroll spike | Yes |
-| 1b | Storage | Sidecar + auth, SQLite, settings, bootstrap, GraphQL client, logging | Yes |
+| 0 | Foundation | App opens with the flat collapsible sidebar, design tokens, shared states, branding, in-app scroll-spike harness | Yes |
+| 1b | Storage | Sidecar + auth, SQLite, settings, data-location pointer, GraphQL client, logging | Yes |
 | 1c | First launch | Wizard, folder choice, resumable | Yes |
 | 2 | Discovery | Extensions, 18+ gate, Browse, Manga details and chapters, Community demo UI | Yes |
-| 3 | Reader | Webtoon/paged reader with auto-scroll, scrubber, shortcuts, progress | Yes |
+| 3 | Reader | Webtoon/horizontal/paged reader with auto-scroll, scrubber, shortcuts, progress | Yes |
 | 4 | Library | Library, favourites, categories, Recent, Incognito, bookmarks, Ctrl+K | Yes |
 | — | Offline | Downloads screen, offline reading, `.cbz` drag-drop, cache controls | v1 |
 | — | Updates | Update checker, Updates feed, notifications, tray, boss key, startup | v1 |
@@ -91,17 +91,23 @@ WHEN FINISHED, REPORT:
 - **CSP scaffold shaped for SYS-06a**: `img-src` and `connect-src` limited to `'self'` plus the engine loopback origin (Stage 1b injects the live dynamic port; for now a placeholder loopback origin).
 - Data-layer folder skeleton (no SQLite yet).
 
-### Throwaway scroll-performance spike (end of Stage 0)
+### Scroll-performance spike (in-app; gates Stage 3 entry — D-34)
 
-Validates the riskiest unproven claim in the plan before any reader code exists.
+Validates the riskiest unproven claim in the plan before any reader code exists. This is the
+**Stage 3 entry gate**, not a Stage 0 deliverable (D-34); the pre-registered pass bar and every
+recorded run live in `info/STAGES.md` → "Stage 3 entry gate". This section describes the method
+only and restates no numbers.
 
-1. **Write the pass bar down BEFORE measuring.** Example: "≥55 fps sustained while auto-scrolling
-   150 tall placeholder images on the reference laptop, and flat memory over 3 full passes."
-2. Build a throwaway page (git-ignored, `spike/`): 150 tall placeholder images, native scroll, an
-   rAF auto-scroller with delta time.
-3. Measure on the **reference laptop**, not a guess. Record fps, memory, and whether 60 Hz and
-   144 Hz behave identically.
-4. If it **passes** — delete the spike, note the numbers in the Stage 0 report, proceed.
+1. **The pass bar is pre-registered in `info/STAGES.md` before any measurement** and is not edited
+   afterwards. Read the thresholds there — they are not repeated here.
+2. The harness **ships in the app**, not as a throwaway page: `/dev/scroll-spike`, 150 placeholder
+   pages with byte-unique blobs, driven by the one-command runner (`npm run spike` →
+   `scripts/spike-runner.mjs`). It replaced the old git-ignored `spike/` page.
+3. Measure on the **reference laptop, on AC, on the built app** — a battery run is recorded but is
+   **NON-VALID**. Record fps, frame-time percentiles, memory, and whether 60 Hz and 144 Hz behave
+   identically.
+4. Real runs are **committed** under `docs/evidence/spike/<timestamp>/` (only `*-dry/` wiring runs
+   are git-ignored) and the verdict is written into the Stage 3 entry gate in `info/STAGES.md`.
 5. If it **fails** — apply mitigation **in this order** and re-measure after each:
    `content-visibility` → `decoding=async` → `createImageBitmap` resize → smaller decoded-image
    window. If all four fail, the reader needs a custom scroll compositor: **stop and report**,
@@ -114,7 +120,7 @@ Validates the riskiest unproven claim in the plan before any reader code exists.
 4. Shared components are demonstrated on a hidden `/dev/components` route.
 5. `npm run build`, typecheck, and lint pass.
 6. **`vitest` runs (one trivial test proves wiring).**
-7. **Scroll spike: pass bar written down first, then measured. Result and numbers recorded in the Stage 0 report.**
+7. **Scroll spike: pass bar pre-registered in `info/STAGES.md` first, then measured. Result and numbers recorded at the Stage 3 entry gate there (D-34).**
 
 **Prompt**
 ```
@@ -201,7 +207,7 @@ STOP and report before any Stage 0 code is written.
 
 **Goal:** The bundled engine runs under our control, and data has a safe home.
 
-**SRS IDs:** SYS-01 to SYS-06, SYS-08, SYS-09, SYS-11, SYS-12, SYS-02a, SYS-02b; FR-ENG-02, 03; INT-01 to 04; DAT-01, 03, 04; FR-DATA-01, 04, 11, 12; SRS 5 (schema, settings.json, bootstrap pointer)
+**SRS IDs:** SYS-01 to SYS-06, SYS-08, SYS-09, SYS-11, SYS-12, SYS-02a, SYS-02b; FR-ENG-02, 03; INT-01 to 04; DAT-01, 03, 04; FR-DATA-01, 04, 11, 12; SRS 5 (schema, settings.json, data-location pointer)
 
 **Deliverables**
 - Engine bundled (JRE + jar) as `extraResources`; sidecar manager with health check, dynamic loopback port, **`-Xmx` cap**, crash restart (3 tries), orphan cleanup, clean shutdown.
@@ -666,3 +672,4 @@ Verify with the five "Done when" checks for Stage 8 plus item 6 above (local .ja
 | 0.2 | 2026-10-14 | Applied decisions D-01 to D-11: new Stage 1a engine spike as a gate that runs **before** Stage 0 code; Stage 1 split into 1b (engine + storage) and 1c (first launch); data-folder move moved to the Polish stage (D-06); Stage 0 gained the throwaway scroll spike and Vitest wiring (D-10, D-11); shared prompt header now states the engine auth/repo-ownership/routing rules; `bootstrap.json` renamed `data-location.json` throughout |
 | 0.3 | 2026-10-15 | **Stage 1a closed; plan v0.5.** Stage 1a marked complete with its answers in `docs/engine-api-notes.md`. Applied D-13…D-29: KCEF off by default (SYS-13/FR-SET-06), process-tree kill on exit (SYS-04), safe-at-rest `server.conf` + post-start 401/loopback self-test (SYS-02), group sources by extension with a language filter defaulting to English (FR-BRW-01/FR-EXT-01), three-state NSFW (FR-NSFW-01/03), engine-owned caches (FR-DATA-05), NFR-01 retargeted to a measured ~15 s with a 60 s hard timeout, D-05 confirmed, **`.jar`-only local install demoted to Stage 8 P2**, source-availability guard (FR-BRW-08), missing-extension badge (FR-LIB-11), **engine pinned to v2.4.2366 + SHA256 (SYS-14)**, exact CSP (SYS-06a), exit diagnostics (SYS-09), and closing-to-tray keeps the engine alive (FR-UPD-07). Stage 0 is now unblocked |
 | 0.4 | 2026-10-16 | **Reader additions, owner-approved wording, docs only — nothing implemented.** Stage 3 now carries the amended FR-RDR-10/11/18, the new FR-RDR-07 (horizontal mode, P1 after the checks pass) and FR-RDR-33/34 (P1), plus the FR-RDR-06a/06b split (brightness + night tint P1, invert + brighten P2). `useAutoScroll` is built axis-aware from the start with unit tests for both axes; horizontal performance is measured in Stage 3 because the Stage 0 spike only tests vertical |
+| 0.5 | 2026-10-18 | **Doc-audit corrections (docs only, no code).** The scroll spike is the **Stage 3 entry gate**, not a Stage 0 deliverable (D-34): the "throwaway git-ignored `spike/` page, delete it on pass" method is replaced by the in-app harness (`/dev/scroll-spike`, one command `npm run spike`), committed evidence under `docs/evidence/spike/`, and the pre-registered bar in `info/STAGES.md` — this roadmap now restates no spike numbers and points at STAGES.md as authoritative. Stage 0's outcome line and Stage 1b's contents no longer say "bootstrap" (the file is `data-location.json`), and Stage 3's name now includes horizontal mode (FR-RDR-07) |
