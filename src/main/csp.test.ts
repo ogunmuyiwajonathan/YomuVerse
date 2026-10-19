@@ -33,6 +33,31 @@ describe('buildCsp (SYS-06a)', () => {
     expect(directive(prod, 'img-src')).toBe(`'self' data: blob: ${ENGINE}`)
   })
 
+  it('takes the engine port as a parameter, never a hard-coded literal', () => {
+    // The port is an argument (CspOptions.engineOrigin) because Stage 1b picks the live port;
+    // if it were pasted into the policy string, every later port change would silently widen
+    // or break the policy. A different origin must therefore produce a different policy.
+    const other = buildCsp({ isDev: false, engineOrigin: 'http://127.0.0.1:5999' })
+    expect(other).toContain('http://127.0.0.1:5999')
+    expect(other).not.toContain('4571')
+  })
+
+  it('names the engine origin ONLY in connect-src and img-src', () => {
+    // The loopback engine is reachable for the API (connect-src) and for proxied covers
+    // (img-src). Anywhere else - script-src, style-src, frame-src - the same string would be
+    // a wider grant than the engine needs, so it must appear in exactly those two directives.
+    for (const policy of [prod, dev]) {
+      const directivesWithOrigin = policy
+        .split('; ')
+        .map((part) => part.trim())
+        .filter((part) => part.includes(ENGINE))
+        .map((part) => part.split(' ')[0])
+      expect(directivesWithOrigin.sort()).toEqual(['connect-src', 'img-src'])
+    }
+    // ...and it really is present twice in a build: 1x connect-src + 1x img-src, nothing else.
+    expect(prod.split(ENGINE).length - 1).toBe(2)
+  })
+
   it('never allows inline style ELEMENTS in a build (Tailwind emits a real stylesheet)', () => {
     expect(directive(prod, 'style-src')).toBe("'self'")
     expect(directive(prod, 'style-src')).not.toContain('unsafe-inline')
