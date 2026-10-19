@@ -10,6 +10,8 @@
 //   node scripts/cdp.mjs eval-file <path-to-js>
 //   node scripts/cdp.mjs shot <out.png>
 //   node scripts/cdp.mjs watch <seconds>      # console messages + uncaught exceptions
+//   node scripts/cdp.mjs csp-probe [seconds]  # negative control: an injected <style> element must
+//                                             # be refused, an inline style="" attribute must not
 //
 // Env: YOMU_CDP_PORT (default 9333)
 
@@ -328,6 +330,51 @@ try {
       break
     }
 
+    case 'csp-probe': {
+      // Negative control for the SYS-06a audit. "Zero violations" only means something if the
+      // capture can SEE a violation, so this injects one of each kind and reports what happened:
+      //   - a <style> ELEMENT must be refused, because production keeps `style-src 'self'`;
+      //   - an inline style="" ATTRIBUTE must apply, because of `style-src-attr 'unsafe-inline'`.
+      // Runs against the live policy of the running app, so no rebuild is needed. Both probes are
+      // removed immediately, so nothing is left behind in the window.
+      const seconds = Number(args[0] ?? 3)
+      const seen = []
+      cdp.on((msg) => {
+        if (msg.method === 'Log.entryAdded') {
+          const e = msg.params.entry
+          seen.push(`[log.${e.level}/${e.source}] ${e.text}`)
+        }
+        if (msg.method === 'Runtime.consoleAPICalled') {
+          const text = msg.params.args.map((a) => a.value ?? a.description ?? a.type).join(' ')
+          seen.push(`[console.${msg.params.type}] ${text}`)
+        }
+      })
+      await cdp.send('Log.enable')
+      const observed = await evaluate(cdp, `(() => {
+        const styleEl = document.createElement('style')
+        styleEl.textContent = '#csp-probe-el { color: rgb(9, 9, 9); }'
+        document.head.appendChild(styleEl)
+        const el = document.createElement('div')
+        el.id = 'csp-probe-el'
+        el.style.backgroundColor = 'rgb(8, 8, 8)'
+        document.body.appendChild(el)
+        const cs = getComputedStyle(el)
+        const out = {
+          styleElementApplied: cs.color === 'rgb(9, 9, 9)',
+          styleAttrApplied: cs.backgroundColor === 'rgb(8, 8, 8)'
+        }
+        el.remove()
+        styleEl.remove()
+        return out
+      })()`)
+      await new Promise((r) => setTimeout(r, seconds * 1000))
+      console.log('--- what the page observed ---')
+      console.log(fmt(observed))
+      console.log('--- log/console entries ---')
+      console.log(seen.length ? seen.join('\n') : '(none)')
+      break
+    }
+
     case 'watch': {
       const seconds = Number(args[0] ?? 5)
       const seen = []
@@ -351,7 +398,7 @@ try {
     }
 
     default:
-      console.error('usage: targets | eval <expr> | eval-file <path> | shot <out.png> | watch <seconds> | reload-watch <seconds>')
+      console.error('usage: targets | eval <expr> | eval-file <path> | shot <out.png> | watch <seconds> | reload-watch <seconds> | csp-probe [seconds]')
       process.exitCode = 2
   }
 } finally {
