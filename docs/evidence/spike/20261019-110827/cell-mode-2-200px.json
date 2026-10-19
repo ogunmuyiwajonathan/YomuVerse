@@ -1,0 +1,20 @@
+{
+  "mode": 2,
+  "modeName": "B · content-visibility + decoding=async",
+  "speed": 200,
+  "fps": 59.3,
+  "p50Ms": 16.6,
+  "p95Ms": 17,
+  "p99Ms": 17.4,
+  "meanMs": 16.9,
+  "over20Pct": 0.4,
+  "longFrames": 4,
+  "frames": 2668,
+  "hiddenFrames": 0,
+  "invalid": false,
+  "aborted": false,
+  "heapStartMb": 23.4,
+  "heapEndMb": 23.4,
+  "heapGrowthPct": 0,
+  "verdict": "N/A"
+}
