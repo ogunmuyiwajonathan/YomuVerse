@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Version** | 0.4 (draft) |
-| **Date** | 2026-10-15 |
+| **Version** | 0.6 (draft) |
+| **Date** | 2026-10-19 |
 | **Source of truth** | `info/YomuVerse-SRS.md` (requirement IDs below refer to it) |
 | **Product context** | `info/PRD.md` |
 | **Progress** | `info/STAGES.md` |
@@ -16,9 +16,10 @@ How to use this file: build **one stage at a time**. Paste the **Shared prompt h
 
 | Stage | Name | Outcome | MVP? |
 |---|---|---|---|
-| 1a | Engine spike | Download the real engine, answer all 27 VERIFY items, write `docs/engine-api-notes.md`. **Runs before any Stage 0 code** | Gate |
+| Pre | Engine spike (Step A) | Download the real engine, answer all 27 VERIFY items, write `docs/engine-api-notes.md`. **Runs before any Stage 0 code** | Gate |
 | 0 | Foundation | App opens with the flat collapsible sidebar, design tokens, shared states, branding, in-app scroll-spike harness | Yes |
-| 1b | Storage | Sidecar + auth, SQLite, settings, data-location pointer, GraphQL client, logging | Yes |
+| 1a | Engine | Sidecar + auth, loopback, repo reconcile | Yes |
+| 1b | Storage | SQLite, settings, data-location pointer, GraphQL client, logging | Yes |
 | 1c | First launch | Wizard, folder choice, resumable | Yes |
 | 2 | Discovery | Extensions, 18+ gate, Browse, Manga details and chapters, Community demo UI | Yes |
 | 3 | Reader | Webtoon/horizontal/paged reader with auto-scroll, scrubber, shortcuts, progress | Yes |
@@ -31,7 +32,7 @@ How to use this file: build **one stage at a time**. Paste the **Shared prompt h
 
 **MVP = Stages 0 to 4.** Stop after Stage 4 and use the app for real reading before continuing.
 
-> **Run Stage 1a before Stage 0.** The spike can invalidate parts of this plan. Building the
+> **Run the Pre engine spike before Stage 0.** The spike can invalidate parts of this plan. Building the
 > shell first means rewriting it if the engine behaves differently than the SRS assumes.
 
 ---
@@ -75,11 +76,11 @@ WHEN FINISHED, REPORT:
 **Goal:** An empty but real app: correct shell, tokens, and plumbing everything else hangs on.
 
 **SRS IDs:** FR-NAV-01, 02, 02a, 03, 05, 06, 07, 08; FR-UI-01, 02, 03; FR-SYS-06; SYS-07; SYS-10 (structure only); NFR-14; NFR-08; NFR-15 (runner wiring only); NFR-01a (the spike); SRS 6.1 (tokens); SRS 8.4 (flags); SRS 7 (folder structure).
-**Also lays groundwork for:** SYS-14 (pin `v2.4.2366` + SHA256 in the build config now, so Stage 1b only implements the verify), SYS-06a (CSP shape).
+**Also lays groundwork for:** SYS-14 (pin `v2.4.2366` + SHA256 in the build config now, so Stage 1a only implements the verify), SYS-06a (CSP shape).
 
 **Deliverables**
 - Project scaffolded with electron-vite (`react-ts`), Tailwind v4, Zustand, Framer Motion, React Router (HashRouter), electron-builder config skeleton.
-- **Engine pin recorded in the build config** (SYS-14): `Suwayomi-Server v2.4.2366`, SHA256 `af9feb20af9d7ebe9e30769e6c6ebc7fc7ab1c447388d42e0280b1da5fe07bfd`. Stage 1b implements the verify-before-launch.
+- **Engine pin recorded in the build config** (SYS-14): `Suwayomi-Server v2.4.2366`, SHA256 `af9feb20af9d7ebe9e30769e6c6ebc7fc7ab1c447388d42e0280b1da5fe07bfd`. Stage 1a implements the verify-before-launch.
 - **`vitest` configured** (NFR-15) so later stages can write tests in the stage that owns the code.
 - `src/shared/config.ts` with `APP_NAME = "YomuVerse"`, `FEATURE_COMMUNITY = false`, `ADULT_DEFAULT = false`, `ENGINE_MAX_HEAP_MB = 1024`.
 - Branding assets wired: window icon, sidebar logo, About-ready `logo-full.png`. **Sidebar wordmark is composed in code** from `logo-mark.png` + styled text (FR-NAV-02a).
@@ -88,7 +89,7 @@ WHEN FINISHED, REPORT:
 - Routes with placeholder pages for every sidebar item.
 - Shared components: skeleton, empty state, error state with Retry, confirm dialog, toast.
 - Typed IPC bridge (`window.api`), contextIsolation on, nodeIntegration off, one test channel, native folder-picker channel.
-- **CSP scaffold shaped for SYS-06a**: `img-src` and `connect-src` limited to `'self'` plus the engine loopback origin (Stage 1b injects the live dynamic port; for now a placeholder loopback origin).
+- **CSP scaffold shaped for SYS-06a**: `img-src` and `connect-src` limited to `'self'` plus the engine loopback origin (Stage 1a injects the live dynamic port; for now a placeholder loopback origin).
 - Data-layer folder skeleton (no SQLite yet).
 
 ### Scroll-performance spike (in-app; gates Stage 3 entry — D-34)
@@ -144,7 +145,7 @@ Verify with: npm run dev, npm run build, typecheck, lint.
 
 ---
 
-## Stage 1a — Engine spike (GATE: runs before Stage 0 code)
+## Pre — Engine spike (Step A) (GATE: runs before Stage 0 code)
 
 **Goal:** Learn what the engine actually does. No app code.
 
@@ -177,7 +178,7 @@ Verify with: npm run dev, npm run build, typecheck, lint.
 
 **Prompt**
 ```
-STAGE 1a — Engine spike. Do not write application code.
+PRE — Engine spike (Step A). Do not write application code.
 
 1. Download the current Suwayomi-Server release for Windows (the win64 bundle includes JRE,
    ElectronJS and a launcher). Run it standalone.
@@ -203,7 +204,7 @@ STOP and report before any Stage 0 code is written.
 
 ---
 
-## Stage 1b — Engine and storage
+## Stages 1a (Engine) and 1b (Storage)
 
 **Goal:** The bundled engine runs under our control, and data has a safe home.
 
@@ -235,11 +236,11 @@ STOP and report before any Stage 0 code is written.
 
 **Prompt**
 ```
-STAGE 1b — Engine and storage.
+STAGES 1a (Engine) and 1b (Storage).
 Implement SRS IDs: SYS-01..06, SYS-08, SYS-09, SYS-11, SYS-12, SYS-13, SYS-02a, SYS-02b;
 FR-ENG-02,03; INT-01..04; DAT-01,03,04; FR-DATA-01, 04, 05, 11, 12.
 
-Base every engine detail on docs/engine-api-notes.md from Stage 1a. If you need something that is
+Base every engine detail on docs/engine-api-notes.md from the Pre engine spike. If you need something that is
 not in it, stop and add it to that file first.
 
 1. Sidecar manager in src/main/engine: spawn the bundled runtime with -Xmx from config on a dynamic
@@ -273,7 +274,7 @@ not in it, stop and add it to that file first.
     (no engine setting exists — that is P2). NO folder-move logic here — FR-DATA-02/03 are Stage 7.
 11. Uninstall must not delete user data (deleteAppDataOnUninstall: false).
 
-Verify with the eleven "Done when" checks for Stage 1b.
+Verify with the eleven "Done when" checks for Stages 1a and 1b.
 ```
 
 ---
@@ -660,7 +661,7 @@ Verify with the five "Done when" checks for Stage 8 plus item 6 above (local .ja
 ## Dependency and order notes
 
 - Stages 0 to 4 are strictly sequential.
-- Stage 1 Step A (engine spike) can change later stages. If the engine behaves differently from the SRS, update the SRS and this roadmap before continuing.
+- The Pre engine spike (Step A) can change later stages. If the engine behaves differently from the SRS, update the SRS and this roadmap before continuing.
 - Stages 5, 6, and 7 are mostly independent and may be reordered; recommended order is 5, 6, 7 because offline and notifications matter more day to day than statistics.
 - After Stage 4, use the app for real reading for a few days and write down what annoys you. Feed that into Stage 5 onward before building further.
 
@@ -669,7 +670,8 @@ Verify with the five "Done when" checks for Stage 8 plus item 6 above (local .ja
 | Version | Date | Notes |
 |---|---|---|
 | 0.1 | 2026-10-12 | First roadmap cut from SRS 0.1 |
-| 0.2 | 2026-10-14 | Applied decisions D-01 to D-11: new Stage 1a engine spike as a gate that runs **before** Stage 0 code; Stage 1 split into 1b (engine + storage) and 1c (first launch); data-folder move moved to the Polish stage (D-06); Stage 0 gained the throwaway scroll spike and Vitest wiring (D-10, D-11); shared prompt header now states the engine auth/repo-ownership/routing rules; `bootstrap.json` renamed `data-location.json` throughout |
-| 0.3 | 2026-10-15 | **Stage 1a closed; plan v0.5.** Stage 1a marked complete with its answers in `docs/engine-api-notes.md`. Applied D-13…D-29: KCEF off by default (SYS-13/FR-SET-06), process-tree kill on exit (SYS-04), safe-at-rest `server.conf` + post-start 401/loopback self-test (SYS-02), group sources by extension with a language filter defaulting to English (FR-BRW-01/FR-EXT-01), three-state NSFW (FR-NSFW-01/03), engine-owned caches (FR-DATA-05), NFR-01 retargeted to a measured ~15 s with a 60 s hard timeout, D-05 confirmed, **`.jar`-only local install demoted to Stage 8 P2**, source-availability guard (FR-BRW-08), missing-extension badge (FR-LIB-11), **engine pinned to v2.4.2366 + SHA256 (SYS-14)**, exact CSP (SYS-06a), exit diagnostics (SYS-09), and closing-to-tray keeps the engine alive (FR-UPD-07). Stage 0 is now unblocked |
+| 0.2 | 2026-10-14 | Applied decisions D-01 to D-11: new engine spike (today's **Pre**, Step A) as a gate that runs **before** Stage 0 code; Stage 1 split into 1a (engine), 1b (storage) and 1c (first launch); data-folder move moved to the Polish stage (D-06); Stage 0 gained the throwaway scroll spike and Vitest wiring (D-10, D-11); shared prompt header now states the engine auth/repo-ownership/routing rules; `bootstrap.json` renamed `data-location.json` throughout |
+| 0.3 | 2026-10-15 | **Engine spike (Pre) closed; plan v0.5.** The spike marked complete with its answers in `docs/engine-api-notes.md`. Applied D-13…D-29: KCEF off by default (SYS-13/FR-SET-06), process-tree kill on exit (SYS-04), safe-at-rest `server.conf` + post-start 401/loopback self-test (SYS-02), group sources by extension with a language filter defaulting to English (FR-BRW-01/FR-EXT-01), three-state NSFW (FR-NSFW-01/03), engine-owned caches (FR-DATA-05), NFR-01 retargeted to a measured ~15 s with a 60 s hard timeout, D-05 confirmed, **`.jar`-only local install demoted to Stage 8 P2**, source-availability guard (FR-BRW-08), missing-extension badge (FR-LIB-11), **engine pinned to v2.4.2366 + SHA256 (SYS-14)**, exact CSP (SYS-06a), exit diagnostics (SYS-09), and closing-to-tray keeps the engine alive (FR-UPD-07). Stage 0 is now unblocked |
 | 0.4 | 2026-10-16 | **Reader additions, owner-approved wording, docs only — nothing implemented.** Stage 3 now carries the amended FR-RDR-10/11/18, the new FR-RDR-07 (horizontal mode, P1 after the checks pass) and FR-RDR-33/34 (P1), plus the FR-RDR-06a/06b split (brightness + night tint P1, invert + brighten P2). `useAutoScroll` is built axis-aware from the start with unit tests for both axes; horizontal performance is measured in Stage 3 because the Stage 0 spike only tests vertical |
 | 0.5 | 2026-10-18 | **Doc-audit corrections (docs only, no code).** The scroll spike is the **Stage 3 entry gate**, not a Stage 0 deliverable (D-34): the "throwaway git-ignored `spike/` page, delete it on pass" method is replaced by the in-app harness (`/dev/scroll-spike`, one command `npm run spike`), committed evidence under `docs/evidence/spike/`, and the pre-registered bar in `info/STAGES.md` — this roadmap now restates no spike numbers and points at STAGES.md as authoritative. Stage 0's outcome line and Stage 1b's contents no longer say "bootstrap" (the file is `data-location.json`), and Stage 3's name now includes horizontal mode (FR-RDR-07) |
+| 0.6 | 2026-10-19 | **Stage labels renumbered to match the tracker (docs only).** The engine spike — previously labelled Stage 1a — is now **Pre (Step A)**, matching `info/STAGES.md`. Stage 1 is split as **1a = Engine** (sidecar, loopback, auth, repo reconcile) and **1b = Storage** (SQLite, settings, data-location pointer, GraphQL client, logging). The combined engine-and-storage section keeps both halves under one heading because its deliverables, its eleven "Done when" checks and its prompt interleave them. Touched: the stage table, the Pre and 1a/1b section headings, both prompt headers, the dependency note, and the 0.2 row's D-06 reference; the 0.3 row's "Stage 1a closed" was reworded so it reads as the spike, not the engine stage |
