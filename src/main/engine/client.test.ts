@@ -1,0 +1,350 @@
+/**
+ * Stage 1b GraphQL client tests.
+ *
+ * A stubbed `fetch` stands in for the engine, so these prove the client's own behaviour —
+ * transport, error taxonomy, retry policy and D-22 mapping — with no engine, no Java and no
+ * network. They do **not** prove the operation documents match the engine's schema: that needs
+ * a live round-trip, deferred until the `.jar` bundle exists.
+ */
+import { describe, expect, it } from 'vitest'
+import {
+  createEngineClient,
+  EngineError,
+  EngineGraphQLError,
+  EngineHttpError,
+  EngineNetworkError,
+  EngineStaleSourceError,
+  EngineTimeoutError,
+  type EngineClientOptions
+} from './client.js'
+
+const PORT = 45123
+
+interface Call {
+  url: string
+  init: RequestInit
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' }
+  })
+}
+
+/** A fetch stub. Each entry is either a response, an error to throw, or 'hang'. */
+function stubFetch(entries: Array<Response | Error | 'hang'>): {
+  fetchImpl: typeof fetch
+  calls: Call[]
+} {
+  const calls: Call[] = []
+  let index = 0
+  const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), init: init ?? {} })
+    const entry = entries[Math.min(index, entries.length - 1)]
+    index += 1
+    if (entry === 'hang') {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          const error = new Error('The operation was aborted.')
+          error.name = 'AbortError'
+          reject(error)
+        })
+      })
+    }
+    if (entry instanceof Error) throw entry
+    // A Response body can only be read once; clone so a retried attempt still works.
+    return entry.clone()
+  }) as unknown as typeof fetch
+  return { fetchImpl, calls }
+}
+
+function client(overrides: Partial<EngineClientOptions> = {}, entries: Parameters<typeof stubFetch>[0] = [jsonResponse({ data: { aboutServer: { version: '2.4.2366' } } })]) {
+  const { fetchImpl, calls } = stubFetch(entries)
+  const api = createEngineClient({ port: PORT, fetchImpl, sleepMs: 0, ...overrides })
+  return { api, calls }
+}
+
+describe('transport', () => {
+  it('posts to /api/graphql on the injected loopback port', async () => {
+    const { api, calls } = client()
+    const version = await api.ping()
+
+    expect(version).toBe('2.4.2366')
+    expect(calls).toHaveLength(1)
+    expect(calls[0].url).toBe(`http://127.0.0.1:${PORT}/api/graphql`)
+    expect(calls[0].init.method).toBe('POST')
+
+    const body = JSON.parse(String(calls[0].init.body)) as Record<string, unknown>
+    expect(body['operationName']).toBe('Ping')
+    expect(String(body['query'])).toContain('aboutServer')
+  })
+
+  it('sends BASIC_AUTH only when credentials are supplied', async () => {
+    const withAuth = client({ credentials: { username: 'yomu', password: 'secret' } })
+    await withAuth.api.ping()
+    const header = withAuth.calls[0].init.headers as Record<string, string>
+    expect(header['authorization']).toBe(
+      `Basic ${Buffer.from('yomu:secret', 'utf8').toString('base64')}`
+    )
+
+    const without = client()
+    await without.api.ping()
+    expect((without.calls[0].init.headers as Record<string, string>)['authorization']).toBeUndefined()
+  })
+
+  it('never lets the port appear anywhere except the request URL', async () => {
+    const { api, calls } = client({ credentials: { username: 'yomu', password: 'secret' } })
+    await api.ping()
+    await api.sources()
+    await api.pageUrl('series/abc/chapter/1/page/2.jpg')
+
+    expect(calls.length).toBeGreaterThan(0)
+    for (const call of calls) {
+      expect(call.url).toContain(`127.0.0.1:${PORT}`)
+      // Headers, method and body must not leak the port: SYS-02a is about the loopback
+      // origin only, and a port in a body or header would be a second injection site.
+      const withoutSignal = { ...call.init, signal: undefined }
+      expect(JSON.stringify(withoutSignal)).not.toContain(String(PORT))
+    }
+  })
+
+  it('resolves engine-relative page paths against the same loopback origin', () => {
+    const { api } = client()
+    // SYS-06a / D-28: never a third-party image host.
+    expect(api.pageUrl('/series/abc/chapter/1/page/2.jpg')).toBe(
+      `http://127.0.0.1:${PORT}/api/v1/series/abc/chapter/1/page/2.jpg`
+    )
+  })
+
+  it('rejects an invalid port immediately instead of building a nonsense URL', () => {
+    expect(() => createEngineClient({ port: 0 })).toThrow(/invalid engine port/)
+    expect(() => createEngineClient({ port: 70_000 })).toThrow(/invalid engine port/)
+  })
+})
+
+describe('operations', () => {
+  it('lists sources and tolerates a null list', async () => {
+    const ok = client({}, [
+      jsonResponse({ data: { sources: [{ id: '1', name: 'MangaDex', lang: 'en' }] } })
+    ])
+    expect(await ok.api.sources()).toEqual([{ id: '1', name: 'MangaDex', lang: 'en' }])
+
+    const empty = client({}, [jsonResponse({ data: { sources: null } })])
+    expect(await empty.api.sources()).toEqual([])
+  })
+
+  it('sends POPULAR without a searchQuery and SEARCH with one', async () => {
+    const popular = client({}, [
+      jsonResponse({ data: { fetchSourceManga: { hasNextPage: false, mangas: [] } } })
+    ])
+    await popular.api.fetchSourceManga({ source: '2499283573021220255', type: 'POPULAR' })
+    const popularInput = (
+      JSON.parse(String(popular.calls[0].init.body)) as { variables: { input: Record<string, unknown> } }
+    ).variables.input
+    expect(popularInput['type']).toBe('POPULAR')
+    expect(popularInput['page']).toBe(1)
+    expect(popularInput).not.toHaveProperty('searchQuery')
+
+    const search = client({}, [
+      jsonResponse({ data: { fetchSourceManga: { hasNextPage: false, mangas: [] } } })
+    ])
+    await search.api.fetchSourceManga({
+      source: '2499283573021220255',
+      type: 'SEARCH',
+      searchQuery: 'one piece'
+    })
+    const searchInput = (
+      JSON.parse(String(search.calls[0].init.body)) as { variables: { input: Record<string, unknown> } }
+    ).variables.input
+    expect(searchInput['searchQuery']).toBe('one piece')
+  })
+
+  it('returns a plain mangas list, not a Relay connection (engine-api-notes §5.5)', async () => {
+    const { api } = client({}, [
+      jsonResponse({
+        data: {
+          fetchSourceManga: {
+            hasNextPage: true,
+            mangas: [{ id: 7, title: 'One Piece', url: '/manga/one-piece', sourceId: '1' }]
+          }
+        }
+      })
+    ])
+    const page = await api.fetchSourceManga({ source: '1', type: 'POPULAR' })
+    expect(page.hasNextPage).toBe(true)
+    expect(page.mangas).toHaveLength(1)
+    expect(page.mangas[0]).not.toHaveProperty('nodes')
+  })
+
+  it('resolves a manga_key through MangaFilterInput equalTo (V-11)', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({ data: { mangas: [{ id: 42, title: 'Found', url: '/manga/found' }] } })
+    ])
+    const manga = await api.mangaByKey({ mangaKey: '/manga/found', sourceId: '2499283573021220255' })
+
+    expect(manga?.id).toBe(42)
+    const filter = (
+      JSON.parse(String(calls[0].init.body)) as { variables: { filter: Record<string, unknown> } }
+    ).variables.filter
+    expect(filter).toEqual({
+      sourceId: { equalTo: '2499283573021220255' },
+      url: { equalTo: '/manga/found' }
+    })
+  })
+
+  it('returns null when a manga_key does not resolve', async () => {
+    const { api } = client({}, [jsonResponse({ data: { mangas: [] } })])
+    expect(await api.mangaByKey({ mangaKey: '/nope', sourceId: '1' })).toBeNull()
+  })
+
+  it('requests an existing engine manga id and tolerates a null payload', async () => {
+    const ok = client({}, [
+      jsonResponse({
+        data: {
+          fetchMangaAndChapters: {
+            manga: { id: 42, title: 'Found' },
+            chapters: [{ id: 9, chapterNumber: 1 }]
+          }
+        }
+      })
+    ])
+    const result = await ok.api.mangaWithChapters({ mangaId: 42 })
+    expect(result.manga?.title).toBe('Found')
+    expect(result.chapters).toHaveLength(1)
+    const input = (
+      JSON.parse(String(ok.calls[0].init.body)) as { variables: { input: Record<string, unknown> } }
+    ).variables.input
+    expect(input).toEqual({ id: 42, fetchManga: true, fetchChapters: true })
+
+    const nulled = client({}, [jsonResponse({ data: { fetchMangaAndChapters: null } })])
+    expect(await nulled.api.mangaWithChapters({ mangaId: 42 })).toEqual({
+      manga: null,
+      chapters: []
+    })
+  })
+
+  it('returns engine-relative chapter pages', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({
+        data: { fetchChapterPages: { chapterId: 9, pages: ['series/x/chapter/9/1.jpg'] } }
+      })
+    ])
+    const pages = await api.fetchChapterPages({ chapterId: 9 })
+    expect(pages.pages).toEqual(['series/x/chapter/9/1.jpg'])
+    const input = (
+      JSON.parse(String(calls[0].init.body)) as { variables: { input: Record<string, unknown> } }
+    ).variables.input
+    expect(input).toEqual({ chapterId: 9, format: 'image' })
+  })
+})
+
+describe('error taxonomy', () => {
+  it('surfaces a GraphQL errors[] payload as a typed error', async () => {
+    const { api } = client({}, [
+      jsonResponse({ errors: [{ message: 'Something went wrong' }, { message: 'And again' }] })
+    ])
+    await expect(api.ping()).rejects.toBeInstanceOf(EngineGraphQLError)
+    await expect(api.ping()).rejects.toThrow(/Something went wrong; And again/)
+  })
+
+  it('treats a bare NPE from fetchSourceManga as a stale source id (D-22)', async () => {
+    const sourceId = '2499283573021220255'
+    const { api } = client({}, [
+      jsonResponse({ errors: [{ message: 'java.lang.NullPointerException' }] })
+    ])
+
+    const error = await api.fetchSourceManga({ source: sourceId, type: 'POPULAR' }).catch((e) => e)
+    expect(error).toBeInstanceOf(EngineStaleSourceError)
+    expect(error.sourceId).toBe(sourceId)
+    // The point of the mapping: the caller is told to re-resolve, not to show an NPE.
+    expect(error.message).toMatch(/re-resolve/i)
+  })
+
+  it('does not apply the stale-source mapping to unrelated GraphQL errors', async () => {
+    const { api } = client({}, [jsonResponse({ errors: [{ message: 'Validation error' }] })])
+    await expect(
+      api.fetchSourceManga({ source: '1', type: 'POPULAR' })
+    ).rejects.toBeInstanceOf(EngineGraphQLError)
+  })
+
+  it('does not apply the stale-source mapping to a ping NPE', async () => {
+    const { api } = client({}, [jsonResponse({ errors: [{ message: 'NullPointerException' }] })])
+    await expect(api.ping()).rejects.toBeInstanceOf(EngineGraphQLError)
+  })
+
+  it('rejects a non-JSON body distinctly', async () => {
+    const { api } = client({}, [new Response('<html>not json</html>', { status: 200 })])
+    await expect(api.ping()).rejects.toThrow(/non-JSON body/)
+  })
+
+  it('reports a 401 with its status', async () => {
+    const { api } = client({}, [new Response('Unauthorized', { status: 401 })])
+    const error = await api.ping().catch((e) => e)
+    expect(error).toBeInstanceOf(EngineHttpError)
+    expect(error.status).toBe(401)
+  })
+
+  it('every error is catchable as one EngineError', async () => {
+    const { api } = client({}, [new Response('nope', { status: 503 })])
+    await expect(api.ping()).rejects.toBeInstanceOf(EngineError)
+  })
+})
+
+describe('retry policy', () => {
+  it('retries once on a network failure, then succeeds', async () => {
+    const { api, calls } = client(
+      {},
+      [new TypeError('fetch failed'), jsonResponse({ data: { aboutServer: { version: '2.4.2366' } } })]
+    )
+    expect(await api.ping()).toBe('2.4.2366')
+    expect(calls).toHaveLength(2)
+  })
+
+  it('gives up after one retry and says the engine may not be running', async () => {
+    const { api, calls } = client({}, [new TypeError('fetch failed')])
+    const error = await api.ping().catch((e) => e)
+    expect(error).toBeInstanceOf(EngineNetworkError)
+    expect(error.message).toMatch(/may not be running/)
+    // First attempt + exactly one retry, then it stops.
+    expect(calls).toHaveLength(2)
+  })
+
+  it('retries a 5xx but not a 4xx', async () => {
+    const server = client({}, [new Response('boom', { status: 500 })])
+    await expect(server.api.ping()).rejects.toBeInstanceOf(EngineHttpError)
+    expect(server.calls).toHaveLength(2)
+
+    const client4xx = client({}, [new Response('nope', { status: 404 })])
+    await expect(client4xx.api.ping()).rejects.toBeInstanceOf(EngineHttpError)
+    expect(client4xx.calls).toHaveLength(1)
+  })
+
+  it('never retries a GraphQL error, because it will fail identically', async () => {
+    const { api, calls } = client({}, [jsonResponse({ errors: [{ message: 'Validation error' }] })])
+    await expect(api.ping()).rejects.toBeInstanceOf(EngineGraphQLError)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('never retries the stale-source mapping', async () => {
+    const { api, calls } = client({}, [jsonResponse({ errors: [{ message: 'NullPointerException' }] })])
+    await expect(api.fetchSourceManga({ source: '1', type: 'POPULAR' })).rejects.toBeInstanceOf(
+      EngineStaleSourceError
+    )
+    expect(calls).toHaveLength(1)
+  })
+
+  it('honours maxRetries: 0', async () => {
+    const { api, calls } = client({ maxRetries: 0 }, [new TypeError('fetch failed')])
+    await expect(api.ping()).rejects.toBeInstanceOf(EngineNetworkError)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('times out instead of hanging, and fails fast', async () => {
+    const { api, calls } = client({ timeoutMs: 20 }, ['hang'])
+    const error = await api.ping().catch((e) => e)
+    expect(error).toBeInstanceOf(EngineTimeoutError)
+    expect(error.message).toMatch(/timed out after 20 ms/)
+    expect(calls.length).toBeGreaterThanOrEqual(1)
+  })
+})

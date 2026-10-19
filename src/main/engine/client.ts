@@ -1,0 +1,507 @@
+/**
+ * Typed engine client (Stage 1b, SYS-02, SYS-03, FR-BRW-08, D-21, D-22).
+ *
+ * Talks to Suwayomi-Server's GraphQL endpoint at `http://127.0.0.1:<live port>/api/graphql`
+ * (`docs/engine-api-notes.md` §2). The port is **injected** — `ENGINE_DEV_PORT` is the only
+ * place a port may be hard-coded, and the production port comes from the sidecar's `pickPort`.
+ *
+ * Everything the transport touches is injected (`fetch`, `sleep`, `now`), so the whole client
+ * is unit-tested against a stubbed fetch with no engine, no network and no Java.
+ *
+ * ## Why the error taxonomy is not generic
+ *
+ * The engine answers a **bare NPE** for a source id whose extension is gone. The id looks
+ * valid — it is derived from package name + language and survives a DB reset — so the failure
+ * only shows up at call time (engine-api-notes §5.5). D-22 therefore maps that specific
+ * signature to a typed "stale source id" error so callers re-resolve from the live `sources`
+ * list (FR-BRW-08) instead of showing a raw NPE or crashing.
+ *
+ * ## Retry policy
+ *
+ * One retry, and only for **transport** failures (connection refused, timeout, 5xx). A 200
+ * carrying `errors[]` is never retried: a GraphQL validation error will fail identically on
+ * every attempt, and retrying it only delays the error the user needs to see.
+ */
+
+import { ENGINE_READY_TIMEOUT_MS } from '@shared/config'
+
+// ---------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------
+
+/** Base class, so a caller can catch everything from the engine with one `instanceof`. */
+export class EngineError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options)
+    this.name = new.target.name
+  }
+}
+
+/** The engine is not listening, or the connection dropped mid-request. */
+export class EngineNetworkError extends EngineError {}
+
+/** The request exceeded the budget. Never retried into an infinite wait. */
+export class EngineTimeoutError extends EngineError {}
+
+/** A response arrived with a non-200 status. `status` is kept for the error screen. */
+export class EngineHttpError extends EngineError {
+  readonly status: number
+  constructor(status: number, body: string) {
+    super(`engine responded ${status}${body ? `: ${truncate(body)}` : ''}`)
+    this.status = status
+  }
+}
+
+export interface EngineGraphQLErrorDetail {
+  readonly message: string
+  readonly path?: readonly (string | number)[]
+}
+
+/** A 200 response carrying `errors[]`. */
+export class EngineGraphQLError extends EngineError {
+  readonly errors: readonly EngineGraphQLErrorDetail[]
+  constructor(errors: readonly EngineGraphQLErrorDetail[]) {
+    super(`engine GraphQL error: ${errors.map((e) => e.message).join('; ')}`)
+    this.errors = errors
+  }
+}
+
+/**
+ * D-22: the source id no longer resolves — almost always an uninstalled extension.
+ * The caller must re-resolve ids from the live `sources` list, never surface the NPE.
+ */
+export class EngineStaleSourceError extends EngineError {
+  readonly sourceId: string
+  constructor(sourceId: string, cause?: unknown) {
+    super(
+      `source ${sourceId} is not available — re-resolve ids from the live sources list (D-22)`,
+      { cause }
+    )
+    this.sourceId = sourceId
+  }
+}
+
+function truncate(text: string, max = 200): string {
+  return text.length > max ? `${text.slice(0, max)}…` : text
+}
+
+/**
+ * The engine's signature for a bad source id (engine-api-notes §5.5). Kotlin throws a bare
+ * `NullPointerException` out of `getSourceOrNull(sourceId)!!` with no message of its own, so
+ * the match is deliberately loose — this is a heuristic, and it only ever *improves* the
+ * error the user sees.
+ */
+function looksLikeStaleSourceNpe(errors: readonly EngineGraphQLErrorDetail[]): boolean {
+  return errors.some((e) =>
+    /NullPointerException|\bNPE\b/i.test(e.message) || e.message.trim() === ''
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Domain shapes — SRS 5.2 / engine-api-notes §5
+// ---------------------------------------------------------------------------
+
+export interface EngineSource {
+  readonly id: string
+  readonly name: string
+  readonly lang: string
+  readonly iconUrl?: string | null
+  readonly isNsfw?: boolean | null
+  readonly extensionName?: string | null
+}
+
+export interface EngineSourceManga {
+  readonly id: number
+  readonly title: string
+  readonly url: string
+  readonly realUrl?: string | null
+  readonly sourceId?: string | null
+}
+
+/** One row of a browse page. `mangas` is a **plain list**, not a Relay connection. */
+export interface SourceMangaPage {
+  readonly hasNextPage: boolean
+  readonly mangas: readonly EngineSourceManga[]
+}
+
+export interface EngineManga {
+  readonly id: number
+  readonly title: string
+  readonly url?: string | null
+  readonly thumbnailUrl?: string | null
+  readonly description?: string | null
+  readonly sourceId?: string | null
+}
+
+export interface EngineChapter {
+  readonly id: number
+  readonly name?: string | null
+  readonly chapterNumber?: number | null
+  readonly uploadDate?: number | null
+  readonly scanlator?: string | null
+  readonly isRead?: boolean | null
+}
+
+export interface MangaWithChapters {
+  readonly manga: EngineManga | null
+  readonly chapters: readonly EngineChapter[]
+}
+
+/**
+ * `fetchChapterPages` returns **engine-relative paths**, not upstream URLs (§5.2 of the
+ * notes). They are resolved against the same loopback origin, so the app never talks to a
+ * third-party image host (SYS-06a).
+ */
+export interface ChapterPages {
+  readonly chapterId: number
+  readonly pages: readonly string[]
+}
+
+export type BrowseKind = 'POPULAR' | 'LATEST' | 'SEARCH'
+
+// ---------------------------------------------------------------------------
+// Operations — documents and shapes live together on purpose
+// ---------------------------------------------------------------------------
+
+interface Operation {
+  readonly name: string
+  readonly document: string
+  /** D-22 mapping only applies where a stale source id is actually possible. */
+  readonly mapsStaleSource?: boolean
+}
+
+/** Health probe used by the sidecar's `probeReady` (SYS-01). */
+const PING: Operation = {
+  name: 'Ping',
+  document: `query Ping { aboutServer { version } }`
+}
+
+const LIST_SOURCES: Operation = {
+  name: 'ListSources',
+  document: `
+    query ListSources {
+      sources {
+        id
+        name
+        lang
+        iconUrl
+        isNsfw
+        extensionName
+      }
+    }
+  `
+}
+
+/**
+ * `filters` is a **LIST of FilterChange**, not one object — introspection's `FilterChangeInput!`
+ * is misleading (engine-api-notes §5.5). POPULAR and LATEST ignore it; only SEARCH reads it,
+ * so it stays optional here.
+ */
+const FETCH_SOURCE_MANGA: Operation = {
+  name: 'FetchSourceManga',
+  document: `
+    mutation FetchSourceManga($input: FetchSourceMangaInput!) {
+      fetchSourceManga(input: $input) {
+        hasNextPage
+        mangas { id title url realUrl sourceId }
+      }
+    }
+  `,
+  mapsStaleSource: true
+}
+
+/**
+ * V-11 / D-20: `MangaFilterInput` supports `sourceId` and `url`, so a `manga_key`
+ * resolves to an engine numeric id. The base64url route fallback is gone.
+ */
+const MANGA_BY_KEY: Operation = {
+  name: 'MangaByKey',
+  document: `
+    query MangaByKey($filter: MangaFilterInput!) {
+      mangas(filter: $filter) { id title url thumbnailUrl description sourceId }
+    }
+  `
+}
+
+/** Takes an **existing engine manga id** — not `{ source, url }` (engine-api-notes §5.5). */
+const FETCH_MANGA_AND_CHAPTERS: Operation = {
+  name: 'FetchMangaAndChapters',
+  document: `
+    mutation FetchMangaAndChapters($input: FetchMangaAndChaptersInput!) {
+      fetchMangaAndChapters(input: $input) {
+        manga { id title url thumbnailUrl description sourceId }
+        chapters { id name chapterNumber uploadDate scanlator isRead }
+      }
+    }
+  `,
+  mapsStaleSource: true
+}
+
+const FETCH_CHAPTER_PAGES: Operation = {
+  name: 'FetchChapterPages',
+  document: `
+    mutation FetchChapterPages($input: FetchChapterPagesInput!) {
+      fetchChapterPages(input: $input) {
+        chapterId
+        pages
+      }
+    }
+  `
+}
+
+// ---------------------------------------------------------------------------
+// Transport
+// ---------------------------------------------------------------------------
+
+export interface EngineClientOptions {
+  /** The live port from the sidecar. Never hard-coded here. */
+  readonly port: number
+  /** BASIC_AUTH credentials (SYS-02). Omitted when the engine runs with `authMode=NONE`. */
+  readonly credentials?: { readonly username: string; readonly password: string } | null
+  readonly fetchImpl?: typeof fetch
+  readonly timeoutMs?: number
+  readonly sleepMs?: number
+  /** Retries **after** the first attempt. Default 1. */
+  readonly maxRetries?: number
+}
+
+export interface EngineClient {
+  ping(): Promise<string | null>
+  sources(): Promise<EngineSource[]>
+  fetchSourceManga(input: {
+    source: string
+    type: BrowseKind
+    page?: number
+    searchQuery?: string
+  }): Promise<SourceMangaPage>
+  /** Resolve a `manga_key` to an engine numeric id (V-11). Null when not found. */
+  mangaByKey(input: { mangaKey: string; sourceId: string }): Promise<EngineManga | null>
+  mangaWithChapters(input: {
+    mangaId: number
+    fetchManga?: boolean
+    fetchChapters?: boolean
+  }): Promise<MangaWithChapters>
+  fetchChapterPages(input: { chapterId: number; format?: string }): Promise<ChapterPages>
+  /** Absolute URL for an engine-relative page path (SYS-06a: same loopback origin). */
+  pageUrl(relativePath: string): string
+}
+
+interface GraphQLEnvelope<T> {
+  readonly data?: T | null
+  readonly errors?: readonly EngineGraphQLErrorDetail[]
+}
+
+function basicAuth(credentials: { username: string; password: string }): string {
+  const raw = `${credentials.username}:${credentials.password}`
+  // Node's Buffer is available in the main process; this never runs in the renderer.
+  return `Basic ${Buffer.from(raw, 'utf8').toString('base64')}`
+}
+
+/** Transport-level failures worth one more attempt. */
+function isTransient(error: EngineError): boolean {
+  if (error instanceof EngineNetworkError) return true
+  if (error instanceof EngineTimeoutError) return true
+  if (error instanceof EngineHttpError) return error.status >= 500
+  return false
+}
+
+export function createEngineClient(options: EngineClientOptions): EngineClient {
+  const {
+    port,
+    credentials = null,
+    fetchImpl = fetch,
+    timeoutMs = 15_000,
+    sleepMs = 250,
+    maxRetries = 1
+  } = options
+
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+    // Fail fast rather than building a nonsense URL: the sidecar supplies a real port.
+    throw new EngineError(`invalid engine port: ${String(port)}`)
+  }
+
+  const origin = `http://127.0.0.1:${port}`
+  const endpoint = `${origin}/api/graphql`
+  const pageUrl = (relativePath: string): string =>
+    `${origin}/api/v1/${relativePath.replace(/^\/+/, '')}`
+
+  async function execute<TData>(
+    operation: Operation,
+    variables: Record<string, unknown>,
+    runId: string
+  ): Promise<TData> {
+    const body = JSON.stringify({
+      operationName: operation.name,
+      query: operation.document,
+      variables
+    })
+
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+      accept: 'application/json'
+    }
+    if (credentials) headers['authorization'] = basicAuth(credentials)
+
+    const controller = new AbortController()
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, timeoutMs)
+
+    let response: Response
+    try {
+      response = await fetchImpl(endpoint, {
+        method: 'POST',
+        headers,
+        body,
+        signal: controller.signal
+      })
+    } catch (error) {
+      if (timedOut) {
+        throw new EngineTimeoutError(
+          `engine request timed out after ${timeoutMs} ms (${operation.name})`,
+          { cause: error }
+        )
+      }
+      // Connection refused is the normal "engine is not running" signal. Say so plainly
+      // instead of surfacing an opaque ECONNREFUSED to the UI.
+      throw new EngineNetworkError(
+        `cannot reach the engine at ${origin} — it may not be running (${operation.name})`,
+        { cause: error }
+      )
+    } finally {
+      clearTimeout(timer)
+    }
+
+    if (!response.ok) {
+      const text = await response.text().catch(() => '')
+      throw new EngineHttpError(response.status, text)
+    }
+
+    let envelope: GraphQLEnvelope<TData>
+    try {
+      envelope = (await response.json()) as GraphQLEnvelope<TData>
+    } catch (error) {
+      throw new EngineError(`engine returned a non-JSON body (${operation.name})`, {
+        cause: error
+      })
+    }
+
+    if (envelope.errors && envelope.errors.length > 0) {
+      // Never retried: a GraphQL error is deterministic for these variables.
+      if (operation.mapsStaleSource && looksLikeStaleSourceNpe(envelope.errors)) {
+        throw new EngineStaleSourceError(runId, new EngineGraphQLError(envelope.errors))
+      }
+      throw new EngineGraphQLError(envelope.errors)
+    }
+
+    if (envelope.data === undefined || envelope.data === null) {
+      throw new EngineGraphQLError([
+        { message: `engine returned no data for ${operation.name}` }
+      ])
+    }
+
+    return envelope.data
+  }
+
+  async function withRetry<T>(
+    operation: Operation,
+    variables: Record<string, unknown>,
+    runId: string
+  ): Promise<T> {
+    let lastError: EngineError | null = null
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        return await execute<T>(operation, variables, runId)
+      } catch (error) {
+        const engineError =
+          error instanceof EngineError ? error : new EngineError(String(error), { cause: error })
+        lastError = engineError
+        if (!isTransient(engineError) || attempt === maxRetries) throw engineError
+        await new Promise((resolve) => setTimeout(resolve, sleepMs))
+      }
+    }
+    // Unreachable: the loop either returns or throws.
+    throw lastError ?? new EngineError('engine request failed')
+  }
+
+  return {
+    async ping(): Promise<string | null> {
+      const data = await withRetry<{ aboutServer: { version: string } | null }>(PING, {}, 'ping')
+      return data.aboutServer?.version ?? null
+    },
+
+    async sources(): Promise<EngineSource[]> {
+      const data = await withRetry<{ sources: EngineSource[] | null }>(LIST_SOURCES, {}, 'sources')
+      return data.sources ?? []
+    },
+
+    fetchSourceManga(input): Promise<SourceMangaPage> {
+      const variables: Record<string, unknown> = {
+        input: {
+          source: input.source,
+          type: input.type,
+          page: input.page ?? 1,
+          // SEARCH only; POPULAR and LATEST ignore it (engine-api-notes §5.5).
+          ...(input.searchQuery === undefined ? {} : { searchQuery: input.searchQuery })
+        }
+      }
+      return withRetry<{ fetchSourceManga: SourceMangaPage | null }>(
+        FETCH_SOURCE_MANGA,
+        variables,
+        input.source
+      ).then((data) => data.fetchSourceManga ?? { hasNextPage: false, mangas: [] })
+    },
+
+    async mangaByKey(input): Promise<EngineManga | null> {
+      const variables: Record<string, unknown> = {
+        filter: { sourceId: { equalTo: input.sourceId }, url: { equalTo: input.mangaKey } }
+      }
+      const data = await withRetry<{ mangas: EngineManga[] | null }>(
+        MANGA_BY_KEY,
+        variables,
+        input.sourceId
+      )
+      return data.mangas?.[0] ?? null
+    },
+
+    mangaWithChapters(input): Promise<MangaWithChapters> {
+      const variables: Record<string, unknown> = {
+        input: {
+          id: input.mangaId,
+          fetchManga: input.fetchManga ?? true,
+          fetchChapters: input.fetchChapters ?? true
+        }
+      }
+      return withRetry<{ fetchMangaAndChapters: MangaWithChapters | null }>(
+        FETCH_MANGA_AND_CHAPTERS,
+        variables,
+        String(input.mangaId)
+      ).then(
+        (data) =>
+          data.fetchMangaAndChapters ?? {
+            manga: null,
+            chapters: []
+          }
+      )
+    },
+
+    async fetchChapterPages(input): Promise<ChapterPages> {
+      const variables: Record<string, unknown> = {
+        input: { chapterId: input.chapterId, format: input.format ?? 'image' }
+      }
+      const data = await withRetry<{ fetchChapterPages: ChapterPages | null }>(
+        FETCH_CHAPTER_PAGES,
+        variables,
+        String(input.chapterId)
+      )
+      return data.fetchChapterPages ?? { chapterId: input.chapterId, pages: [] }
+    },
+
+    pageUrl
+  }
+}
+
+/** Re-exported so the sidecar can share the readiness budget (SYS-01, D-19). */
+export { ENGINE_READY_TIMEOUT_MS }
