@@ -2,6 +2,7 @@
 //
 // The owner runs ONE command and steps away; everything else is automatic:
 //   npm run spike            # full run: A, B, D, C at 200 px/s, then 400/800 for modes that pass
+//   npm run spike -- --turbo # ONE non-gating cell: mode D at 1200 px/s (the FR-RDR-11 Turbo preset)
 //   npm run spike -- --dry   # wiring test: 3 s cells, modes A+B only, battery OK, NON-VALID
 //
 // Rules it enforces: refuses on battery (unless --allow-battery/--dry); one app launch per
@@ -17,6 +18,7 @@ import { createInterface } from 'node:readline'
 const ROOT = process.cwd()
 const args = process.argv.slice(2)
 const DRY = args.includes('--dry')
+const TURBO = args.includes('--turbo')
 const ALLOW_BATTERY = args.includes('--allow-battery') || DRY
 const CDP_PORT = '9341'
 const CELL_TIMEOUT_EXTRA_MS = 180_000
@@ -326,6 +328,7 @@ async function main() {
   console.log(`  versions: electron ${env.electron}, vite ${env.vite}, node ${env.node}`)
   console.log(`  valid run: ${env.valid ? 'YES' : 'NO — NON-VALID'}`)
   if (DRY) console.log('  DRY mode: 3 s cells, modes A+B only.')
+  if (TURBO) console.log('  TURBO mode: one non-gating cell — mode D @ 1200 px/s (headroom, not the gate).')
 
   console.log('\n=== STEP 3/4: countdown ===')
   const waitS = DRY ? 10 : 60
@@ -342,7 +345,10 @@ async function main() {
   const durationS = DRY ? 3 : 45
   const queue = DRY
     ? [{ mode: 1, speed: 200 }, { mode: 2, speed: 200 }]
-    : [{ mode: 1, speed: 200 }, { mode: 2, speed: 200 }, { mode: 4, speed: 200 }, { mode: 3, speed: 200 }]
+    : TURBO
+      ? // Headroom only: the FR-RDR-11 "Turbo" preset. Never part of the gate verdict.
+        [{ mode: 4, speed: 1200 }]
+      : [{ mode: 1, speed: 200 }, { mode: 2, speed: 200 }, { mode: 4, speed: 200 }, { mode: 3, speed: 200 }]
   const rows = []
   let stopped = false
 
@@ -380,8 +386,8 @@ async function main() {
       const verdict = DRY ? 'N/A-dry' : verdictOf(res.cell)
       rows.push({ mode, speed, status: 'DONE', verdict, cell: res.cell })
       console.log(`  done: ${res.cell.fps} fps, p95 ${res.cell.p95Ms} ms — ${verdict}`)
-      if (!DRY && verdict === 'PASS' && speed === 200) queue.push({ mode, speed: 400 })
-      else if (!DRY && verdict === 'PASS' && speed === 400) queue.push({ mode, speed: 800 })
+      if (!DRY && !TURBO && verdict === 'PASS' && speed === 200) queue.push({ mode, speed: 400 })
+      else if (!DRY && !TURBO && verdict === 'PASS' && speed === 400) queue.push({ mode, speed: 800 })
       break
     }
   }

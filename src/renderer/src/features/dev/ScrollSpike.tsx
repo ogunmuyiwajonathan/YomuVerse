@@ -56,7 +56,7 @@ const MODES: readonly ModeSpec[] = [
   }
 ]
 
-const SPEEDS = [200, 400, 800] as const
+const SPEEDS = [200, 400, 800, 1200] as const
 
 interface CellResult {
   readonly mode: ModeId
@@ -561,7 +561,7 @@ export function ScrollSpike() {
     const qSpeed = Number(param('speed'))
     const qDuration = Number(param('duration'))
     const useMode: ModeId = qMode === 2 || qMode === 3 || qMode === 4 ? qMode : 1
-    const useSpeed = [200, 400, 800].includes(qSpeed) ? qSpeed : 200
+    const useSpeed = [200, 400, 800, 1200].includes(qSpeed) ? qSpeed : 200
     const useDuration = Number.isFinite(qDuration) ? qDuration * 1000 : CELL_DURATION_MS
     setMode(useMode)
     setSpeed(useSpeed)
@@ -586,8 +586,12 @@ export function ScrollSpike() {
 
   const fasterEnabled = (s: number): boolean => {
     if (s === 200) return true
-    // 400/800 only for modes that passed at 200.
-    return results.some((r) => r.mode === mode && r.speed === 200 && r.verdict === 'PASS' && !r.invalid)
+    // Each speed is earned by the one below it: 400 by a pass at 200, 800 by a pass at 400,
+    // 1200 (Turbo, FR-RDR-11) by a pass at 800. Same rule the runner escalates with.
+    const prerequisite = s === 400 ? 200 : s === 800 ? 400 : 800
+    return results.some(
+      (r) => r.mode === mode && r.speed === prerequisite && r.verdict === 'PASS' && !r.invalid
+    )
   }
 
   return (
