@@ -265,7 +265,46 @@ function createWindow(): BrowserWindow {
   return win
 }
 
+/**
+ * One app, one engine (SYS-04/SYS-08).
+ *
+ * Windows happily launches a second copy, and without this lock that copy would open a second
+ * window *and* start a second JVM against the same Data folder — the engine refuses with exit
+ * code 8 because its database is already open, so the second window would sit on a failure
+ * screen while the first one is fine. The lock turns that into "raise the window that exists".
+ *
+ * It must be requested before `whenReady` does anything: acquiring after the window is created
+ * would already be too late.
+ */
+const hasSingleInstanceLock = app.requestSingleInstanceLock()
+
+function focusExistingWindow(): void {
+  const win = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed())
+  if (!win) return
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+  // Focus is granted asynchronously by the OS; report the truth rather than the request.
+  setTimeout(() => {
+    console.log(
+      `[main] second-instance: focused the existing window (focused=${win.isFocused()} visible=${win.isVisible()})`
+    )
+  }, 300)
+}
+
+if (!hasSingleInstanceLock) {
+  // Quit before `whenReady`: this process must never create a window, start an engine, or open the
+  // app database. (Chromium has already initialised its own profile cache by this point; the
+  // evidence for this drill records that the engine and SQLite stay untouched.)
+  console.log('[main] another instance owns the single-instance lock; exiting')
+  app.quit()
+} else {
+  app.on('second-instance', () => focusExistingWindow())
+}
+
 app.whenReady().then(() => {
+  if (!hasSingleInstanceLock) return
+
   // The engine snapshot is available over IPC from the first paint; the runtime replaces it as
   // soon as the background launch reports anything.
   registerIpc({
@@ -306,7 +345,7 @@ app.whenReady().then(() => {
 
   createWindow()
 
-  // macOS re-activate; Stage 6 adds the single-instance lock that focuses the existing window.
+  // macOS re-activate. Single-instance is handled above and applies to every platform.
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
