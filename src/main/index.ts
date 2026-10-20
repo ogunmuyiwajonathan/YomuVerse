@@ -13,7 +13,7 @@ import { buildCsp } from '@main/csp'
 import { registerIpc } from '@main/ipc'
 import { openDatabase, listTables, DB_FILE } from '@main/db'
 import { currentVersion } from '@main/db/migrations'
-import { resolveDataDir } from '@main/data/dataLocation'
+import { resolveDataDir, createSettingsStore } from '@main/data/dataLocation'
 import { createEngineRuntime, type EngineRuntime } from '@main/engine/runtime'
 import { engineJarPath } from '@main/engine/spawn'
 

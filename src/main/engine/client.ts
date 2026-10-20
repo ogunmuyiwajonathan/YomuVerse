@@ -159,6 +159,12 @@ export interface ChapterPages {
 
 export type BrowseKind = 'POPULAR' | 'LATEST' | 'SEARCH'
 
+/** One configured extension index (SRS 5.5 "Repo"). The URL is the identity. */
+export interface EngineExtensionStore {
+  readonly indexUrl: string
+  readonly name: string
+}
+
 // ---------------------------------------------------------------------------
 // Operations — documents and shapes live together on purpose
 // ---------------------------------------------------------------------------
@@ -168,6 +174,12 @@ interface Operation {
   readonly document: string
   /** D-22 mapping only applies where a stale source id is actually possible. */
   readonly mapsStaleSource?: boolean
+  /**
+   * Some mutations are not reads: `addExtensionStore` makes the engine fetch and parse an index
+   * before it answers (measured 12.4 s just for the index on the reference connection). The
+   * client-wide 15 s read budget would turn a slow network into a false "bad repo" verdict.
+   */
+  readonly timeoutMs?: number
 }
 
 /** Health probe used by the sidecar's `probeReady` (SYS-01). */
@@ -249,6 +261,45 @@ const FETCH_CHAPTER_PAGES: Operation = {
   `
 }
 
+/**
+ * SYS-11/SYS-12: `settings.json` owns the repo list, the engine holds a cache. These three
+ * operations are the whole reconcile surface — the app never parses an index (FR-EXT-04a).
+ */
+const LIST_EXTENSION_STORES: Operation = {
+  name: 'ListExtensionStores',
+  document: `
+    query ListExtensionStores {
+      extensionStores { nodes { indexUrl name } }
+    }
+  `
+}
+
+const ADD_EXTENSION_STORE: Operation = {
+  name: 'AddExtensionStore',
+  document: `
+    mutation AddExtensionStore($input: AddExtensionStoreInput!) {
+      addExtensionStore(input: $input) {
+        extensionStore { indexUrl }
+      }
+    }
+  `,
+  // The engine fetches the index inside this resolver; a slow host must not be reported as a
+  // rejected repo. 120 s is generous on purpose: it runs after the engine is ready.
+  timeoutMs: 120_000
+}
+
+/** Removing a store may also remove its extensions; only the integration test calls this today. */
+const REMOVE_EXTENSION_STORE: Operation = {
+  name: 'RemoveExtensionStore',
+  document: `
+    mutation RemoveExtensionStore($input: RemoveExtensionStoreInput!) {
+      removeExtensionStore(input: $input) {
+        extensionStore { indexUrl }
+      }
+    }
+  `
+}
+
 // ---------------------------------------------------------------------------
 // Transport
 // ---------------------------------------------------------------------------
@@ -284,6 +335,10 @@ export interface EngineClient {
   fetchChapterPages(input: { chapterId: number; format?: string }): Promise<ChapterPages>
   /** Absolute URL for an engine-relative page path (SYS-06a: same loopback origin). */
   pageUrl(relativePath: string): string
+  /** The engine's cached extension stores (SYS-11/SYS-12). */
+  extensionStores(): Promise<EngineExtensionStore[]>
+  addExtensionStore(indexUrl: string): Promise<void>
+  removeExtensionStore(indexUrl: string): Promise<void>
 }
 
 interface GraphQLEnvelope<T> {
@@ -344,10 +399,11 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
 
     const controller = new AbortController()
     let timedOut = false
+    const budgetMs = operation.timeoutMs ?? timeoutMs
     const timer = setTimeout(() => {
       timedOut = true
       controller.abort()
-    }, timeoutMs)
+    }, budgetMs)
 
     let response: Response
     try {
@@ -360,7 +416,7 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
     } catch (error) {
       if (timedOut) {
         throw new EngineTimeoutError(
-          `engine request timed out after ${timeoutMs} ms (${operation.name})`,
+          `engine request timed out after ${budgetMs} ms (${operation.name})`,
           { cause: error }
         )
       }
@@ -497,6 +553,24 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
         String(input.chapterId)
       )
       return data.fetchChapterPages ?? { chapterId: input.chapterId, pages: [] }
+    },
+
+    async extensionStores(): Promise<EngineExtensionStore[]> {
+      const data = await withRetry<{ extensionStores: { nodes: EngineExtensionStore[] } | null }>(
+        LIST_EXTENSION_STORES,
+        {},
+        'extensionStores'
+      )
+      return data.extensionStores?.nodes ?? []
+    },
+
+    async addExtensionStore(indexUrl: string): Promise<void> {
+      await withRetry(ADD_EXTENSION_STORE, { input: { indexUrl } }, indexUrl)
+    },
+
+    async removeExtensionStore(indexUrl: string): Promise<void> {
+      // The payload's `extensionStore` is nullable: removing an absent URL is not an error.
+      await withRetry(REMOVE_EXTENSION_STORE, { input: { indexUrl } }, indexUrl)
     },
 
     pageUrl

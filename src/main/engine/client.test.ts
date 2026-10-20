@@ -239,6 +239,58 @@ describe('operations', () => {
   })
 })
 
+describe('extension stores (SYS-11/SYS-12)', () => {
+  const STORE_URL = 'https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb'
+
+  it('reads indexUrl + name from the Relay node list', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({
+        data: {
+          extensionStores: {
+            nodes: [{ indexUrl: STORE_URL, name: 'Keiyoushi' }]
+          }
+        }
+      })
+    ])
+
+    expect(await api.extensionStores()).toEqual([{ indexUrl: STORE_URL, name: 'Keiyoushi' }])
+    expect(String(calls[0].init.body)).toContain('extensionStores')
+  })
+
+  it('tolerates a null store list', async () => {
+    const { api } = client({}, [jsonResponse({ data: { extensionStores: null } })])
+    expect(await api.extensionStores()).toEqual([])
+  })
+
+  it('adds a store by indexUrl', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({ data: { addExtensionStore: { extensionStore: { indexUrl: STORE_URL } } } })
+    ])
+
+    await api.addExtensionStore(STORE_URL)
+    const body = JSON.parse(String(calls[0].init.body)) as {
+      operationName: string
+      variables: { input: Record<string, unknown> }
+    }
+    expect(body.operationName).toBe('AddExtensionStore')
+    expect(body.variables.input).toEqual({ indexUrl: STORE_URL })
+  })
+
+  it('removes a store and tolerates the nullable payload', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({ data: { removeExtensionStore: { extensionStore: null } } })
+    ])
+
+    await expect(api.removeExtensionStore(STORE_URL)).resolves.toBeUndefined()
+    const body = JSON.parse(String(calls[0].init.body)) as {
+      operationName: string
+      variables: { input: Record<string, unknown> }
+    }
+    expect(body.operationName).toBe('RemoveExtensionStore')
+    expect(body.variables.input).toEqual({ indexUrl: STORE_URL })
+  })
+})
+
 describe('error taxonomy', () => {
   it('surfaces a GraphQL errors[] payload as a typed error', async () => {
     const { api } = client({}, [

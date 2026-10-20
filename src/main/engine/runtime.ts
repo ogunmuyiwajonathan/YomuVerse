@@ -5,9 +5,11 @@ import { ENGINE_MAX_HEAP_MB, ENGINE_READY_TIMEOUT_MS } from '@shared/config'
 import type { EngineStatusView } from '@shared/engine'
 
 import { createEngineSidecar, type EngineStatusUpdate } from './sidecar'
+import { createEngineClient } from './client'
 import { killTree } from './killTree'
 import { createLogRing, type LogRing } from './log-ring'
 import { launchCredentials, throwawayCredentials, writeSafeAtRestConfig, type EngineCredentials } from './engine-config'
+import { reconcileRepos as reconcileStoreList, type ReconcileReposResult } from './repos'
 import { spawnEngine, verifyJar } from './spawn'
 import { listWindowsListeners, runSelfTest, type Listener, type SelfTestResult } from './self-test'
 
@@ -35,6 +37,7 @@ export interface EngineRuntimeOptions {
   readonly pickPort?: () => Promise<number>
   readonly spawnImpl?: typeof spawnEngine
   readonly killTreeImpl?: (pid: number) => Promise<void>
+  readonly createClient?: typeof createEngineClient
   readonly now?: () => number
   readonly sleep?: (ms: number) => Promise<void>
 }
@@ -45,6 +48,8 @@ export interface EngineRuntime {
   status(): EngineStatusView
   /** The last 50 engine lines, with the launch password scrubbed (D-27). */
   logs(): string[]
+  /** Add any of `settings.repos` the engine is missing (SYS-11/SYS-12). Ready only. */
+  reconcileRepos(repos: readonly string[]): Promise<ReconcileReposResult>
 }
 
 const AUTH_TIMEOUT_MS = 3_000
@@ -105,6 +110,7 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
   const pickPort = options.pickPort ?? pickFreePort
   const spawnImpl = options.spawnImpl ?? spawnEngine
   const killTreeImpl = options.killTreeImpl ?? ((pid: number) => killTree(pid))
+  const createClient = options.createClient ?? createEngineClient
   const credentials = options.credentials ?? launchCredentials()
   // D-27/SYS-09: the engine's own output is the only useful diagnostic when it dies. The ring
   // is bounded, and it is built with the live password so a config echo cannot leak it.
@@ -243,6 +249,15 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
 
     logs(): string[] {
       return logRing.lines()
+    },
+
+    async reconcileRepos(repos: readonly string[]): Promise<ReconcileReposResult> {
+      const port = sidecar.status().port
+      if (view.status !== 'ready' || port === null) {
+        throw new Error('cannot reconcile repos: the engine is not ready')
+      }
+      const client = createClient({ port, credentials, fetchImpl })
+      return reconcileStoreList(client, repos)
     }
   }
 }
