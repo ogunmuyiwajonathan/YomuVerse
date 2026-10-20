@@ -582,6 +582,8 @@ There is **no REST install route** — `POST /api/v1/extension/install` and
   Passing the absolute jar path caused `Could not find or load main class working`. Use a
   **relative** jar name with `cwd` set, and quote every `-D` value (`rootDir` contains spaces too).
   YomuVerse's own launch path may hit this — worth a unit test on the spawn argument builder.
+  **Resolved in Stage 1a**: `spawn()` passes each argument as its own argv element, so the absolute
+  jar path works even with spaces in the repo path. See §9.4 and `spawn.test.ts`.
 - **Do not pass HOCON lists through `-D`.** `-D...extensionStores=["a","b"]` must contain **no
   spaces** or the launcher splits it and the engine dies at startup with
   `ConfigException$WrongType: hardcoded value: internal has type STRING rather than LIST`.
@@ -589,3 +591,106 @@ There is **no REST install route** — `POST /api/v1/extension/install` and
 - **`-D` values do override `server.conf`.** Confirmed working; this is what makes the
   safe-at-rest approach in §2.3 possible.
 
+
+## 9. Bundled engine in the app (Stage 1a wiring)
+
+### 9.1 Getting the jar on a fresh clone
+
+The jar is **174.5 MB (182,952,426 bytes)** and is **not committed** - `resources/engine/` is in
+`.gitignore`. A fresh clone runs:
+
+```
+npm run engine:fetch
+```
+
+which downloads
+
+```
+https://github.com/Suwayomi/Suwayomi-Server/releases/download/v2.4.2366/Suwayomi-Server-v2.4.2366.jar
+```
+
+into `resources/engine/`, then verifies **both** the exact byte size and the SHA256
+`af9feb20af9d7ebe9e30769e6c6ebc7fc7ab1c447388d42e0280b1da5fe07bfd` before keeping the file. A
+mismatch deletes the download and exits non-zero, so a corrupted or substituted artifact can never
+be launched (SYS-14). The pin lives in `package.json` (`yomuverse.engine`) and is mirrored in
+`src/shared/config.ts`; `scripts/fetch-engine.mjs` reads the pin from `package.json` so the two
+cannot drift.
+
+- `--from <path>` seeds from a jar already on disk (offline / another checkout) and still verifies it.
+- Re-running is idempotent: an already-valid jar is reported and left alone.
+- At launch, `verifyJar()` re-checks size and hash (cached per path+size+mtime for the restart
+  attempts), so a jar swapped on disk after the fetch is rejected too.
+
+Packaging: `electron-builder.extraResources` copies `resources/engine/*.jar` to
+`<app>/resources/engine/`, which is where `engineJarPath()` looks in a packaged build;
+in development it resolves `resources/engine/` from the repo root.
+
+### 9.2 Cold start, re-measured honestly
+
+The first Stage 1a probe reported "~60 s" to ready. That number was **wrong**: the PowerShell
+probe used `-SkipHttpErrorCheck`, which this PowerShell 5.1 does not have, so every request threw
+and the polling loop simply ran to its own 60 s cap. Re-measured with a working poller (curl exit
+code + `%{http_code}`, 250 ms interval, first `401` wins):
+
+| run  | data folder                    | time to first `401` | Javalin "Listening on" |
+| ---- | ------------------------------ | ------------------- | ---------------------- |
+| cold | brand-new empty folder         | **12.4 s**          | t+0.9 s after spawn    |
+| warm | same folder, second start      | **11.1 s**          | t+0.9 s after spawn    |
+
+Both runs match the original spike figure (11.4 s), so **there is no NFR-01 / SYS-03 risk** and no
+"first-run setup" penalty worth designing around. `ENGINE_READY_TIMEOUT_MS = 60_000` keeps a ~5x
+margin over the slowest observed start; the integration test uses 90 s so a slow CI disk does not
+produce a false failure.
+
+### 9.3 The tracked pid is not the socket owner
+
+Reproduced three times on this machine: `Start-Process java` / `spawn('java')` returns the
+**`javapath` launcher shim** (~10 MB), and the real JVM that binds the port is its **child**
+(~500 MB):
+
+```
+pid 11740 parent=1644    <- returned by the spawn call (shim)
+pid 24000 parent=11740   <- owns 127.0.0.1:14571 (real JVM)
+```
+
+Consequences, both already implemented:
+
+- readiness is decided by an authenticated HTTP round trip, never by "the pid is alive";
+- every stop path uses `taskkill /PID <tracked> /T /F` (`killTree.ts`), because killing the shim
+  without `/T` would leave the JVM holding the port - exactly the orphan SYS-04 / D-14 forbids.
+  The integration test asserts the socket-owner pid is dead after stop, not just the shim.
+
+### 9.4 Spawning with a path that contains spaces
+
+`docs` section 8.1 warned that `-jar <absolute path>` breaks when the repo path contains a space.
+That is true for `Start-Process -ArgumentList` and for any command line assembled as one string.
+`child_process.spawn(java, args)` passes **each argument as its own argv element**, so no quoting is
+involved and `C:\...\Still working on Project\YomuVerse\resources\engine\...jar` launches correctly.
+This is asserted by `spawn.test.ts` and proven by the integration test, which runs from that exact
+path. `-D` values are likewise separate argv elements, so `rootDir` may contain spaces (it is still
+normalised to forward slashes, because the engine parses it as a path).
+
+### 9.5 Typed client generated from the running engine
+
+`npm run engine:codegen` boots the pinned jar in a throwaway data folder, waits for an authenticated
+`aboutServer`, runs GraphQL introspection against `/api/graphql`, and writes:
+
+- `src/main/engine/generated/schema.graphql` - SDL for review and diffs (63.6 KB, 363 types)
+- `src/main/engine/generated/types.ts` - TS interfaces/enums/unions (80.7 KB)
+- `src/main/engine/generated/meta.json` - engine version, jar SHA256, root types, type count
+
+No timestamp is embedded, so re-running on the same jar produces no diff. `generated.test.ts`
+fails if the committed artifacts do not match `ENGINE_VERSION` / `ENGINE_SHA256`, or if a root
+field the hand-written client selects disappears from the SDL.
+
+### 9.6 Integration test
+
+```
+$env:YOMU_ENGINE_INTEGRATION='1'
+npx vitest run src/main/engine/engine.integration.test.ts
+```
+
+Skipped by default (it starts a real JVM). It asserts: pinned jar verified -> ready in <90 s ->
+self-test passed -> unauthenticated request is `401` -> listener is loopback-only -> a real
+`{ extensions { totalCount } }` query returns 200 -> after stop the port is free and the
+socket-owner pid is gone. Measured: **15.25 s**, one file, one test.
