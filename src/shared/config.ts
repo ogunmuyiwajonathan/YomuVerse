@@ -34,6 +34,10 @@ export const ENGINE_MAX_HEAP_MB = 1024
 export const ENGINE_VERSION = 'v2.4.2366'
 export const ENGINE_JAR = `Suwayomi-Server-${ENGINE_VERSION}.jar`
 export const ENGINE_SHA256 = 'af9feb20af9d7ebe9e30769e6c6ebc7fc7ab1c447388d42e0280b1da5fe07bfd'
+/** Exact byte size of the pinned artifact; a cheap pre-check before the full SHA256. */
+export const ENGINE_SIZE_BYTES = 182_952_426
+/** Folder under the Data dir that holds the engine's rootDir (database, extensions, logs). */
+export const ENGINE_DATA_DIR = 'engine'
 
 /** Fixed while the engine is disabled, replaced by the live port in Stage 1b. */
 export const ENGINE_DEV_PORT = 4571

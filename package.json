@@ -20,7 +20,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "spike": "node scripts/spike-runner.mjs"
+    "spike": "node scripts/spike-runner.mjs",
+    "engine:fetch": "node scripts/fetch-engine.mjs"
   },
   "build": {
     "appId": "com.ogunmuyiwajonathan.yomuverse",
@@ -34,6 +35,15 @@
     ],
     "asarUnpack": [
       "**/node_modules/better-sqlite3/**"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/engine",
+        "to": "engine",
+        "filter": [
+          "*.jar"
+        ]
+      }
     ],
     "win": {
       "target": [
@@ -62,6 +72,7 @@
       "version": "v2.4.2366",
       "jar": "Suwayomi-Server-v2.4.2366.jar",
       "sha256": "af9feb20af9d7ebe9e30769e6c6ebc7fc7ab1c447388d42e0280b1da5fe07bfd",
+      "sizeBytes": 182952426,
       "maxHeapMb": 1024,
       "note": "SYS-14 / D-26: pinned deliberately. Upgrades require re-running the Stage 1a VERIFY checks, updating docs/engine-api-notes.md, and backing up engine data first."
     }
