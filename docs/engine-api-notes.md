@@ -92,8 +92,10 @@ orphan-cleanup sweep on the next launch. Killing the tracked pid alone is not su
 
 `server.conf` on disk holds the credentials in plaintext. Sequence now specified in the SRS:
 
-1. Before every launch, rewrite `server.conf` with **safe-at-rest** values — `ip = 127.0.0.1`,
-   `authMode = BASIC_AUTH`, a throwaway password.
+1. Before every launch, rewrite `server.conf` with **safe-at-rest** values — `server.ip = "127.0.0.1"`,
+   `server.authMode = "BASIC_AUTH"`, a **throwaway** password (not the launch one).
+   **The keys are `server.`-prefixed**; bare `ip = ...` is silently ignored by this engine and it
+   regenerates a default file with `0.0.0.0` / `NONE` (see §9.7).
 2. Pass the real per-launch credentials via `-D` flags only (never written to disk).
 3. After the engine reports ready, **self-test**: an unauthenticated request must return `401`,
    and the listening port must be loopback-only.
@@ -694,3 +696,36 @@ Skipped by default (it starts a real JVM). It asserts: pinned jar verified -> re
 self-test passed -> unauthenticated request is `401` -> listener is loopback-only -> a real
 `{ extensions { totalCount } }` query returns 200 -> after stop the port is free and the
 socket-owner pid is gone. Measured: **15.25 s**, one file, one test.
+
+### 9.7 Two defects the verification caught (and how)
+
+Both were found by reading state back from a **running** engine, not by reading the code or by
+asserting on the text we wrote. They are recorded because the same trap will exist in any future
+config work.
+
+**1. Bare keys are ignored.** `engine-config.ts` originally wrote `ip = "127.0.0.1"` and
+`authMode = "BASIC_AUTH"`. The engine's own file uses fully-qualified keys (`server.ip`,
+`server.authMode` — the same names the `-D` flags override). On the next launch the engine ignored
+the bare keys and regenerated its default template, which reads:
+
+```
+server.ip = "0.0.0.0"
+server.authMode = "NONE"
+```
+
+Runtime safety still held because `-D` wins, but the *file* — the whole point of D-15 — said the
+opposite. Fixed by writing `server.*` keys. Proof: a file-only launch (no `-D` except `rootDir`)
+bound `127.0.0.1:14781` (not the 4567 default), rejected unauthenticated requests with `401`, and
+authenticated with the file's credentials — and the engine preserved our values, only annotating
+them with `# default:` comments.
+
+**2. The real password was written to disk.** The first version passed the *same* credentials to
+`writeSafeAtRestConfig` and to the `-D` flags. Measured against the running app: a request using
+`server.authPassword` from disk returned **200**. That is the D-15 breach the design was meant to
+prevent. Fixed by writing `throwawayCredentials()` to the file and keeping `launchCredentials()`
+for `-D` only. The integration test now asserts, against a live engine, that the file's password
+is different from the launch one **and** that it is rejected with `401`.
+
+**Sampling note:** immediately after a stop, `Get-CimInstance` can still list the dying JVM for a
+second or two. The authoritative checks are the integration test's assertions (port free and
+socket-owner pid dead) plus a settle before a manual process sweep.
