@@ -1,15 +1,66 @@
 import { app, BrowserWindow, Menu, screen, shell } from 'electron'
 import { join } from 'node:path'
-import { APP_NAME, ENGINE_DEV_PORT, SURFACE_HEX, TOP_BAR_PX } from '@shared/config'
+import {
+  APP_NAME,
+  ENGINE_DATA_DIR,
+  ENGINE_DEV_PORT,
+  ENGINE_JAR,
+  SURFACE_HEX,
+  TOP_BAR_PX
+} from '@shared/config'
+import { IDLE_ENGINE_STATUS, type EngineStatusView } from '@shared/engine'
 import { buildCsp } from '@main/csp'
 import { registerIpc } from '@main/ipc'
 import { openDatabase, listTables, DB_FILE } from '@main/db'
 import { currentVersion } from '@main/db/migrations'
 import { resolveDataDir } from '@main/data/dataLocation'
+import { createEngineRuntime, type EngineRuntime } from '@main/engine/runtime'
+import { engineJarPath } from '@main/engine/spawn'
 
 // NOTE: do NOT declare __dirname here. electron-vite injects a CommonJS shim that already
 // defines it for the ESM main bundle, and redeclaring it is a fatal SyntaxError at startup
 // ("Identifier '__dirname' has already been declared") that silently kills the whole app.
+
+/**
+ * The engine sidecar (SYS-01). Created after the Data folder is resolved, started in the
+ * background so the window appears immediately, and stopped on the way out (SYS-04).
+ */
+let engine: EngineRuntime | null = null
+let engineShutdown = false
+
+function broadcastEngineStatus(view: EngineStatusView): void {
+  console.log(
+    `[engine] ${view.status} port=${view.port ?? '-'} pid=${view.pid ?? '-'} selfTest=${view.selfTest} version=${view.engineVersion ?? '-'}${view.reason ? ` reason=${view.reason}` : ''}`
+  )
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('engine:status', view)
+  }
+}
+
+/**
+ * Launch the pinned engine from the bundle. Never throws: a failure is a published status, so
+ * the window can explain itself instead of the whole app failing to open (SYS-09).
+ */
+async function startEngine(dataDir: string): Promise<void> {
+  const resourcesDir = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources')
+  const runtime = createEngineRuntime({
+    jarPath: engineJarPath(resourcesDir, ENGINE_JAR),
+    rootDir: join(dataDir, ENGINE_DATA_DIR),
+    onStatus: broadcastEngineStatus,
+    // The engine is chatty; its log is only echoed when explicitly asked for.
+    onLog: (line) => {
+      if (process.env['YOMU_ENGINE_LOG'] === '1') console.log(`[engine] ${line}`)
+    }
+  })
+  engine = runtime
+
+  try {
+    const ready = await runtime.start()
+    if (!ready) console.error('[main] engine did not become ready; see the [engine] status above')
+  } catch (error) {
+    console.error('[main] engine start threw:', error instanceof Error ? error.message : error)
+  }
+}
 
 // Spike-only flags. Set ONLY via the `YOMU_SPIKE=1` environment variable when the owner runs
 // the Stage 3 scroll spike by hand; never set in production builds, installers, or previews.
@@ -163,16 +214,17 @@ function createWindow(): BrowserWindow {
   // app never sets it, so the dev policy cannot leak into a build. See src/main/csp.ts and the
   // guarantees asserted in src/main/csp.test.ts.
   //
-  // Stage 1b replaces the placeholder engine port with the live one; main injects it so this
-  // policy is never widened by hand.
+  // Stage 1a: the engine port is now real but chosen at runtime, so the origin is read per
+  // response. Before the engine is ready it falls back to ENGINE_DEV_PORT (a closed port), which
+  // grants nothing: a stale port in the policy is harmless, a widened `http:` is not.
   const isDev = Boolean(process.env['ELECTRON_RENDERER_URL'])
-  const csp = buildCsp({ isDev, engineOrigin: `http://127.0.0.1:${ENGINE_DEV_PORT}` })
+  const engineOrigin = (): string => `http://127.0.0.1:${engine?.status().port ?? ENGINE_DEV_PORT}`
 
   win.webContents.session.webRequest.onHeadersReceived((details, callback) => {
     callback({
       responseHeaders: {
         ...details.responseHeaders,
-        'Content-Security-Policy': [csp]
+        'Content-Security-Policy': [buildCsp({ isDev, engineOrigin: engineOrigin() })]
       }
     })
   })
@@ -187,7 +239,9 @@ function createWindow(): BrowserWindow {
 }
 
 app.whenReady().then(() => {
-  registerIpc()
+  // The engine snapshot is available over IPC from the first paint; the runtime replaces it as
+  // soon as the background launch reports anything.
+  registerIpc(() => engine?.status() ?? IDLE_ENGINE_STATUS)
 
   // D-54: replace the default menu so its zoom roles cannot rescale the shell.
   installMenu()
@@ -204,6 +258,13 @@ app.whenReady().then(() => {
         `[main] sqlite ready: ${join(dataDir, DB_FILE)} schema v${version} tables=[${listTables(db).join(',')}]`
       )
       app.on('will-quit', () => db.close())
+
+      // SYS-01: start while the window is already usable. The status chip fills in as it goes.
+      if (process.env['YOMU_ENGINE_DISABLED'] === '1') {
+        console.log('[main] engine launch disabled by YOMU_ENGINE_DISABLED=1')
+      } else {
+        void startEngine(dataDir)
+      }
     } catch (error) {
       // FR-DATA-11: abort startup rather than run against a half-migrated database.
       console.error('[main] sqlite failed to open:', error instanceof Error ? error.message : error)
@@ -221,4 +282,20 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
+})
+
+/**
+ * SYS-04: never leave the JVM behind. `before-quit` is the one hook that runs for every exit
+ * path (window closed, menu quit, OS shutdown), and the /T tree kill is what actually catches
+ * the real JVM, which is a child of the java launcher shim.
+ *
+ * The quit is held once while the tree dies, then re-issued: `engineShutdown` stops the second
+ * pass from preventing itself forever.
+ */
+app.on('before-quit', (event) => {
+  if (engineShutdown || engine === null) return
+  engineShutdown = true
+  event.preventDefault()
+  const runtime = engine
+  void runtime.stop().finally(() => app.quit())
 })
