@@ -23,6 +23,12 @@ export interface AppApi {
   engineStatus(): Promise<EngineStatusView>
   /** Subscribe to engine transitions; resolves to an unsubscribe function. */
   onEngineStatus(listener: (view: EngineStatusView) => void): () => void
+  /** Last 50 engine log lines, already scrubbed of the launch password (D-27). */
+  engineLogs(): Promise<string[]>
+  /** Ask main to start the engine again (SYS-09). Progress arrives on `onEngineStatus`. */
+  engineRestart(): Promise<void>
+  /** Reveal the engine's data/log folder in the OS file manager. */
+  engineOpenLogs(): Promise<void>
 }
 
 declare global {

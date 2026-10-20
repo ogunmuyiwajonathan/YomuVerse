@@ -12,7 +12,28 @@ import { createSettingsService, type SettingsService } from '@main/data/service'
  * `settings.json` repository (`src/main/data`) that resolves the Data folder via
  * `data-location.json`. The Stage 0 stub repo is gone; this is the real data layer
  * the rest of the app will use (SYS-10).
+ *
+ * Stage 1a: the engine surface is a **set of hooks**, not an import of the runtime, so `main`
+ * can own the lifecycle and this file stays a validated boundary (SYS-07, SYS-09).
  */
+
+/** What the main process can do about the engine. Every hook has a safe no-op default. */
+export interface EngineIpcHooks {
+  status(): EngineStatusView
+  /** Last 50 lines, password already scrubbed by the runtime (D-27). */
+  logs(): readonly string[]
+  /** Fire-and-forget: transitions arrive on `engine:status`. */
+  restart(): void
+  /** Reveal the engine's data/log folder in the OS file manager. */
+  openLogs(): Promise<void>
+}
+
+const NO_ENGINE: EngineIpcHooks = {
+  status: () => IDLE_ENGINE_STATUS,
+  logs: () => [],
+  restart: () => undefined,
+  openLogs: async () => undefined
+}
 
 let settings: SettingsService | null = null
 
@@ -26,14 +47,24 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-export function registerIpc(
-  getEngineStatus: () => EngineStatusView = () => IDLE_ENGINE_STATUS
-): void {
+export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
+  const engine: EngineIpcHooks = { ...NO_ENGINE, ...engineHooks }
+
   ipcMain.handle('app:getVersion', () => app.getVersion())
 
   // SYS-01/SYS-09: the renderer asks once on mount for the current snapshot, then follows the
   // 'engine:status' broadcast. Main is the only writer.
-  ipcMain.handle('engine:status', () => getEngineStatus())
+  ipcMain.handle('engine:status', () => engine.status())
+
+  // SYS-09: Retry. Main starts the engine; the renderer never gets to pass options.
+  ipcMain.handle('engine:restart', () => {
+    engine.restart()
+  })
+
+  // D-27: the last 50 lines, so "View logs" works without finding a folder.
+  ipcMain.handle('engine:logs', () => engine.logs())
+
+  ipcMain.handle('engine:openLogs', () => engine.openLogs())
 
   ipcMain.handle('dialog:pickFolder', async (_event, title?: unknown): Promise<PickedFolder> => {
     if (title !== undefined && typeof title !== 'string') {

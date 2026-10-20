@@ -6,6 +6,7 @@ import type { EngineStatusView } from '@shared/engine'
 
 import { createEngineSidecar, type EngineStatusUpdate } from './sidecar'
 import { killTree } from './killTree'
+import { createLogRing, type LogRing } from './log-ring'
 import { launchCredentials, throwawayCredentials, writeSafeAtRestConfig, type EngineCredentials } from './engine-config'
 import { spawnEngine, verifyJar } from './spawn'
 import { listWindowsListeners, runSelfTest, type Listener, type SelfTestResult } from './self-test'
@@ -42,6 +43,8 @@ export interface EngineRuntime {
   start(): Promise<boolean>
   stop(): Promise<void>
   status(): EngineStatusView
+  /** The last 50 engine lines, with the launch password scrubbed (D-27). */
+  logs(): string[]
 }
 
 const AUTH_TIMEOUT_MS = 3_000
@@ -103,6 +106,9 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
   const spawnImpl = options.spawnImpl ?? spawnEngine
   const killTreeImpl = options.killTreeImpl ?? ((pid: number) => killTree(pid))
   const credentials = options.credentials ?? launchCredentials()
+  // D-27/SYS-09: the engine's own output is the only useful diagnostic when it dies. The ring
+  // is bounded, and it is built with the live password so a config echo cannot leak it.
+  const logRing: LogRing = createLogRing({ secrets: [credentials.password] })
 
   let view: EngineStatusView = {
     status: 'stopped',
@@ -110,6 +116,7 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
     pid: null,
     reason: null,
     restarts: 0,
+    lastExitCode: null,
     engineVersion: null,
     selfTest: 'pending'
   }
@@ -169,14 +176,25 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
         jarPath: options.jarPath,
         rootDir: options.rootDir,
         credentials,
-        onLine: (line, stream) => options.onLog?.(`[${stream}] ${line}`)
+        onLine: (line, stream) => {
+          const formatted = `[${stream}] ${line}`
+          logRing.push(formatted)
+          options.onLog?.(formatted)
+        }
       })
     }
   })
 
   const fail = (reason: string): false => {
     publish(
-      { status: 'failed', port: null, pid: null, reason, restarts: sidecar.status().restarts },
+      {
+        status: 'failed',
+        port: null,
+        pid: null,
+        reason,
+        restarts: sidecar.status().restarts,
+        lastExitCode: sidecar.status().lastExitCode
+      },
       { selfTest: 'failed' }
     )
     return false
@@ -221,6 +239,10 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
 
     status(): EngineStatusView {
       return view
+    },
+
+    logs(): string[] {
+      return logRing.lines()
     }
   }
 }

@@ -110,7 +110,12 @@ describe('createEngineSidecar', () => {
     h.exitHooks.get(100)?.(0)
     await settle()
 
-    expect(sidecar.status()).toMatchObject({ status: 'ready', pid: 101, restarts: 1 })
+    expect(sidecar.status()).toMatchObject({
+      status: 'ready',
+      pid: 101,
+      restarts: 1,
+      lastExitCode: 0
+    })
     expect(h.statuses).toContain('restarting')
   })
 
@@ -126,6 +131,7 @@ describe('createEngineSidecar', () => {
     h.exitHooks.get(101)?.(9)
     await settle()
     expect(sidecar.status().status).toBe('failed')
+    expect(sidecar.status().lastExitCode).toBe(9)
   })
 
   it('stop() kills the tree, and a later exit does not restart it', async () => {
@@ -207,7 +213,8 @@ describe('createEngineSidecar', () => {
       port: null,
       pid: null,
       reason: null,
-      restarts: 0
+      restarts: 0,
+      lastExitCode: null
     })
   })
 })

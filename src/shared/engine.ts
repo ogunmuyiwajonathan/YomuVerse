@@ -14,6 +14,12 @@ export interface EngineStatusUpdate {
   /** Why the last transition happened — surfaced in the error screen and logs (SYS-09). */
   readonly reason: string | null
   readonly restarts: number
+  /**
+   * Exit code of the last engine death, or null when it was signalled or has not died yet.
+   * D-27 requires the code to survive into the error screen; the reason string is prose, this
+   * is the value a bug report can quote.
+   */
+  readonly lastExitCode: number | null
 }
 
 /** What the renderer is told: the lifecycle plus proof that the security checks ran. */
@@ -30,6 +36,7 @@ export const IDLE_ENGINE_STATUS: EngineStatusView = {
   pid: null,
   reason: null,
   restarts: 0,
+  lastExitCode: null,
   engineVersion: null,
   selfTest: 'pending'
 }

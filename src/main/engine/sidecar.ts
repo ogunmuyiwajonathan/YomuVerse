@@ -58,7 +58,8 @@ export function createEngineSidecar(deps: SidecarDeps): EngineSidecar {
     port: null,
     pid: null,
     reason: null,
-    restarts: 0
+    restarts: 0,
+    lastExitCode: null
   }
   let handle: EngineHandle | null = null
   let stopping = false
@@ -100,14 +101,21 @@ export function createEngineSidecar(deps: SidecarDeps): EngineSidecar {
     void spawned.waitForExit().then((code) => {
       if (handle?.pid !== spawned.pid) return // superseded by a newer process
       handle = null
-      if (stopping || state.status !== 'ready') return
+      if (stopping) return
+      if (state.status !== 'ready') {
+        // Died while starting: keep the code for the failure the loop is about to publish.
+        // Deliberately not published here — a status callback for "nothing changed except the
+        // code" would just be noise on the way to the real transition.
+        state = { ...state, lastExitCode: code }
+        return
+      }
       const restarts = state.restarts + 1
       const reason = `engine exited (code ${code === null ? 'signalled' : code})`
       if (restarts > maxRestarts) {
-        publish({ status: 'failed', port: null, pid: null, restarts, reason })
+        publish({ status: 'failed', port: null, pid: null, restarts, reason, lastExitCode: code })
         return
       }
-      publish({ status: 'restarting', pid: null, restarts, reason })
+      publish({ status: 'restarting', pid: null, restarts, reason, lastExitCode: code })
       void launchLoop()
     })
 
@@ -175,7 +183,7 @@ export function createEngineSidecar(deps: SidecarDeps): EngineSidecar {
     async start(): Promise<boolean> {
       if (state.status === 'ready') return true
       stopping = false
-      publish({ status: 'starting', restarts: 0, reason: null })
+      publish({ status: 'starting', restarts: 0, reason: null, lastExitCode: null })
       return launchLoop()
     },
 

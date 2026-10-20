@@ -16,6 +16,9 @@ const api: AppApi = {
     ipcRenderer.invoke('settings:set', patch) as Promise<Settings>,
   testEcho: (message: string) => ipcRenderer.invoke('test:echo', message) as Promise<string>,
   engineStatus: () => ipcRenderer.invoke('engine:status') as Promise<EngineStatusView>,
+  engineLogs: () => ipcRenderer.invoke('engine:logs') as Promise<string[]>,
+  engineRestart: () => ipcRenderer.invoke('engine:restart') as Promise<void>,
+  engineOpenLogs: () => ipcRenderer.invoke('engine:openLogs') as Promise<void>,
   onEngineStatus: (listener: (view: EngineStatusView) => void) => {
     // The handler is wrapped so the renderer never receives the Electron event object, and the
     // returned function removes exactly this listener (no blanket removeAllListeners).
