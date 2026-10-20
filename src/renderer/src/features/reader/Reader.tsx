@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
+import { TOP_BAR_PX } from '@shared/config'
 import {
   DEFAULT_FIT,
   DEFAULT_ZOOM,
@@ -35,7 +36,15 @@ import { createFixtureChapter, type FixtureChapter } from './fixtures'
 
 /** FR-RDR-01: pages stack without gaps by default; the configurable gap arrives with the gear panel. */
 const PAGE_GAP_PX = 0
-const BAR_PX = 56
+/**
+ * The reader bar is exactly `TOP_BAR_PX` tall and reserves the same caption strip as the shell
+ * (D-43): `titleBarOverlay.height` is 64, so a 56 px bar would leave 8 px of its own strip
+ * unpainted and float the controls above the native buttons. Keeping one number means the
+ * reader and the shell cannot drift apart (D-56).
+ */
+const BAR_PX = TOP_BAR_PX
+/** `pr-40` in the shell is 10rem = 160 px; the reader reserves the same on its right. */
+const CAPTION_RESERVE_CLASS = 'pr-40'
 const FOOTER_PX = 140
 /** FR-RDR-23 bounds the ahead window at 1..6; the settings field lands with Stage 2 data. */
 const PRELOAD_PAGES = 3
@@ -317,12 +326,15 @@ export function Reader() {
         )}
       </div>
 
-      <header className="absolute inset-x-0 top-0 z-10 flex h-14 items-center gap-3 border-b border-border bg-surface/85 px-4 backdrop-blur">
+      <header
+        className={`app-drag absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 border-b border-border bg-surface/90 pl-4 backdrop-blur ${CAPTION_RESERVE_CLASS}`}
+        data-testid="reader-bar"
+      >
         <button
           type="button"
           onClick={() => navigate(-1)}
           aria-label="Back"
-          className="rounded px-2 py-1 text-sm text-text-muted hover:bg-hover-tint hover:text-text"
+          className="app-no-drag rounded px-2 py-1 text-sm text-text-muted hover:bg-hover-tint hover:text-text"
         >
           ←
         </button>
@@ -333,7 +345,7 @@ export function Reader() {
           </p>
         </div>
 
-        <div className="ml-auto flex items-center gap-1" role="group" aria-label="Fit mode">
+        <div className="app-no-drag ml-auto flex items-center gap-1" role="group" aria-label="Fit mode">
           {FIT_OPTIONS.map((option) => (
             <button
               key={option.value}
@@ -353,7 +365,7 @@ export function Reader() {
           ))}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="app-no-drag flex items-center gap-1" data-testid="reader-zoom-group">
           <button
             type="button"
             aria-label="Zoom out"
@@ -379,7 +391,17 @@ export function Reader() {
           </button>
         </div>
 
-        <span className="font-mono text-xs tabular-nums text-text-muted" data-testid="reader-page">
+        {/*
+          Centred on the bar itself, not on the space the side groups leave — it must not drift
+          when the title truncates or the fit group's active tab changes width. It stays bound to
+          the live scroll position (`pageLabel`), and is out of the drag hit-test so the bar can
+          still be used to move the window.
+        */}
+        <span
+          className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 font-mono text-xs tabular-nums text-text-muted"
+          data-testid="reader-page"
+          aria-live="off"
+        >
           {pageLabel} / {pageCount || '—'}
         </span>
       </header>
