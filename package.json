@@ -21,7 +21,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "spike": "node scripts/spike-runner.mjs",
-    "engine:fetch": "node scripts/fetch-engine.mjs"
+    "engine:fetch": "node scripts/fetch-engine.mjs",
+    "engine:codegen": "node scripts/generate-engine-client.mjs"
   },
   "build": {
     "appId": "com.ogunmuyiwajonathan.yomuverse",

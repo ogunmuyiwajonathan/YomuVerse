@@ -4,7 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 
 export default tseslint.config(
-  { ignores: ['out', 'dist', 'release', 'node_modules', 'spike', 'resources'] },
+  { ignores: ['out', 'dist', 'release', 'node_modules', 'spike', 'resources', 'src/main/engine/generated'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -36,6 +36,7 @@ export default tseslint.config(
         console: 'readonly',
         fetch: 'readonly',
         WebSocket: 'readonly',
+        AbortSignal: 'readonly',
         Buffer: 'readonly',
         setTimeout: 'readonly',
         clearTimeout: 'readonly'
