@@ -1,6 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
+import {
+  DEFAULT_FIT,
+  DEFAULT_ZOOM,
+  captureScrollAnchor,
+  displaySize,
+  nextZoom,
+  scrollForAnchor,
+  type FitMode
+} from '@shared/reader/fit'
 import { planPageWindow, type PageSpan, type PageWindowPlan } from '@shared/reader/pageWindow'
 
 import { createFixtureChapter, type FixtureChapter } from './fixtures'
@@ -17,19 +26,28 @@ import { createFixtureChapter, type FixtureChapter } from './fixtures'
  * `<img>`. Everything outside it is released, which is what held ~59 fps at 800 px/s while the
  * naive `<img>` reader fell to 24 fps.
  *
+ * FR-RDR-04 lives here too: fit width / height / original, plus zoom (Ctrl + / -, Ctrl+0 and
+ * Ctrl+wheel). A layout change never moves the reader — the page under the top edge and the
+ * fraction scrolled into it are captured first and restored against the new geometry.
+ *
  * FR-NAV-06: the layout already removes the sidebar on /read, so this component owns the window.
  */
 
-const GAP_PX = 10
+/** FR-RDR-01: pages stack without gaps by default; the configurable gap arrives with the gear panel. */
+const PAGE_GAP_PX = 0
 const BAR_PX = 56
 const FOOTER_PX = 140
-const MAX_PAGE_WIDTH_PX = 880
-const MIN_PAGE_WIDTH_PX = 280
 /** FR-RDR-23 bounds the ahead window at 1..6; the settings field lands with Stage 2 data. */
 const PRELOAD_PAGES = 3
 const PAGE_COUNT = 24
 
 const EMPTY_PLAN: PageWindowPlan = { visible: [], keep: [], preload: [], release: [] }
+
+const FIT_OPTIONS: ReadonlyArray<{ value: FitMode; label: string; title: string }> = [
+  { value: 'width', label: 'Width', title: 'Fit width (Ctrl+0)' },
+  { value: 'height', label: 'Height', title: 'Fit height' },
+  { value: 'original', label: '1:1', title: 'Original size' }
+]
 
 export function Reader() {
   const { id } = useParams<{ id: string }>()
@@ -40,9 +58,13 @@ export function Reader() {
   const rafRef = useRef(0)
   const decodedRef = useRef<readonly number[]>([])
   const planKeyRef = useRef('')
+  const spansRef = useRef<PageSpan[]>([])
+  const pendingAnchorRef = useRef<ReturnType<typeof captureScrollAnchor> | null>(null)
 
   const [chapter, setChapter] = useState<FixtureChapter | null>(null)
-  const [pageWidth, setPageWidth] = useState(0)
+  const [viewport, setViewport] = useState({ width: 0, height: 0 })
+  const [fit, setFit] = useState<FitMode>(DEFAULT_FIT)
+  const [zoom, setZoom] = useState(DEFAULT_ZOOM)
   const [plan, setPlan] = useState<PageWindowPlan>(EMPTY_PLAN)
   const [pageLabel, setPageLabel] = useState('1')
 
@@ -60,13 +82,19 @@ export function Reader() {
     }
   }, [])
 
-  // The page column follows the window, clamped so a page is never squeezed or absurdly wide.
+  // The viewport drives both fit modes and the window; resizes keep the reading position.
   useEffect(() => {
     const el = scrollerRef.current
     if (!el) return
     const measure = (): void => {
-      const available = el.clientWidth - 32
-      setPageWidth(Math.max(MIN_PAGE_WIDTH_PX, Math.min(MAX_PAGE_WIDTH_PX, available)))
+      const next = { width: el.clientWidth, height: el.clientHeight }
+      setViewport((prev) => {
+        if (prev.width === next.width && prev.height === next.height) return prev
+        if (prev.width > 0 && spansRef.current.length > 0) {
+          pendingAnchorRef.current = captureScrollAnchor(spansRef.current, el.scrollTop)
+        }
+        return next
+      })
     }
     measure()
     const observer = new ResizeObserver(measure)
@@ -74,22 +102,29 @@ export function Reader() {
     return () => observer.disconnect()
   }, [])
 
-  // Every page has the fixture's 2:3 aspect at the current column width.
-  const pageHeight = useMemo(() => {
+  const pageSize = useMemo(() => {
     const first = chapter?.pages[0]
-    if (!first || pageWidth <= 0) return 0
-    return Math.round(pageWidth * (first.height / first.width))
-  }, [chapter, pageWidth])
+    return first ? { width: first.width, height: first.height } : null
+  }, [chapter])
+
+  const display = useMemo(() => {
+    if (!pageSize || viewport.width <= 0) return { width: 0, height: 0 }
+    return displaySize({ fit, zoom, page: pageSize, viewport })
+  }, [pageSize, viewport, fit, zoom])
 
   const spans = useMemo<PageSpan[]>(() => {
-    if (!chapter || pageHeight <= 0) return []
+    if (!chapter || display.height <= 0) return []
     return chapter.pages.map((_, index) => {
-      const start = BAR_PX + index * (pageHeight + GAP_PX)
-      return { index: index + 1, start, end: start + pageHeight }
+      const start = BAR_PX + index * (display.height + PAGE_GAP_PX)
+      return { index: index + 1, start, end: start + display.height }
     })
-  }, [chapter, pageHeight])
+  }, [chapter, display.height])
 
-  const totalHeight = chapter ? BAR_PX + chapter.pages.length * (pageHeight + GAP_PX) + FOOTER_PX : 0
+  useLayoutEffect(() => {
+    spansRef.current = spans
+  }, [spans])
+
+  const totalHeight = chapter ? BAR_PX + chapter.pages.length * (display.height + PAGE_GAP_PX) + FOOTER_PX : 0
 
   const computeWindow = useCallback(() => {
     const el = scrollerRef.current
@@ -126,6 +161,19 @@ export function Reader() {
     computeWindow()
   }, [chapter, computeWindow])
 
+  // A layout change (fit, zoom, resize) keeps the reader on the same spot in the same page.
+  useLayoutEffect(() => {
+    const anchor = pendingAnchorRef.current
+    if (!anchor) return
+    const el = scrollerRef.current
+    if (!el || spans.length === 0) return
+    pendingAnchorRef.current = null
+    // Page 1 at fraction 0 means the reader was above the first page (in the top padding);
+    // restore the document top rather than the page edge, so the header never eats it.
+    el.scrollTop = anchor.page === 1 && anchor.fraction === 0 ? 0 : scrollForAnchor(spans, anchor)
+    computeWindow()
+  }, [spans, computeWindow])
+
   useEffect(() => {
     if (rafRef.current === 0) return
     return () => {
@@ -142,38 +190,91 @@ export function Reader() {
     })
   }, [computeWindow])
 
-  // FR-RDR-32: Esc leaves the reader.
+  const changeLayout = useCallback((next: { fit?: FitMode; zoom?: number }) => {
+    const el = scrollerRef.current
+    if (el && spansRef.current.length > 0) {
+      pendingAnchorRef.current = captureScrollAnchor(spansRef.current, el.scrollTop)
+    }
+    if (next.fit !== undefined) setFit(next.fit)
+    if (next.zoom !== undefined) setZoom(next.zoom)
+  }, [])
+
+  const zoomBy = useCallback(
+    (direction: 1 | -1) => {
+      changeLayout({ zoom: nextZoom(zoom, direction) })
+    },
+    [changeLayout, zoom]
+  )
+
+  /** FR-RDR-04: Ctrl+0 resets to fit width, not to the previous fit. */
+  const resetView = useCallback(() => {
+    changeLayout({ fit: 'width', zoom: 1 })
+  }, [changeLayout])
+
+  // Ctrl+wheel zooms the page. Native listener because React's wheel handler is passive and
+  // cannot preventDefault, and because the shell pins its own zoom (D-54).
+  useEffect(() => {
+    const el = scrollerRef.current
+    if (!el) return
+    const onWheel = (event: WheelEvent): void => {
+      if (!event.ctrlKey) return
+      event.preventDefault()
+      zoomBy(event.deltaY < 0 ? 1 : -1)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [zoomBy])
+
+  // FR-RDR-32 (Esc) and FR-RDR-04 (Ctrl + / - / 0).
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      navigate(-1)
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        navigate(-1)
+        return
+      }
+      if (!(event.ctrlKey || event.metaKey)) return
+      if (event.key === '=' || event.key === '+') {
+        event.preventDefault()
+        zoomBy(1)
+      } else if (event.key === '-') {
+        event.preventDefault()
+        zoomBy(-1)
+      } else if (event.key === '0') {
+        event.preventDefault()
+        resetView()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [navigate])
+  }, [navigate, zoomBy, resetView])
 
   const pageCount = chapter?.pages.length ?? 0
+  const zoomLabel = `${Math.round(zoom * 100)}%`
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-bg">
+    <div
+      className="relative h-full w-full overflow-hidden bg-bg"
+      data-fit={fit}
+      data-zoom={zoom}
+    >
       <div
         ref={scrollerRef}
         onScroll={handleScroll}
-        className="h-full overflow-x-hidden overflow-y-auto"
+        className="h-full overflow-auto"
         data-testid="reader-scroller"
       >
         {chapter ? (
-          <div className="relative mx-auto" style={{ width: pageWidth, height: totalHeight }}>
+          <div className="relative mx-auto" style={{ width: display.width, height: totalHeight }}>
             {chapter.pages.map((page, index) => {
               const number = index + 1
-              const top = BAR_PX + index * (pageHeight + GAP_PX)
+              const top = BAR_PX + index * (display.height + PAGE_GAP_PX)
               const mounted = plan.keep.includes(number)
               return (
                 <div
                   key={page.url}
-                  className="absolute left-0 overflow-hidden rounded-sm bg-[#0b0d14]"
-                  style={{ top, width: pageWidth, height: pageHeight }}
+                  className="absolute left-0 overflow-hidden bg-[#0b0d14]"
+                  style={{ top, width: display.width, height: display.height }}
                   data-page={number}
                   data-mounted={mounted ? 'true' : 'false'}
                 >
@@ -197,7 +298,7 @@ export function Reader() {
 
             <div
               className="absolute inset-x-0 flex flex-col items-center gap-3 py-10"
-              style={{ top: BAR_PX + pageCount * (pageHeight + GAP_PX) }}
+              style={{ top: BAR_PX + pageCount * (display.height + PAGE_GAP_PX) }}
             >
               <p className="text-sm text-text-muted">End of chapter</p>
               <button
@@ -228,12 +329,56 @@ export function Reader() {
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-text">{chapter?.mangaTitle ?? 'Reader'}</p>
           <p className="truncate text-xs text-text-subtle">
-            {chapter?.chapterLabel ?? 'Loading'} · id {id ?? '—'}
+            {chapter?.chapterLabel ?? 'Loading'} · fixture pages · id {id ?? '—'}
           </p>
         </div>
-        <span className="ml-auto chip border border-border px-2 py-0.5 text-[11px] text-text-subtle">
-          Fixture pages
-        </span>
+
+        <div className="ml-auto flex items-center gap-1" role="group" aria-label="Fit mode">
+          {FIT_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              title={option.title}
+              aria-pressed={fit === option.value}
+              data-testid={`reader-fit-${option.value}`}
+              onClick={() => changeLayout({ fit: option.value })}
+              className={
+                fit === option.value
+                  ? 'rounded bg-active-tint px-2 py-1 text-xs font-medium text-accent'
+                  : 'rounded px-2 py-1 text-xs text-text-subtle hover:bg-hover-tint hover:text-text'
+              }
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            aria-label="Zoom out"
+            onClick={() => zoomBy(-1)}
+            className="rounded px-2 py-1 text-sm text-text-muted hover:bg-hover-tint hover:text-text"
+          >
+            −
+          </button>
+          <span
+            className="w-12 text-center font-mono text-xs tabular-nums text-text-muted"
+            data-testid="reader-zoom"
+            title="Zoom relative to the current fit"
+          >
+            {zoomLabel}
+          </span>
+          <button
+            type="button"
+            aria-label="Zoom in"
+            onClick={() => zoomBy(1)}
+            className="rounded px-2 py-1 text-sm text-text-muted hover:bg-hover-tint hover:text-text"
+          >
+            +
+          </button>
+        </div>
+
         <span className="font-mono text-xs tabular-nums text-text-muted" data-testid="reader-page">
           {pageLabel} / {pageCount || '—'}
         </span>
