@@ -1,3 +1,7 @@
-﻿Test Files  19 passed (19)
-Tests  158 passed (158)
-Duration  23.86s (tests 91%, import 5%, transform 3%, worker 1%)
+﻿Final unit suite on the committed state (2026-10-20, HEAD 854d1c8):
+  Test Files  18 passed | 1 skipped (19)
+  Tests       161 passed | 1 skipped (162)
+
+The skipped file is engine.integration.test.ts by design (YOMU_ENGINE_INTEGRATION=1 runs it).
+The two tests added after the first capture cover the SYS-04 in-flight-spawn race.
+
