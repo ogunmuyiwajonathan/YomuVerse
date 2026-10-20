@@ -1,4 +1,4 @@
-import { app, BrowserWindow, screen, shell } from 'electron'
+import { app, BrowserWindow, Menu, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { APP_NAME, ENGINE_DEV_PORT, SURFACE_HEX, TOP_BAR_PX } from '@shared/config'
 import { buildCsp } from '@main/csp'
@@ -51,6 +51,58 @@ function clampToWorkArea(win: BrowserWindow): void {
   }
 }
 
+/**
+ * The shell is not zoomable (D-54).
+ *
+ * A frameless window with `titleBarStyle: 'hidden'` hands the caption buttons to Windows
+ * (`titleBarOverlay`), and Windows draws them in device pixels outside the web page. Page zoom
+ * scales our own 64 px header but not those buttons, so any zoom detaches them and leaves an
+ * unpainted band — exactly the broken title bar seen on 2026-10-19.
+ *
+ * Chromium also *persists* zoom per origin, so a single Ctrl+- (or Ctrl+wheel) from an earlier
+ * session is restored on the next launch: measured on the built app, it opened at
+ * `devicePixelRatio 1.141` / 1683 px wide instead of 1.5 / 1280, and only Ctrl+0 fixed it.
+ * Pinning on every load is what makes the shell predictable again.
+ *
+ * Reader zoom (FR-RDR-04) is implemented inside the page later, over the page images, where it
+ * cannot touch the window chrome.
+ */
+function lockShellZoom(win: BrowserWindow): void {
+  const contents = win.webContents
+
+  // Trackpad pinch.
+  contents.setVisualZoomLevelLimits(1, 1)
+
+  const pin = (): void => {
+    if (Math.abs(contents.getZoomFactor() - 1) > 0.0001) contents.setZoomFactor(1)
+    if (contents.getZoomLevel() !== 0) contents.setZoomLevel(0)
+  }
+
+  // `did-finish-load` covers the persisted per-origin level, `zoom-changed` covers Ctrl+wheel.
+  contents.on('did-finish-load', pin)
+  contents.on('did-navigate-in-page', pin)
+  contents.on('zoom-changed', pin)
+  pin()
+}
+
+/**
+ * Accelerators only — a frameless window never shows the menu bar (see `installMenu`).
+ *
+ * The default menu's View > Zoom In/Out/Reset roles are the remaining way to rescale the shell,
+ * and `CommandOrControl+Plus` is why Ctrl+= appeared dead: it is bound to a different chord.
+ * Those roles are deliberately absent, which also frees Ctrl+= / Ctrl+- / Ctrl+0 for the reader.
+ */
+function installMenu(): void {
+  const menu = Menu.buildFromTemplate([
+    { role: 'editMenu' },
+    {
+      label: 'View',
+      submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }]
+    }
+  ])
+  Menu.setApplicationMenu(menu)
+}
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280,
@@ -79,6 +131,12 @@ function createWindow(): BrowserWindow {
       backgroundThrottling: !spikeMode
     }
   })
+
+  // D-54: the caption buttons belong to Windows and never scale with the page, so the shell is
+  // pinned at 1x. `setMenuBarVisibility(false)` keeps the accelerator menu invisible in a
+  // frameless window; without it a menu bar would sit under the hidden title bar.
+  win.setMenuBarVisibility(false)
+  lockShellZoom(win)
 
   // Always on: if the renderer ever dies, say why instead of going silently blank.
   // (This is what finally settles "crash" vs "closed from the outside".)
@@ -130,6 +188,9 @@ function createWindow(): BrowserWindow {
 
 app.whenReady().then(() => {
   registerIpc()
+
+  // D-54: replace the default menu so its zoom roles cannot rescale the shell.
+  installMenu()
 
   // Stage 1b: open (and migrate) the SQLite database before any window appears, so a failed
   // migration stops startup with a clear message and a pre-migration copy (FR-DATA-11)
