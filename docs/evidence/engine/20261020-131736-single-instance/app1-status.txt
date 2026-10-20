@@ -1,0 +1,8 @@
+﻿[main] sqlite ready: C:\Users\User\AppData\Roaming\yomuverse\yomuverse.db schema v1 tables=[bookmarks,events,favourites,reader_prefs,reading_time,schema_version]
+[engine] starting port=- pid=- selfTest=pending version=- exit=-
+[engine] starting port=64682 pid=20900 selfTest=pending version=- exit=-
+[engine] ready port=64682 pid=20900 selfTest=pending version=- exit=-
+[engine] ready port=64682 pid=20900 selfTest=passed version=v2.4.2366 exit=-
+[engine] repos: 2 configured, 1 added, 0 present, 1 failed
+[main] second-instance: focused the existing window (focused=true visible=true)
+[engine] stopped port=- pid=- selfTest=passed version=v2.4.2366 exit=-

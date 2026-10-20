@@ -1,0 +1,7 @@
+﻿[main] sqlite ready: C:\Users\User\AppData\Roaming\yomuverse\yomuverse.db schema v1 tables=[bookmarks,events,favourites,reader_prefs,reading_time,schema_version]
+[engine] starting port=- pid=- selfTest=pending version=- exit=-
+[engine] starting port=59870 pid=16668 selfTest=pending version=- exit=-
+[engine] ready port=59870 pid=16668 selfTest=pending version=- exit=-
+[engine] ready port=59870 pid=16668 selfTest=passed version=v2.4.2366 exit=-
+[engine] repos: 2 configured, 0 added, 1 present, 1 failed
+[engine] stopped port=- pid=- selfTest=passed version=v2.4.2366 exit=-
