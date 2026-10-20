@@ -465,8 +465,8 @@ robustness bug, not a behavioural one — the browse path itself is sound, which
 
 | # | Item | Status | Answer |
 |---|---|---|---|
-| **V-01** | Repo / Extension Store config key and upgrade behaviour | ✅ Answered | Key is **`server.extensionStores`** in `server.conf`; runtime via `addExtensionStore(indexUrl:)` / `removeExtensionStore(indexUrl:)`. `ExtensionStoreType.isLegacy` exists. YomuVerse owns the list in `settings.json` and reconciles each launch (SYS-11/SYS-12) — confirmed the engine re-fetched both configured stores at boot. |
-| **V-02** | Index formats accepted | ✅ Answered | **`index.pb` and `index.json`/`repo.json` all accepted.** Boot log shows `repo.json` 200 and `index.pb` 200 from keiyoushi. `.min.json` untested but the `.pb` protobuf path is the live one. FR-EXT-04a stands: app never parses these. |
+| **V-01** | Repo / Extension Store config key and upgrade behaviour | ✅ Answered | Key is **`server.extensionStores`** in `server.conf`; runtime via `addExtensionStore(indexUrl:)` / `removeExtensionStore(indexUrl:)`. `ExtensionStoreType.isLegacy` exists. YomuVerse owns the list in `settings.json` and reconciles each launch (SYS-11/SYS-12) — confirmed the engine re-fetched both configured stores at boot, and the restore path is now proven live against the real jar (§9.8). |
+| **V-02** | Index formats accepted | ✅ Answered | **`index.pb` and `index.json`/`repo.json` all accepted.** Boot log shows `repo.json` 200 and `index.pb` 200 from keiyoushi. **`index.min.json` is a deprecation stub, not an index** (measured 2026-10-20): it answers `200` with 765 bytes of placeholder entries ("Outdated App", "Update to Mihon"), and the engine accepts `addExtensionStore` for it but never lists the store. The `.pb` protobuf path is the live one — 111 KB, fetched in ~12 s on the reference connection. FR-EXT-04a stands: app never parses these. |
 | **V-03** | Data/root directory; `server.downloadsPath` | ✅ Answered | `server.rootDir` = whole data root (db, extensions, logs, config). `server.downloadsPath` separate, **empty by default** → falls back under rootDir. `server.localSourcePath` and `server.backupPath` also exist and are empty by default. |
 | **V-04** | Auth mode and loopback binding | ✅ Answered | `authMode` enum `NONE`/`BASIC_AUTH`/`SIMPLE_LOGIN`/`UI_LOGIN`; default **`NONE`**. `BASIC_AUTH` enforced a 401 on an unauthenticated `/api/graphql`. `ip=127.0.0.1` produced a single loopback listener. **SRS correction: value is `BASIC_AUTH`, not `basic_auth`.** |
 | **V-05** | Backup / restore API | ✅ Answered | `createBackup(input: { flags })`, `restoreBackup(input: { backup: Upload })`, `validateBackup(input: { backup: Upload })`, plus `restoreStatus(id)`. `PartialBackupFlagsInput` exposes `includeManga/Categories/Chapters/Tracking/History/ClientData/ServerSettings` — maps directly onto FR-DATA-06. |
@@ -567,7 +567,9 @@ There is **no REST install route** — `POST /api/v1/extension/install` and
 1. **V-06 local source registration** — the source is live and queryable (`source: "0"` returns
    OK, 0 results), but registering a dropped `.cbz` was never exercised. Stage 5 blocker.
 2. **Extension store upgrade-drop behaviour** (SYS-12's premise) — could not be tested without a
-   real 2.3→2.4 upgrade.
+   real 2.3→2.4 upgrade. The *reconcile* half of SYS-12 is proven (the app restores a store the
+   engine lost, and does nothing when it is already there — §9.8); only the upgrade-drop premise is
+   still open.
 3. **Long-chapter heap behaviour** — the heap test in §3.5 covers one 32-page chapter only. A
    100+ page webtoon chapter is still unmeasured; SYS-02b / NFR-04 stay open until Stage 3.
 4. **Engine process death** — the java process exited once mid-download with no stack trace and no
@@ -694,8 +696,36 @@ npx vitest run src/main/engine/engine.integration.test.ts
 
 Skipped by default (it starts a real JVM). It asserts: pinned jar verified -> ready in <90 s ->
 self-test passed -> unauthenticated request is `401` -> listener is loopback-only -> a real
-`{ extensions { totalCount } }` query returns 200 -> after stop the port is free and the
-socket-owner pid is gone. Measured: **15.25 s**, one file, one test.
+`{ extensions { totalCount } }` query returns 200 -> **the repo reconcile deletes a store, adds it
+back, and proves the second run is a no-op** -> after stop the port is free and the socket-owner pid
+is gone. Measured: **15.25 s** before the reconcile steps were added, **19.5 s** with them, one
+file, one test.
+
+### 9.8 The GraphQL operations the app actually exercises
+
+Everything below is called by YomuVerse against the pinned jar, and each one is asserted in a test
+that talks to a **real** engine (unit tests assert the request shape; the integration test asserts
+the answer).
+
+| Operation | Kind | Used for | Where |
+| --- | --- | --- | --- |
+| `aboutServer` | query | engine version + platform (JVM) in the self-test | `self-test.ts` |
+| `extensions { totalCount }` | query | the extension inventory | `engine.integration.test.ts` |
+| `extensionStores { nodes { indexUrl name } }` | query | the engine's cached repo list (SYS-11/SYS-12) | `client.ts` → `repos.ts` |
+| `addExtensionStore(input: { indexUrl })` | mutation | restoring a configured repo the engine lost | `client.ts` → `repos.ts` |
+| `removeExtensionStore(input: { indexUrl })` | mutation | the Extensions screen (Stage 2); the reconcile test uses it to delete a store | `client.ts` |
+| `fetchChapterPages(input: { chapterId, format })` | mutation | the page list of a chapter | `client.ts` |
+
+Two things the engine does that a client must plan for:
+
+- **`addExtensionStore` fetches the index inside the resolver.** A bare `curl` of the same index
+  took **12.4 s** on the reference connection, so the client-wide 15 s read budget turned a slow
+  network into a false "bad repo" verdict. The operation now carries a **120 s budget of its own**
+  (`Operation.timeoutMs` in `client.ts`); reads keep the 15 s budget. The budget is spent after the
+  engine is ready, so it costs the user nothing but patience.
+- **The store list can lag the mutation.** `addExtensionStore` answers `200` before the store is
+  listed, and a URL that resolves to a deprecation stub (§V-02) is accepted and then never appears.
+  The reconcile therefore waits for the store to show up before calling the run a success.
 
 ### 9.7 Two defects the verification caught (and how)
 
