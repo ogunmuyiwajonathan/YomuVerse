@@ -59,9 +59,36 @@ async function startEngine(dataDir: string): Promise<void> {
 
   try {
     const ready = await runtime.start()
-    if (!ready) console.error('[main] engine did not become ready; see the [engine] status above')
+    if (!ready) {
+      console.error('[main] engine did not become ready; see the [engine] status above')
+    } else {
+      await reconcileStores(runtime, dataDir)
+    }
   } catch (error) {
     console.error('[main] engine start threw:', error instanceof Error ? error.message : error)
+  }
+}
+
+/**
+ * SYS-11/SYS-12: `settings.json` owns the repo list, the engine's copy is a cache. Repair it once
+ * the engine is ready — and never let this decide whether the engine is usable: a bad repo URL is
+ * reported and skipped, and a failed settings read leaves the engine running.
+ */
+async function reconcileStores(runtime: EngineRuntime, dataDir: string): Promise<void> {
+  try {
+    const settings = await createSettingsStore(dataDir).load()
+    const result = await runtime.reconcileRepos(settings.repos)
+    console.log(
+      `[engine] repos: ${result.configured} configured, ${result.added.length} added, ${result.alreadyPresent.length} present, ${result.failed.length} failed`
+    )
+    for (const failure of result.failed) {
+      console.warn(`[engine] repo skipped: ${failure.url} (${failure.reason})`)
+    }
+  } catch (error) {
+    console.error(
+      '[engine] repo reconcile failed:',
+      error instanceof Error ? error.message : String(error)
+    )
   }
 }
 
