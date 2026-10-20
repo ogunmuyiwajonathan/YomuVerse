@@ -143,6 +143,63 @@ describe('createEngineSidecar', () => {
     expect(h.spawned).toEqual([100])
   })
 
+  it('kills a JVM that finishes spawning after stop() began (SYS-04)', async () => {
+    const h = harness()
+    let release: (handle: EngineHandle) => void = () => undefined
+    const never = (): Promise<number | null> => new Promise<number | null>(() => undefined)
+
+    // The spawn is slow: stop() will arrive while `handle` is still null.
+    h.deps.spawnEngine = () =>
+      new Promise<EngineHandle>((resolve) => {
+        release = resolve
+      })
+
+    const sidecar = createEngineSidecar(h.deps)
+    const started = sidecar.start()
+    await settle()
+
+    let stopped = false
+    const stopping = sidecar.stop().then(() => {
+      stopped = true
+    })
+    await settle()
+    expect(stopped, 'stop() must wait for the in-flight spawn').toBe(false)
+
+    release({ pid: 777, waitForExit: never })
+    await stopping
+    await expect(started).resolves.toBe(false)
+
+    expect(h.killed).toEqual([777])
+    expect(sidecar.status().status).toBe('stopped')
+  })
+
+  it('does not leave an orphan when stop() lands during an automatic restart (SYS-04)', async () => {
+    const h = harness()
+    let release: (handle: EngineHandle) => void = () => undefined
+    const never = (): Promise<number | null> => new Promise<number | null>(() => undefined)
+
+    const sidecar = createEngineSidecar(h.deps)
+    await expect(sidecar.start()).resolves.toBe(true)
+
+    // From here the next spawn (the restart) hangs until we release it.
+    h.deps.spawnEngine = () =>
+      new Promise<EngineHandle>((resolve) => {
+        release = resolve
+      })
+    h.exitHooks.get(100)?.(0)
+    await settle()
+    expect(sidecar.status().status).toBe('restarting')
+
+    const stopping = sidecar.stop()
+    await settle()
+
+    release({ pid: 888, waitForExit: never })
+    await stopping
+
+    expect(h.killed).toContain(888)
+    expect(sidecar.status().status).toBe('stopped')
+  })
+
   it('reports an empty initial status before start', () => {
     const h = harness()
     expect(createEngineSidecar(h.deps).status()).toEqual({

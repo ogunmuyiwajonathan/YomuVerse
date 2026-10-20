@@ -63,6 +63,8 @@ export function createEngineSidecar(deps: SidecarDeps): EngineSidecar {
   let handle: EngineHandle | null = null
   let stopping = false
   let loopRunning = false
+  /** The in-flight run loop, so `stop()` can wait for an attempt that is mid-spawn. */
+  let loopPromise: Promise<boolean> | null = null
 
   const publish = (next: Partial<EngineStatusUpdate>): void => {
     state = { ...state, ...next }
@@ -72,12 +74,23 @@ export function createEngineSidecar(deps: SidecarDeps): EngineSidecar {
   /** One attempt: pick a port, spawn, poll until ready or the hard timeout (D-19). */
   const attemptOnce = async (): Promise<{ ok: true } | { ok: false; reason: string }> => {
     const port = await deps.pickPort()
+    if (stopping) return { ok: false, reason: 'stopped before spawn' }
 
     let spawned: EngineHandle
     try {
       spawned = await deps.spawnEngine({ port, maxHeapMb: ENGINE_MAX_HEAP_MB })
     } catch (error) {
       return { ok: false, reason: `spawn failed: ${messageOf(error)}` }
+    }
+
+    // `stop()` can land while `spawnEngine` is still resolving. At that moment `handle` is null,
+    // so stop() had nothing to kill - and without this check the JVM that arrives a moment later
+    // would outlive the app on a port nothing owns. Measured once in a real quit: the app exited,
+    // `stopping` was already true, and a restarted JVM kept listening (SYS-04). Kill it here,
+    // before it is ever published as the current handle.
+    if (stopping) {
+      await deps.killTree(spawned.pid)
+      return { ok: false, reason: 'stopped while spawning' }
     }
 
     handle = spawned
@@ -95,7 +108,7 @@ export function createEngineSidecar(deps: SidecarDeps): EngineSidecar {
         return
       }
       publish({ status: 'restarting', pid: null, restarts, reason })
-      void runLoop()
+      void launchLoop()
     })
 
     const deadline = deps.now() + readyTimeoutMs
@@ -143,12 +156,27 @@ export function createEngineSidecar(deps: SidecarDeps): EngineSidecar {
     }
   }
 
+  /**
+   * Start the loop and remember it. Only one loop runs at a time (`loopRunning`), so a single
+   * reference is enough for `stop()` to wait on.
+   */
+  const launchLoop = async (): Promise<boolean> => {
+    if (loopRunning) return state.status === 'ready'
+    const current = runLoop()
+    loopPromise = current
+    try {
+      return await current
+    } finally {
+      if (loopPromise === current) loopPromise = null
+    }
+  }
+
   return {
     async start(): Promise<boolean> {
       if (state.status === 'ready') return true
       stopping = false
       publish({ status: 'starting', restarts: 0, reason: null })
-      return runLoop()
+      return launchLoop()
     },
 
     async stop(): Promise<void> {
@@ -156,6 +184,11 @@ export function createEngineSidecar(deps: SidecarDeps): EngineSidecar {
       const current = handle
       handle = null
       if (current) await deps.killTree(current.pid)
+
+      // A first attempt or a restart may already be in flight. It notices `stopping` and kills
+      // its own process (attemptOnce), so waiting here is what makes "stopped" mean "no JVM".
+      if (loopPromise) await loopPromise.catch(() => undefined)
+
       publish({ status: 'stopped', port: null, pid: null, reason: null })
     },
 
