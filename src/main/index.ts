@@ -27,10 +27,12 @@ import { engineJarPath } from '@main/engine/spawn'
  */
 let engine: EngineRuntime | null = null
 let engineShutdown = false
+/** Where the engine keeps `server.conf` and its own logs; "Open log folder" reveals it. */
+let engineDataDir: string | null = null
 
 function broadcastEngineStatus(view: EngineStatusView): void {
   console.log(
-    `[engine] ${view.status} port=${view.port ?? '-'} pid=${view.pid ?? '-'} selfTest=${view.selfTest} version=${view.engineVersion ?? '-'}${view.reason ? ` reason=${view.reason}` : ''}`
+    `[engine] ${view.status} port=${view.port ?? '-'} pid=${view.pid ?? '-'} selfTest=${view.selfTest} version=${view.engineVersion ?? '-'} exit=${view.lastExitCode ?? '-'}${view.reason ? ` reason=${view.reason}` : ''}`
   )
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send('engine:status', view)
@@ -43,9 +45,10 @@ function broadcastEngineStatus(view: EngineStatusView): void {
  */
 async function startEngine(dataDir: string): Promise<void> {
   const resourcesDir = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources')
+  engineDataDir = join(dataDir, ENGINE_DATA_DIR)
   const runtime = createEngineRuntime({
     jarPath: engineJarPath(resourcesDir, ENGINE_JAR),
-    rootDir: join(dataDir, ENGINE_DATA_DIR),
+    rootDir: engineDataDir,
     onStatus: broadcastEngineStatus,
     // The engine is chatty; its log is only echoed when explicitly asked for.
     onLog: (line) => {
@@ -60,6 +63,30 @@ async function startEngine(dataDir: string): Promise<void> {
   } catch (error) {
     console.error('[main] engine start threw:', error instanceof Error ? error.message : error)
   }
+}
+
+/**
+ * SYS-09 Retry. Re-runs the same `start()` the launch used, so the restart budget resets and the
+ * pinned-jar check and self-test run again. Fire-and-forget: every transition is broadcast, and
+ * the error screen leaves the moment `starting` arrives.
+ */
+function restartEngine(): void {
+  const runtime = engine
+  if (!runtime) {
+    console.error('[main] engine retry requested before the runtime existed')
+    return
+  }
+  console.log('[main] engine retry requested')
+  void runtime.start().catch((error) => {
+    console.error('[main] engine retry threw:', error instanceof Error ? error.message : error)
+  })
+}
+
+/** D-27's second half: the folder holding `server.conf` and the engine's own logs. */
+async function openEngineLogs(): Promise<void> {
+  if (engineDataDir === null) return
+  const failure = await shell.openPath(engineDataDir)
+  if (failure) console.error(`[main] could not open ${engineDataDir}: ${failure}`)
 }
 
 // Spike-only flags. Set ONLY via the `YOMU_SPIKE=1` environment variable when the owner runs
@@ -241,7 +268,12 @@ function createWindow(): BrowserWindow {
 app.whenReady().then(() => {
   // The engine snapshot is available over IPC from the first paint; the runtime replaces it as
   // soon as the background launch reports anything.
-  registerIpc(() => engine?.status() ?? IDLE_ENGINE_STATUS)
+  registerIpc({
+    status: () => engine?.status() ?? IDLE_ENGINE_STATUS,
+    logs: () => engine?.logs() ?? [],
+    restart: restartEngine,
+    openLogs: openEngineLogs
+  })
 
   // D-54: replace the default menu so its zoom roles cannot rescale the shell.
   installMenu()
