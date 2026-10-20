@@ -1,6 +1,7 @@
 import { app, dialog, ipcMain } from 'electron'
 import { APP_NAME } from '@shared/config'
 import type { PickedFolder } from '@shared/api'
+import { IDLE_ENGINE_STATUS, type EngineStatusView } from '@shared/engine'
 import type { Settings } from '@shared/settings'
 import { createSettingsService, type SettingsService } from '@main/data/service'
 
@@ -25,8 +26,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-export function registerIpc(): void {
+export function registerIpc(
+  getEngineStatus: () => EngineStatusView = () => IDLE_ENGINE_STATUS
+): void {
   ipcMain.handle('app:getVersion', () => app.getVersion())
+
+  // SYS-01/SYS-09: the renderer asks once on mount for the current snapshot, then follows the
+  // 'engine:status' broadcast. Main is the only writer.
+  ipcMain.handle('engine:status', () => getEngineStatus())
 
   ipcMain.handle('dialog:pickFolder', async (_event, title?: unknown): Promise<PickedFolder> => {
     if (title !== undefined && typeof title !== 'string') {

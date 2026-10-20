@@ -3,6 +3,7 @@ import { useRef } from 'react'
 import { NavLink } from 'react-router-dom'
 import { PanelLeft } from 'lucide-react'
 import { Wordmark } from './Wordmark'
+import { EngineStatusBadge } from './EngineStatusBadge'
 import { RailTooltip } from './RailTooltip'
 import {
   NAV_GROUPS,
@@ -74,8 +75,9 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
 
       {/* FR-NAV-01: the full version only has room when the rail is expanded. */}
       {!collapsed ? (
-        <div className="shrink-0 border-t border-border px-4 py-3 text-xs text-text-subtle">
-          v{version}
+        <div className="shrink-0 space-y-1 border-t border-border px-4 py-3 text-xs text-text-subtle">
+          <EngineStatusBadge />
+          <div>v{version}</div>
         </div>
       ) : null}
     </motion.aside>

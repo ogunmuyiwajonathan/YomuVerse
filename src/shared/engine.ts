@@ -22,3 +22,14 @@ export interface EngineStatusView extends EngineStatusUpdate {
   readonly engineVersion: string | null
   readonly selfTest: 'pending' | 'passed' | 'failed'
 }
+
+/** The status before any launch has been attempted, so IPC always has a valid value. */
+export const IDLE_ENGINE_STATUS: EngineStatusView = {
+  status: 'stopped',
+  port: null,
+  pid: null,
+  reason: null,
+  restarts: 0,
+  engineVersion: null,
+  selfTest: 'pending'
+}

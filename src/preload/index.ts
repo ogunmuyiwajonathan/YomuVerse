@@ -1,5 +1,6 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { AppApi, PickedFolder } from '@shared/api'
+import type { EngineStatusView } from '@shared/engine'
 import type { Settings } from '@shared/settings'
 
 /**
@@ -13,7 +14,17 @@ const api: AppApi = {
   settingsGet: () => ipcRenderer.invoke('settings:get') as Promise<Settings>,
   settingsSet: (patch: Partial<Settings>) =>
     ipcRenderer.invoke('settings:set', patch) as Promise<Settings>,
-  testEcho: (message: string) => ipcRenderer.invoke('test:echo', message) as Promise<string>
+  testEcho: (message: string) => ipcRenderer.invoke('test:echo', message) as Promise<string>,
+  engineStatus: () => ipcRenderer.invoke('engine:status') as Promise<EngineStatusView>,
+  onEngineStatus: (listener: (view: EngineStatusView) => void) => {
+    // The handler is wrapped so the renderer never receives the Electron event object, and the
+    // returned function removes exactly this listener (no blanket removeAllListeners).
+    const handler = (_event: IpcRendererEvent, view: EngineStatusView): void => listener(view)
+    ipcRenderer.on('engine:status', handler)
+    return () => {
+      ipcRenderer.removeListener('engine:status', handler)
+    }
+  }
 }
 
 if (process.contextIsolated) {
