@@ -1,4 +1,7 @@
 import { ENGINE_MAX_HEAP_MB, ENGINE_READY_TIMEOUT_MS } from '@shared/config'
+import type { EngineStatus, EngineStatusUpdate } from '@shared/engine'
+
+export type { EngineStatus, EngineStatusUpdate }
 
 /**
  * Engine sidecar lifecycle (Stage 1b, SYS-01..04, SYS-08, D-14, D-19).
@@ -12,21 +15,10 @@ import { ENGINE_MAX_HEAP_MB, ENGINE_READY_TIMEOUT_MS } from '@shared/config'
  * unit-tested without Java, without Electron and without waiting 60 real seconds.
  */
 
-export type EngineStatus = 'stopped' | 'starting' | 'ready' | 'restarting' | 'failed'
-
 export interface EngineHandle {
   readonly pid: number
   /** Resolves with the process exit code when the engine ends (null when it was signalled). */
   waitForExit(): Promise<number | null>
-}
-
-export interface EngineStatusUpdate {
-  readonly status: EngineStatus
-  readonly port: number | null
-  readonly pid: number | null
-  /** Why the last transition happened — surfaced in the error screen and logs (SYS-09). */
-  readonly reason: string | null
-  readonly restarts: number
 }
 
 export interface SidecarDeps {

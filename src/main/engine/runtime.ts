@@ -1,0 +1,220 @@
+import { mkdir } from 'node:fs/promises'
+import { createServer } from 'node:net'
+
+import { ENGINE_MAX_HEAP_MB, ENGINE_READY_TIMEOUT_MS } from '@shared/config'
+import type { EngineStatusView } from '@shared/engine'
+
+import { createEngineSidecar, type EngineStatusUpdate } from './sidecar'
+import { killTree } from './killTree'
+import { launchCredentials, writeSafeAtRestConfig, type EngineCredentials } from './engine-config'
+import { spawnEngine, verifyJar } from './spawn'
+import { listWindowsListeners, runSelfTest, type Listener, type SelfTestResult } from './self-test'
+
+/**
+ * The wired engine (Stage 1a): policy (`sidecar.ts`) + mechanism (`spawn.ts`) + the two security
+ * checks (`self-test.ts`) + safe-at-rest config (`engine-config.ts`).
+ *
+ * Readiness means all of this, in order: the pinned jar verified, the process spawned, an
+ * **authenticated** GraphQL ping answered, the **unauthenticated** request rejected with 401, the
+ * listening socket loopback-only, and one real `aboutServer` round trip parsed. Any failure kills
+ * the tree and publishes `failed` — the app never continues in a known-unsafe state (SYS-02).
+ */
+
+export interface EngineRuntimeOptions {
+  readonly jarPath: string
+  readonly rootDir: string
+  readonly credentials?: EngineCredentials
+  readonly onStatus?: (view: EngineStatusView) => void
+  readonly onLog?: (line: string) => void
+  readonly readyTimeoutMs?: number
+  readonly maxRestarts?: number
+  // Test seams: every one has a real default.
+  readonly fetchImpl?: typeof fetch
+  readonly listListeners?: (port: number) => Promise<readonly Listener[]>
+  readonly pickPort?: () => Promise<number>
+  readonly spawnImpl?: typeof spawnEngine
+  readonly killTreeImpl?: (pid: number) => Promise<void>
+  readonly now?: () => number
+  readonly sleep?: (ms: number) => Promise<void>
+}
+
+export interface EngineRuntime {
+  start(): Promise<boolean>
+  stop(): Promise<void>
+  status(): EngineStatusView
+}
+
+const AUTH_TIMEOUT_MS = 3_000
+const GRAPHQL_PATH = '/api/graphql'
+const ABOUT_QUERY = '{ aboutServer { name version } }'
+
+export function basicAuthHeader(credentials: EngineCredentials): string {
+  return `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`, 'utf8').toString('base64')}`
+}
+
+/** POST a GraphQL query to the loopback engine and return the parsed body. */
+export async function postGraphql(
+  fetchImpl: typeof fetch,
+  port: number,
+  query: string,
+  credentials?: EngineCredentials
+): Promise<{ status: number; body: unknown }> {
+  const headers: Record<string, string> = { 'content-type': 'application/json' }
+  if (credentials) headers['authorization'] = basicAuthHeader(credentials)
+
+  const response = await fetchImpl(`http://127.0.0.1:${port}${GRAPHQL_PATH}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ query }),
+    signal: AbortSignal.timeout(AUTH_TIMEOUT_MS)
+  })
+
+  const text = await response.text()
+  let body: unknown = text
+  try {
+    body = JSON.parse(text)
+  } catch {
+    /* Not JSON: keep the raw body so the failure reason is useful. */
+  }
+  return { status: response.status, body }
+}
+
+/** A free loopback port chosen by the OS, then released for the engine to bind. */
+export async function pickFreePort(): Promise<number> {
+  return new Promise<number>((resolve, reject) => {
+    const server = createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address()
+      if (address === null || typeof address === 'string') {
+        server.close(() => reject(new Error('could not allocate a port')))
+        return
+      }
+      const { port } = address
+      server.close(() => resolve(port))
+    })
+  })
+}
+
+export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntime {
+  const fetchImpl = options.fetchImpl ?? fetch
+  const listListeners = options.listListeners ?? listWindowsListeners
+  const pickPort = options.pickPort ?? pickFreePort
+  const spawnImpl = options.spawnImpl ?? spawnEngine
+  const killTreeImpl = options.killTreeImpl ?? ((pid: number) => killTree(pid))
+  const credentials = options.credentials ?? launchCredentials()
+
+  let view: EngineStatusView = {
+    status: 'stopped',
+    port: null,
+    pid: null,
+    reason: null,
+    restarts: 0,
+    engineVersion: null,
+    selfTest: 'pending'
+  }
+
+  const publish = (update: EngineStatusUpdate, patch: Partial<EngineStatusView> = {}): void => {
+    view = { ...update, engineVersion: view.engineVersion, selfTest: view.selfTest, ...patch }
+    options.onStatus?.(view)
+  }
+
+  const probeAuthenticated = async (port: number): Promise<boolean> => {
+    try {
+      const { status } = await postGraphql(fetchImpl, port, ABOUT_QUERY, credentials)
+      return status === 200
+    } catch {
+      return false
+    }
+  }
+
+  const probeUnauthenticated = async (port: number): Promise<number> => {
+    const { status } = await postGraphql(fetchImpl, port, ABOUT_QUERY)
+    return status
+  }
+
+  const readAbout = async (port: number): Promise<{ name: string; version: string }> => {
+    const { status, body } = await postGraphql(fetchImpl, port, ABOUT_QUERY, credentials)
+    const data = (body as { data?: { aboutServer?: { name?: unknown; version?: unknown } } })?.data
+    const server = data?.aboutServer
+    if (status !== 200 || !server || typeof server.name !== 'string' || typeof server.version !== 'string') {
+      throw new Error(`aboutServer failed (HTTP ${status})`)
+    }
+    return { name: server.name, version: server.version }
+  }
+
+  const sidecar = createEngineSidecar({
+    onStatus: (update) => publish(update),
+    readyTimeoutMs: options.readyTimeoutMs ?? ENGINE_READY_TIMEOUT_MS,
+    maxRestarts: options.maxRestarts,
+    now: options.now ?? (() => Date.now()),
+    sleep: options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    pickPort,
+    killTree: killTreeImpl,
+    probeReady: probeAuthenticated,
+    async spawnEngine({ port, maxHeapMb }) {
+      await mkdir(options.rootDir, { recursive: true })
+      // Safe-at-rest config first: if this throws we never start a process holding real creds
+      // next to a plaintext copy of them.
+      await writeSafeAtRestConfig(options.rootDir, port, credentials)
+      return spawnImpl({
+        port,
+        maxHeapMb: maxHeapMb ?? ENGINE_MAX_HEAP_MB,
+        jarPath: options.jarPath,
+        rootDir: options.rootDir,
+        credentials,
+        onLine: (line, stream) => options.onLog?.(`[${stream}] ${line}`)
+      })
+    }
+  })
+
+  const fail = (reason: string): false => {
+    publish(
+      { status: 'failed', port: null, pid: null, reason, restarts: sidecar.status().restarts },
+      { selfTest: 'failed' }
+    )
+    return false
+  }
+
+  return {
+    async start(): Promise<boolean> {
+      view = { ...view, engineVersion: null, selfTest: 'pending' }
+
+      const jar = await verifyJar(options.jarPath)
+      if (!jar.ok) return fail(`engine bundle rejected: ${jar.reason ?? 'unknown reason'}`)
+
+      const started = await sidecar.start()
+      if (!started) return false
+
+      const port = sidecar.status().port
+      if (port === null) return fail('engine reported ready without a port')
+
+      const test: SelfTestResult = await runSelfTest({ port, probeUnauthenticated, listListeners })
+      if (!test.ok) {
+        await sidecar.stop()
+        return fail(`self-test failed: ${test.failures.join('; ')}`)
+      }
+      view = { ...view, selfTest: 'passed' }
+
+      try {
+        const about = await readAbout(port)
+        view = { ...view, engineVersion: about.version }
+        publish(sidecar.status())
+        return true
+      } catch (error) {
+        await sidecar.stop()
+        return fail(
+          `authenticated query failed: ${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+    },
+
+    async stop(): Promise<void> {
+      await sidecar.stop()
+    },
+
+    status(): EngineStatusView {
+      return view
+    }
+  }
+}
