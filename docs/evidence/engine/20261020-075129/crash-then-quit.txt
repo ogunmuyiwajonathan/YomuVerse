@@ -1,0 +1,16 @@
+﻿--- crash then quit during the restart ---
+first engine: [engine] ready port=57689 pid=7688 selfTest=passed version=v2.4.2366
+killed socket owner pid 6544 (engine crash, SYS-03 path)
+app closed 250 ms later, while the restart was spawning
+
+status sequence:
+[engine] starting port=- pid=- selfTest=pending version=-
+[engine] starting port=57689 pid=7688 selfTest=pending version=-
+[engine] ready port=57689 pid=7688 selfTest=pending version=-
+[engine] ready port=57689 pid=7688 selfTest=passed version=v2.4.2366
+[engine] restarting port=57689 pid=- selfTest=passed version=v2.4.2366 reason=engine exited (code 1)
+[engine] starting port=60952 pid=13620 selfTest=passed version=v2.4.2366
+[engine] stopped port=- pid=- selfTest=passed version=v2.4.2366
+
+java 6 s after the app exited: none
+listeners on engine ports: 

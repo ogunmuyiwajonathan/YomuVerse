@@ -1,0 +1,11 @@
+﻿taskkill /PID 22540        (no /F: WM_CLOSE, so before-quit runs)
+  SUCCESS: Sent termination signal
+
+app process 22540: exited
+port 62819:        closed
+
+java.exe after quit:
+  pid 11740 parent=1644
+  pid 24000 parent=11740
+
+the app tree (7380 shim -> 23092 JVM) is gone; the pre-existing instance is untouched
