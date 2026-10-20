@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { ENGINE_JAR, ENGINE_VERSION } from '@shared/config'
 
-import { launchCredentials } from './engine-config'
+import { launchCredentials, serverConfPath } from './engine-config'
 import { isLoopbackAddress, listWindowsListeners } from './self-test'
 import { createEngineRuntime, postGraphql } from './runtime'
 
@@ -80,6 +80,23 @@ describe.skipIf(!enabled || !hasJar)('real Suwayomi engine', () => {
         // SYS-02: unauthenticated is rejected.
         const unauth = await postGraphql(fetch, port, '{ aboutServer { name } }')
         expect(unauth.status).toBe(401)
+
+        // D-15: the file on disk holds a *throwaway*, not the live credential. This exact
+        // assertion is what caught the first implementation writing the real password to disk.
+        const conf = await readFile(serverConfPath(rootDir), 'utf8')
+        const fileUser = /^server\.authUsername = "?([^"\r\n]+)"?/mu.exec(conf)?.[1] ?? null
+        const filePass = /^server\.authPassword = "?([^"\r\n]+)"?/mu.exec(conf)?.[1] ?? null
+        expect(conf).toContain('server.ip = "127.0.0.1"')
+        expect(conf).toContain('server.authMode = "BASIC_AUTH"')
+        expect(filePass, 'server.conf has no authPassword').not.toBeNull()
+        expect(filePass).not.toBe(credentials.password)
+        if (fileUser && filePass) {
+          const withFileCreds = await postGraphql(fetch, port, '{ aboutServer { name } }', {
+            username: fileUser,
+            password: filePass
+          })
+          expect(withFileCreds.status, 'the on-disk password must not authenticate').toBe(401)
+        }
 
         // SYS-02: loopback only, and the listening pid is a real process.
         const listeners = await listWindowsListeners(port)

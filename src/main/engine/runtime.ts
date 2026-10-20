@@ -6,7 +6,7 @@ import type { EngineStatusView } from '@shared/engine'
 
 import { createEngineSidecar, type EngineStatusUpdate } from './sidecar'
 import { killTree } from './killTree'
-import { launchCredentials, writeSafeAtRestConfig, type EngineCredentials } from './engine-config'
+import { launchCredentials, throwawayCredentials, writeSafeAtRestConfig, type EngineCredentials } from './engine-config'
 import { spawnEngine, verifyJar } from './spawn'
 import { listWindowsListeners, runSelfTest, type Listener, type SelfTestResult } from './self-test'
 
@@ -156,7 +156,13 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
       await mkdir(options.rootDir, { recursive: true })
       // Safe-at-rest config first: if this throws we never start a process holding real creds
       // next to a plaintext copy of them.
-      await writeSafeAtRestConfig(options.rootDir, port, credentials)
+      //
+      // The file gets a **throwaway** pair, deliberately different from the `-D` credentials
+      // below. Writing the real pair here (the obvious-looking version) puts the live password on
+      // disk in plaintext, which is exactly what D-15 forbids — measured: a probe using the file's
+      // password returned 200 against the running app. The integration test now asserts the file
+      // password is rejected.
+      await writeSafeAtRestConfig(options.rootDir, port, throwawayCredentials())
       return spawnImpl({
         port,
         maxHeapMb: maxHeapMb ?? ENGINE_MAX_HEAP_MB,
