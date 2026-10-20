@@ -58,6 +58,28 @@ const FIT_OPTIONS: ReadonlyArray<{ value: FitMode; label: string; title: string 
   { value: 'original', label: '1:1', title: 'Original size' }
 ]
 
+/**
+ * One chrome recipe for every control in the reader bar (D-56).
+ *
+ * Hover is the sidebar's `hover-tint`; `active:scale-95` gives a press that is felt before the
+ * page has repainted; the focus ring is the only keyboard affordance in the bar. The selected
+ * fit mode reuses the sidebar's own `nav-active` fill with white text, so it reads as a filled
+ * pill instead of coloured text — the same treatment as an active nav row.
+ */
+const TOOL_BUTTON =
+  'rounded-pill transition duration-100 ease-out active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+const TOOL_IDLE = 'text-text-subtle hover:bg-hover-tint hover:text-text active:bg-active-tint'
+const TOOL_SELECTED = 'nav-active font-medium text-white hover:brightness-110'
+/** Same recipe as the sidebar's icon buttons (`Sidebar.tsx`): 36 px square, rounded-md. */
+const TOOL_ICON_BUTTON =
+  'flex size-9 shrink-0 items-center justify-center rounded-md text-lg text-text-muted transition duration-100 ease-out hover:bg-hover-tint hover:text-text active:scale-95 active:bg-active-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+/**
+ * Boxed − / + stepper buttons. The bar's other controls are borderless until hovered; these two
+ * carry a resting edge so the zoom stepper reads as three controls, not three loose glyphs.
+ */
+const TOOL_STEPPER =
+  'flex size-7 items-center justify-center rounded-md border border-border bg-surface-raised/60 text-sm text-text-muted transition duration-100 ease-out hover:border-accent/60 hover:bg-hover-tint hover:text-text active:scale-95 active:bg-active-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+
 export function Reader() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
@@ -334,7 +356,7 @@ export function Reader() {
           type="button"
           onClick={() => navigate(-1)}
           aria-label="Back"
-          className="app-no-drag rounded px-2 py-1 text-sm text-text-muted hover:bg-hover-tint hover:text-text"
+          className={`app-no-drag ${TOOL_ICON_BUTTON}`}
         >
           ←
         </button>
@@ -354,11 +376,9 @@ export function Reader() {
               aria-pressed={fit === option.value}
               data-testid={`reader-fit-${option.value}`}
               onClick={() => changeLayout({ fit: option.value })}
-              className={
-                fit === option.value
-                  ? 'rounded bg-active-tint px-2 py-1 text-xs font-medium text-accent'
-                  : 'rounded px-2 py-1 text-xs text-text-subtle hover:bg-hover-tint hover:text-text'
-              }
+              className={`${TOOL_BUTTON} px-2.5 py-1 text-xs ${
+                fit === option.value ? TOOL_SELECTED : TOOL_IDLE
+              }`}
             >
               {option.label}
             </button>
@@ -370,12 +390,12 @@ export function Reader() {
             type="button"
             aria-label="Zoom out"
             onClick={() => zoomBy(-1)}
-            className="rounded px-2 py-1 text-sm text-text-muted hover:bg-hover-tint hover:text-text"
+            className={TOOL_STEPPER}
           >
             −
           </button>
           <span
-            className="w-12 text-center font-mono text-xs tabular-nums text-text-muted"
+            className="flex h-7 w-14 items-center justify-center rounded-md border border-border/60 font-mono text-xs tabular-nums text-text-muted"
             data-testid="reader-zoom"
             title="Zoom relative to the current fit"
           >
@@ -385,7 +405,7 @@ export function Reader() {
             type="button"
             aria-label="Zoom in"
             onClick={() => zoomBy(1)}
-            className="rounded px-2 py-1 text-sm text-text-muted hover:bg-hover-tint hover:text-text"
+            className={TOOL_STEPPER}
           >
             +
           </button>
