@@ -1,0 +1,52 @@
+{
+    "version":  1,
+    "sidebarCollapsed":  false,
+    "theme":  "dark",
+    "accent":  "blue",
+    "fontScale":  1,
+    "showAdultContent":  false,
+    "adultConfirmedAt":  null,
+    "blurAdultCovers":  true,
+    "incognito":  false,
+    "setupCompleted":  false,
+    "repos":  [
+                  "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb",
+                  "http://insecure.test/repo/index.json"
+              ],
+    "reader":  {
+                   "mode":  "webtoon",
+                   "direction":  "ltr",
+                   "fit":  "width",
+                   "background":  "dark",
+                   "preloadPages":  3,
+                   "autoScrollSpeed":  4,
+                   "pauseOnBlur":  true,
+                   "endOfChapter":  "prompt",
+                   "pageTurnSeconds":  8
+               },
+    "updates":  {
+                    "intervalHours":  12,
+                    "skipCompleted":  true,
+                    "notify":  true
+                },
+    "tray":  {
+                 "startMinimized":  false,
+                 "closeToTray":  false,
+                 "launchAtLogin":  false
+             },
+    "downloads":  {
+                      "maxConcurrent":  2,
+                      "autoDownloadNext":  false,
+                      "keepAfterRead":  true,
+                      "compress":  false
+                  },
+    "storage":  {
+                    "cacheLimitMb":  500,
+                    "autoBackup":  "off",
+                    "keepBackups":  5,
+                    "backupDir":  null
+                },
+    "shortcuts":  {
+
+                  }
+}
