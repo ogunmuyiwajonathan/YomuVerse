@@ -16,6 +16,13 @@ import { join } from 'node:path'
  *
  * Unknown keys are preserved: the engine owns this file too, and dropping a key it needs would
  * silently change behaviour that has nothing to do with auth.
+ *
+ * **Keys are `server.`-prefixed.** The engine's `server.conf` uses fully-qualified names
+ * (`server.ip`, `server.authMode`, ...) — the same names the `-Dsuwayomi.tachidesk.config.server.*`
+ * flags override. Writing bare `ip = ...` is silently ignored and the engine then regenerates its
+ * default file, which is `server.ip = "0.0.0.0"` and `server.authMode = "NONE"`. That mistake was
+ * caught by reading the file back after a real launch; `server-conf.test.ts`-style assertions on
+ * the merged text alone cannot catch it, so the integration test asserts the on-disk file too.
  */
 
 export interface EngineCredentials {
@@ -59,15 +66,15 @@ export function mergeServerConf(existing: string, port: number, credentials: Eng
   // matched case-insensitively. Getting this wrong leaves the OLD password in the file next to
   // the new one, which is exactly the leak this module exists to prevent.
   const entries: Array<[string, string]> = [
-    ['ip', '127.0.0.1'],
-    ['port', String(port)],
-    ['authMode', 'BASIC_AUTH'],
-    ['authUsername', credentials.username],
-    ['authPassword', credentials.password],
-    ['webUIEnabled', 'false'],
-    ['initialOpenInBrowserEnabled', 'false'],
-    ['systemTrayEnabled', 'false'],
-    ['kcefEnabled', 'false']
+    ['server.ip', '"127.0.0.1"'],
+    ['server.port', String(port)],
+    ['server.authMode', '"BASIC_AUTH"'],
+    ['server.authUsername', `"${credentials.username}"`],
+    ['server.authPassword', `"${credentials.password}"`],
+    ['server.webUIEnabled', 'false'],
+    ['server.initialOpenInBrowserEnabled', 'false'],
+    ['server.systemTrayEnabled', 'false'],
+    ['server.kcefEnabled', 'false']
   ]
   const owned = new Set(entries.map(([key]) => key.toLowerCase()))
 
