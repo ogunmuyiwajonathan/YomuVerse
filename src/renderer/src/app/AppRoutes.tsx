@@ -3,6 +3,7 @@ import { AppLayout } from './AppLayout'
 import { PagePlaceholder } from '@/components/PagePlaceholder'
 import { DevComponents } from '@/features/dev/DevComponents'
 import { ScrollSpike } from '@/features/dev/ScrollSpike'
+import { Reader } from '@/features/reader/Reader'
 
 /**
  * Routes per SRS §10. `:id` segments carry the ENGINE's numeric ids only —
@@ -27,7 +28,7 @@ export function AppRoutes({ version }: { version: string }) {
         />
 
         {/* FR-NAV-06: the reader takes the full window — the layout hides the sidebar here. */}
-        <Route path="/read/:id" element={<PagePlaceholder title="Reader" route="/read/:id" stage="Stage 3" />} />
+        <Route path="/read/:id" element={<Reader />} />
 
         <Route path="/downloads" element={<PagePlaceholder title="Downloads" route="/downloads" stage="Stage 5" />} />
         <Route path="/extensions" element={<PagePlaceholder title="Extensions" route="/extensions" stage="Stage 2" />} />
