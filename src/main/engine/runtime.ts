@@ -6,6 +6,7 @@ import type { EngineStatusView } from '@shared/engine'
 
 import { createEngineSidecar, type EngineStatusUpdate } from './sidecar'
 import { createEngineClient } from './client'
+import { installEngineAuthHeaders, type WebRequestLike } from './auth-headers'
 import { killTree } from './killTree'
 import { createLogRing, type LogRing } from './log-ring'
 import { launchCredentials, throwawayCredentials, writeSafeAtRestConfig, type EngineCredentials } from './engine-config'
@@ -26,6 +27,8 @@ import { listWindowsListeners, runSelfTest, type Listener, type SelfTestResult }
 export interface EngineRuntimeOptions {
   readonly jarPath: string
   readonly rootDir: string
+  /** FR-DATA-01: where the engine writes downloads; written into `server.conf` each launch. */
+  readonly downloadsPath?: string | null
   readonly credentials?: EngineCredentials
   readonly onStatus?: (view: EngineStatusView) => void
   readonly onLog?: (line: string) => void
@@ -38,6 +41,8 @@ export interface EngineRuntimeOptions {
   readonly spawnImpl?: typeof spawnEngine
   readonly killTreeImpl?: (pid: number) => Promise<void>
   readonly createClient?: typeof createEngineClient
+  /** Chromium's `webRequest`, so the engine's images can carry the launch credential (D-01). */
+  readonly webRequest?: WebRequestLike
   readonly now?: () => number
   readonly sleep?: (ms: number) => Promise<void>
 }
@@ -126,6 +131,8 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
     engineVersion: null,
     selfTest: 'pending'
   }
+  /** The auth injector is installed once; the port inside it is read per request. */
+  let authHeadersInstalled = false
 
   const publish = (update: EngineStatusUpdate, patch: Partial<EngineStatusView> = {}): void => {
     view = { ...update, engineVersion: view.engineVersion, selfTest: view.selfTest, ...patch }
@@ -175,7 +182,7 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
       // disk in plaintext, which is exactly what D-15 forbids — measured: a probe using the file's
       // password returned 200 against the running app. The integration test now asserts the file
       // password is rejected.
-      await writeSafeAtRestConfig(options.rootDir, port, throwawayCredentials())
+      await writeSafeAtRestConfig(options.rootDir, port, throwawayCredentials(), options.downloadsPath)
       return spawnImpl({
         port,
         maxHeapMb: maxHeapMb ?? ENGINE_MAX_HEAP_MB,
@@ -225,6 +232,16 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
         return fail(`self-test failed: ${test.failures.join('; ')}`)
       }
       view = { ...view, selfTest: 'passed' }
+
+      // D-01: the engine's images need the launch credential, and an `<img>` cannot carry a
+      // header. The port is read per request, so a restart is picked up without reinstalling.
+      if (options.webRequest && !authHeadersInstalled) {
+        authHeadersInstalled = true
+        installEngineAuthHeaders(options.webRequest, () => {
+          const livePort = sidecar.status().port
+          return livePort === null ? null : { port: livePort, ...credentials }
+        })
+      }
 
       try {
         const about = await readAbout(port)

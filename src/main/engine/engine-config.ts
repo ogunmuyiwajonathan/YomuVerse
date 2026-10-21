@@ -61,7 +61,12 @@ export function configKeyOf(line: string): string | null {
  * Owned keys are replaced (and duplicates collapsed), unknown lines are kept in place, and
  * missing owned keys are appended. Pure, so the exact output is unit-testable.
  */
-export function mergeServerConf(existing: string, port: number, credentials: EngineCredentials): string {
+export function mergeServerConf(
+  existing: string,
+  port: number,
+  credentials: EngineCredentials,
+  downloadsPath?: string | null
+): string {
   // The engine's keys are camelCase; `configKeyOf` lowercases what it reads, so ownership is
   // matched case-insensitively. Getting this wrong leaves the OLD password in the file next to
   // the new one, which is exactly the leak this module exists to prevent.
@@ -76,6 +81,11 @@ export function mergeServerConf(existing: string, port: number, credentials: Eng
     ['server.systemTrayEnabled', 'false'],
     ['server.kcefEnabled', 'false']
   ]
+  // FR-DATA-01/02: when the app has a Downloads folder, the engine must write there too. The
+  // engine accepts forward slashes on Windows, and they avoid HOCON escaping surprises.
+  if (downloadsPath !== undefined) {
+    entries.push(['server.downloadsPath', JSON.stringify(downloadsPath.replace(/\\/gu, '/'))])
+  }
   const owned = new Set(entries.map(([key]) => key.toLowerCase()))
 
   const lines = existing.length > 0 ? existing.split(/\r?\n/u) : []
@@ -107,7 +117,8 @@ export function serverConfPath(rootDir: string): string {
 export async function writeSafeAtRestConfig(
   rootDir: string,
   port: number,
-  credentials: EngineCredentials
+  credentials: EngineCredentials,
+  downloadsPath?: string | null
 ): Promise<void> {
   const path = serverConfPath(rootDir)
 
@@ -118,7 +129,7 @@ export async function writeSafeAtRestConfig(
     // First launch: the engine has not written it yet.
   }
 
-  const body = mergeServerConf(existing, port, credentials)
+  const body = mergeServerConf(existing, port, credentials, downloadsPath)
   const temp = `${path}.tmp`
   await writeFile(temp, body, 'utf8')
   await rename(temp, path)

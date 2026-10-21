@@ -92,6 +92,15 @@ describe('mergeServerConf', () => {
     const twice = mergeServerConf(once, 4571, creds)
     expect(twice).toBe(once)
   })
+
+  it('owns the downloads path only when the app passes one', () => {
+    const untouched = mergeServerConf('server.downloadsPath = "D:/old"\n', 4571, creds)
+    expect(untouched).toContain('server.downloadsPath = "D:/old"')
+
+    const out = mergeServerConf('', 4571, creds, 'C:\\Users\\me\\Yomu\\downloads')
+    expect(out).toContain('server.downloadsPath = "C:/Users/me/Yomu/downloads"')
+    expect(mergeServerConf(out, 4571, creds, 'C:\\Users\\me\\Yomu\\downloads')).toBe(out)
+  })
 })
 
 describe('writeSafeAtRestConfig', () => {
