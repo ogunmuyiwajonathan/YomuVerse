@@ -34,7 +34,11 @@ export interface Settings {
   blurAdultCovers: boolean
   incognito: boolean
   setupCompleted: boolean
+  /** 0 = not started; 1..6 is the step a first launch resumes at (FR-SETUP-07). */
+  setupStep: number
   repos: string[]
+  /** FR-DATA-01: chosen Downloads folder; null means `<Data folder>/downloads`. */
+  downloadsDir: string | null
   reader: ReaderSettings
   updates: { intervalHours: number; skipCompleted: boolean; notify: boolean }
   tray: { startMinimized: boolean; closeToTray: boolean; launchAtLogin: boolean }
@@ -56,7 +60,9 @@ export const DEFAULT_SETTINGS: Settings = {
   blurAdultCovers: true,
   incognito: false,
   setupCompleted: false,
+  setupStep: 0,
   repos: [],
+  downloadsDir: null,
   reader: {
     mode: 'webtoon',
     direction: 'ltr',
@@ -126,6 +132,7 @@ export function validateSettings(parsed: unknown): Settings {
   const storage = isRecord(parsed['storage']) ? parsed['storage'] : {}
   const adultAt = parsed['adultConfirmedAt']
   const backupDir = storage['backupDir']
+  const downloadsDir = parsed['downloadsDir']
   const shortcuts = parsed['shortcuts']
   return {
     version: 1,
@@ -138,7 +145,12 @@ export function validateSettings(parsed: unknown): Settings {
     blurAdultCovers: pickBoolean(parsed['blurAdultCovers'], d.blurAdultCovers),
     incognito: pickBoolean(parsed['incognito'], d.incognito),
     setupCompleted: pickBoolean(parsed['setupCompleted'], d.setupCompleted),
+    setupStep: Math.min(6, Math.max(0, Math.trunc(pickNumber(parsed['setupStep'], d.setupStep)))),
     repos: pickStringArray(parsed['repos']),
+    downloadsDir:
+      typeof downloadsDir === 'string' && downloadsDir.trim() !== ''
+        ? downloadsDir
+        : d.downloadsDir,
     reader: validateReader(parsed['reader']),
     updates: {
       intervalHours: pickNumber(updates['intervalHours'], d.updates.intervalHours),

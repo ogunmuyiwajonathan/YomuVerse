@@ -4,6 +4,7 @@ import { PagePlaceholder } from '@/components/PagePlaceholder'
 import { DevComponents } from '@/features/dev/DevComponents'
 import { ScrollSpike } from '@/features/dev/ScrollSpike'
 import { Reader } from '@/features/reader/Reader'
+import { StorageScreen } from '@/features/storage/StorageScreen'
 
 /**
  * Routes per SRS §10. `:id` segments carry the ENGINE's numeric ids only —
@@ -15,7 +16,8 @@ export function AppRoutes({ version }: { version: string }) {
       <Route element={<AppLayout version={version} />}>
         <Route path="/" element={<Navigate to="/library" replace />} />
 
-        <Route path="/setup" element={<PagePlaceholder title="First launch" route="/setup" stage="Stage 1c" />} />
+        {/* FR-SETUP: the wizard is rendered by SetupGate; a direct visit after setup is a no-op. */}
+        <Route path="/setup" element={<Navigate to="/library" replace />} />
 
         <Route path="/library" element={<PagePlaceholder title="Library" route="/library" stage="Stage 4" />} />
         <Route path="/updates" element={<PagePlaceholder title="Updates" route="/updates" stage="Stage 6" />} />
@@ -34,7 +36,7 @@ export function AppRoutes({ version }: { version: string }) {
         <Route path="/extensions" element={<PagePlaceholder title="Extensions" route="/extensions" stage="Stage 2" />} />
         <Route path="/categories" element={<PagePlaceholder title="Categories" route="/categories" stage="Stage 4" />} />
         <Route path="/statistics" element={<PagePlaceholder title="Statistics" route="/statistics" stage="Stage 7" />} />
-        <Route path="/storage" element={<PagePlaceholder title="Data and storage" route="/storage" stage="Stage 1b" />} />
+        <Route path="/storage" element={<StorageScreen />} />
         <Route path="/settings/*" element={<PagePlaceholder title="Settings" route="/settings/*" stage="Stage 7" />} />
         <Route path="/about" element={<PagePlaceholder title="About" route="/about" stage="Stage 7" />} />
 

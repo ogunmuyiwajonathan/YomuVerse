@@ -1,0 +1,148 @@
+/**
+ * Disk usage for the Data and storage screen (FR-DATA-04).
+ *
+ * Two rules shape this module:
+ *
+ *  1. **The engine owns its caches.** Suwayomi keeps them under
+ *     `<os.tmpdir()>/Tachidesk/{manga-cache,thumbnails}` (its `ApplicationDirs` builds those
+ *     paths from `java.io.tmpdir`), not under the Data folder. We measure exactly those two
+ *     folders, so the numbers are the engine's, not a guess.
+ *  2. **The disabled CEF runtime is not YomuVerse data** (SYS-13). Nothing outside the categories
+ *     below is counted, so a stray `kcef` folder can never appear as app usage.
+ *
+ * Walking a cache can take a while on a cold disk, so callers get a meter with a short TTL
+ * rather than a fresh walk on every render.
+ */
+
+import { readdir, stat, statfs } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import type { StorageUsage } from '@shared/setup'
+
+export interface StorageInputs {
+  readonly dataDir: string
+  readonly downloadsDir: string
+  /** `<Data folder>/engine` — the engine's library database lives here. */
+  readonly engineRoot: string
+}
+
+/** Recursive size of a directory; missing paths and unreadable entries count as zero. */
+export async function directorySize(root: string): Promise<number> {
+  let total = 0
+  const stack = [root]
+
+  while (stack.length > 0) {
+    const dir = stack.pop()
+    if (dir === undefined) break
+
+    let entries
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+
+    for (const entry of entries) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        stack.push(path)
+      } else if (entry.isFile()) {
+        try {
+          total += (await stat(path)).size
+        } catch {
+          // A file removed mid-walk is not a reason to fail the whole panel.
+        }
+      }
+    }
+  }
+
+  return total
+}
+
+async function fileSize(path: string): Promise<number> {
+  try {
+    const info = await stat(path)
+    return info.isFile() ? info.size : 0
+  } catch {
+    return 0
+  }
+}
+
+/** The two engine cache roots, resolved the same way the engine resolves them. */
+export function engineCacheRoots(tempDir: string = tmpdir()): { pages: string; covers: string } {
+  return {
+    pages: join(tempDir, 'Tachidesk', 'manga-cache'),
+    covers: join(tempDir, 'Tachidesk', 'thumbnails')
+  }
+}
+
+export async function measureStorage(inputs: StorageInputs): Promise<StorageUsage> {
+  const caches = engineCacheRoots()
+
+  const [appDb, engineDb, downloadsBytes, pageCacheBytes, coverCacheBytes] = await Promise.all([
+    fileSize(join(inputs.dataDir, 'yomuverse.db')),
+    fileSize(join(inputs.engineRoot, 'database.mv.db')),
+    directorySize(inputs.downloadsDir),
+    directorySize(caches.pages),
+    directorySize(caches.covers)
+  ])
+
+  let freeBytes = 0
+  let totalDiskBytes = 0
+  try {
+    const stats = await statfs(inputs.dataDir)
+    freeBytes = Number(stats.bavail) * Number(stats.bsize)
+    totalDiskBytes = Number(stats.blocks) * Number(stats.bsize)
+  } catch {
+    // The panel can still show what it measured.
+  }
+
+  const libraryBytes = appDb + engineDb
+  const totalBytes = libraryBytes + downloadsBytes + pageCacheBytes + coverCacheBytes
+
+  return {
+    dataDir: inputs.dataDir,
+    downloadsDir: inputs.downloadsDir,
+    libraryBytes,
+    downloadsBytes,
+    pageCacheBytes,
+    coverCacheBytes,
+    totalBytes,
+    freeBytes,
+    totalDiskBytes,
+    measuredAt: Date.now()
+  }
+}
+
+export interface StorageMeter {
+  /** Cached for `ttlMs`; `force` re-measures immediately. Concurrent calls share one walk. */
+  get(force?: boolean): Promise<StorageUsage>
+}
+
+export function createStorageMeter(
+  measure: () => Promise<StorageUsage>,
+  options: { ttlMs?: number; now?: () => number } = {}
+): StorageMeter {
+  const ttlMs = options.ttlMs ?? 60_000
+  const now = options.now ?? (() => Date.now())
+  let cached: StorageUsage | null = null
+  let inFlight: Promise<StorageUsage> | null = null
+
+  return {
+    async get(force = false): Promise<StorageUsage> {
+      if (!force && cached !== null && now() - cached.measuredAt < ttlMs) return cached
+      if (inFlight !== null) return inFlight
+
+      inFlight = measure()
+        .then((usage) => {
+          cached = usage
+          return usage
+        })
+        .finally(() => {
+          inFlight = null
+        })
+      return inFlight
+    }
+  }
+}

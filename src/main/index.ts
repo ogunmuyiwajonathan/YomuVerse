@@ -1,4 +1,5 @@
-import { app, BrowserWindow, Menu, screen, shell } from 'electron'
+import { app, BrowserWindow, Menu, screen, session, shell } from 'electron'
+import { copyFile, mkdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   APP_NAME,
@@ -13,7 +14,9 @@ import { buildCsp } from '@main/csp'
 import { registerIpc } from '@main/ipc'
 import { openDatabase, listTables, DB_FILE } from '@main/db'
 import { currentVersion } from '@main/db/migrations'
-import { resolveDataDir, createSettingsStore } from '@main/data/dataLocation'
+import { resolveDataDir, createSettingsStore, writeDataDir } from '@main/data/dataLocation'
+import { SETTINGS_FILE } from '@main/data/settings'
+import { checkFolder, resolveDownloadsDir } from '@main/data/folders'
 import { createEngineRuntime, type EngineRuntime } from '@main/engine/runtime'
 import { engineJarPath } from '@main/engine/spawn'
 
@@ -27,8 +30,14 @@ import { engineJarPath } from '@main/engine/spawn'
  */
 let engine: EngineRuntime | null = null
 let engineShutdown = false
+/** Guards two starts (Retry double-click, setup entry) from racing. */
+let engineStarting = false
 /** Where the engine keeps `server.conf` and its own logs; "Open log folder" reveals it. */
 let engineDataDir: string | null = null
+/** The resolved Data folder, needed after a first-launch choice moves it. */
+let currentDataDir: string | null = null
+/** The open SQLite handle, kept so the first-launch folder move can take a consistent backup. */
+let appDb: Awaited<ReturnType<typeof openDatabase>> | null = null
 
 function broadcastEngineStatus(view: EngineStatusView): void {
   console.log(
@@ -44,20 +53,29 @@ function broadcastEngineStatus(view: EngineStatusView): void {
  * the window can explain itself instead of the whole app failing to open (SYS-09).
  */
 async function startEngine(dataDir: string): Promise<void> {
-  const resourcesDir = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources')
-  engineDataDir = join(dataDir, ENGINE_DATA_DIR)
-  const runtime = createEngineRuntime({
-    jarPath: engineJarPath(resourcesDir, ENGINE_JAR),
-    rootDir: engineDataDir,
-    onStatus: broadcastEngineStatus,
-    // The engine is chatty; its log is only echoed when explicitly asked for.
-    onLog: (line) => {
-      if (process.env['YOMU_ENGINE_LOG'] === '1') console.log(`[engine] ${line}`)
-    }
-  })
-  engine = runtime
-
+  if (engineStarting) return
+  engineStarting = true
   try {
+    const resourcesDir = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources')
+    engineDataDir = join(dataDir, ENGINE_DATA_DIR)
+    // FR-DATA-01/02: the folder the user chose at setup (or the default under Data) is also the
+    // engine's downloads root; a restart picks up a later change.
+    const saved = await createSettingsStore(dataDir).load()
+    const runtime = createEngineRuntime({
+      jarPath: engineJarPath(resourcesDir, ENGINE_JAR),
+      rootDir: engineDataDir,
+      downloadsPath: resolveDownloadsDir(dataDir, saved.downloadsDir),
+      onStatus: broadcastEngineStatus,
+      // D-01: the renderer's `<img>` tags cannot carry a header, so the engine's credential is
+      // injected for the loopback origin only.
+      webRequest: session.defaultSession.webRequest,
+      // The engine is chatty; its log is only echoed when explicitly asked for.
+      onLog: (line) => {
+        if (process.env['YOMU_ENGINE_LOG'] === '1') console.log(`[engine] ${line}`)
+      }
+    })
+    engine = runtime
+
     const ready = await runtime.start()
     if (!ready) {
       console.error('[main] engine did not become ready; see the [engine] status above')
@@ -66,6 +84,8 @@ async function startEngine(dataDir: string): Promise<void> {
     }
   } catch (error) {
     console.error('[main] engine start threw:', error instanceof Error ? error.message : error)
+  } finally {
+    engineStarting = false
   }
 }
 
@@ -93,20 +113,84 @@ async function reconcileStores(runtime: EngineRuntime, dataDir: string): Promise
 }
 
 /**
- * SYS-09 Retry. Re-runs the same `start()` the launch used, so the restart budget resets and the
- * pinned-jar check and self-test run again. Fire-and-forget: every transition is broadcast, and
- * the error screen leaves the moment `starting` arrives.
+ * SYS-09 Retry, and FR-DATA-02's "apply the new Downloads folder". A fresh runtime is built so
+ * the engine's `server.conf` is rewritten with the current settings; the old process is stopped
+ * first, so two JVMs never share one Data folder.
  */
-function restartEngine(): void {
-  const runtime = engine
-  if (!runtime) {
-    console.error('[main] engine retry requested before the runtime existed')
+async function restartEngine(): Promise<void> {
+  if (engineStarting) {
+    console.log('[main] engine retry ignored: a launch is already in flight')
     return
   }
   console.log('[main] engine retry requested')
-  void runtime.start().catch((error) => {
-    console.error('[main] engine retry threw:', error instanceof Error ? error.message : error)
-  })
+  const previous = engine
+  engine = null
+  if (previous) {
+    try {
+      await previous.stop()
+    } catch (error) {
+      console.error('[main] stopping the previous engine failed:', error instanceof Error ? error.message : error)
+    }
+  }
+  if (currentDataDir === null) {
+    console.error('[main] engine retry requested before the Data folder was resolved')
+    return
+  }
+  await startEngine(currentDataDir)
+}
+
+/**
+ * FR-SETUP-02: the first launch may move the Data folder before anything has been written. The
+ * settings and the (just-migrated) database are copied, `data-location.json` is pointed at the new
+ * folder, and the app relaunches into the wizard at the same step. Refuses to overwrite an
+ * existing install.
+ */
+async function switchDataDir(target: string): Promise<void> {
+  const current = currentDataDir
+  if (current === null) throw new Error('The Data folder is not ready yet.')
+  if (target === current) return
+
+  const check = await checkFolder(target)
+  if (!check.ok) throw new Error(check.message ?? 'That folder cannot be used.')
+
+  const found: string[] = []
+  for (const name of [SETTINGS_FILE, DB_FILE]) {
+    try {
+      await stat(join(target, name))
+      found.push(name)
+    } catch {
+      // Empty (or at least not a YomuVerse folder) is what we want.
+    }
+  }
+  if (found.length > 0) {
+    throw new Error(
+      `That folder already contains YomuVerse data (${found.join(', ')}). Choose an empty folder.`
+    )
+  }
+
+  if (engine !== null) {
+    const previous = engine
+    engine = null
+    await previous.stop().catch(() => undefined)
+  }
+
+  try {
+    await copyFile(join(current, SETTINGS_FILE), join(target, SETTINGS_FILE))
+  } catch {
+    // No settings file yet: write the resolved defaults (including the saved setup step).
+    const loaded = await createSettingsStore(current).load()
+    await createSettingsStore(target).save(loaded)
+  }
+
+  if (appDb !== null) await appDb.backup(join(target, DB_FILE))
+  await mkdir(join(target, 'downloads'), { recursive: true })
+  await writeDataDir(app.getPath('userData'), target)
+  console.log(`[main] data folder switched to ${target}; relaunching`)
+
+  appDb?.close()
+  appDb = null
+  app.relaunch()
+  app.exit(0)
 }
 
 /** D-27's second half: the folder holding `server.conf` and the engine's own logs. */
@@ -338,7 +422,28 @@ app.whenReady().then(() => {
     status: () => engine?.status() ?? IDLE_ENGINE_STATUS,
     logs: () => engine?.logs() ?? [],
     restart: restartEngine,
-    openLogs: openEngineLogs
+    openLogs: openEngineLogs,
+    switchDataDir,
+    reconcile: (repos) => {
+      const runtime = engine
+      if (!runtime || runtime.status().status !== 'ready') {
+        console.log('[engine] repos saved; the next launch reconciles them')
+        return
+      }
+      void runtime
+        .reconcileRepos([...repos])
+        .then((result) => {
+          console.log(
+            `[engine] repos (setup): ${result.configured} configured, ${result.added.length} added, ${result.alreadyPresent.length} present, ${result.failed.length} failed`
+          )
+          for (const failure of result.failed) {
+            console.warn(`[engine] repo skipped: ${failure.url} (${failure.reason})`)
+          }
+        })
+        .catch((error: unknown) => {
+          console.error('[engine] setup repo reconcile failed:', error instanceof Error ? error.message : String(error))
+        })
+    }
   })
 
   // D-54: replace the default menu so its zoom roles cannot rescale the shell.
@@ -350,7 +455,9 @@ app.whenReady().then(() => {
   void (async () => {
     try {
       const dataDir = await resolveDataDir(app.getPath('userData'))
+      currentDataDir = dataDir
       const db = await openDatabase(dataDir)
+      appDb = db
       const version = currentVersion(db)
       console.log(
         `[main] sqlite ready: ${join(dataDir, DB_FILE)} schema v${version} tables=[${listTables(db).join(',')}]`
@@ -358,8 +465,13 @@ app.whenReady().then(() => {
       app.on('will-quit', () => db.close())
 
       // SYS-01: start while the window is already usable. The status chip fills in as it goes.
+      const savedSetup = await createSettingsStore(dataDir).load()
       if (process.env['YOMU_ENGINE_DISABLED'] === '1') {
         console.log('[main] engine launch disabled by YOMU_ENGINE_DISABLED=1')
+      } else if (!savedSetup.setupCompleted) {
+        // FR-SETUP-02/03: the folder choice happens before any JVM touches the Data folder; the
+        // wizard's engine step calls `engine:restart`, which starts this deferred runtime.
+        console.log('[main] setup is incomplete; the wizard will start the engine at step 3')
       } else {
         void startEngine(dataDir)
       }

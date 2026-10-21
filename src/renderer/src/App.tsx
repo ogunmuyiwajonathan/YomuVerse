@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AppRoutes } from '@/app/AppRoutes'
 import { EngineGate } from '@/components/EngineGate'
+import { SetupGate } from '@/components/SetupGate'
 import { ToastHost } from '@/components/Toast'
 import type { AppApi } from '@shared/api'
 
@@ -29,10 +30,13 @@ export default function App() {
 
   return (
     <>
-      {/* SYS-09: a failed engine replaces the shell with an error screen and a Retry action. */}
-      <EngineGate>
-        <AppRoutes version={version} />
-      </EngineGate>
+      {/* FR-SETUP-01/07: the wizard owns a first launch, before the shell and its engine gate. */}
+      <SetupGate>
+        {/* SYS-09: a failed engine replaces the shell with an error screen and a Retry action. */}
+        <EngineGate>
+          <AppRoutes version={version} />
+        </EngineGate>
+      </SetupGate>
       <ToastHost />
     </>
   )

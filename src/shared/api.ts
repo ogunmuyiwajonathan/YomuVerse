@@ -2,6 +2,7 @@
 
 import type { Settings } from '@shared/settings'
 import type { EngineStatusView } from '@shared/engine'
+import type { FolderCheck, SetupInfo, SetupReposResult, StorageUsage } from '@shared/setup'
 
 export type PickedFolder =
   | { readonly kind: 'picked'; readonly path: string }
@@ -29,6 +30,24 @@ export interface AppApi {
   engineRestart(): Promise<void>
   /** Reveal the engine's data/log folder in the OS file manager. */
   engineOpenLogs(): Promise<void>
+
+  // --- First launch (FR-SETUP-01..07) and storage (FR-DATA-01..04) -------------------------
+
+  /** The resolved Data and Downloads folders. */
+  setupInfo(): Promise<SetupInfo>
+  /** Free space plus a real write check (FR-SETUP-02). */
+  setupCheckFolder(path: string): Promise<FolderCheck>
+  /**
+   * Move the (still empty) app data to `path`, write `data-location.json` and relaunch.
+   * Only offered during setup; changing the Data folder later is Stage 7.
+   */
+  setupSetDataDir(path: string): Promise<void>
+  /** Seed URLs from the local-only `seed-repos.json`; empty when the owner has none. */
+  setupSeedRepos(): Promise<string[]>
+  /** Validate, save and hand the repo list to the engine (FR-SETUP-04). */
+  setupSetRepos(repos: string[]): Promise<SetupReposResult>
+  /** Measured usage for the storage screen; cached in main for a minute (FR-DATA-04). */
+  storageUsage(force?: boolean): Promise<StorageUsage>
 }
 
 declare global {

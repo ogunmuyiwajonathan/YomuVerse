@@ -1,8 +1,20 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { HashRouter } from 'react-router-dom' // HashRouter is required (SRS 2.5) so loadURL works on file://
 import App from './App'
 import './index.css'
+
+/** Data comes over IPC from the engine; one retry is enough and focus refetches are noise. */
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      staleTime: 30_000,
+      refetchOnWindowFocus: false
+    }
+  }
+})
 
 const container = document.getElementById('root')
 if (!container) throw new Error('#root is missing from index.html')
@@ -21,7 +33,9 @@ window.addEventListener(
 createRoot(container).render(
   <StrictMode>
     <HashRouter>
-      <App />
+      <QueryClientProvider client={queryClient}>
+        <App />
+      </QueryClientProvider>
     </HashRouter>
   </StrictMode>
 )
