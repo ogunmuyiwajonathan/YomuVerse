@@ -39,12 +39,26 @@ let currentDataDir: string | null = null
 /** The open SQLite handle, kept so the first-launch folder move can take a consistent backup. */
 let appDb: Awaited<ReturnType<typeof openDatabase>> | null = null
 
+/** The port the loaded document's CSP was built for; a new one needs a reload to be reachable. */
+let cspPort: number | null = null
+
 function broadcastEngineStatus(view: EngineStatusView): void {
   console.log(
     `[engine] ${view.status} port=${view.port ?? '-'} pid=${view.pid ?? '-'} selfTest=${view.selfTest} version=${view.engineVersion ?? '-'} exit=${view.lastExitCode ?? '-'}${view.reason ? ` reason=${view.reason}` : ''}`
   )
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send('engine:status', view)
+  }
+
+  // SYS-06a: the CSP is built per response from the live port, but a document keeps the policy it
+  // was loaded with. The window appears before the engine is ready, so the first document would
+  // otherwise be stuck with the stale/placeholder origin and every engine image/fetch would be
+  // blocked. Reload once per new port; the hash keeps the user on the same screen.
+  if (view.status === 'ready' && view.port !== null && view.port !== cspPort) {
+    cspPort = view.port
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.reload()
+    }
   }
 }
 

@@ -103,12 +103,12 @@ describe('createStorageMeter', () => {
 
   it('force bypasses the cache and concurrent calls share one measurement', async () => {
     let calls = 0
-    let release: ((value: StorageUsage) => void) | null = null
+    const gate: { release: ((value: StorageUsage) => void) | null } = { release: null }
     const meter = createStorageMeter(
       () => {
         calls += 1
         return new Promise<StorageUsage>((resolve) => {
-          release = resolve
+          gate.release = resolve
         })
       },
       { ttlMs: 60_000, now: () => 0 }
@@ -117,12 +117,12 @@ describe('createStorageMeter', () => {
     const first = meter.get()
     const second = meter.get()
     expect(calls).toBe(1)
-    release?.(sample(0))
+    gate.release?.(sample(0))
     await Promise.all([first, second])
 
     const forced = meter.get(true)
     expect(calls).toBe(2)
-    release?.(sample(0))
+    gate.release?.(sample(0))
     await forced
   })
 })

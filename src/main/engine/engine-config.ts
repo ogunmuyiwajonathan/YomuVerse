@@ -83,7 +83,7 @@ export function mergeServerConf(
   ]
   // FR-DATA-01/02: when the app has a Downloads folder, the engine must write there too. The
   // engine accepts forward slashes on Windows, and they avoid HOCON escaping surprises.
-  if (downloadsPath !== undefined) {
+  if (downloadsPath !== undefined && downloadsPath !== null) {
     entries.push(['server.downloadsPath', JSON.stringify(downloadsPath.replace(/\\/gu, '/'))])
   }
   const owned = new Set(entries.map(([key]) => key.toLowerCase()))
