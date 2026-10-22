@@ -364,7 +364,9 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
     <div data-testid="setup-wizard" data-step={step + 1} className="relative flex h-dvh flex-col">
       <SetupBackdrop />
 
-      <WindowBar className="relative z-10 pl-6 sm:pl-10">
+      {/* Solid, not transparent: the native caption strip is painted with SURFACE_HEX, so a
+          translucent wizard bar would show a lighter patch behind the buttons (D-43). */}
+      <WindowBar className="relative z-10 bg-surface pl-6 sm:pl-10">
         <div className="flex items-center gap-2.5">
           <img data-testid="setup-logo" src={logoMark} alt="" aria-hidden="true" className="size-8 shrink-0" />
           <span className="text-sm font-semibold tracking-wide">

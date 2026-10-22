@@ -41,11 +41,18 @@ public class Win32 {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
   [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
   [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("shcore.dll")] public static extern int SetProcessDpiAwareness(int value);
 
   // PW_RENDERFULLCONTENT = 2: required for composited / GPU-rendered windows on Windows 8+.
   public const uint PW_RENDERFULLCONTENT = 2;
 }
 "@ -ReferencedAssemblies System.Drawing, System.Windows.Forms
+
+# PowerShell starts DPI-unaware, so GetWindowRect reports a virtualised 1280x720 and the screen
+# copy misses the right edge of a 150%-scaled window - including the caption buttons this script
+# exists to prove. Opt into per-monitor DPI before measuring anything.
+try { [Win32]::SetProcessDpiAwareness(2) | Out-Null } catch { [Win32]::SetProcessDPIAware() | Out-Null }
 
 $proc = Get-Process electron -ErrorAction SilentlyContinue |
   Where-Object { $_.MainWindowTitle -eq 'YomuVerse' } |
