@@ -15,7 +15,11 @@
  * path. The app does not fetch or parse the index — that is the engine's job.
  */
 
+import { repoUrlProblem } from '@shared/setup'
+
 import type { EngineExtensionStore } from './client'
+
+export { repoUrlProblem }
 
 export interface ReconcileRepoFailure {
   readonly url: string
@@ -46,24 +50,6 @@ export function canonicalRepoUrl(value: string): string {
 }
 
 /** null when usable; otherwise the reason, in the words the user will see. */
-export function repoUrlProblem(value: string): string | null {
-  const trimmed = value.trim()
-  if (trimmed === '') return 'empty URL'
-
-  let url: URL
-  try {
-    url = new URL(trimmed)
-  } catch {
-    return 'not a valid URL'
-  }
-
-  if (url.protocol !== 'https:') return 'must use https'
-  if (url.hostname === '') return 'must name a host'
-  if (url.pathname === '' || url.pathname === '/') {
-    return 'must point at an index file, not a site root'
-  }
-  return null
-}
 
 /** Trim, drop blanks, and collapse duplicates that differ only in URL spelling. */
 export function normalizeRepos(repos: readonly string[]): string[] {

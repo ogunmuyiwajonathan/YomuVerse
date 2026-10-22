@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 
+import type { AppApi } from '@shared/api'
 import { SetupWizard } from '@/features/setup/SetupWizard'
 
 /**
@@ -11,13 +12,15 @@ import { SetupWizard } from '@/features/setup/SetupWizard'
 export function SetupGate({ children }: { children: ReactNode }) {
   // A plain-browser preview has no bridge, so it starts ready rather than showing a wizard that
   // could never save anything. The initial value is computed once, outside the effect.
-  const [state, setState] = useState<'loading' | 'setup' | 'ready'>(() =>
-    window.api?.settingsGet ? 'loading' : 'ready'
-  )
+  const [state, setState] = useState<'loading' | 'setup' | 'ready'>(() => {
+    // The bridge type is non-optional, but a plain-browser preview really has no `window.api`.
+    const bridge = (window as unknown as { api?: AppApi }).api
+    return bridge?.settingsGet ? 'loading' : 'ready'
+  })
 
   useEffect(() => {
     let active = true
-    const api = window.api
+    const api: AppApi | undefined = window.api
     if (!api?.settingsGet) return undefined
     api
       .settingsGet()

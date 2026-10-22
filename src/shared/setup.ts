@@ -49,6 +49,31 @@ export interface StorageUsage {
   readonly measuredAt: number
 }
 
+/**
+ * FR-EXT-04a: null when a repo URL is usable; otherwise the reason, in the words the user sees.
+ *
+ * Shared so the wizard can reject a bad URL as it is typed and the main process applies the exact
+ * same rule when the list is saved — one rule, one wording, whichever side reports it.
+ */
+export function repoUrlProblem(value: string): string | null {
+  const trimmed = value.trim()
+  if (trimmed === '') return 'empty URL'
+
+  let url: URL
+  try {
+    url = new URL(trimmed)
+  } catch {
+    return 'not a valid URL'
+  }
+
+  if (url.protocol !== 'https:') return 'must use https'
+  if (url.hostname === '') return 'must name a host'
+  if (url.pathname === '' || url.pathname === '/') {
+    return 'must point at an index file, not a site root'
+  }
+  return null
+}
+
 export const BYTES_PER_GB = 1024 ** 3
 
 /** One decimal place is enough for a storage panel; exact bytes stay in the contract. */

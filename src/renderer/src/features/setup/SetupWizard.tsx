@@ -1,33 +1,45 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { CheckCircle2, Download, FolderOpen, LoaderCircle, TriangleAlert } from 'lucide-react'
 
 import type { EngineStatusView } from '@shared/engine'
 import type { FolderCheck, SetupInfo } from '@shared/setup'
-import { formatBytes } from '@shared/setup'
+import { formatBytes, repoUrlProblem } from '@shared/setup'
 import type { Settings } from '@shared/settings'
+import logoMark from '@/assets/logo-mark.png'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { toast } from '@/store/toasts'
+import { WindowBar } from '@/components/WindowBar'
+import { SetupBackdrop } from './SetupBackdrop'
+import { repoTip, repoTipText } from './repoTips'
 
 interface SetupWizardProps {
   /** Called once `setupCompleted` is saved; the gate then mounts the shell. */
   onComplete: () => void
 }
 
+/**
+ * FR-SETUP-01..07: a resumable, full-screen first-launch wizard (no sidebar).
+ *
+ * Five steps: the welcome and the folder choice share the first screen (the mockup the owner
+ * approved), then engine, repos, 18+ and finish. The engine is still deferred until its own step.
+ */
 const STEPS = [
-  { id: 1, title: 'Welcome to YomuVerse' },
-  { id: 2, title: 'Where should your data live?' },
-  { id: 3, title: 'Start the engine' },
-  { id: 4, title: 'Extension repos' },
-  { id: 5, title: 'Adult content' },
-  { id: 6, title: 'You are ready' }
+  { id: 1, title: 'Welcome' },
+  { id: 2, title: 'Engine' },
+  { id: 3, title: 'Repos' },
+  { id: 4, title: 'Adult content' },
+  { id: 5, title: 'Ready' }
 ] as const
 
 const LAST_STEP = STEPS.length - 1
+
+/** One card surface over the art: translucent enough to keep the glow, opaque enough to read. */
+const CARD =
+  'rounded-card border border-white/10 bg-surface/70 shadow-[0_18px_50px_-24px_rgba(0,0,0,0.7)] backdrop-blur-md'
 
 function isReady(view: EngineStatusView | null): boolean {
   return view?.status === 'ready'
 }
 
-/** FR-SETUP-01..07: a resumable, full-screen first-launch wizard (no sidebar). */
 export function SetupWizard({ onComplete }: SetupWizardProps) {
   const [step, setStep] = useState(0)
   const [settings, setSettings] = useState<Settings | null>(null)
@@ -35,25 +47,25 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Step 2: folders.
+  // Step 1: folders.
   const [dataCheck, setDataCheck] = useState<FolderCheck | null>(null)
   const [downloadsCheck, setDownloadsCheck] = useState<FolderCheck | null>(null)
   const [moving, setMoving] = useState(false)
 
-  // Step 3: engine.
+  // Step 2: engine.
   const [engine, setEngine] = useState<EngineStatusView | null>(null)
   const [logs, setLogs] = useState<string[] | null>(null)
   const [showLogs, setShowLogs] = useState(false)
   const engineAsked = useRef(false)
 
-  // Step 4: repos.
+  // Step 3: repos.
   const [repos, setRepos] = useState<string[]>([])
+  const [selected, setSelected] = useState<Set<string>>(new Set())
   const [repoInput, setRepoInput] = useState('')
   const [rejected, setRejected] = useState<{ url: string; reason: string }[]>([])
-  const [repoBusy, setRepoBusy] = useState(false)
   const seeded = useRef(false)
 
-  // Step 5: 18+.
+  // Step 4: 18+.
   const [adult, setAdult] = useState(false)
   const [confirmAdult, setConfirmAdult] = useState(false)
 
@@ -92,6 +104,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
   const go = useCallback(
     (next: number) => {
       setError(null)
+      setRejected([])
       setStep(next)
       // Persisted before the UI moves, so a crash mid-step still resumes here (FR-SETUP-07).
       void api.settingsSet({ setupStep: next + 1 }).catch(() => undefined)
@@ -99,10 +112,10 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
     [api]
   )
 
-  // --- Step 2: folder checks ----------------------------------------------------------------
+  // --- Step 1: folder checks ----------------------------------------------------------------
 
   useEffect(() => {
-    if (step !== 1 || info === null) return
+    if (step !== 0 || info === null) return
     let active = true
     void (async () => {
       const [data, downloads] = await Promise.all([
@@ -135,9 +148,9 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
 
     setMoving(true)
     try {
-      // Saves the current step first, then copies settings + the empty DB, writes the pointer
-      // and relaunches. The new process resumes the wizard here.
-      await api.settingsSet({ setupStep: 2 })
+      // Saves this merged first step, then copies settings + the empty DB, writes the pointer
+      // and relaunches. The new process resumes the wizard on the same screen.
+      await api.settingsSet({ setupStep: 1 })
       await api.setupSetDataDir(picked.path)
     } catch (cause) {
       setMoving(false)
@@ -174,10 +187,10 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
     await refreshInfo()
   }
 
-  // --- Step 3: engine ------------------------------------------------------------------------
+  // --- Step 2: engine -----------------------------------------------------------------------
 
   useEffect(() => {
-    if (step !== 2) return undefined
+    if (step !== 1) return undefined
     let active = true
 
     const unsubscribe = api.onEngineStatus((view) => {
@@ -226,31 +239,23 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
     }
   }
 
-  // --- Step 4: repos -------------------------------------------------------------------------
+  // --- Step 3: repos ------------------------------------------------------------------------
 
   useEffect(() => {
-    if (step !== 3 || seeded.current) return
+    if (step !== 2) return
+    if (seeded.current) return
     seeded.current = true
     let active = true
 
     void (async () => {
       try {
         const current = await api.settingsGet()
-        let list = current.repos
-        if (list.length === 0) {
-          const seed = await api.setupSeedRepos()
-          if (seed.length > 0) {
-            setRepoBusy(true)
-            const saved = await api.setupSetRepos(seed)
-            list = [...saved.repos]
-            if (active) {
-              setRejected([...saved.rejected])
-              toast.success(`Preloaded ${saved.repos.length} repos`, 'The engine is adding them in the background.')
-            }
-            setRepoBusy(false)
-          }
-        }
-        if (active) setRepos(list)
+        // Seeds are only offered here: nothing reaches settings or the engine until Continue,
+        // so deselecting a repo genuinely means it is never added (FR-SETUP-04, D-02).
+        const list = current.repos.length > 0 ? current.repos : await api.setupSeedRepos()
+        if (!active) return
+        setRepos([...list])
+        setSelected(new Set(list))
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : String(cause))
       }
@@ -261,25 +266,70 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
     }
   }, [step, api])
 
-  async function addRepo(): Promise<void> {
+  function toggleRepo(url: string, on: boolean): void {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (on) next.add(url)
+      else next.delete(url)
+      return next
+    })
+    setRejected([])
+    setError(null)
+  }
+
+  function addRepo(): void {
     const url = repoInput.trim()
     if (url === '') return
-    setRepoBusy(true)
+
+    const problem = repoUrlProblem(url)
+    if (problem !== null) {
+      setError(`${url}: ${problem}`)
+      return
+    }
+
+    const existing = repos.find((repo) => {
+      try {
+        return new URL(repo).href === new URL(url).href
+      } catch {
+        return repo === url
+      }
+    })
+    if (existing !== undefined) {
+      setSelected((prev) => new Set(prev).add(existing))
+    } else {
+      setRepos((prev) => [...prev, url])
+      setSelected((prev) => new Set(prev).add(url))
+    }
+    setRepoInput('')
+    setRejected([])
     setError(null)
+  }
+
+  /**
+   * Continue from the repos step: the first and only place the choice is persisted, so the server
+   * is never asked to add a repo the user has not confirmed. Reconcile is add-only (D-02/D-57).
+   */
+  async function continueFromRepos(): Promise<void> {
+    setBusy(true)
+    setError(null)
+    setRejected([])
     try {
-      const saved = await api.setupSetRepos([...repos, url])
+      const saved = await api.setupSetRepos([...selected])
       setRepos([...saved.repos])
-      setRejected([...saved.rejected])
-      if (saved.rejected.length === 0) setRepoInput('')
-      else setError(saved.rejected[0]?.reason ?? 'That repo URL cannot be used.')
+      if (saved.rejected.length > 0) {
+        setRejected([...saved.rejected])
+        setError('Some repos could not be saved. Check the URL and try again.')
+        return
+      }
+      go(step + 1)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
-      setRepoBusy(false)
+      setBusy(false)
     }
   }
 
-  // --- Step 5/6: adult + finish ---------------------------------------------------------------
+  // --- Step 5: finish ------------------------------------------------------------------------
 
   async function finish(target: '/extensions' | '/library'): Promise<void> {
     setBusy(true)
@@ -296,234 +346,340 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
 
   const canContinue =
     !busy &&
-    (step !== 1 || (dataCheck?.ok === true && downloadsCheck?.ok === true)) &&
-    (step !== 2 || isReady(engine)) &&
-    (step !== 3 || !repoBusy)
+    (step !== 0 || (dataCheck?.ok === true && downloadsCheck?.ok === true)) &&
+    (step !== 1 || isReady(engine))
+
+  const primaryLabel =
+    step === 0
+      ? dataCheck === null || downloadsCheck === null
+        ? 'Checking folders…'
+        : 'Get Started'
+      : step === 1 && !isReady(engine)
+        ? 'Waiting for the engine…'
+        : step === 2 && busy
+          ? 'Saving repos…'
+          : 'Continue'
 
   return (
-    <div data-testid="setup-wizard" data-step={step + 1} className="flex min-h-dvh flex-col bg-bg">
-      <header className="flex items-center justify-between border-b border-border px-8 py-4">
-        <div className="flex items-center gap-3">
-          <span aria-hidden="true" className="grid size-9 place-items-center rounded-pill bg-surface-raised text-accent">
-            ◓
+    <div data-testid="setup-wizard" data-step={step + 1} className="relative flex h-dvh flex-col">
+      <SetupBackdrop />
+
+      <WindowBar className="relative z-10 pl-6 sm:pl-10">
+        <div className="flex items-center gap-2.5">
+          <img data-testid="setup-logo" src={logoMark} alt="" aria-hidden="true" className="size-8 shrink-0" />
+          <span className="text-sm font-semibold tracking-wide">
+            Yomu<span className="text-accent">Verse</span>
           </span>
-          <span className="text-sm font-semibold tracking-wide">YomuVerse</span>
         </div>
-        <p className="text-xs text-text-subtle">
+        <p className="ml-auto truncate text-xs text-text-muted">
           Step {step + 1} of {STEPS.length}
         </p>
-      </header>
+      </WindowBar>
 
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-8 py-10">
-        <p className="text-xs font-semibold tracking-wide text-accent uppercase">{STEPS[step]?.title}</p>
-        <h1 data-testid="setup-title" className="mt-2 text-2xl font-semibold">
-          {step === 0
-            ? 'A calm place to read.'
-            : step === 1
-              ? 'Two folders, one choice.'
-              : step === 2
-                ? 'The engine does the heavy lifting.'
-                : step === 3
-                  ? 'Repos bring the sources.'
-                  : step === 4
-                    ? 'Your library, your rules.'
-                    : 'Everything is ready.'}
-        </h1>
-
-        {error ? (
-          <p role="alert" data-testid="setup-error" className="mt-3 rounded-card border border-danger/50 bg-danger/10 px-3 py-2 text-sm text-danger">
-            {error}
-          </p>
-        ) : null}
-
-        <div className="mt-6">
-          {step === 0 ? (
-            <div className="space-y-3 text-sm text-text-muted">
-              <p>
-                YomuVerse keeps your library, settings and downloads on this computer. Nothing is
-                uploaded, and there is no account to create.
-              </p>
-              <p>
-                The first launch takes a minute: the engine starts, and you choose where your files
-                live. You can change the Downloads folder at any time.
-              </p>
-            </div>
-          ) : null}
-
-          {step === 1 && info !== null ? (
-            <div className="space-y-4">
-              <FolderRow
-                label="Data folder"
-                path={info.dataDir}
-                check={dataCheck}
-                onChange={() => void chooseDataFolder()}
-                testid="setup-data"
-                note={
-                  info.customDataDir
-                    ? 'Your choice is saved in data-location.json.'
-                    : 'The default. YomuVerse keeps settings, the library database and caches here.'
-                }
-              />
-              <FolderRow
-                label="Downloads folder"
-                path={info.downloadsDir}
-                check={downloadsCheck}
-                onChange={() => void chooseDownloadsFolder()}
-                testid="setup-downloads"
-                note="Downloaded chapters go here. Changing it later only affects new downloads."
-              />
-              {settings?.downloadsDir ? (
-                <button
-                  type="button"
-                  onClick={() => void resetDownloadsToDefault()}
-                  className="cursor-pointer text-xs text-text-muted underline-offset-2 hover:text-text hover:underline"
-                >
-                  Use the default Downloads folder
-                </button>
-              ) : null}
-              {moving ? (
-                <p role="status" className="rounded-card border border-accent/40 bg-accent/10 px-3 py-2 text-sm">
-                  Moving the data and restarting YomuVerse. The wizard will resume here.
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
-          {step === 2 ? (
-            <EngineStep
-              view={engine}
-              logs={logs}
-              showLogs={showLogs}
-              onRetry={() => void retryEngine()}
-              onLogs={() => void viewLogs()}
-            />
-          ) : null}
-
-          {step === 3 ? (
-            <div className="space-y-4">
-              {repos.length > 0 ? (
-                <ul data-testid="setup-repo-list" className="space-y-2">
-                  {repos.map((repo) => (
-                    <li key={repo} className="flex items-center gap-3 rounded-card bg-surface-raised px-3 py-2 text-sm">
-                      <span aria-hidden="true" className="text-success">●</span>
-                      <span className="min-w-0 flex-1 truncate font-mono text-xs">{repo}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-text-muted">
-                  No repos yet. An extension repo is a URL that lists installable sources.
-                </p>
-              )}
-
-              <div className="flex gap-2">
-                <input
-                  data-testid="setup-repo-input"
-                  type="url"
-                  value={repoInput}
-                  onChange={(event) => setRepoInput(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') void addRepo()
-                  }}
-                  placeholder="https://example.test/repo/index.json"
-                  aria-label="Extension repo URL"
-                  className="hit-target min-w-0 flex-1 rounded-card border border-border bg-surface px-3 text-sm outline-none focus:border-accent"
+      <main className="relative z-10 min-h-0 flex-1 overflow-y-auto px-6 py-4 sm:px-10">
+        <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center">
+          <div className={step === 0 ? 'text-center' : ''}>
+            {step === 0 ? (
+              <>
+                <img
+                  data-testid="setup-welcome-logo"
+                  src={logoMark}
+                  alt=""
+                  aria-hidden="true"
+                  className="mx-auto size-12"
                 />
-                <button
-                  type="button"
-                  data-testid="setup-add-repo"
-                  disabled={repoBusy || repoInput.trim() === ''}
-                  onClick={() => void addRepo()}
-                  className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {repoBusy ? 'Adding…' : 'Add repo'}
-                </button>
-              </div>
+                <p className="mt-3 text-[11px] font-semibold tracking-[0.2em] text-accent uppercase">
+                  First launch
+                </p>
+                <h1 data-testid="setup-title" className="mt-2 text-3xl font-semibold tracking-tight">
+                  Welcome to YomuVerse
+                </h1>
+                <p className="mt-2 text-lg text-white/90">
+                  A calm place to read.
+                </p>
+                <p className="mx-auto mt-2 max-w-lg text-sm text-text-muted">
+                  Your library, settings and downloads stay on this computer. Nothing is uploaded, and
+                  there is no account to create.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-[11px] font-semibold tracking-[0.2em] text-accent uppercase">
+                  {STEPS[step]?.title}
+                </p>
+                <h1 data-testid="setup-title" className="mt-2 text-3xl font-semibold tracking-tight">
+                  {step === 1
+                    ? 'The engine does the heavy lifting.'
+                    : step === 2
+                      ? 'Repos bring the sources.'
+                      : step === 3
+                        ? 'Your library, your rules.'
+                        : 'Everything is ready.'}
+                </h1>
+                <p className="mt-2 text-sm text-text-muted">
+                  {step === 1
+                    ? 'It runs only on this computer, bound to 127.0.0.1 with fresh credentials each launch.'
+                    : step === 2
+                      ? 'A repo is a URL that lists installable extensions. YomuVerse asks the engine to add it.'
+                      : step === 3
+                        ? 'Adult content stays off unless you confirm that you are 18 or older.'
+                        : 'Your library is set up. Folders and content choices can be changed later in Settings.'}
+                </p>
+              </>
+            )}
 
-              {rejected.length > 0 ? (
-                <ul className="space-y-1 text-xs text-danger">
-                  {rejected.map((item) => (
-                    <li key={`${item.url}-${item.reason}`}>
-                      {item.url}: {item.reason}
-                    </li>
-                  ))}
-                </ul>
+            {error ? (
+              <p
+                role="alert"
+                data-testid="setup-error"
+                className="mx-auto mt-4 max-w-xl rounded-card border border-danger/50 bg-danger/10 px-3 py-2 text-left text-sm text-danger"
+              >
+                {error}
+              </p>
+            ) : null}
+
+            <div className={step === 0 ? 'mt-6 text-left' : 'mt-5'}>
+              {step === 0 && info === null ? (
+                <p className="text-center text-sm text-text-muted">Reading your folders…</p>
               ) : null}
 
-              <p className="text-xs text-text-subtle">
-                The engine fetches each repo's index in the background. Extensions are installed later
-                from the Extensions screen.
-              </p>
-            </div>
-          ) : null}
-
-          {step === 4 ? (
-            <div className="space-y-4">
-              <label className="flex items-start gap-3 rounded-card bg-surface-raised p-4">
-                <input
-                  data-testid="setup-adult-toggle"
-                  type="checkbox"
-                  checked={adult}
-                  onChange={(event) => {
-                    if (event.target.checked) {
-                      setConfirmAdult(true)
-                      return
+              {step === 0 && info !== null ? (
+                <div className="space-y-3">
+                  <FolderRow
+                    icon={<FolderOpen aria-hidden="true" className="size-4" />}
+                    label="Data folder"
+                    path={info.dataDir}
+                    check={dataCheck}
+                    onChange={() => void chooseDataFolder()}
+                    testid="setup-data"
+                    note={
+                      info.customDataDir
+                        ? 'Your choice is saved in data-location.json.'
+                        : 'Your library, settings and extensions.'
                     }
-                    setAdult(false)
-                    void api.settingsSet({ showAdultContent: false }).catch(() => undefined)
-                  }}
-                  className="mt-1 size-4 accent-[var(--color-accent)]"
-                />
-                <span>
-                  <span className="block text-sm font-medium">Show 18+ content</span>
-                  <span className="mt-1 block text-xs text-text-muted">
-                    Off by default. Turning it on asks you to confirm that you are an adult; you can
-                    turn it off again in Settings.
-                  </span>
-                </span>
-              </label>
-            </div>
-          ) : null}
+                  />
+                  <FolderRow
+                    icon={<Download aria-hidden="true" className="size-4" />}
+                    label="Downloads folder"
+                    path={info.downloadsDir}
+                    check={downloadsCheck}
+                    onChange={() => void chooseDownloadsFolder()}
+                    testid="setup-downloads"
+                    note="Downloaded chapters and offline files."
+                  />
 
-          {step === 5 ? (
-            <div className="space-y-4 text-sm text-text-muted">
-              <p>
-                Setup is done. Install your first extension to start building a library, or skip and
-                add one later.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  data-testid="setup-finish-extension"
-                  disabled={busy}
-                  onClick={() => void finish('/extensions')}
-                  className="btn-primary hit-target cursor-pointer rounded-pill px-4 text-sm font-semibold disabled:opacity-50"
-                >
-                  Install your first extension
-                </button>
-                <button
-                  type="button"
-                  data-testid="setup-finish-skip"
-                  disabled={busy}
-                  onClick={() => void finish('/library')}
-                  className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-50"
-                >
-                  Skip for now
-                </button>
-              </div>
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1 text-xs text-text-muted">
+                    {settings?.downloadsDir ? (
+                      <button
+                        type="button"
+                        onClick={() => void resetDownloadsToDefault()}
+                        className="cursor-pointer rounded-pill underline-offset-2 hover:text-text hover:underline"
+                      >
+                        Use the default Downloads folder
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                    <span>You can change the Downloads folder later in Settings.</span>
+                  </div>
+
+                  {moving ? (
+                    <p
+                      role="status"
+                      className="flex items-center gap-2 rounded-card border border-accent/40 bg-accent/10 px-3 py-2 text-sm"
+                    >
+                      <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+                      Moving your library and restarting YomuVerse. The wizard will resume here.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {step === 1 ? (
+                <EngineStep
+                  view={engine}
+                  logs={logs}
+                  showLogs={showLogs}
+                  onRetry={() => void retryEngine()}
+                  onLogs={() => void viewLogs()}
+                />
+              ) : null}
+
+              {step === 2 ? (
+                <div className="space-y-3">
+                  {repos.length > 0 ? (
+                    <ul data-testid="setup-repo-list" className="space-y-2">
+                      {repos.map((repo, index) => {
+                        const tip = repoTip(repo)
+                        const checked = selected.has(repo)
+                        return (
+                          <li
+                            key={repo}
+                            data-testid={`setup-repo-${index}`}
+                            className={`${CARD} px-4 py-2.5 transition-opacity ${checked ? '' : 'opacity-60'}`}
+                          >
+                            <label className="flex cursor-pointer items-start gap-3">
+                              <input
+                                data-testid={`setup-repo-toggle-${index}`}
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(event) => toggleRepo(repo, event.target.checked)}
+                                className="mt-0.5 size-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                                  <span
+                                    className="min-w-0 truncate font-mono text-xs"
+                                    title={repo}
+                                  >
+                                    {repo}
+                                  </span>
+                                  {tip?.unverified ? (
+                                    <span
+                                      data-testid={`setup-repo-unverified-${index}`}
+                                      className="shrink-0 rounded-pill border border-warning/40 px-1.5 py-0.5 text-[10px] leading-none text-warning"
+                                    >
+                                      (unverified)
+                                    </span>
+                                  ) : null}
+                                </span>
+                                {tip ? (
+                                  <span className="mt-1 block text-xs text-text-muted">{repoTipText(tip)}</span>
+                                ) : null}
+                              </span>
+                            </label>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-text-muted">
+                      No repos yet. An extension repo is a URL that lists installable sources.
+                    </p>
+                  )}
+
+                  <div className="flex gap-2">
+                    <input
+                      data-testid="setup-repo-input"
+                      type="url"
+                      value={repoInput}
+                      onChange={(event) => {
+                        setRepoInput(event.target.value)
+                        setRejected([])
+                        setError(null)
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') addRepo()
+                      }}
+                      placeholder="https://example.test/repo/index.json"
+                      aria-label="Extension repo URL"
+                      className="hit-target min-w-0 flex-1 rounded-card border border-white/10 bg-bg/50 px-3 text-sm outline-none backdrop-blur-sm focus:border-accent"
+                    />
+                    <button
+                      type="button"
+                      data-testid="setup-add-repo"
+                      disabled={repoInput.trim() === ''}
+                      onClick={addRepo}
+                      className="hit-target cursor-pointer rounded-pill border border-white/15 px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Add repo
+                    </button>
+                  </div>
+
+                  {rejected.length > 0 ? (
+                    <ul className="space-y-1 text-xs text-danger">
+                      {rejected.map((item) => (
+                        <li key={`${item.url}-${item.reason}`}>
+                          {item.url}: {item.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+                    <p className="text-text-subtle">
+                      The engine only fetches the repos you leave selected. Nothing is added until
+                      you press Continue.
+                    </p>
+                    <span data-testid="setup-repo-count" className="shrink-0 text-text-muted">
+                      {selected.size} of {repos.length} selected
+                    </span>
+                  </div>
+
+                  {selected.size === 0 ? (
+                    <p className="text-xs text-warning">
+                      No repos selected — there will be no sources until you add one.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {step === 3 ? (
+                <label className={`${CARD} flex items-start gap-3 p-4 sm:p-5`}>
+                  <input
+                    data-testid="setup-adult-toggle"
+                    type="checkbox"
+                    checked={adult}
+                    onChange={(event) => {
+                      if (event.target.checked) {
+                        setConfirmAdult(true)
+                        return
+                      }
+                      setAdult(false)
+                      void api.settingsSet({ showAdultContent: false }).catch(() => undefined)
+                    }}
+                    className="mt-1 size-4 shrink-0 accent-[var(--color-accent)]"
+                  />
+                  <span>
+                    <span className="block text-sm font-medium">Show 18+ content</span>
+                    <span className="mt-1 block text-xs text-text-muted">
+                      Off by default. Turning it on asks you to confirm that you are an adult; you can
+                      turn it off again in Settings.
+                    </span>
+                  </span>
+                </label>
+              ) : null}
+
+              {step === 4 ? (
+                <div className={`${CARD} space-y-4 p-5`}>
+                  <p className="text-sm text-text-muted">
+                    Install your first extension to start building a library, or skip and add one later.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      data-testid="setup-finish-extension"
+                      disabled={busy}
+                      onClick={() => void finish('/extensions')}
+                      className="btn-primary hit-target cursor-pointer rounded-pill px-4 text-sm font-semibold disabled:opacity-50"
+                    >
+                      Install your first extension
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="setup-finish-skip"
+                      disabled={busy}
+                      onClick={() => void finish('/library')}
+                      className="hit-target cursor-pointer rounded-pill border border-white/15 px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-50"
+                    >
+                      Skip for now
+                    </button>
+                  </div>
+                </div>
+              ) : null}
             </div>
-          ) : null}
+          </div>
         </div>
       </main>
 
-      <footer className="border-t border-border px-8 py-4">
-        <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3">
+      <footer className="relative z-10 px-6 pb-5 pt-2 sm:px-10">
+        <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-3">
           <button
             type="button"
             data-testid="setup-back"
             disabled={step === 0 || busy || moving}
             onClick={() => go(Math.max(0, step - 1))}
-            className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+            className="hit-target cursor-pointer rounded-pill border border-white/15 bg-bg/30 px-5 text-sm text-text-muted backdrop-blur-sm transition-colors hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-0"
           >
             Back
           </button>
@@ -533,10 +689,13 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
               type="button"
               data-testid="setup-continue"
               disabled={!canContinue}
-              onClick={() => go(step + 1)}
-              className="btn-primary hit-target cursor-pointer rounded-pill px-5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40"
+              onClick={() => {
+                if (step === 2) void continueFromRepos()
+                else go(step + 1)
+              }}
+              className="btn-primary hit-target cursor-pointer rounded-pill px-6 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {step === 2 && !isReady(engine) ? 'Waiting for the engine…' : 'Continue'}
+              {primaryLabel}
             </button>
           ) : null}
         </div>
@@ -562,6 +721,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
 }
 
 function FolderRow(props: {
+  icon: ReactNode
   label: string
   path: string
   check: FolderCheck | null
@@ -569,37 +729,59 @@ function FolderRow(props: {
   testid: string
   onChange: () => void
 }) {
-  const { label, path, check, note, testid, onChange } = props
+  const { icon, label, path, check, note, testid, onChange } = props
   return (
-    <div data-testid={testid} className="rounded-card bg-surface-raised p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium">{label}</p>
-          <p className="mt-1 truncate font-mono text-xs text-text" title={path}>
-            {path}
+    <div data-testid={testid} className={`${CARD} p-4`}>
+      <div className="flex items-start gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-card bg-accent/10 text-accent">
+          {icon}
+        </span>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium">{label}</p>
+              <p className="mt-0.5 text-xs text-text-muted">{note}</p>
+            </div>
+            <button
+              type="button"
+              data-testid={`${testid}-change`}
+              onClick={onChange}
+              aria-label={`Change the ${label.toLowerCase()}`}
+              className="hit-target shrink-0 cursor-pointer rounded-pill border border-white/15 px-3 text-xs text-text-muted transition-colors hover:border-accent hover:text-text"
+            >
+              Change
+            </button>
+          </div>
+
+          <div className="mt-2 flex min-w-0 items-center rounded-card border border-white/10 bg-bg/40 px-3 py-1.5">
+            <span className="min-w-0 flex-1 truncate font-mono text-xs text-text" title={path}>
+              {path}
+            </span>
+          </div>
+
+          <p className="mt-2 flex items-center gap-1.5 text-xs" role="status">
+            {check === null ? (
+              <>
+                <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin text-text-subtle" />
+                <span className="text-text-subtle">Checking…</span>
+              </>
+            ) : check.ok ? (
+              <>
+                <CheckCircle2 aria-hidden="true" className="size-3.5 shrink-0 text-success" />
+                <span className="text-success">
+                  Writable · {formatBytes(check.freeBytes)} free of {formatBytes(check.totalBytes)}
+                </span>
+              </>
+            ) : (
+              <>
+                <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-danger" />
+                <span className="text-danger">{check.message ?? 'This folder cannot be used.'}</span>
+              </>
+            )}
           </p>
         </div>
-        <button
-          type="button"
-          data-testid={`${testid}-change`}
-          onClick={onChange}
-          className="hit-target cursor-pointer rounded-pill border border-border px-3 text-xs text-text-muted transition-colors hover:border-accent hover:text-text"
-        >
-          Change
-        </button>
       </div>
-      <p className="mt-2 text-xs text-text-muted">{note}</p>
-      <p className="mt-2 text-xs" role="status">
-        {check === null ? (
-          <span className="text-text-subtle">Checking…</span>
-        ) : check.ok ? (
-          <span className="text-success">
-            Writable · {formatBytes(check.freeBytes)} free of {formatBytes(check.totalBytes)}
-          </span>
-        ) : (
-          <span className="text-danger">{check.message ?? 'This folder cannot be used.'}</span>
-        )}
-      </p>
     </div>
   )
 }
@@ -619,11 +801,20 @@ function EngineStep(props: {
 
   if (view.status === 'failed') {
     return (
-      <div className="space-y-3">
-        <p role="alert" data-testid="setup-engine-failed" className="rounded-card border border-danger/50 bg-danger/10 px-3 py-2 text-sm text-danger">
-          The engine did not start: {view.reason ?? 'unknown reason'}
-        </p>
-        <div className="flex gap-2">
+      <div className={`${CARD} space-y-3 p-5`}>
+        <div className="flex items-start gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-card bg-danger/10 text-danger">
+            <TriangleAlert aria-hidden="true" className="size-4" />
+          </span>
+          <div>
+            <p data-testid="setup-engine-failed" role="alert" className="text-sm font-medium text-danger">
+              The engine did not start
+            </p>
+            <p className="mt-1 text-xs text-text-muted">{view.reason ?? 'Unknown reason.'}</p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             data-testid="setup-engine-retry"
@@ -636,13 +827,14 @@ function EngineStep(props: {
             type="button"
             data-testid="setup-engine-logs"
             onClick={onLogs}
-            className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text"
+            className="hit-target cursor-pointer rounded-pill border border-white/15 px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text"
           >
             {showLogs ? 'Hide logs' : 'View logs'}
           </button>
         </div>
+
         {showLogs ? (
-          <pre className="max-h-64 overflow-auto rounded-card bg-surface-raised p-3 font-mono text-xs whitespace-pre-wrap">
+          <pre className="max-h-64 overflow-auto rounded-card bg-bg/70 p-3 font-mono text-xs whitespace-pre-wrap">
             {logs === null || logs.length === 0 ? 'No engine output was captured.' : logs.join('\n')}
           </pre>
         ) : null}
@@ -650,23 +842,48 @@ function EngineStep(props: {
     )
   }
 
+  const ready = view.status === 'ready'
+  const detail = ready
+    ? [
+        view.engineVersion ? `v${view.engineVersion}` : null,
+        view.selfTest === 'passed'
+          ? 'self-test passed'
+          : view.selfTest === 'failed'
+            ? 'self-test failed'
+            : 'running self-test'
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : 'This usually takes about 12 seconds.'
+
   return (
-    <div data-testid="setup-engine-status" data-status={view.status} className="space-y-3">
-      <div className="flex items-center gap-3 rounded-card bg-surface-raised px-4 py-3">
+    <div data-testid="setup-engine-status" data-status={view.status} className={`${CARD} p-5`}>
+      <div className="flex items-center gap-3">
         <span
-          aria-hidden="true"
-          className={`size-2.5 rounded-pill ${view.status === 'ready' ? 'bg-success' : 'animate-pulse bg-warning'}`}
-        />
-        <p className="text-sm">
-          {view.status === 'ready'
-            ? `Engine ready${view.engineVersion ? ` · v${view.engineVersion}` : ''}`
-            : view.status === 'starting'
-              ? 'Starting the engine…'
-              : 'Preparing the engine…'}
-        </p>
+          className={`grid size-9 shrink-0 place-items-center rounded-card ${
+            ready ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning'
+          }`}
+        >
+          {ready ? (
+            <CheckCircle2 aria-hidden="true" className="size-4" />
+          ) : (
+            <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+          )}
+        </span>
+        <div className="min-w-0">
+          <p className="text-sm font-medium">
+            {ready
+              ? 'Engine ready'
+              : view.status === 'starting'
+                ? 'Starting the engine…'
+                : 'Preparing the engine…'}
+          </p>
+          <p className="mt-0.5 text-xs text-text-muted">{detail}</p>
+        </div>
       </div>
-      <p className="text-xs text-text-muted">
-        The engine runs on this computer only. It is bound to 127.0.0.1 with fresh credentials each launch.
+      <p className="mt-4 border-t border-white/10 pt-3 text-xs text-text-muted">
+        The engine runs on this computer only. It is bound to 127.0.0.1 with fresh credentials each
+        launch.
       </p>
     </div>
   )

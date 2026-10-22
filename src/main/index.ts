@@ -485,7 +485,7 @@ app.whenReady().then(() => {
       } else if (!savedSetup.setupCompleted) {
         // FR-SETUP-02/03: the folder choice happens before any JVM touches the Data folder; the
         // wizard's engine step calls `engine:restart`, which starts this deferred runtime.
-        console.log('[main] setup is incomplete; the wizard will start the engine at step 3')
+        console.log('[main] setup is incomplete; the wizard will start the engine at its engine step')
       } else {
         void startEngine(dataDir)
       }
