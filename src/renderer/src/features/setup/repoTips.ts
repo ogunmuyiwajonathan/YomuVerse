@@ -48,7 +48,7 @@ export function repoTip(url: string): RepoTip | undefined {
   return TIPS[key(url)]
 }
 
-/** The tip without the trailing "(unverified)", which the row renders as its own chip. */
+/** The tip without "(unverified)", which the row renders as its own chip wherever it appears. */
 export function repoTipText(tip: RepoTip): string {
-  return tip.unverified ? tip.tip.replace(/\s*\(unverified\)$/, '') : tip.tip
+  return tip.unverified ? tip.tip.replace(/\s*\(unverified\)/gu, '') : tip.tip
 }

@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+
+import { repoTip, repoTipText } from './repoTips'
+
+const SEEDS = [
+  'https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json',
+  'https://raw.githubusercontent.com/yuzono/manga-repo/repo/index.min.json',
+  'https://raw.githubusercontent.com/yuzono/cursed-manga-repo/repo/index.min.json',
+  'https://raw.githubusercontent.com/Kareadita/tach-extension/repo/index.min.json',
+  'https://raw.githubusercontent.com/Suwayomi/tachiyomi-extension/repo/index.min.json',
+  'https://raw.githubusercontent.com/LittleSurvival/copymanga-copy20/repo/index.min.json'
+] as const
+
+const UNVERIFIED = new Set([
+  'https://raw.githubusercontent.com/yuzono/cursed-manga-repo/repo/index.min.json',
+  'https://raw.githubusercontent.com/Kareadita/tach-extension/repo/index.min.json',
+  'https://raw.githubusercontent.com/Suwayomi/tachiyomi-extension/repo/index.min.json'
+])
+
+describe('repo tips (FR-SETUP-04)', () => {
+  it('has a tip for every preloaded seed', () => {
+    for (const url of SEEDS) expect(repoTip(url), url).toBeDefined()
+  })
+
+  it('marks exactly the three unconfirmed claims', () => {
+    const marked = SEEDS.filter((url) => repoTip(url)?.unverified === true)
+    expect(new Set(marked)).toEqual(UNVERIFIED)
+  })
+
+  it('moves the "(unverified)" suffix out of the prose and into the chip', () => {
+    for (const url of UNVERIFIED) {
+      const tip = repoTip(url)
+      expect(tip).toBeDefined()
+      expect(repoTipText(tip!)).not.toContain('(unverified)')
+      expect(tip!.tip).toContain('(unverified)')
+    }
+  })
+
+  it('leaves confirmed tips untouched', () => {
+    const tip = repoTip(SEEDS[0])
+    expect(tip?.unverified).toBeUndefined()
+    expect(repoTipText(tip!)).toBe('Main actively-maintained store, broadest source coverage — good default')
+  })
+
+  it('gives a typed URL no tip rather than guessing', () => {
+    expect(repoTip('https://example.test/repo/index.json')).toBeUndefined()
+    expect(repoTip('not a url')).toBeUndefined()
+  })
+})
