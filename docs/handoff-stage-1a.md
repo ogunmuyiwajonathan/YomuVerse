@@ -111,14 +111,19 @@ In the built app, the sidebar footer shows `Engine v2.4.2366`. Quitting must lea
 
 ## Open items (next session)
 
-1. **Stage 1b, two boxes left**: a **generated** typed client (today `src/main/engine/client.ts` is
-   hand-written against the generated SDL) with TanStack Query in the renderer, and **image loading
-   with the auth header injected for the loopback origin only** (`onBeforeSendHeaders`, D-01).
-2. **Stage 1b, uninstall config**: `deleteAppDataOnUninstall: false` has to be *verified on a test
-   install*, not just written down.
-3. **Stage 1c**: the first-launch wizard (FR-SETUP-01..07) — welcome, folders with free-space and
-   write checks, engine start with progress, repos, the 18+ choice, install-first-extension,
-   resumable, and the `seed-repos.json` preload.
+Stage 1 is closed (2026-10-22). The wizard, the Storage screen and the repo selection are built;
+the OS-level caption evidence is in `docs/evidence/setup/20261022-110938-caption-repos/` and D-60
+records why that capture has to be DPI-aware.
+
+1. **Stage 2, in order**: (a) extension-store management on `/extensions` — inventory, install /
+   update queue with per-row loading and retry, and repo add/remove with the untrusted-code warning
+   (removal deletes that store's extensions, so it needs a confirmation that says so); (b) Browse
+   (Popular / Latest / Search / filters) with adult gating; (c) manga details with the 1,500-row
+   chapter list.
+2. **Stage 1b leftover**: `deleteAppDataOnUninstall: false` cannot be verified until packaging
+   exists — it moves to Stage 8. Nothing else is open in 1b.
+3. **Stage 1c leftover**: install-first-extension moved to Stage 2; the wizard deliberately ends at
+   Ready.
 4. **V-06** (local source registration) is a **Stage 5** blocker; **V-13** (re-read the LICENSE of
    the exact bundled release) is **Stage 8**.
 5. **One unexplained codegen timeout** (120 s) before the loop was instrumented; four runs after that
@@ -127,6 +132,10 @@ In the built app, the sidebar footer shows `Engine v2.4.2366`. Quitting must lea
 
 ## Gotchas that cost time
 
+- **Screenshot tools must opt into DPI awareness.** PowerShell starts DPI-unaware, so on the 150 %
+  laptop `GetWindowRect` and `CopyFromScreen` work in a virtualised 1280x720 space while the window is
+  1920x1080; the capture silently loses the right edge and every native caption button. Call
+  `SetProcessDpiAwareness(2)` before measuring (D-60).
 - PowerShell 5.1: no `-SkipHttpErrorCheck`, no heredoc `&&`; `Set-Content -Encoding UTF8` writes a
   **BOM** (use `[IO.File]::WriteAllText` with `UTF8Encoding($false)` for commit messages).
 - `Start-Process -ArgumentList` does not quote paths, and the repo path contains a space. `spawn()`
