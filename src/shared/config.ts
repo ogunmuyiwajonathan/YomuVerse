@@ -18,6 +18,13 @@ export const SURFACE_HEX = '#0B1533'
 /** Height of the renderer header AND of the native caption strip, in px (D-43). */
 export const TOP_BAR_PX = 64
 
+/**
+ * Width the caption buttons (minimise / maximise / close) occupy at the top-right, in px (D-43).
+ * `WindowBar` hard-reserves it; no screen may place content there, because a CDP screenshot
+ * cannot show the native buttons and would hide the collision (D-60).
+ */
+export const CAPTION_RESERVE_PX = 160
+
 /** Community UI is a mock demo. Off in every real build (SRS 4.17, FR-COM-03). */
 export const FEATURE_COMMUNITY = false
 

@@ -1,23 +1,21 @@
 import type { ReactNode } from 'react'
 
+import { WindowBar } from './WindowBar'
+
 /**
  * The main area's top bar.
  *
  * With `titleBarStyle: 'hidden'` the caption buttons (minimise / maximise / close) float
- * over the renderer's top-right corner, so this bar:
+ * over the renderer's top-right corner, so every screen's header renders inside `WindowBar`,
+ * which owns the 64px height and the 160px caption reserve (D-43, D-60). Keeping the reserve in
+ * one primitive is what stops a screen from putting a title or action under the buttons.
  *
- *  - is a drag region, so the frameless window can be moved by it (FR-NAV-09);
- *  - is 64px tall, matching the sidebar header and `titleBarOverlay.height`;
- *  - reserves `pr-40` (10rem / 160px) so a title can never sit under the buttons.
- *
- * The reader does not render this: FR-NAV-06 gives the reader the whole window.
+ * The reader does not render this: FR-NAV-06 gives the reader the whole window, and its own
+ * bar already uses the same reserve (D-56).
  */
 export function TopBar({ title, children }: { title?: string; children?: ReactNode }) {
   return (
-    <header
-      data-testid="top-bar"
-      className="app-drag flex h-16 shrink-0 items-center gap-3 border-b border-border bg-surface pr-40 pl-6"
-    >
+    <WindowBar testid="top-bar" className="border-b border-border bg-surface pl-6">
       {/* `leading-none` on a 22px title clipped the descender of "Library" (the tail of the
           "y"). The bar is 4rem and the title needs the full line box, so the title gets a
           leading that leaves room for descenders and is allowed to shrink instead of crop. */}
@@ -27,6 +25,6 @@ export function TopBar({ title, children }: { title?: string; children?: ReactNo
         </h1>
       ) : null}
       {children ? <div className="app-no-drag flex min-w-0 items-center gap-2">{children}</div> : null}
-    </header>
+    </WindowBar>
   )
 }

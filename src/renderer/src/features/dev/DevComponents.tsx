@@ -4,6 +4,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
 import { Skeleton } from '@/components/Skeleton'
 import { TimeoutBoundary } from '@/components/TimeoutBoundary'
+import { WindowBar } from '@/components/WindowBar'
 import { toast } from '@/store/toasts'
 
 function Row({ title, children }: { title: string; children: React.ReactNode }) {
@@ -29,10 +30,10 @@ export function DevComponents() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="border-b border-border px-6 py-4">
+      <WindowBar className="flex-col items-start justify-center gap-0 border-b border-border px-6">
         <h1 className="text-lg font-semibold">Shared components</h1>
         <p className="font-mono text-xs text-text-subtle">/dev/components</p>
-      </header>
+      </WindowBar>
 
       <div className="grid min-h-0 flex-1 grid-cols-2 gap-4 overflow-y-auto p-6">
         <Row title="Skeleton (FR-UI-01)">

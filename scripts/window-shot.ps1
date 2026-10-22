@@ -34,6 +34,13 @@ public class Win32 {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
 
   // PW_RENDERFULLCONTENT = 2: required for composited / GPU-rendered windows on Windows 8+.
   public const uint PW_RENDERFULLCONTENT = 2;
@@ -73,13 +80,49 @@ function Test-Blank([System.Drawing.Bitmap]$bmp) {
   return $true
 }
 
+# `SetForegroundWindow` is refused unless the calling process owns the current foreground or
+# received the last input event. When that happens CopyFromScreen silently captures whatever
+# window IS on top (this produced a screenshot of the editor instead of YomuVerse). So: unlock
+# the foreground lock with an Alt tap, attach to the foreground thread, raise, then VERIFY -
+# never copy unless our handle really is the foreground window.
+function Set-ReallyForeground([IntPtr]$handle) {
+  [void][Win32]::ShowWindow($handle, 9) # SW_RESTORE
+  Start-Sleep -Milliseconds 150
+  [Win32]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero) # VK_MENU down
+  [Win32]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero) # VK_MENU up
+  $fg = [Win32]::GetForegroundWindow()
+  $fgPid = [uint32]0
+  $fgThread = [Win32]::GetWindowThreadProcessId($fg, [ref]$fgPid)
+  $me = [Win32]::GetCurrentThreadId()
+  [void][Win32]::AttachThreadInput($me, $fgThread, $true)
+  [void][Win32]::BringWindowToTop($handle)
+  [void][Win32]::SetForegroundWindow($handle)
+  [void][Win32]::AttachThreadInput($me, $fgThread, $false)
+  Start-Sleep -Milliseconds 500
+  return ([Win32]::GetForegroundWindow() -eq $handle)
+}
+
 $method = 'printwindow'
 if ($ForceForeground -or -not $printed -or (Test-Blank $bitmap)) {
   $bitmap.Dispose()
   # Fallback: raise the window and copy the screen region. This DOES take focus, so it only
   # runs when the non-intrusive path failed.
-  [void][Win32]::SetForegroundWindow($handle)
-  Start-Sleep -Milliseconds 700
+  $raised = $false
+  for ($try = 0; $try -lt 3 -and -not $raised; $try++) {
+    $raised = Set-ReallyForeground $handle
+    if (-not $raised) { Start-Sleep -Milliseconds 400 }
+  }
+  if (-not $raised) {
+    Write-Error 'could not raise the YomuVerse window; refusing to capture the window on top'
+    exit 1
+  }
+  # A minimised window reports its 160x28 iconic rect (at -32000), so measure again after the
+  # restore, not before it.
+  $rect = New-Object Win32+RECT
+  if (-not [Win32]::GetWindowRect($handle, [ref]$rect)) { Write-Error 'GetWindowRect failed after restore'; exit 1 }
+  $width = $rect.Right - $rect.Left
+  $height = $rect.Bottom - $rect.Top
+  if ($width -le 0 -or $height -le 0) { Write-Error "bad window rect after restore: ${width}x${height}"; exit 1 }
   $bitmap = New-Object System.Drawing.Bitmap $width, $height
   $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
   $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)

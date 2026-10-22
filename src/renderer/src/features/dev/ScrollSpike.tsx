@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { WindowBar } from '@/components/WindowBar'
 
 /**
  * Stage 3 entry-gate scroll spike (NFR-02, D-10, D-34, D-35).
@@ -596,12 +597,12 @@ export function ScrollSpike() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="border-b border-border px-6 py-4">
+      <WindowBar className="flex-col items-start justify-center gap-0 border-b border-border px-6">
         <h1 className="text-lg font-semibold">Scroll spike</h1>
         <p className="font-mono text-xs text-text-subtle">
           /dev/scroll-spike · {PAGE_COUNT} raster pages · {DISPLAY_WIDTH}x{PAGE_HEIGHT} · 45 s cells
         </p>
-      </header>
+      </WindowBar>
 
       {running && (
         <div
