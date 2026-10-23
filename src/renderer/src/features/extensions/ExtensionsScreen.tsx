@@ -19,6 +19,15 @@ import { repoState } from './repoStatus'
 
 type SortKey = 'az' | 'za' | 'store' | 'lang'
 
+/** Filtering by install state is transient like the text filter, so it is not a view preference. */
+type InstallFilter = 'all' | 'installed' | 'available'
+
+const INSTALL_FILTER_LABELS: Record<InstallFilter, string> = {
+  all: 'All',
+  installed: 'Installed',
+  available: 'Not installed'
+}
+
 /** 1,435 rows at once is heavy even before icons; 60 at a time stays instant. */
 const PAGE_SIZE = 60
 
@@ -60,6 +69,7 @@ export function ExtensionsScreen() {
   const [mode, setMode] = useViewPref('extensionsView')
   const [sort, setSort] = useViewPref('extensionsSort')
   const [filter, setFilter] = useState('')
+  const [installFilter, setInstallFilter] = useState<InstallFilter>('all')
   const [shown, setShown] = useState(PAGE_SIZE)
   const [showBackToTop, setShowBackToTop] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -99,7 +109,12 @@ export function ExtensionsScreen() {
 
   const matches = useMemo(() => {
     const needle = filter.trim().toLowerCase()
-    const rows = (view?.extensions ?? []).filter((row) => showAdultContent || !row.isNsfw)
+    const rows = (view?.extensions ?? []).filter(
+      (row) =>
+        (showAdultContent || !row.isNsfw) &&
+        (installFilter === 'all' ||
+          (installFilter === 'installed' ? row.isInstalled : !row.isInstalled))
+    )
     if (needle === '') return rows
     return rows.filter(
       (row) =>
@@ -108,7 +123,7 @@ export function ExtensionsScreen() {
         row.lang.toLowerCase().includes(needle) ||
         (row.storeName ?? '').toLowerCase().includes(needle)
     )
-  }, [view, filter, showAdultContent])
+  }, [view, filter, showAdultContent, installFilter])
 
   const sorted = useMemo(() => {
     const rows = [...matches]
@@ -364,6 +379,19 @@ export function ExtensionsScreen() {
                           label: SORT_LABELS[key]
                         }))}
                       />
+
+                      <SelectMenu
+                        testId="extensions-status"
+                        label="Installation status"
+                        value={installFilter}
+                        onChange={(next) => {
+                          setInstallFilter(next)
+                          setShown(PAGE_SIZE)
+                        }}
+                        options={(Object.keys(INSTALL_FILTER_LABELS) as InstallFilter[]).map(
+                          (key) => ({ value: key, label: INSTALL_FILTER_LABELS[key] })
+                        )}
+                      />
                     </div>
 
                     <div className="flex items-center gap-1" role="group" aria-label="Layout">
@@ -459,8 +487,17 @@ export function ExtensionsScreen() {
                   )
                 ) : null}
 
-                {!catalogue.isLoading && total > 0 && sorted.length === 0 && filter.trim() !== '' ? (
-                  <p className="mt-4 text-sm text-text-muted">No extension matches “{filter}”.</p>
+                {!catalogue.isLoading &&
+                total > 0 &&
+                sorted.length === 0 &&
+                (filter.trim() !== '' || installFilter !== 'all') ? (
+                  <p className="mt-4 text-sm text-text-muted">
+                    {filter.trim() !== ''
+                      ? `No extension matches “${filter}”.`
+                      : installFilter === 'installed'
+                        ? 'No extensions are installed yet.'
+                        : 'Every extension in the catalogue is installed.'}
+                  </p>
                 ) : null}
 
                 {sorted.length > 0 ? (
