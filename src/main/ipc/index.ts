@@ -203,10 +203,15 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
   const extensions: ExtensionsService = createExtensionsService({
     withClient: (run) => engine.withClient(run),
     settings: settingsService(),
-    repoProblem: repoUrlProblem
+    repoProblem: repoUrlProblem,
+    // A failed inventory sweep is recoverable (Refresh retries); keep the technical detail in
+    // the log where View Logs can find it, never on screen.
+    log: (message) => console.error(message)
   })
 
   ipcMain.handle('extensions:list', (): Promise<ExtensionsView> => extensions.list())
+
+  ipcMain.handle('extensions:sync', (): Promise<ExtensionsView> => extensions.sync())
 
   ipcMain.handle('extensions:act', (_event, pkgName: unknown, action: unknown): Promise<ExtensionsView> => {
     if (typeof pkgName !== 'string' || pkgName.trim() === '') {

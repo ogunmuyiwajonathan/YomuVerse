@@ -33,6 +33,7 @@ export interface ExtensionEngineClient {
   updateExtension(pkgName: string, action: ExtensionAction): Promise<unknown>
   addExtensionStore(indexUrl: string): Promise<void>
   removeExtensionStore(indexUrl: string): Promise<void>
+  fetchExtensions(): Promise<void>
 }
 
 export interface ExtensionsServiceOptions {
@@ -43,10 +44,17 @@ export interface ExtensionsServiceOptions {
   }
   /** Shared with the setup wizard: one URL rule for both entry points. */
   repoProblem(url: string): string | null
+  /** Technical detail goes to the log, never to the screen (NFR-05). */
+  log?: (message: string) => void
 }
 
 export interface ExtensionsService {
   list(): Promise<ExtensionsView>
+  /**
+   * Rebuilds the catalogue from every repo. The engine owns the work and gives no progress
+   * stream, so the renderer shows its own "fetching indexes" state while this is in flight.
+   */
+  sync(): Promise<ExtensionsView>
   act(pkgName: string, action: ExtensionAction): Promise<ExtensionsView>
   addRepo(url: string): Promise<ExtensionsView>
   removeRepo(indexUrl: string): Promise<ExtensionsView>
@@ -105,7 +113,24 @@ export function createExtensionsService(options: ExtensionsServiceOptions): Exte
 
   return {
     list(): Promise<ExtensionsView> {
-      return options.withClient(read)
+      return options.withClient(async (client) => {
+        const first = await read(client)
+        // The engine keeps the store list and the catalogue in two tables: adding a repo
+        // fetches that one index, but only `fetchExtensions` parses every store into catalogue
+        // rows (V-16). A profile that finished setup therefore reads "0 extensions" for every
+        // repo until the engine restarts. Heal that state on the first read instead of asking
+        // the owner to press a button — the empty catalogue is the only case worth paying for.
+        if (first.repos.length === 0 || first.extensions.length > 0) return first
+        await client.fetchExtensions()
+        return read(client)
+      })
+    },
+
+    sync(): Promise<ExtensionsView> {
+      return options.withClient(async (client) => {
+        await client.fetchExtensions()
+        return read(client)
+      })
     },
 
     async act(pkgName: string, action: ExtensionAction): Promise<ExtensionsView> {
@@ -127,6 +152,19 @@ export function createExtensionsService(options: ExtensionsServiceOptions): Exte
         const saved = await options.settings.get()
         if (!saved.repos.includes(trimmed)) {
           await options.settings.set({ repos: [...saved.repos, trimmed] })
+        }
+        // V-16: adding a store parses that one index but does not touch the catalogue table, so
+        // without this sweep the new repo reads 0 extensions until the engine restarts. The
+        // store is already saved by now; a failed sweep must not report the add as failed —
+        // the row says "Not indexed yet" and Refresh retries.
+        try {
+          await client.fetchExtensions()
+        } catch (cause) {
+          options.log?.(
+            `[extensions] inventory fetch after adding ${trimmed} failed: ${
+              cause instanceof Error ? cause.message : String(cause)
+            }`
+          )
         }
         return read(client)
       })

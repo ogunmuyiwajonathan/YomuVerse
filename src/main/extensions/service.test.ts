@@ -35,6 +35,7 @@ function fakeClient(overrides: Partial<ExtensionEngineClient> = {}): ExtensionEn
     updateExtension: vi.fn(async () => null),
     addExtensionStore: vi.fn(async () => undefined),
     removeExtensionStore: vi.fn(async () => undefined),
+    fetchExtensions: vi.fn(async () => undefined),
     ...overrides
   }
 }
@@ -85,10 +86,35 @@ describe('createExtensionsService', () => {
     await service.addRepo('https://b.example/index.min.json')
     expect(client.addExtensionStore).toHaveBeenCalledWith('https://b.example/index.min.json')
     expect(settings.set).toHaveBeenCalledWith({ repos: ['https://b.example/index.min.json'] })
+    // V-16: the store is saved AND the inventory is rebuilt, so the repo is never shown at 0.
+    expect(client.fetchExtensions).toHaveBeenCalledTimes(1)
 
     settings.set.mockClear()
     await service.addRepo('https://b.example/index.min.json')
     expect(settings.set).not.toHaveBeenCalled()
+  })
+
+  it('keeps the repo when the inventory sweep fails — the row says "not indexed yet"', async () => {
+    const client = fakeClient({
+      fetchExtensions: vi.fn(async () => {
+        throw new Error('getaddrinfo ENOTFOUND raw.githubusercontent.com')
+      })
+    })
+    const settings = fakeSettings({ ...BASE_SETTINGS, repos: [] })
+    const log = vi.fn()
+    const service = createExtensionsService({
+      withClient: (run) => run(client),
+      settings,
+      repoProblem: repoUrlProblem,
+      log
+    })
+
+    const view = await service.addRepo('https://b.example/index.min.json')
+
+    expect(view.repos).toHaveLength(1)
+    expect(client.fetchExtensions).toHaveBeenCalledTimes(1)
+    expect(settings.set).toHaveBeenCalled()
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('ENOTFOUND'))
   })
 
   it('rejects a bad repo URL without touching the engine or settings', async () => {
@@ -136,5 +162,87 @@ describe('createExtensionsService', () => {
     )
     expect(client.extensions).toHaveBeenCalledTimes(1)
     expect(client.extensionStores).toHaveBeenCalledTimes(1)
+  })
+
+  // V-16: adding a store fetches one index, but only `fetchExtensions` builds catalogue rows.
+  // A profile that finished setup otherwise reads "0 extensions" for every repo until restart.
+  it('heals an empty catalogue on the first read: fetches, then reads again', async () => {
+    let fetched = false
+    const client = fakeClient({
+      extensions: vi.fn(async () =>
+        fetched
+          ? [
+              {
+                pkgName: 'eu.kanade.tachiyomi.extension.en.example',
+                name: 'Example',
+                lang: 'en',
+                versionName: '1.2.3',
+                isInstalled: false,
+                hasUpdate: false,
+                isObsolete: false,
+                isNsfw: false,
+                extensionStore: { name: 'Repo A' }
+              }
+            ]
+          : []
+      ),
+      fetchExtensions: vi.fn(async () => {
+        fetched = true
+      })
+    })
+    const service = createExtensionsService({
+      withClient: (run) => run(client),
+      settings: fakeSettings(),
+      repoProblem: repoUrlProblem
+    })
+
+    const view = await service.list()
+
+    expect(client.fetchExtensions).toHaveBeenCalledTimes(1)
+    expect(view.extensions).toHaveLength(1)
+    expect(client.extensions).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not pay for a fetch when the catalogue already has rows', async () => {
+    const client = fakeClient()
+    const service = createExtensionsService({
+      withClient: (run) => run(client),
+      settings: fakeSettings(),
+      repoProblem: repoUrlProblem
+    })
+
+    await service.list()
+
+    expect(client.fetchExtensions).not.toHaveBeenCalled()
+  })
+
+  it('does not fetch when no repo is configured — there is nothing to index', async () => {
+    const client = fakeClient({
+      extensionStores: vi.fn(async () => []),
+      extensions: vi.fn(async () => [])
+    })
+    const service = createExtensionsService({
+      withClient: (run) => run(client),
+      settings: fakeSettings({ ...BASE_SETTINGS, repos: [] }),
+      repoProblem: repoUrlProblem
+    })
+
+    await service.list()
+
+    expect(client.fetchExtensions).not.toHaveBeenCalled()
+  })
+
+  it('sync always fetches, so the Refresh button can pick up new extensions and updates', async () => {
+    const client = fakeClient()
+    const service = createExtensionsService({
+      withClient: (run) => run(client),
+      settings: fakeSettings(),
+      repoProblem: repoUrlProblem
+    })
+
+    const view = await service.sync()
+
+    expect(client.fetchExtensions).toHaveBeenCalledTimes(1)
+    expect(view.extensions).toHaveLength(1)
   })
 })

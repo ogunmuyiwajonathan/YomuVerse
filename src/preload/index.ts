@@ -39,6 +39,7 @@ const api: AppApi = {
   storageUsage: (force?: boolean) =>
     ipcRenderer.invoke('storage:usage', force) as Promise<StorageUsage>,
   extensionsList: () => ipcRenderer.invoke('extensions:list') as Promise<ExtensionsView>,
+  extensionsSync: () => ipcRenderer.invoke('extensions:sync') as Promise<ExtensionsView>,
   extensionsAct: (pkgName: string, action: ExtensionAction) =>
     ipcRenderer.invoke('extensions:act', pkgName, action) as Promise<ExtensionsView>,
   extensionsAddRepo: (url: string) =>

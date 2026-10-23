@@ -500,6 +500,24 @@ const REMOVE_EXTENSION_STORE: Operation = {
   `
 }
 
+/**
+ * V-16: the store list and the extension catalogue are two different tables. Adding a store
+ * fetches and parses one index, but the catalogue rows only appear after this mutation walks
+ * **every** configured store — without it a fresh setup reads 0 extensions from every repo until
+ * the engine restarts. It revalidates each index over the network, so it gets the store budget.
+ */
+const FETCH_EXTENSIONS: Operation = {
+  name: 'FetchExtensions',
+  document: `
+    mutation FetchExtensions($input: FetchExtensionsInput!) {
+      fetchExtensions(input: $input) {
+        clientMutationId
+      }
+    }
+  `,
+  timeoutMs: 180_000
+}
+
 // ---------------------------------------------------------------------------
 // Transport
 // ---------------------------------------------------------------------------
@@ -545,6 +563,8 @@ export interface EngineClient {
   updateExtension(pkgName: string, action: 'install' | 'update' | 'uninstall'): Promise<EngineExtension | null>
   addExtensionStore(indexUrl: string): Promise<void>
   removeExtensionStore(indexUrl: string): Promise<void>
+  /** Rebuilds the catalogue from every configured store (V-16). Slow: one network sweep. */
+  fetchExtensions(): Promise<void>
 }
 
 interface GraphQLEnvelope<T> {
@@ -806,6 +826,11 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
     async removeExtensionStore(indexUrl: string): Promise<void> {
       // The payload's `extensionStore` is nullable: removing an absent URL is not an error.
       await withRetry(REMOVE_EXTENSION_STORE, { input: { indexUrl } }, indexUrl)
+    },
+
+    async fetchExtensions(): Promise<void> {
+      // The payload carries only `clientMutationId`; the result is observed by re-reading.
+      await withRetry(FETCH_EXTENSIONS, { input: {} }, 'fetchExtensions')
     },
 
     pageUrl

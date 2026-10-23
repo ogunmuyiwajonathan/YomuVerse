@@ -61,6 +61,11 @@ export interface AppApi {
 
   /** Configured repos plus the engine's whole catalogue (installed and offered). */
   extensionsList(): Promise<ExtensionsView>
+  /**
+   * Re-fetch every repo's index into the catalogue (the engine's `fetchExtensions`). Slow, so
+   * the screen shows a fetching state; this is what makes new repos and updates appear.
+   */
+  extensionsSync(): Promise<ExtensionsView>
   /** Install, update or uninstall exactly one package; resolves with the refreshed view. */
   extensionsAct(pkgName: string, action: ExtensionAction): Promise<ExtensionsView>
   /** Validate, add to the engine and remember the repo (FR-EXT-04). */

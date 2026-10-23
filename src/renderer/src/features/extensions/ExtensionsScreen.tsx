@@ -26,6 +26,7 @@ export function ExtensionsScreen() {
   const [confirmUninstall, setConfirmUninstall] = useState<ExtensionSummary | null>(null)
   const [confirmRepo, setConfirmRepo] = useState<RepoSummary | null>(null)
   const [filter, setFilter] = useState('')
+  const [syncing, setSyncing] = useState(false)
 
   const catalogue = useQuery<ExtensionsView>({
     queryKey: ['extensions'],
@@ -56,6 +57,23 @@ export function ExtensionsScreen() {
 
   function apply(next: ExtensionsView): void {
     queryClient.setQueryData(['extensions'], next)
+  }
+
+  /**
+   * Refresh is not a re-read: the engine only rebuilds the catalogue when `fetchExtensions`
+   * runs, which is where new repos and updates actually arrive. It walks every repo, so the
+   * button carries its own visible "Fetching…" state.
+   */
+  async function sync(): Promise<void> {
+    setSyncing(true)
+    try {
+      apply(await api.extensionsSync())
+    } catch (cause) {
+      console.error('[extensions] sync failed', cause)
+      toast.error('Could not refresh the catalogue', 'Check your connection and try again.')
+    } finally {
+      setSyncing(false)
+    }
   }
 
   async function runAction(extension: ExtensionSummary, action: ExtensionAction): Promise<void> {
@@ -121,11 +139,11 @@ export function ExtensionsScreen() {
         <button
           type="button"
           data-testid="extensions-refresh"
-          onClick={() => void catalogue.refetch()}
-          disabled={catalogue.isFetching}
+          onClick={() => void sync()}
+          disabled={catalogue.isFetching || syncing}
           className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-50"
         >
-          {catalogue.isFetching ? 'Refreshing…' : 'Refresh'}
+          {syncing ? 'Fetching…' : catalogue.isFetching ? 'Refreshing…' : 'Refresh'}
         </button>
       </TopBar>
 
