@@ -196,6 +196,8 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 
 **Status:** ✅ Done (2026-10-22) — five-step full-screen wizard, live folder checks for both folders, engine progress with retry/logs, repo checkboxes with tips, 18+ choice and a Ready step. Install-first-extension was moved to Stage 2 by owner decision because the engine's extension list is the Stage 2 surface.
 
+**Progress (2026-10-23):** the repos step now **groups the preloaded list** instead of showing it in file order — the confirmed stores first, pre-ticked and locked (removing one belongs to Extensions → Repos, not the wizard), then the three `(unverified)` stores under a divider with working checkboxes, with any typed URL toggleable at the end. The `(unverified)` chip now stays on the URL line instead of wrapping under it. Ordering lives in `orderRepos()` so it does not depend on the owner's gitignored `seed-repos.json`. Verified live on the built app at step 3: rows 0–2 `checked + disabled`, rows 3–5 toggle `6 of 6` → `5 of 6` and back, chips inline (`094ea19`, `docs/evidence/setup-repos-grouped.png`).
+
 ### Done when
 - [x] Full-screen wizard (no sidebar): welcome, folders (with free-space and write checks), engine start with progress, repos, 18+ choice, install-first-extension — **install-first-extension moved to Stage 2** (see deviations); the other five screens are live and captured
 - [x] Wizard is resumable if closed mid-way — `setupStep` is saved on every step change and the wizard resumes at `setupStep - 1`; `SetupWizard.tsx:91,110`. Verified live by relaunching with `setupStep: 3` and landing on the Repos step

@@ -176,7 +176,7 @@ Full-screen, no sidebar. Shown once, and re-runnable from Settings > Advanced.
 | FR-SETUP-01 | Step 1: Welcome | P0 |
 | FR-SETUP-02 | Step 2: choose **Data folder** (default `%APPDATA%\YomuVerse`) and **Downloads folder**, with free-space display and write-permission check | P0 |
 | FR-SETUP-03 | Step 3: engine starts with a progress indicator; failure shows retry and logs | P0 |
-| FR-SETUP-04 | Step 4: if `seed-repos.json` exists, preloaded repos are written to the engine silently and listed; otherwise the repo list is empty and an "Add repo" field is shown | P0 |
+| FR-SETUP-04 | Step 4: if `seed-repos.json` exists, preloaded repos are written to the engine silently and listed; otherwise the repo list is empty and an "Add repo" field is shown. The list is grouped **verified first**, then the stores marked `(unverified)` under a divider; a verified store is pre-ticked and cannot be cleared in the wizard (removal belongs to Extensions → Repos), while unverified stores and URLs the user typed stay toggleable | P0 |
 | FR-SETUP-05 | Step 5: "Show 18+ content?" Off by default; turning on triggers the age confirmation dialog (FR-NSFW) | P0 |
 | FR-SETUP-06 | Step 6: "Install your first extension" opens the Extensions screen. A "Skip" option lands on an empty Library with a clear call to action | P0 |
 | FR-SETUP-07 | The wizard MUST be resumable if the app is closed mid-way | P1 |
