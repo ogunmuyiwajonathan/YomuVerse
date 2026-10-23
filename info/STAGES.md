@@ -217,15 +217,19 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 
 **SRS IDs:** FR-EXT-01..08; FR-NSFW-01..05, 07; FR-BRW-01..05, 07; FR-DET-01..06, 08, 09; FR-COM-01..03; FR-NAV-07. **FR-EXT-09 (local extension install) is NOT this stage** — D-23 made it `.jar`-only and demoted it to **P2, Stage 8** (an `.apk` fails with `java.lang.VerifyError`; see V-10/D-21)
 
-**Status:** 🟡 In progress (2026-10-22) — starting with extension-store management and the extension inventory/install queue, then the Browse and manga-details screens.
+**Status:** 🟡 In progress (2026-10-23) — extension-store management, the catalogue, Browse and manga details are live. The Extensions screen was rebuilt after live testing found the catalogue stuck at 0.
 
 ### Progress
-- The extension IPC/schema contract is being added first: inventory from `extensions`, install/update/uninstall through `updateExtension`, and repo add/remove with the untrusted-code warning. Local `.jar` install stays out (Stage 8).
+- The extension IPC/schema contract is in place: inventory from `extensions`, install/update/uninstall through `updateExtension`, and repo add/remove with the untrusted-code warning. Local `.jar` install stays out (Stage 8).
+- The Extensions screen now has **Extensions (default) | Repos** tabs with live counts, a list/grid catalogue with sort, filter, 60-row paging and lazy icons. Adding a repo runs the engine's `fetchExtensions` sweep, so the catalogue fills without a restart; a repo that is not indexed says so instead of reading a bare 0.
+- All engine/network calls on Extensions, Browse, Details and the setup wizard use one loading/error/retry pattern; technical causes go to `app.log`.
 
 ### Done when
 - [ ] From a clean install, the user can install an extension from the preloaded list with one tap
 - [ ] Adding a repo validates HTTPS only, hands the URL to the engine, and shows the engine's result (our app does not parse index files)
+- [ ] **Adding a repo populates the catalogue without restarting the engine** — `addRepo()` runs the engine's `fetchExtensions` sweep before returning; the inventory is never left at a misleading 0
 - [ ] Adding a repo shows an untrusted-code warning (the local `.jar` install warning belongs to Stage 8, FR-EXT-09 — D-23)
+- [ ] **No screen shows a silent-empty state on engine/network failure** — every engine or network call renders loading (spinner/skeleton), then a plain-English failure with Retry, or success; the raw cause goes to `app.log`
 - [ ] Adult extensions, sources, and titles are invisible until the confirmation dialog is accepted; re-lock hides them again
 - [ ] A source can be browsed (Popular, Latest), searched, and filtered; failures show Retry
 - [ ] A manga page shows description, genres, status, and a chapter list that scrolls smoothly with 1,500 rows

@@ -195,12 +195,12 @@ Sidebar entry **Extensions**.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| FR-EXT-01 | Show all extensions available from configured repos with name, language, version, 18+ badge, and state (Not installed, Installed, Update available). **The list contains ~1,433 rows for a single well-known store and MUST be virtualized**, filterable by search and **language (default English)**, and **grouped by extension** so per-language source variants do not read as duplicates | P0 |
+| FR-EXT-01 | Show all extensions available from configured repos with name, language, version, 18+ badge, and state (Not installed, Installed, Update available). **The list contains ~1,435 rows for a single well-known store, so it renders 60 rows at a time with a "Show more" append (no page jump)**, a list/grid toggle, sort (**A–Z default**, Z–A, by store, by language), a filter over name/language/store, and **lazy-loaded icons proxied through main** (the engine's `BASIC_AUTH` blocks a plain `<img>`; icons load only as rows near the viewport), and **grouped by extension** so per-language source variants do not read as duplicates | P0 |
 | FR-EXT-02 | **Install**, **Update**, and **Uninstall** actions with progress and error states | P0 |
 | FR-EXT-03 | Search box and language filter; "Update all" button | P1 |
-| FR-EXT-04 | Repo/store list panel: view, add, remove. Adding a repo MUST show an **untrusted-code warning dialog** before it is added. Preloaded repos are marked "preloaded" but can still be removed | P0 |
+| FR-EXT-04 | Repo/store list panel: view, add, remove. Adding a repo MUST show an **untrusted-code warning dialog** before it is added. Preloaded repos are marked "preloaded" but can still be removed. The screen splits into **Extensions (default) | Repos** tabs with live counts in the labels, so the daily catalogue is never pushed below the fold by the repo cards. Each repo row shows a live state — **Fetching…** (spinner), **N extensions**, **Not indexed yet — refresh to fetch this store's list**, **No extensions in this store**, or a failed state with **Retry** — and never a bare 0 with no explanation | P0 |
 | FR-EXT-04a | **The app MUST NOT parse or validate index file contents.** Repo URL validation is limited to: HTTPS scheme, well-formed URL, and a non-empty path. The URL is handed to the engine and **the engine's own result is what the UI shows**. YomuVerse never downloads or interprets an index file itself (**VERIFY** which index formats the engine accepts — `index.min.json`, `index.json`, `index.pb` — so the URL hint text in the add-repo dialog can tell the user which forms work) | P0 |
-| FR-EXT-05 | Extensions flagged 18+ MUST be hidden unless adult content is enabled (FR-NSFW) | P0 |
+| FR-EXT-05 | Extensions flagged 18+ MUST be hidden unless adult content is enabled (FR-NSFW). The catalogue states how many are hidden and where to enable them ("N extensions hidden because 18+ is off — enable in Setup or Settings"); `MIXED` extensions stay visible per FR-NSFW-01. The toggle is the same `settings.showAdultContent` field the setup wizard writes — one source of truth, two entry points | P0 |
 | FR-EXT-06 | A badge on the Extensions sidebar item shows the number of available updates | P1 |
 | FR-EXT-07 | The app MUST NOT bundle extension packages in the installer; extensions are always installed from repos at runtime | P0 |
 | FR-EXT-08 | Each repo's contents are unverified; installation failures from one repo MUST NOT block others | P0 |
@@ -434,7 +434,7 @@ Settings has its own inner menu (not part of the sidebar): Appearance, Reader, K
 
 | ID | Requirement | Pri |
 |---|---|---|
-| FR-UI-01 | Reusable components for loading (skeletons), empty states (illustration + action), error states (message + Retry), and confirm dialogs, used by every screen | P0 |
+| FR-UI-01 | Reusable components for loading (skeletons and a spinner state), empty states (illustration + action), error states (message + Retry), and confirm dialogs, used by every screen. **One shared three-state pattern for every engine/network call: loading (visible spinner or skeleton — never a blank pane), failure (a plain-English sentence plus a working Retry), or success. A silently empty fourth state is a defect.** Raw IPC/exception text never reaches the screen; the technical cause goes to `app.log` via `logError` (FR-ABOUT-02). Failures are distinguished: engine not ready, no internet, timeout, not found | P0 |
 | FR-UI-02 | Destructive actions (delete downloads, clear data, remove from library, restore backup) require confirmation | P0 |
 | FR-UI-03 | Toast notifications for non-blocking results (backup created, extension installed) | P0 |
 

@@ -714,9 +714,11 @@ the answer).
 | `extensionStores { nodes { indexUrl name } }` | query | the engine's cached repo list (SYS-11/SYS-12) | `client.ts` → `repos.ts` |
 | `addExtensionStore(input: { indexUrl })` | mutation | restoring a configured repo the engine lost | `client.ts` → `repos.ts` |
 | `removeExtensionStore(input: { indexUrl })` | mutation | the Extensions screen (Stage 2); the reconcile test uses it to delete a store | `client.ts` |
+| `fetchExtensions(input: {})` | mutation | rebuilds the catalogue from every configured store — **required after adding a store and on Refresh** | `client.ts` → Extensions |
+| `extensions { nodes { pkgName name lang versionName isInstalled hasUpdate contentWarning } }` | query | the catalogue the Extensions screen renders | `client.ts` → Extensions |
 | `fetchChapterPages(input: { chapterId, format })` | mutation | the page list of a chapter | `client.ts` |
 
-Two things the engine does that a client must plan for:
+Three things the engine does that a client must plan for:
 
 - **`addExtensionStore` fetches the index inside the resolver.** A bare `curl` of the same index
   took **12.4 s** on the reference connection, so the client-wide 15 s read budget turned a slow
@@ -726,6 +728,17 @@ Two things the engine does that a client must plan for:
 - **The store list can lag the mutation.** `addExtensionStore` answers `200` before the store is
   listed, and a URL that resolves to a deprecation stub (§V-02) is accepted and then never appears.
   The reconcile therefore waits for the store to show up before calling the run a success.
+- **`fetchExtensions` is the only thing that fills the catalogue.** `addExtensionStore` fetches and
+  parses that one index and stops there; the extension table — and every store's
+  `extensions.totalCount` — stays empty until `fetchExtensions` runs. Engine boot does not run it
+  either. Observed 2026-10-23: five stores were fetched successfully at 11:28 (keiyoushi
+  `index.pb`, 110,412 bytes; four `repo.json` stores; one 404 legacy fallback) yet the catalogue
+  read **0** rows, and stayed 0 across a full engine restart. One manual
+  `fetchExtensions(input: {})` took **10 s** and produced **1,435 rows** (Keiyoushi 1,425,
+  Yūzōnō 2, Kavita 1, Suwayomi 1, TheNano 5). The sweep revalidates every store over the network
+  (HTTP 304s), so it carries a **180 s** budget of its own and the screen shows an elapsed-time
+  state. `addRepo()` calls it before returning; `list()` heals a profile whose stores exist but
+  whose catalogue is empty, so an upgrade does not require a manual Refresh.
 
 ### 9.7 Two defects the verification caught (and how)
 
