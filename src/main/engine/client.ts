@@ -565,6 +565,8 @@ export interface EngineClient {
   removeExtensionStore(indexUrl: string): Promise<void>
   /** Rebuilds the catalogue from every configured store (V-16). Slow: one network sweep. */
   fetchExtensions(): Promise<void>
+  /** One extension's icon as a `data:` URL, or null when the store ships none. */
+  extensionIcon(pkgName: string): Promise<string | null>
 }
 
 interface GraphQLEnvelope<T> {
@@ -831,6 +833,38 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
     async fetchExtensions(): Promise<void> {
       // The payload carries only `clientMutationId`; the result is observed by re-reading.
       await withRetry(FETCH_EXTENSIONS, { input: {} }, 'fetchExtensions')
+    },
+
+    /**
+     * Extension icons are plain images behind the engine's BASIC_AUTH (CSP allows `data:` but a
+     * renderer `<img>` cannot carry the credentials). Fetching here and handing the renderer a
+     * data URL keeps the password in main.
+     */
+    async extensionIcon(pkgName: string): Promise<string | null> {
+      const trimmed = pkgName.trim()
+      if (trimmed === '') return null
+
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), timeoutMs)
+      try {
+        const response = await fetchImpl(
+          `${origin}/api/v1/extension/icon/${encodeURIComponent(trimmed)}`,
+          {
+            headers: credentials ? { authorization: basicAuth(credentials) } : {},
+            signal: controller.signal
+          }
+        )
+        if (!response.ok) return null
+        const mime = (response.headers.get('content-type') ?? 'image/png').split(';')[0]
+        const bytes = Buffer.from(await response.arrayBuffer())
+        if (bytes.byteLength === 0) return null
+        return `data:${mime};base64,${bytes.toString('base64')}`
+      } catch {
+        // A missing icon is cosmetic: the renderer falls back to the initial.
+        return null
+      } finally {
+        clearTimeout(timer)
+      }
     },
 
     pageUrl

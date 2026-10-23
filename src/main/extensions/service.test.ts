@@ -36,6 +36,7 @@ function fakeClient(overrides: Partial<ExtensionEngineClient> = {}): ExtensionEn
     addExtensionStore: vi.fn(async () => undefined),
     removeExtensionStore: vi.fn(async () => undefined),
     fetchExtensions: vi.fn(async () => undefined),
+    extensionIcon: vi.fn(async () => 'data:image/png;base64,AAAA'),
     ...overrides
   }
 }
@@ -129,6 +130,29 @@ describe('createExtensionsService', () => {
     await expect(service.addRepo('not a url')).rejects.toThrow()
     expect(client.addExtensionStore).not.toHaveBeenCalled()
     expect(settings.set).not.toHaveBeenCalled()
+  })
+
+  it('caches an extension icon, including the "no icon" answer', async () => {
+    const client = fakeClient({
+      extensionIcon: vi.fn(async (pkgName: string) =>
+        pkgName === 'missing' ? null : 'data:image/png;base64,AAAA'
+      )
+    })
+    const service = createExtensionsService({
+      withClient: (run) => run(client),
+      settings: fakeSettings(),
+      repoProblem: repoUrlProblem
+    })
+
+    await expect(service.icon('eu.kanade.tachiyomi.extension.en.example')).resolves.toBe(
+      'data:image/png;base64,AAAA'
+    )
+    await service.icon('eu.kanade.tachiyomi.extension.en.example')
+    expect(client.extensionIcon).toHaveBeenCalledTimes(1)
+
+    await expect(service.icon('missing')).resolves.toBeNull()
+    await expect(service.icon('missing')).resolves.toBeNull()
+    expect(client.extensionIcon).toHaveBeenCalledTimes(2)
   })
 
   it('removes the repo from the engine, then drops it from settings', async () => {

@@ -46,6 +46,8 @@ const api: AppApi = {
     ipcRenderer.invoke('extensions:addRepo', url) as Promise<ExtensionsView>,
   extensionsRemoveRepo: (indexUrl: string) =>
     ipcRenderer.invoke('extensions:removeRepo', indexUrl) as Promise<ExtensionsView>,
+  extensionsIcon: (pkgName: string) =>
+    ipcRenderer.invoke('extensions:icon', pkgName) as Promise<string | null>,
   discoverySources: () =>
     ipcRenderer.invoke('discovery:sources') as Promise<DiscoveryResult<readonly DiscoverySource[]>>,
   discoveryBrowse: (request: BrowseRequest) =>

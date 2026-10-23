@@ -72,6 +72,11 @@ export interface AppApi {
   extensionsAddRepo(url: string): Promise<ExtensionsView>
   /** Remove the repo and every extension it provided (FR-EXT-04/D-57). */
   extensionsRemoveRepo(indexUrl: string): Promise<ExtensionsView>
+  /**
+   * One extension's icon as a `data:` URL, or null when the store ships none. Main fetches it
+   * with the engine's credentials; the renderer never sees the password.
+   */
+  extensionsIcon(pkgName: string): Promise<string | null>
 
   // --- Discovery: sources, browse, manga details (Stage 2, FR-BRW / FR-DET) ---------------
 

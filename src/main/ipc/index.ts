@@ -237,6 +237,15 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     return extensions.removeRepo(indexUrl)
   })
 
+  // Icons are the one extensions call that moves bytes rather than JSON; it answers a data URL
+  // so the renderer never needs the engine's credentials (CSP allows data:).
+  ipcMain.handle('extensions:icon', (_event, pkgName: unknown): Promise<string | null> => {
+    if (typeof pkgName !== 'string' || pkgName.trim() === '') {
+      throw new Error('extensions:icon expects a package name')
+    }
+    return extensions.icon(pkgName)
+  })
+
   // --- Discovery (Stage 2, FR-BRW / FR-DET / FR-NSFW) -------------------------------------
 
   const discovery: DiscoveryService = createDiscoveryService({

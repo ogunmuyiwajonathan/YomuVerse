@@ -34,6 +34,7 @@ export interface ExtensionEngineClient {
   addExtensionStore(indexUrl: string): Promise<void>
   removeExtensionStore(indexUrl: string): Promise<void>
   fetchExtensions(): Promise<void>
+  extensionIcon(pkgName: string): Promise<string | null>
 }
 
 export interface ExtensionsServiceOptions {
@@ -58,6 +59,8 @@ export interface ExtensionsService {
   act(pkgName: string, action: ExtensionAction): Promise<ExtensionsView>
   addRepo(url: string): Promise<ExtensionsView>
   removeRepo(indexUrl: string): Promise<ExtensionsView>
+  /** Cached `data:` URL for one extension's icon, or null when the store ships none. */
+  icon(pkgName: string): Promise<string | null>
 }
 
 function repoSummary(store: {
@@ -111,7 +114,28 @@ export function createExtensionsService(options: ExtensionsServiceOptions): Exte
     }
   }
 
+  // Icons are immutable per package version and each one costs a network round trip. 2,000
+  // slots covers the whole Keiyoushi catalogue with room to spare; nulls are cached too so a
+  // broken icon is not retried on every scroll.
+  const icons = new Map<string, string | null>()
+  const ICON_CACHE_LIMIT = 2_000
+
   return {
+    icon(pkgName: string): Promise<string | null> {
+      const key = pkgName.trim()
+      if (key === '') return Promise.resolve(null)
+      if (icons.has(key)) return Promise.resolve(icons.get(key) ?? null)
+      return options.withClient(async (client) => {
+        const url = await client.extensionIcon(key)
+        icons.set(key, url)
+        if (icons.size > ICON_CACHE_LIMIT) {
+          const oldest = icons.keys().next().value
+          if (oldest !== undefined) icons.delete(oldest)
+        }
+        return url
+      })
+    },
+
     list(): Promise<ExtensionsView> {
       return options.withClient(async (client) => {
         const first = await read(client)

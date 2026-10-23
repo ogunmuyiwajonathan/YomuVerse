@@ -7,6 +7,7 @@ import { repoUrlProblem } from '@shared/setup'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { TopBar } from '@/components/TopBar'
 import { toast } from '@/store/toasts'
+import { ExtensionIcon } from './ExtensionIcon'
 
 type Tab = 'extensions' | 'repos'
 type ViewMode = 'grid' | 'list'
@@ -457,12 +458,7 @@ export function ExtensionsScreen() {
                           mode === 'grid' ? 'flex-col' : 'items-center'
                         }`}
                       >
-                        <span
-                          aria-hidden="true"
-                          className="grid size-9 shrink-0 place-items-center rounded-card bg-surface text-sm font-semibold text-text-muted"
-                        >
-                          {extension.name.slice(0, 1).toUpperCase()}
-                        </span>
+                        <ExtensionIcon pkgName={extension.pkgName} name={extension.name} />
 
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
