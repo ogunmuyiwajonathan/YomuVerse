@@ -5,6 +5,7 @@ import { BookOpen, ChevronLeft, Play } from 'lucide-react'
 import { needsWarningBadge } from '@shared/discovery'
 import { ErrorState } from '@/components/ErrorState'
 import { TopBar } from '@/components/TopBar'
+import { useSettings } from '@/store/settings'
 
 /** Stage 2: one title with its chapters (FR-DET-01..06). */
 export function DetailsScreen() {
@@ -12,6 +13,7 @@ export function DetailsScreen() {
   const navigate = useNavigate()
   const { id } = useParams()
   const mangaId = Number(id)
+  const showAdultContent = useSettings((state) => state.showAdultContent)
 
   const details = useQuery({
     queryKey: ['details', mangaId],
@@ -22,7 +24,10 @@ export function DetailsScreen() {
 
   const view = details.data
   const ok = view?.ok === true
-  const adultLocked = ok && view?.data.manga.source?.contentWarning === 'NSFW'
+  // D-17: the gate follows the saved setting the setup wizard wrote. NSFW is locked only when
+  // adult content is off; MIXED stays visible with its badge.
+  const adultLocked =
+    ok && view?.data.manga.source?.contentWarning === 'NSFW' && !showAdultContent
 
   if (details.isLoading || (!ok && !details.isError && !adultLocked)) {
     return (
@@ -90,7 +95,7 @@ export function DetailsScreen() {
             <div role="alert" className="mb-6 rounded-card border border-warning/50 bg-warning/10 px-4 py-3 text-sm text-warning">
               <p className="font-medium">18+ content is hidden.</p>
               <p className="mt-1 text-warning/80">
-                Turn on “Show adult content” in Settings to see this title.
+                Turn on “Show adult content” in Setup or Settings to see this title.
               </p>
             </div>
           )}

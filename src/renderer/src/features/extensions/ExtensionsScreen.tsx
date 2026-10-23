@@ -6,6 +6,7 @@ import type { ExtensionAction, ExtensionSummary, ExtensionsView, RepoSummary } f
 import { repoUrlProblem } from '@shared/setup'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { TopBar } from '@/components/TopBar'
+import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
 import { ExtensionIcon } from './ExtensionIcon'
 
@@ -58,6 +59,7 @@ function countLabel(count: number): string {
 export function ExtensionsScreen() {
   const api = window.api
   const queryClient = useQueryClient()
+  const showAdultContent = useSettings((state) => state.showAdultContent)
 
   const [tab, setTab] = useState<Tab>(rememberedTab)
   const [mode, setMode] = useState<ViewMode>('list')
@@ -87,9 +89,21 @@ export function ExtensionsScreen() {
   )
   const updates = useMemo(() => installed.filter((extension) => extension.hasUpdate).length, [installed])
 
+  /**
+   * D-17: with adult content off, NSFW extensions are hidden; MIXED-rated content stays visible
+   * with its badge. The engine still returns every row — this is a display gate, not a fetch
+   * filter, so switching the setting on needs no round trip.
+   */
+  const hiddenNsfw = useMemo(
+    () => (view?.extensions ?? []).filter((extension) => extension.isNsfw).length,
+    [view]
+  )
+
   const matches = useMemo(() => {
     const needle = filter.trim().toLowerCase()
-    const rows = view?.extensions ?? []
+    const rows = (view?.extensions ?? []).filter(
+      (row) => showAdultContent || !row.isNsfw
+    )
     if (needle === '') return rows
     return rows.filter(
       (row) =>
@@ -98,7 +112,7 @@ export function ExtensionsScreen() {
         row.lang.toLowerCase().includes(needle) ||
         (row.storeName ?? '').toLowerCase().includes(needle)
     )
-  }, [view, filter])
+  }, [view, filter, showAdultContent])
 
   const sorted = useMemo(() => {
     const rows = [...matches]
@@ -383,6 +397,21 @@ export function ExtensionsScreen() {
                   </div>
                 </div>
 
+                {hiddenNsfw > 0 && !showAdultContent ? (
+                  <div
+                    role="status"
+                    data-testid="extensions-nsfw-notice"
+                    className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-border bg-surface-raised px-4 py-3 text-sm"
+                  >
+                    <span className="font-medium">
+                      {hiddenNsfw.toLocaleString()} extensions hidden
+                    </span>
+                    <span className="text-text-muted">
+                      because 18+ is off — enable “Show adult content” in Setup or Settings.
+                    </span>
+                  </div>
+                ) : null}
+
                 {catalogue.isLoading ? (
                   <p className="mt-4 text-sm text-text-muted" data-testid="extensions-loading">
                     Reading the catalogue…
@@ -427,7 +456,7 @@ export function ExtensionsScreen() {
                   )
                 ) : null}
 
-                {!catalogue.isLoading && total > 0 && sorted.length === 0 ? (
+                {!catalogue.isLoading && total > 0 && sorted.length === 0 && filter.trim() !== '' ? (
                   <p className="mt-4 text-sm text-text-muted">No extension matches “{filter}”.</p>
                 ) : null}
 
