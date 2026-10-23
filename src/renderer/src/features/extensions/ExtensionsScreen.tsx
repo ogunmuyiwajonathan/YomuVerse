@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { LayoutGrid, List } from 'lucide-react'
+import { LayoutGrid, List, LoaderCircle } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 
 import type { ExtensionAction, ExtensionSummary, ExtensionsView, RepoSummary } from '@shared/extensions'
@@ -12,12 +12,11 @@ import { describeFailure, reportFailure } from '@/lib/errors'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
 import { ExtensionIcon } from './ExtensionIcon'
+import { repoState } from './repoStatus'
 
 type Tab = 'extensions' | 'repos'
 type ViewMode = 'grid' | 'list'
-type SortKey = 'az' | 'za' | 'store' | 'lang'
-
-/** 1,435 rows at once is heavy even before icons; 60 at a time stays instant. */
+type SortKey = 'az' | 'za' | 'store' | 'lang'/** 1,435 rows at once is heavy even before icons; 60 at a time stays instant. */
 const PAGE_SIZE = 60
 
 /**
@@ -41,10 +40,6 @@ function compare(a: ExtensionSummary, b: ExtensionSummary, key: SortKey): number
     return a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name)
   }
   return a.name.localeCompare(b.name)
-}
-
-function countLabel(count: number): string {
-  return count === 1 ? '1 extension' : `${count} extensions`
 }
 
 /**
@@ -74,6 +69,7 @@ export function ExtensionsScreen() {
   const [addError, setAddError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [syncing, setSyncing] = useState(false)
+  const [syncError, setSyncError] = useState(false)
   const [elapsed, setElapsed] = useState(0)
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmUninstall, setConfirmUninstall] = useState<ExtensionSummary | null>(null)
@@ -150,10 +146,12 @@ export function ExtensionsScreen() {
   async function sync(): Promise<void> {
     setSyncing(true)
     setElapsed(0)
+    setSyncError(false)
     try {
       apply(await api.extensionsSync())
     } catch (cause) {
       reportFailure('extensions:sync', cause)
+      setSyncError(true)
       toast.error('Could not refresh the catalogue', describeFailure(cause).message)
     } finally {
       setSyncing(false)
@@ -617,7 +615,14 @@ export function ExtensionsScreen() {
                 ) : null}
 
                 <div className="mt-4 space-y-2">
-                  {view?.repos.map((repo, index) => (
+                  {view?.repos.map((repo, index) => {
+                    const state = repoState({
+                      count: repo.extensionCount,
+                      catalogueTotal: total,
+                      syncing,
+                      syncFailed: syncError
+                    })
+                    return (
                     <div
                       key={repo.indexUrl}
                       data-testid={`extensions-repo-${index}`}
@@ -633,8 +638,31 @@ export function ExtensionsScreen() {
                         >
                           {repo.indexUrl}
                         </p>
-                        <p className="mt-1 text-xs text-text-muted">
-                          {countLabel(repo.extensionCount)}
+                        <p
+                          data-testid={`extensions-repo-status-${index}`}
+                          data-status={state.kind}
+                          className={`mt-1 flex flex-wrap items-center gap-1.5 text-xs ${
+                            state.kind === 'failed'
+                              ? 'text-danger'
+                              : state.kind === 'not-indexed'
+                                ? 'text-warning'
+                                : 'text-text-muted'
+                          }`}
+                        >
+                          {state.kind === 'fetching' ? (
+                            <LoaderCircle aria-hidden="true" className="size-3 animate-spin" />
+                          ) : null}
+                          {state.label}
+                          {state.kind === 'failed' ? (
+                            <button
+                              type="button"
+                              data-testid={`extensions-repo-retry-${index}`}
+                              onClick={() => void sync()}
+                              className="hit-target cursor-pointer rounded-pill border border-danger/50 px-2 text-[11px] text-danger hover:bg-danger/10"
+                            >
+                              Retry
+                            </button>
+                          ) : null}
                         </p>
                       </div>
                       <button
@@ -647,7 +675,8 @@ export function ExtensionsScreen() {
                         {busy === `repo:${repo.indexUrl}` ? 'Removing…' : 'Remove'}
                       </button>
                     </div>
-                  ))}
+                    )
+                  })}
 
                   {view && view.repos.length === 0 ? (
                     <p className="rounded-card border border-dashed border-border px-3 py-4 text-sm text-text-muted">
