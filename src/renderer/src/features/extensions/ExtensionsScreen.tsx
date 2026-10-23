@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { LayoutGrid, List, LoaderCircle } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { ArrowUp, LayoutGrid, List, LoaderCircle } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type UIEvent } from 'react'
 
 import type { ExtensionAction, ExtensionSummary, ExtensionsView, RepoSummary } from '@shared/extensions'
 import { repoUrlProblem } from '@shared/setup'
@@ -12,6 +12,7 @@ import { describeFailure, reportFailure } from '@/lib/errors'
 import { useViewPref } from '@/lib/useViewPref'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
+import { shouldShowBackToTop } from './backToTop'
 import { ExtensionIcon } from './ExtensionIcon'
 import { repoState } from './repoStatus'
 
@@ -59,6 +60,8 @@ export function ExtensionsScreen() {
   const [sort, setSort] = useViewPref('extensionsSort')
   const [filter, setFilter] = useState('')
   const [shown, setShown] = useState(PAGE_SIZE)
+  const [showBackToTop, setShowBackToTop] = useState(false)
+  const scrollRef = useRef<HTMLDivElement>(null)
 
   const [url, setUrl] = useState('')
   const [addError, setAddError] = useState<string | null>(null)
@@ -115,6 +118,21 @@ export function ExtensionsScreen() {
   }, [matches, sort])
 
   const visible = sorted.slice(0, shown)
+
+  /**
+   * The catalogue is its own scroll container, so the way back has to target it — `window` does
+   * not scroll here. State only changes when the threshold is crossed, so a 60-row list is not
+   * re-rendered on every wheel tick.
+   */
+  function handleScroll(event: UIEvent<HTMLDivElement>): void {
+    const next = shouldShowBackToTop(event.currentTarget.scrollTop)
+    setShowBackToTop((current) => (current === next ? current : next))
+  }
+
+  function backToTop(): void {
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    scrollRef.current?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' })
+  }
 
   // A long fetch must look alive: the engine gives no progress, so the screen counts seconds.
   useEffect(() => {
@@ -205,8 +223,12 @@ export function ExtensionsScreen() {
   const repoCount = view?.repos.length ?? 0
   const total = view?.extensions.length ?? 0
 
+  // Never offer the way back on Repos, while loading or failed, or on an empty catalogue.
+  const canScroll =
+    tab === 'extensions' && !catalogue.isLoading && !catalogue.isError && sorted.length > 0
+
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
       <TopBar title="Extensions">
         <button
           type="button"
@@ -219,7 +241,12 @@ export function ExtensionsScreen() {
         </button>
       </TopBar>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        ref={scrollRef}
+        onScroll={handleScroll}
+        data-testid="extensions-scroll"
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
         <div className="mx-auto w-full max-w-5xl px-6 py-6">
           <p className="text-sm text-text-muted">
             A repo is an extension store. Install the sources you read from; updates arrive with the
@@ -311,38 +338,40 @@ export function ExtensionsScreen() {
                       : 'Loading…'}
                   </p>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="sr-only" htmlFor="extensions-filter">
-                      Filter extensions
-                    </label>
-                    <input
-                      id="extensions-filter"
-                      data-testid="extensions-filter"
-                      value={filter}
-                      onChange={(event) => {
-                        setFilter(event.target.value)
-                        setShown(PAGE_SIZE)
-                      }}
-                      placeholder="Filter by name, language or store"
-                      className="w-56 rounded-pill border border-border bg-surface px-4 py-2 text-sm text-text placeholder:text-text-subtle focus:border-accent focus:outline-none"
-                    />
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <div className="flex flex-nowrap items-center gap-1.5">
+                      <label className="sr-only" htmlFor="extensions-filter">
+                        Filter extensions
+                      </label>
+                      <input
+                        id="extensions-filter"
+                        data-testid="extensions-filter"
+                        value={filter}
+                        onChange={(event) => {
+                          setFilter(event.target.value)
+                          setShown(PAGE_SIZE)
+                        }}
+                        placeholder="Filter by name or language"
+                        className="w-52 rounded-pill border border-border bg-surface px-4 py-2 text-sm text-text placeholder:text-text-subtle focus:border-accent focus:outline-none"
+                      />
 
-                    <label className="sr-only" htmlFor="extensions-sort">
-                      Sort extensions
-                    </label>
-                    <select
-                      id="extensions-sort"
-                      data-testid="extensions-sort"
-                      value={sort}
-                      onChange={(event) => setSort(event.target.value as SortKey)}
-                      className="hit-target cursor-pointer rounded-pill border border-border bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-                    >
-                      {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
-                        <option key={key} value={key}>
-                          {SORT_LABELS[key]}
-                        </option>
-                      ))}
-                    </select>
+                      <label className="sr-only" htmlFor="extensions-sort">
+                        Sort extensions
+                      </label>
+                      <select
+                        id="extensions-sort"
+                        data-testid="extensions-sort"
+                        value={sort}
+                        onChange={(event) => setSort(event.target.value as SortKey)}
+                        className="hit-target cursor-pointer rounded-pill border border-border bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
+                      >
+                        {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
+                          <option key={key} value={key}>
+                            {SORT_LABELS[key]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
                     <div className="flex items-center gap-1" role="group" aria-label="Layout">
                       <button
@@ -679,6 +708,25 @@ export function ExtensionsScreen() {
           </div>
         </div>
       </div>
+
+      {canScroll ? (
+        <button
+          type="button"
+          data-testid="extensions-back-to-top"
+          aria-label="Back to top"
+          title="Back to top"
+          aria-hidden={!showBackToTop}
+          tabIndex={showBackToTop ? 0 : -1}
+          onClick={backToTop}
+          className={`absolute bottom-6 right-6 z-10 grid size-10 cursor-pointer place-items-center rounded-pill border border-border bg-surface-raised text-text-muted shadow-lg transition-all duration-200 hover:border-accent hover:text-text motion-reduce:transition-none ${
+            showBackToTop
+              ? 'translate-y-0 opacity-100'
+              : 'pointer-events-none translate-y-2 opacity-0'
+          }`}
+        >
+          <ArrowUp aria-hidden="true" className="size-4" />
+        </button>
+      ) : null}
 
       <ConfirmDialog
         open={confirmUninstall !== null}
