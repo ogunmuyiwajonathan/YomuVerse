@@ -1,4 +1,3 @@
-import { useCallback, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import { BookOpen, ChevronLeft, Play } from 'lucide-react'

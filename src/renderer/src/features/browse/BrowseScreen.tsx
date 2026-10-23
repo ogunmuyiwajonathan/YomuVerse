@@ -62,7 +62,7 @@ export function BrowseScreen() {
       }
       return api.discoveryBrowse(request)
     },
-    enabled: sourcesOk && Boolean(source) && showAdult !== null,
+    enabled: sourcesOk && Boolean(source),
     retry: false
   })
 
@@ -76,11 +76,9 @@ export function BrowseScreen() {
     return changes.length
   }, [source, filterValues])
 
-  // When adult content is off and the source itself is NSFW, show nothing.
   const visible = useMemo(() => {
-    if (showAdult === false && source?.contentWarning === 'NSFW') return []
     return [...mangas]
-  }, [mangas, showAdult, source])
+  }, [mangas, source])
 
   const errorObj = sources.error || browse.error
   const errorMessage = errorObj
