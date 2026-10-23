@@ -48,6 +48,35 @@ export function repoTip(url: string): RepoTip | undefined {
   return TIPS[key(url)]
 }
 
+/**
+ * A seeded repo whose claim has been confirmed. These are pre-ticked and locked in the wizard:
+ * the default set is what makes a first launch useful, and unchecking a store the app relies on
+ * is a decision for the Extensions screen, not a checkbox in a setup flow.
+ *
+ * A URL the owner typed has no tip, so it stays ordinary and can be unticked again.
+ */
+export function isVerifiedRepo(url: string): boolean {
+  const tip = repoTip(url)
+  return tip !== undefined && tip.unverified !== true
+}
+
+/**
+ * Verified stores first, unverified ones under them, order preserved inside each group.
+ *
+ * The seed file is the owner's own list and its order is whatever they typed, so the screen
+ * must not depend on it: a reader should meet the stores that are known-good before the three
+ * that nobody has confirmed. Unknown URLs (typed by the user) also land in the second group.
+ */
+export function orderRepos(repos: readonly string[]): string[] {
+  const verified: string[] = []
+  const rest: string[] = []
+  for (const repo of repos) {
+    if (isVerifiedRepo(repo)) verified.push(repo)
+    else rest.push(repo)
+  }
+  return [...verified, ...rest]
+}
+
 /** The tip without "(unverified)", which the row renders as its own chip wherever it appears. */
 export function repoTipText(tip: RepoTip): string {
   return tip.unverified ? tip.tip.replace(/\s*\(unverified\)/gu, '') : tip.tip

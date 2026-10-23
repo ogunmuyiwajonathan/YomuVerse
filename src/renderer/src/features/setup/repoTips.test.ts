@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { repoTip, repoTipText } from './repoTips'
+import { isVerifiedRepo, orderRepos, repoTip, repoTipText } from './repoTips'
 
 const SEEDS = [
   'https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json',
@@ -45,5 +45,37 @@ describe('repo tips (FR-SETUP-04)', () => {
   it('gives a typed URL no tip rather than guessing', () => {
     expect(repoTip('https://example.test/repo/index.json')).toBeUndefined()
     expect(repoTip('not a url')).toBeUndefined()
+  })
+
+  it('locks exactly the verified seeds and leaves the rest toggleable', () => {
+    for (const url of SEEDS) {
+      expect(isVerifiedRepo(url), url).toBe(!UNVERIFIED.has(url))
+    }
+    expect(isVerifiedRepo('https://example.test/repo/index.json')).toBe(false)
+  })
+
+  it('puts the unverified stores under the verified ones and keeps order inside each group', () => {
+    const ordered = orderRepos(SEEDS)
+    expect(ordered).toEqual([
+      SEEDS[0],
+      SEEDS[1],
+      SEEDS[5],
+      SEEDS[2],
+      SEEDS[3],
+      SEEDS[4]
+    ])
+  })
+
+  it('keeps a typed URL in the second group instead of promoting it', () => {
+    const typed = 'https://example.test/repo/index.json'
+    const ordered = orderRepos([...SEEDS, typed])
+    expect(ordered[0]).toBe(SEEDS[0])
+    expect(ordered.at(-1)).toBe(typed)
+    expect(ordered).toHaveLength(SEEDS.length + 1)
+  })
+
+  it('preserves the seed order inside the unverified group', () => {
+    const ordered = orderRepos(SEEDS)
+    expect(ordered.slice(3)).toEqual([SEEDS[2], SEEDS[3], SEEDS[4]])
   })
 })

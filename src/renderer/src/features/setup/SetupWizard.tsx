@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CheckCircle2, Download, FolderOpen, LoaderCircle, TriangleAlert } from 'lucide-react'
 
 import type { EngineStatusView } from '@shared/engine'
@@ -10,7 +10,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { WindowBar } from '@/components/WindowBar'
 import { describeFailure, reportFailure } from '@/lib/errors'
 import { SetupBackdrop } from './SetupBackdrop'
-import { repoTip, repoTipText } from './repoTips'
+import { isVerifiedRepo, orderRepos, repoTip, repoTipText } from './repoTips'
 
 interface SetupWizardProps {
   /** Called once `setupCompleted` is saved; the gate then mounts the shell. */
@@ -74,6 +74,18 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
   const [repoInput, setRepoInput] = useState('')
   const [rejected, setRejected] = useState<{ url: string; reason: string }[]>([])
   const seeded = useRef(false)
+
+  /**
+   * Verified stores are always fetched, so they are always part of the set that Continue sends —
+   * even if an earlier run of the wizard left one out of `selected`.
+   */
+  const orderedRepos = useMemo(() => orderRepos(repos), [repos])
+  const verifiedCount = useMemo(() => orderedRepos.filter(isVerifiedRepo).length, [orderedRepos])
+  const effectiveSelected = useMemo(() => {
+    const next = new Set(selected)
+    for (const repo of orderedRepos) if (isVerifiedRepo(repo)) next.add(repo)
+    return next
+  }, [selected, orderedRepos])
 
   // Step 4: 18+.
   const [adult, setAdult] = useState(false)
@@ -277,6 +289,8 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
   }, [step, api, fail])
 
   function toggleRepo(url: string, on: boolean): void {
+    // A verified store is locked on; the checkbox is disabled, so this is only belt and braces.
+    if (!on && isVerifiedRepo(url)) return
     setSelected((prev) => {
       const next = new Set(prev)
       if (on) next.add(url)
@@ -324,7 +338,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
     setError(null)
     setRejected([])
     try {
-      const saved = await api.setupSetRepos([...selected])
+      const saved = await api.setupSetRepos([...effectiveSelected])
       setRepos([...saved.repos])
       if (saved.rejected.length > 0) {
         setRejected([...saved.rejected])
@@ -527,46 +541,65 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
                 <div className="space-y-3">
                   {repos.length > 0 ? (
                     <ul data-testid="setup-repo-list" className="space-y-2">
-                      {repos.map((repo, index) => {
+                      {orderedRepos.map((repo, index) => {
                         const tip = repoTip(repo)
-                        const checked = selected.has(repo)
+                        const locked = isVerifiedRepo(repo)
+                        const checked = locked || effectiveSelected.has(repo)
                         return (
-                          <li
-                            key={repo}
-                            data-testid={`setup-repo-${index}`}
-                            className={`${CARD} px-4 py-2.5 transition-opacity ${checked ? '' : 'opacity-60'}`}
-                          >
-                            <label className="flex cursor-pointer items-start gap-3">
-                              <input
-                                data-testid={`setup-repo-toggle-${index}`}
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(event) => toggleRepo(repo, event.target.checked)}
-                                className="mt-0.5 size-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+                          <Fragment key={repo}>
+                            {index === verifiedCount && verifiedCount > 0 ? (
+                              <li
+                                aria-hidden="true"
+                                data-testid="setup-repo-divider"
+                                className="!mt-4 border-t border-border/60"
                               />
-                              <span className="min-w-0 flex-1">
-                                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                                  <span
-                                    className="min-w-0 truncate font-mono text-xs"
-                                    title={repo}
-                                  >
-                                    {repo}
-                                  </span>
-                                  {tip?.unverified ? (
+                            ) : null}
+                            <li
+                              data-testid={`setup-repo-${index}`}
+                              title={
+                                locked
+                                  ? 'Included by default. Remove it later under Extensions → Repos.'
+                                  : undefined
+                              }
+                              className={`${CARD} px-4 py-2.5 transition-opacity ${checked ? '' : 'opacity-60'}`}
+                            >
+                              <label
+                                className={`flex items-start gap-3 ${locked ? 'cursor-default' : 'cursor-pointer'}`}
+                              >
+                                <input
+                                  data-testid={`setup-repo-toggle-${index}`}
+                                  type="checkbox"
+                                  checked={checked}
+                                  disabled={locked}
+                                  onChange={(event) => toggleRepo(repo, event.target.checked)}
+                                  className={`mt-0.5 size-4 shrink-0 accent-[var(--color-accent)] ${
+                                    locked ? 'cursor-default' : 'cursor-pointer'
+                                  }`}
+                                />
+                                <span className="min-w-0 flex-1">
+                                  <span className="flex min-w-0 items-center gap-2">
                                     <span
-                                      data-testid={`setup-repo-unverified-${index}`}
-                                      className="shrink-0 rounded-pill border border-warning/40 px-1.5 py-0.5 text-[10px] leading-none text-warning"
+                                      className="min-w-0 truncate font-mono text-xs"
+                                      title={repo}
                                     >
-                                      (unverified)
+                                      {repo}
                                     </span>
+                                    {tip?.unverified ? (
+                                      <span
+                                        data-testid={`setup-repo-unverified-${index}`}
+                                        className="shrink-0 rounded-pill border border-warning/40 px-1.5 py-0.5 text-[10px] leading-none text-warning"
+                                      >
+                                        (unverified)
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                  {tip ? (
+                                    <span className="mt-1 block text-xs text-text-muted">{repoTipText(tip)}</span>
                                   ) : null}
                                 </span>
-                                {tip ? (
-                                  <span className="mt-1 block text-xs text-text-muted">{repoTipText(tip)}</span>
-                                ) : null}
-                              </span>
-                            </label>
-                          </li>
+                              </label>
+                            </li>
+                          </Fragment>
                         )
                       })}
                     </ul>
@@ -620,11 +653,11 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
                       you press Continue.
                     </p>
                     <span data-testid="setup-repo-count" className="shrink-0 text-text-muted">
-                      {selected.size} of {repos.length} selected
+                      {effectiveSelected.size} of {repos.length} selected
                     </span>
                   </div>
 
-                  {selected.size === 0 ? (
+                  {effectiveSelected.size === 0 ? (
                     <p className="text-xs text-warning">
                       No repos selected — there will be no sources until you add one.
                     </p>
