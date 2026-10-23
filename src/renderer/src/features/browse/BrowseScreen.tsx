@@ -13,6 +13,7 @@ import type {
 import { buildFilterChanges, isFilterControl } from '@shared/discovery'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
+import { LoadingState } from '@/components/LoadingState'
 import { TopBar } from '@/components/TopBar'
 
 /** Stage 2: Browse / search / latest for one source (FR-BRW-01..05). */
@@ -81,11 +82,6 @@ export function BrowseScreen() {
   }, [mangas, source])
 
   const errorObj = sources.error || browse.error
-  const errorMessage = errorObj
-    ? errorObj instanceof Error
-      ? errorObj.message
-      : String(errorObj)
-    : null
 
   const filterCount = activeFilters
 
@@ -94,7 +90,10 @@ export function BrowseScreen() {
       <div className="flex h-full flex-col">
         <TopBar title="Browse" />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
-          <p className="text-sm text-text-muted">Loading sourcesâ€¦</p>
+          <LoadingState
+            label="Loading sources…"
+            detail="The engine is listing the extensions you can browse."
+          />
         </div>
       </div>
     )
@@ -107,7 +106,7 @@ export function BrowseScreen() {
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
           <ErrorState
             title="Could not load the catalogue"
-            message={errorMessage ?? 'Unknown error'}
+            cause={errorObj}
             onRetry={() => {
               void sources.refetch()
               void browse.refetch()
@@ -172,7 +171,7 @@ export function BrowseScreen() {
           disabled={browse.isFetching}
           className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-50"
         >
-          {browse.isFetching ? 'Refreshingâ€¦' : 'Refresh'}
+          {browse.isFetching ? 'Refreshing…' : 'Refresh'}
         </button>
       </TopBar>
 
@@ -228,7 +227,7 @@ export function BrowseScreen() {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   onSubmit={(e) => { e.preventDefault(); resetPage() }}
-                  placeholder="Search titlesâ€¦"
+                  placeholder="Search titles…"
                   className="rounded-pill border border-border bg-surface px-4 py-2 text-sm text-text focus:border-accent focus:outline-none w-full md:w-72"
                 />
               ) : null}
@@ -382,7 +381,19 @@ export function BrowseScreen() {
 
           {/* Results ------------------------------------------------------------------ */}
           {browse.isLoading ? (
-            <p className="mt-4 text-sm text-text-muted">Loading titlesâ€¦</p>
+            <LoadingState label="Loading titles…" detail="The source is answering with its catalogue." />
+          ) : null}
+
+          {!browse.isLoading && pageData?.ok === false ? (
+            <ErrorState
+              title={pageData.error.kind === 'source_unavailable' ? 'Source unavailable' : undefined}
+              message={pageData.error.message}
+              onRetry={
+                pageData.error.kind === 'source_unavailable' ? undefined : () => void browse.refetch()
+              }
+              actionLabel={pageData.error.kind === 'source_unavailable' ? 'Open Extensions' : undefined}
+              actionTo={pageData.error.kind === 'source_unavailable' ? '/extensions' : undefined}
+            />
           ) : null}
 
           {!browse.isLoading && visible.length === 0 && pageOk ? (

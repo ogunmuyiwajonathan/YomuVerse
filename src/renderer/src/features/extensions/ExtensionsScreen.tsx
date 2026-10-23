@@ -5,7 +5,10 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ExtensionAction, ExtensionSummary, ExtensionsView, RepoSummary } from '@shared/extensions'
 import { repoUrlProblem } from '@shared/setup'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { ErrorState } from '@/components/ErrorState'
+import { LoadingState } from '@/components/LoadingState'
 import { TopBar } from '@/components/TopBar'
+import { describeFailure, reportFailure } from '@/lib/errors'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
 import { ExtensionIcon } from './ExtensionIcon'
@@ -150,8 +153,8 @@ export function ExtensionsScreen() {
     try {
       apply(await api.extensionsSync())
     } catch (cause) {
-      console.error('[extensions] sync failed', cause)
-      toast.error('Could not refresh the catalogue', 'Check your connection and try again.')
+      reportFailure('extensions:sync', cause)
+      toast.error('Could not refresh the catalogue', describeFailure(cause).message)
     } finally {
       setSyncing(false)
     }
@@ -166,11 +169,8 @@ export function ExtensionsScreen() {
       else if (action === 'update') toast.success('Extension updated', extension.name)
       else toast.info('Extension uninstalled', extension.name)
     } catch (cause) {
-      console.error('[extensions] action failed', cause)
-      toast.error(
-        `Could not ${action} ${extension.name}`,
-        'Check your connection and try again.'
-      )
+      reportFailure('extensions:act', cause)
+      toast.error(`Could not ${action} ${extension.name}`, describeFailure(cause).message)
     } finally {
       setBusy(null)
       setConfirmUninstall(null)
@@ -192,8 +192,8 @@ export function ExtensionsScreen() {
       setUrl('')
       toast.success('Repo added', 'Its extensions are in the catalogue now.')
     } catch (cause) {
-      console.error('[extensions] add repo failed', cause)
-      setAddError('Could not fetch that repo. Check the URL and your connection, then try again.')
+      reportFailure('extensions:addRepo', cause)
+      setAddError(`Could not add that repo. ${describeFailure(cause).message}`)
     } finally {
       setAdding(false)
     }
@@ -206,8 +206,8 @@ export function ExtensionsScreen() {
       apply(next)
       toast.info('Repo removed', `${repo.name} and its extensions were removed.`)
     } catch (cause) {
-      console.error('[extensions] remove repo failed', cause)
-      toast.error(`Could not remove ${repo.name}`, 'Check your connection and try again.')
+      reportFailure('extensions:removeRepo', cause)
+      toast.error(`Could not remove ${repo.name}`, describeFailure(cause).message)
     } finally {
       setBusy(null)
       setConfirmRepo(null)
@@ -302,20 +302,12 @@ export function ExtensionsScreen() {
           ) : null}
 
           {catalogue.isError ? (
-            <div
-              role="alert"
-              data-testid="extensions-error"
-              className="mt-5 rounded-card border border-danger/50 bg-danger/10 px-4 py-3 text-sm text-danger"
-            >
-              <p className="font-medium">The catalogue is not available.</p>
-              <p className="mt-1 text-danger/80">Check your connection and try again.</p>
-              <button
-                type="button"
-                onClick={() => void sync()}
-                className="mt-3 hit-target cursor-pointer rounded-pill border border-danger/60 px-4 text-danger hover:bg-danger/10"
-              >
-                Try again
-              </button>
+            <div className="mt-5 rounded-card border border-border bg-surface-raised">
+              <ErrorState
+                cause={catalogue.error}
+                onRetry={() => void sync()}
+                retryLabel="Try again"
+              />
             </div>
           ) : null}
 
@@ -413,9 +405,10 @@ export function ExtensionsScreen() {
                 ) : null}
 
                 {catalogue.isLoading ? (
-                  <p className="mt-4 text-sm text-text-muted" data-testid="extensions-loading">
-                    Reading the catalogue…
-                  </p>
+                  <LoadingState
+                    label="Reading the catalogue…"
+                    detail="The engine lists every installed and available extension."
+                  />
                 ) : null}
 
                 {!catalogue.isLoading && view && total === 0 ? (

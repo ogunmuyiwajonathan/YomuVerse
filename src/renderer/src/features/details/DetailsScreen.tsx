@@ -4,6 +4,7 @@ import { BookOpen, ChevronLeft, Play } from 'lucide-react'
 
 import { needsWarningBadge } from '@shared/discovery'
 import { ErrorState } from '@/components/ErrorState'
+import { LoadingState } from '@/components/LoadingState'
 import { TopBar } from '@/components/TopBar'
 import { useSettings } from '@/store/settings'
 
@@ -34,7 +35,10 @@ export function DetailsScreen() {
       <div className="flex h-full flex-col">
         <TopBar title="Manga" />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
-          <p className="text-sm text-text-muted">Loading titleâ€¦</p>
+          <LoadingState
+            label="Loading title…"
+            detail="The engine is fetching the details and chapter list."
+          />
         </div>
       </div>
     )
@@ -46,8 +50,8 @@ export function DetailsScreen() {
         <TopBar title="Manga" />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
           <ErrorState
-            title="Could not load the title"
-            message={view?.ok === false ? view.error.message : String(details.error ?? 'Unknown error')}
+            cause={details.error}
+            message={view?.ok === false ? view.error.message : undefined}
             onRetry={() => void details.refetch()}
           />
         </div>

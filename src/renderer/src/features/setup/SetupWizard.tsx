@@ -8,6 +8,7 @@ import type { Settings } from '@shared/settings'
 import logoMark from '@/assets/logo-mark.png'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { WindowBar } from '@/components/WindowBar'
+import { describeFailure, reportFailure } from '@/lib/errors'
 import { SetupBackdrop } from './SetupBackdrop'
 import { repoTip, repoTipText } from './repoTips'
 
@@ -46,6 +47,15 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
   const [info, setInfo] = useState<SetupInfo | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  /**
+   * Every wizard failure goes through here: the owner reads a translated sentence, the log
+   * keeps the IPC text. A failed step must never render "Error invoking remote method ...".
+   */
+  const fail = useCallback((cause: unknown) => {
+    reportFailure('setup', cause)
+    setError(describeFailure(cause).message)
+  }, [])
 
   // Step 1: folders.
   const [dataCheck, setDataCheck] = useState<FolderCheck | null>(null)
@@ -93,13 +103,13 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
         const nextInfo = await api.setupInfo()
         if (active) setInfo(nextInfo)
       } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : String(cause))
+        if (active) fail(cause)
       }
     })()
     return () => {
       active = false
     }
-  }, [api])
+  }, [api, fail])
 
   const go = useCallback(
     (next: number) => {
@@ -154,7 +164,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
       await api.setupSetDataDir(picked.path)
     } catch (cause) {
       setMoving(false)
-      setError(cause instanceof Error ? cause.message : String(cause))
+      fail(cause)
     }
   }
 
@@ -177,7 +187,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
       setSettings(saved)
       await refreshInfo()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      fail(cause)
     }
   }
 
@@ -207,7 +217,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
           await api.engineRestart()
         }
       } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : String(cause))
+        if (active) fail(cause)
       }
     })()
 
@@ -215,7 +225,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
       active = false
       unsubscribe()
     }
-  }, [step, api])
+  }, [step, api, fail])
 
   async function retryEngine(): Promise<void> {
     setError(null)
@@ -224,7 +234,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
     try {
       await api.engineRestart()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      fail(cause)
     }
   }
 
@@ -257,14 +267,14 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
         setRepos([...list])
         setSelected(new Set(list))
       } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : String(cause))
+        if (active) fail(cause)
       }
     })()
 
     return () => {
       active = false
     }
-  }, [step, api])
+  }, [step, api, fail])
 
   function toggleRepo(url: string, on: boolean): void {
     setSelected((prev) => {
@@ -318,12 +328,14 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
       setRepos([...saved.repos])
       if (saved.rejected.length > 0) {
         setRejected([...saved.rejected])
-        setError('Some repos could not be saved. Check the URL and try again.')
+        setError(
+          'Some repos could not be fetched. Check the URL and your internet connection, then try again.'
+        )
         return
       }
       go(step + 1)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      fail(cause)
     } finally {
       setBusy(false)
     }
@@ -340,7 +352,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
       onComplete()
     } catch (cause) {
       setBusy(false)
-      setError(cause instanceof Error ? cause.message : String(cause))
+      fail(cause)
     }
   }
 
@@ -364,9 +376,10 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
     <div data-testid="setup-wizard" data-step={step + 1} className="relative flex h-dvh flex-col">
       <SetupBackdrop />
 
-      {/* Solid, not transparent: the native caption strip is painted with SURFACE_HEX, so a
-          translucent wizard bar would show a lighter patch behind the buttons (D-43). */}
-      <WindowBar className="relative z-10 bg-surface pl-6 sm:pl-10">
+      {/* Transparent on purpose: the hero artwork runs to the top edge, so a solid bar reads
+          as a band across the top. The caption overlay paints no fill of its own (see
+          titleBarOverlay in src/main/index.ts), so nothing shows behind the buttons either. */}
+      <WindowBar className="relative z-10 pl-6 sm:pl-10">
         <div className="flex items-center gap-2.5">
           <img data-testid="setup-logo" src={logoMark} alt="" aria-hidden="true" className="size-8 shrink-0" />
           <span className="text-sm font-semibold tracking-wide">
@@ -442,7 +455,10 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
 
             <div className={step === 0 ? 'mt-6 text-left' : 'mt-5'}>
               {step === 0 && info === null ? (
-                <p className="text-center text-sm text-text-muted">Reading your folders…</p>
+                <p className="flex items-center justify-center gap-2 text-center text-sm text-text-muted">
+                  <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+                  Reading your folders…
+                </p>
               ) : null}
 
               {step === 0 && info !== null ? (
@@ -715,7 +731,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
           setAdult(true)
           void api
             .settingsSet({ showAdultContent: true, adultConfirmedAt: new Date().toISOString() })
-            .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+            .catch((cause: unknown) => fail(cause))
         }}
       />
     </div>
@@ -798,7 +814,12 @@ function EngineStep(props: {
   const { view, logs, showLogs, onRetry, onLogs } = props
 
   if (view === null) {
-    return <p className="text-sm text-text-muted">Reading engine status…</p>
+    return (
+      <p className="flex items-center gap-2 text-sm text-text-muted">
+        <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+        Reading engine status…
+      </p>
+    )
   }
 
   if (view.status === 'failed') {

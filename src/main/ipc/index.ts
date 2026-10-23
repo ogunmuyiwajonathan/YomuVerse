@@ -10,6 +10,8 @@ import { createSettingsService, type SettingsService } from '@main/data/service'
 import { checkFolder, resolveDownloadsDir } from '@main/data/folders'
 import { readSeedRepos } from '@main/data/seedRepos'
 import { createStorageMeter, measureStorage, type StorageMeter } from '@main/data/storage'
+import { resolveDataDir } from '@main/data/dataLocation'
+import { createRotatingLogger, type RotatingLogger } from '@main/services/logger'
 import { repoUrlProblem } from '@shared/setup'
 import type { BrowsePage, BrowseRequest, DiscoveryResult, MangaDetails, DiscoverySource } from '@shared/discovery'
 import { EXTENSION_ACTIONS, type ExtensionAction, type ExtensionsView } from '@shared/extensions'
@@ -90,6 +92,24 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
   const engine: EngineIpcHooks = { ...NO_ENGINE, ...engineHooks }
 
   ipcMain.handle('app:getVersion', () => app.getVersion())
+
+  // NFR-05: the screen shows a translated sentence, this keeps the real cause for View Logs.
+  // Lazily created so `registerIpc` stays synchronous; the file lands next to settings.json.
+  let appLog: RotatingLogger | null = null
+  ipcMain.handle('app:log', async (_event, context: unknown, detail: unknown): Promise<void> => {
+    const line = `[renderer] ${typeof context === 'string' ? context : 'unknown'}: ${
+      typeof detail === 'string' ? detail : String(detail)
+    }`
+    try {
+      if (appLog === null) {
+        appLog = createRotatingLogger({ dir: await resolveDataDir(app.getPath('userData')) })
+      }
+      appLog.error(line)
+    } catch {
+      // A broken log file must not swallow the action it was describing.
+      console.error(line)
+    }
+  })
 
   // SYS-01/SYS-09: the renderer asks once on mount for the current snapshot, then follows the
   // 'engine:status' broadcast. Main is the only writer.

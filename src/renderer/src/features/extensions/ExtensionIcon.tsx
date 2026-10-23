@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
+import { reportFailure } from '@/lib/errors'
+
 interface ExtensionIconProps {
   pkgName: string
   name: string
@@ -66,7 +68,7 @@ export function ExtensionIcon({ pkgName, name, className = '' }: ExtensionIconPr
         })
         .catch((cause: unknown) => {
           // A missing icon is cosmetic; keep the letter and do not retry this session.
-          console.error('[extensions] icon fetch failed', pkgName, cause)
+          reportFailure(`extensions:icon ${pkgName}`, cause)
           cache.set(pkgName, null)
         })
         .finally(() => {

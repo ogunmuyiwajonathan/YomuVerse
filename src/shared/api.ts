@@ -28,6 +28,11 @@ export interface AppApi {
   settingsSet(patch: Partial<Settings>): Promise<Settings>
   /** Round-trip channel proving the bridge works (SYS-07). */
   testEcho(message: string): Promise<string>
+  /**
+   * Writes the technical cause of a translated error to `app.log` (NFR-05, FR-ABOUT-02).
+   * The screen never renders this text.
+   */
+  logError(context: string, detail: string): Promise<void>
   /** Current engine lifecycle + self-test result (SYS-01, SYS-09). */
   engineStatus(): Promise<EngineStatusView>
   /** Subscribe to engine transitions; resolves to an unsubscribe function. */
