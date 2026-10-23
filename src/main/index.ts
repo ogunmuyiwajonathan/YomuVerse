@@ -438,6 +438,11 @@ app.whenReady().then(() => {
     restart: restartEngine,
     openLogs: openEngineLogs,
     switchDataDir,
+    withClient: (run) => {
+      const runtime = engine
+      if (!runtime) throw new Error('the engine is not ready yet')
+      return runtime.withClient(run)
+    },
     reconcile: (repos) => {
       const runtime = engine
       if (!runtime || runtime.status().status !== 'ready') {

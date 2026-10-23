@@ -3,6 +3,14 @@ import type { AppApi, PickedFolder } from '@shared/api'
 import type { EngineStatusView } from '@shared/engine'
 import type { Settings } from '@shared/settings'
 import type { FolderCheck, SetupInfo, SetupReposResult, StorageUsage } from '@shared/setup'
+import type {
+  BrowsePage,
+  BrowseRequest,
+  DiscoveryResult,
+  DiscoverySource,
+  MangaDetails
+} from '@shared/discovery'
+import type { ExtensionAction, ExtensionsView } from '@shared/extensions'
 
 /**
  * The only surface the renderer gets (SYS-07). Every call is a named, validated channel —
@@ -30,6 +38,19 @@ const api: AppApi = {
     ipcRenderer.invoke('setup:setRepos', repos) as Promise<SetupReposResult>,
   storageUsage: (force?: boolean) =>
     ipcRenderer.invoke('storage:usage', force) as Promise<StorageUsage>,
+  extensionsList: () => ipcRenderer.invoke('extensions:list') as Promise<ExtensionsView>,
+  extensionsAct: (pkgName: string, action: ExtensionAction) =>
+    ipcRenderer.invoke('extensions:act', pkgName, action) as Promise<ExtensionsView>,
+  extensionsAddRepo: (url: string) =>
+    ipcRenderer.invoke('extensions:addRepo', url) as Promise<ExtensionsView>,
+  extensionsRemoveRepo: (indexUrl: string) =>
+    ipcRenderer.invoke('extensions:removeRepo', indexUrl) as Promise<ExtensionsView>,
+  discoverySources: () =>
+    ipcRenderer.invoke('discovery:sources') as Promise<DiscoveryResult<readonly DiscoverySource[]>>,
+  discoveryBrowse: (request: BrowseRequest) =>
+    ipcRenderer.invoke('discovery:browse', request) as Promise<DiscoveryResult<BrowsePage>>,
+  discoveryDetails: (mangaId: number) =>
+    ipcRenderer.invoke('discovery:details', mangaId) as Promise<DiscoveryResult<MangaDetails>>,
   onEngineStatus: (listener: (view: EngineStatusView) => void) => {
     // The handler is wrapped so the renderer never receives the Electron event object, and the
     // returned function removes exactly this listener (no blanket removeAllListeners).

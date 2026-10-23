@@ -5,7 +5,7 @@ import { ENGINE_MAX_HEAP_MB, ENGINE_READY_TIMEOUT_MS } from '@shared/config'
 import type { EngineStatusView } from '@shared/engine'
 
 import { createEngineSidecar, type EngineStatusUpdate } from './sidecar'
-import { createEngineClient } from './client'
+import { createEngineClient, type EngineClient } from './client'
 import { installEngineAuthHeaders, type WebRequestLike } from './auth-headers'
 import { killTree } from './killTree'
 import { createLogRing, type LogRing } from './log-ring'
@@ -55,6 +55,8 @@ export interface EngineRuntime {
   logs(): string[]
   /** Add any of `settings.repos` the engine is missing (SYS-11/SYS-12). Ready only. */
   reconcileRepos(repos: readonly string[]): Promise<ReconcileReposResult>
+  /** Run one engine operation with the live port and per-launch credentials. Ready only. */
+  withClient<T>(run: (client: EngineClient) => Promise<T>): Promise<T>
 }
 
 const AUTH_TIMEOUT_MS = 3_000
@@ -213,6 +215,20 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
     return false
   }
 
+  /**
+   * One operation against the live engine. The port and credentials are read per call, so a
+   * restart never leaves a stale client behind. Ready-only on purpose: an IPC handler that
+   * arrives during startup fails with a message the UI can show, instead of hanging.
+   */
+  const withClient = async <T>(run: (client: EngineClient) => Promise<T>): Promise<T> => {
+    const port = sidecar.status().port
+    if (view.status !== 'ready' || port === null) {
+      throw new Error('the engine is not ready yet')
+    }
+    const client = createClient({ port, credentials, fetchImpl })
+    return run(client)
+  }
+
   return {
     async start(): Promise<boolean> {
       view = { ...view, engineVersion: null, selfTest: 'pending' }
@@ -269,12 +285,9 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
     },
 
     async reconcileRepos(repos: readonly string[]): Promise<ReconcileReposResult> {
-      const port = sidecar.status().port
-      if (view.status !== 'ready' || port === null) {
-        throw new Error('cannot reconcile repos: the engine is not ready')
-      }
-      const client = createClient({ port, credentials, fetchImpl })
-      return reconcileStoreList(client, repos)
-    }
+      return withClient((client) => reconcileStoreList(client, repos))
+    },
+
+    withClient
   }
 }

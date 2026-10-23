@@ -3,6 +3,14 @@
 import type { Settings } from '@shared/settings'
 import type { EngineStatusView } from '@shared/engine'
 import type { FolderCheck, SetupInfo, SetupReposResult, StorageUsage } from '@shared/setup'
+import type {
+  BrowsePage,
+  BrowseRequest,
+  DiscoveryResult,
+  DiscoverySource,
+  MangaDetails
+} from '@shared/discovery'
+import type { ExtensionAction, ExtensionsView } from '@shared/extensions'
 
 export type PickedFolder =
   | { readonly kind: 'picked'; readonly path: string }
@@ -48,6 +56,26 @@ export interface AppApi {
   setupSetRepos(repos: string[]): Promise<SetupReposResult>
   /** Measured usage for the storage screen; cached in main for a minute (FR-DATA-04). */
   storageUsage(force?: boolean): Promise<StorageUsage>
+
+  // --- Extensions and repos (Stage 2, FR-EXT-01..03) ---------------------------------------
+
+  /** Configured repos plus the engine's whole catalogue (installed and offered). */
+  extensionsList(): Promise<ExtensionsView>
+  /** Install, update or uninstall exactly one package; resolves with the refreshed view. */
+  extensionsAct(pkgName: string, action: ExtensionAction): Promise<ExtensionsView>
+  /** Validate, add to the engine and remember the repo (FR-EXT-04). */
+  extensionsAddRepo(url: string): Promise<ExtensionsView>
+  /** Remove the repo and every extension it provided (FR-EXT-04/D-57). */
+  extensionsRemoveRepo(indexUrl: string): Promise<ExtensionsView>
+
+  // --- Discovery: sources, browse, manga details (Stage 2, FR-BRW / FR-DET) ---------------
+
+  /** Every source the engine has loaded, grouped under its extension by the UI. */
+  discoverySources(): Promise<DiscoveryResult<readonly DiscoverySource[]>>
+  /** One page of Popular / Latest / Search results for a source (FR-BRW-01..05). */
+  discoveryBrowse(request: BrowseRequest): Promise<DiscoveryResult<BrowsePage>>
+  /** One title with its chapters (FR-DET-01..06). Ready only; fails `engine_unavailable` before startup. */
+  discoveryDetails(mangaId: number): Promise<DiscoveryResult<MangaDetails>>
 }
 
 declare global {

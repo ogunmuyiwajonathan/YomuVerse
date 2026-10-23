@@ -101,13 +101,50 @@ function looksLikeStaleSourceNpe(errors: readonly EngineGraphQLErrorDetail[]): b
 // Domain shapes — SRS 5.2 / engine-api-notes §5
 // ---------------------------------------------------------------------------
 
+/**
+ * The engine's filter union, with the list position the app assigns (the GraphQL type has no
+ * position field: identity is the index inside its parent list).
+ */
+export type EngineFilter =
+  | { readonly __typename: 'CheckBoxFilter'; readonly name: string; readonly default: boolean }
+  | {
+      readonly __typename: 'SelectFilter'
+      readonly name: string
+      readonly default: number
+      readonly values: readonly string[]
+    }
+  | { readonly __typename: 'TextFilter'; readonly name: string; readonly default: string }
+  | {
+      readonly __typename: 'SortFilter'
+      readonly name: string
+      readonly default: { readonly index: number; readonly ascending: boolean } | null
+      readonly values: readonly string[]
+    }
+  | {
+      readonly __typename: 'TriStateFilter'
+      readonly name: string
+      readonly default: 'IGNORE' | 'INCLUDE' | 'EXCLUDE'
+    }
+  | { readonly __typename: 'HeaderFilter'; readonly name: string }
+  | { readonly __typename: 'SeparatorFilter'; readonly name: string }
+  | {
+      readonly __typename: 'GroupFilter'
+      readonly name: string
+      readonly filters: readonly EngineFilter[]
+    }
+
 export interface EngineSource {
   readonly id: string
   readonly name: string
+  readonly displayName?: string | null
   readonly lang: string
   readonly iconUrl?: string | null
+  readonly contentWarning?: 'SAFE' | 'MIXED' | 'NSFW' | null
   readonly isNsfw?: boolean | null
+  readonly supportsLatest?: boolean
   readonly extensionName?: string | null
+  readonly extension?: { readonly pkgName: string; readonly name: string; readonly lang: string } | null
+  readonly filters?: readonly EngineFilter[] | null
 }
 
 export interface EngineSourceManga {
@@ -116,6 +153,8 @@ export interface EngineSourceManga {
   readonly url: string
   readonly realUrl?: string | null
   readonly sourceId?: string | null
+  readonly thumbnailUrl?: string | null
+  readonly inLibrary?: boolean | null
 }
 
 /** One row of a browse page. `mangas` is a **plain list**, not a Relay connection. */
@@ -131,15 +170,34 @@ export interface EngineManga {
   readonly thumbnailUrl?: string | null
   readonly description?: string | null
   readonly sourceId?: string | null
+  readonly author?: string | null
+  readonly artist?: string | null
+  readonly status?: string | null
+  readonly genre?: readonly string[] | null
+  readonly inLibrary?: boolean
+  readonly unreadCount?: number
+  readonly source?:
+    | {
+        readonly id: string
+        readonly name: string
+        readonly displayName?: string | null
+        readonly lang: string
+        readonly contentWarning?: 'SAFE' | 'MIXED' | 'NSFW' | null
+      }
+    | null
 }
 
 export interface EngineChapter {
   readonly id: number
   readonly name?: string | null
   readonly chapterNumber?: number | null
-  readonly uploadDate?: number | null
+  readonly uploadDate?: number | string | null
   readonly scanlator?: string | null
   readonly isRead?: boolean | null
+  readonly isDownloaded?: boolean
+  readonly isBookmarked?: boolean
+  readonly pageCount?: number
+  readonly lastPageRead?: number
 }
 
 export interface MangaWithChapters {
@@ -163,6 +221,27 @@ export type BrowseKind = 'POPULAR' | 'LATEST' | 'SEARCH'
 export interface EngineExtensionStore {
   readonly indexUrl: string
   readonly name: string
+  readonly extensionCount?: number | null
+}
+
+/**
+ * One row of the engine's extension catalogue (FR-EXT-01..03). The list contains both installed
+ * extensions and every extension the configured stores offer, which is exactly what the
+ * Extensions screen needs: `isInstalled`/`hasUpdate` decide the action.
+ */
+export interface EngineExtension {
+  readonly pkgName: string
+  readonly name: string
+  readonly lang: string
+  readonly versionName: string
+  readonly isInstalled: boolean
+  readonly hasUpdate: boolean
+  readonly isObsolete: boolean
+  readonly isNsfw: boolean
+  readonly contentWarning?: string | null
+  readonly iconUrl?: string | null
+  readonly storeIndexUrl?: string | null
+  readonly extensionStore?: { readonly name: string } | null
 }
 
 // ---------------------------------------------------------------------------
@@ -191,14 +270,56 @@ const PING: Operation = {
 const LIST_SOURCES: Operation = {
   name: 'ListSources',
   document: `
+    fragment FilterNode on Filter {
+      __typename
+      ... on CheckBoxFilter { name default }
+      ... on SelectFilter { name default values }
+      ... on TextFilter { name default }
+      ... on SortFilter { name default { index ascending } values }
+      ... on TriStateFilter { name default }
+      ... on HeaderFilter { name }
+      ... on SeparatorFilter { name }
+      ... on GroupFilter {
+        name
+        filters {
+          __typename
+          ... on CheckBoxFilter { name default }
+          ... on SelectFilter { name default values }
+          ... on TextFilter { name default }
+          ... on SortFilter { name default { index ascending } values }
+          ... on TriStateFilter { name default }
+          ... on HeaderFilter { name }
+          ... on SeparatorFilter { name }
+          ... on GroupFilter {
+            name
+            filters {
+              __typename
+              ... on CheckBoxFilter { name default }
+              ... on SelectFilter { name default values }
+              ... on TextFilter { name default }
+              ... on SortFilter { name default { index ascending } values }
+              ... on TriStateFilter { name default }
+              ... on HeaderFilter { name }
+              ... on SeparatorFilter { name }
+            }
+          }
+        }
+      }
+    }
+
     query ListSources {
       sources {
         id
         name
+        displayName
         lang
         iconUrl
+        contentWarning
         isNsfw
+        supportsLatest
         extensionName
+        extension { pkgName name lang }
+        filters { ...FilterNode }
       }
     }
   `
@@ -215,7 +336,7 @@ const FETCH_SOURCE_MANGA: Operation = {
     mutation FetchSourceManga($input: FetchSourceMangaInput!) {
       fetchSourceManga(input: $input) {
         hasNextPage
-        mangas { id title url realUrl sourceId }
+        mangas { id title url realUrl sourceId thumbnailUrl inLibrary }
       }
     }
   `,
@@ -241,8 +362,33 @@ const FETCH_MANGA_AND_CHAPTERS: Operation = {
   document: `
     mutation FetchMangaAndChapters($input: FetchMangaAndChaptersInput!) {
       fetchMangaAndChapters(input: $input) {
-        manga { id title url thumbnailUrl description sourceId }
-        chapters { id name chapterNumber uploadDate scanlator isRead }
+        manga {
+          id
+          title
+          url
+          thumbnailUrl
+          description
+          sourceId
+          author
+          artist
+          status
+          genre
+          inLibrary
+          unreadCount
+          source { id name displayName lang contentWarning }
+        }
+        chapters {
+          id
+          name
+          chapterNumber
+          uploadDate
+          scanlator
+          isRead
+          isDownloaded
+          isBookmarked
+          pageCount
+          lastPageRead
+        }
       }
     }
   `,
@@ -269,9 +415,63 @@ const LIST_EXTENSION_STORES: Operation = {
   name: 'ListExtensionStores',
   document: `
     query ListExtensionStores {
-      extensionStores { nodes { indexUrl name } }
+      extensionStores { nodes { indexUrl name extensions { totalCount } } }
     }
   `
+}
+
+const LIST_EXTENSIONS: Operation = {
+  name: 'ListExtensions',
+  document: `
+    query ListExtensions {
+      extensions {
+        nodes {
+          pkgName
+          name
+          lang
+          versionName
+          isInstalled
+          hasUpdate
+          isObsolete
+          isNsfw
+          contentWarning
+          iconUrl
+          storeIndexUrl
+          extensionStore { name }
+        }
+      }
+    }
+  `
+}
+
+/**
+ * FR-EXT-02/03: install, update and uninstall are one mutation with a different patch flag.
+ * An install/update downloads the jar inside the resolver, so it gets the same 120 s budget as
+ * adding a store (D-59's lesson: a slow network is not a failure).
+ */
+const UPDATE_EXTENSION: Operation = {
+  name: 'UpdateExtension',
+  document: `
+    mutation UpdateExtension($input: UpdateExtensionInput!) {
+      updateExtension(input: $input) {
+        extension {
+          pkgName
+          name
+          lang
+          versionName
+          isInstalled
+          hasUpdate
+          isObsolete
+          isNsfw
+          contentWarning
+          iconUrl
+          storeIndexUrl
+          extensionStore { name }
+        }
+      }
+    }
+  `,
+  timeoutMs: 120_000
 }
 
 const ADD_EXTENSION_STORE: Operation = {
@@ -324,6 +524,8 @@ export interface EngineClient {
     type: BrowseKind
     page?: number
     searchQuery?: string
+    /** FilterChangeInput list; only SEARCH reads it. */
+    filters?: readonly unknown[]
   }): Promise<SourceMangaPage>
   /** Resolve a `manga_key` to an engine numeric id (V-11). Null when not found. */
   mangaByKey(input: { mangaKey: string; sourceId: string }): Promise<EngineManga | null>
@@ -337,6 +539,10 @@ export interface EngineClient {
   pageUrl(relativePath: string): string
   /** The engine's cached extension stores (SYS-11/SYS-12). */
   extensionStores(): Promise<EngineExtensionStore[]>
+  /** Installed + store catalogue rows (FR-EXT-01). */
+  extensions(): Promise<EngineExtension[]>
+  /** FR-EXT-02/03: install, update or uninstall exactly one package. */
+  updateExtension(pkgName: string, action: 'install' | 'update' | 'uninstall'): Promise<EngineExtension | null>
   addExtensionStore(indexUrl: string): Promise<void>
   removeExtensionStore(indexUrl: string): Promise<void>
 }
@@ -499,8 +705,11 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
           source: input.source,
           type: input.type,
           page: input.page ?? 1,
-          // SEARCH only; POPULAR and LATEST ignore it (engine-api-notes §5.5).
-          ...(input.searchQuery === undefined ? {} : { searchQuery: input.searchQuery })
+          // SEARCH only; POPULAR and LATEST ignore both (engine-api-notes §5.5).
+          ...(input.searchQuery === undefined ? {} : { searchQuery: input.searchQuery }),
+          ...(input.filters === undefined || input.filters.length === 0
+            ? {}
+            : { filters: input.filters })
         }
       }
       return withRetry<{ fetchSourceManga: SourceMangaPage | null }>(
@@ -556,12 +765,38 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
     },
 
     async extensionStores(): Promise<EngineExtensionStore[]> {
-      const data = await withRetry<{ extensionStores: { nodes: EngineExtensionStore[] } | null }>(
-        LIST_EXTENSION_STORES,
+      const data = await withRetry<{
+        extensionStores: { nodes: (EngineExtensionStore & { extensions?: { totalCount: number } })[] } | null
+      }>(LIST_EXTENSION_STORES, {}, 'extensionStores')
+      return (data.extensionStores?.nodes ?? []).map((store) => ({
+        indexUrl: store.indexUrl,
+        name: store.name,
+        extensionCount: store.extensions?.totalCount ?? null
+      }))
+    },
+
+    async extensions(): Promise<EngineExtension[]> {
+      const data = await withRetry<{ extensions: { nodes: EngineExtension[] } | null }>(
+        LIST_EXTENSIONS,
         {},
-        'extensionStores'
+        'extensions'
       )
-      return data.extensionStores?.nodes ?? []
+      return data.extensions?.nodes ?? []
+    },
+
+    async updateExtension(pkgName, action): Promise<EngineExtension | null> {
+      const patch =
+        action === 'install'
+          ? { install: true }
+          : action === 'update'
+            ? { update: true }
+            : { uninstall: true }
+      const data = await withRetry<{ updateExtension: { extension: EngineExtension | null } | null }>(
+        UPDATE_EXTENSION,
+        { input: { id: pkgName, patch } },
+        pkgName
+      )
+      return data.updateExtension?.extension ?? null
     },
 
     async addExtensionStore(indexUrl: string): Promise<void> {

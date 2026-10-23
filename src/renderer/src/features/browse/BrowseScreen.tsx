@@ -1,0 +1,461 @@
+import { useCallback, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
+import { Filter, ChevronLeft, ChevronRight } from 'lucide-react'
+
+import type {
+  BrowseKind,
+  BrowseRequest,
+  DiscoveryResult,
+  DiscoverySource,
+  SourceFilter
+} from '@shared/discovery'
+import { buildFilterChanges, isFilterControl } from '@shared/discovery'
+import { EmptyState } from '@/components/EmptyState'
+import { ErrorState } from '@/components/ErrorState'
+import { TopBar } from '@/components/TopBar'
+
+/** Stage 2: Browse / search / latest for one source (FR-BRW-01..05). */
+export function BrowseScreen() {
+  const api = window.api
+  const navigate = useNavigate()
+
+  const [sourceId, setSourceId] = useState<string | null>(null)
+  const [kind, setKind] = useState<BrowseKind>('POPULAR')
+  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
+  const [filterValues, setFilterValues] = useState<Record<string, unknown>>({})
+  const [filtersOpen, setFiltersOpen] = useState(false)
+
+  const sources = useQuery<DiscoveryResult<readonly DiscoverySource[]>>({
+    queryKey: ['browse', 'sources'],
+    queryFn: () => api.discoverySources(),
+    retry: false
+  })
+
+  const view = sources.data
+  const sourcesOk = view?.ok === true
+  const sourceList: readonly DiscoverySource[] = sourcesOk ? view.data : []
+
+  const source = useMemo(
+    () =>
+      sourceList.find(
+        (s: DiscoverySource) => s.id === (sourceId ?? sourceList[0]?.id)
+      ),
+    [sourceList, sourceId]
+  )
+
+  // Reset page whenever the source/kind/query changes.
+  const resetPage = useCallback(() => setPage(1), [])
+
+  const browse = useQuery<DiscoveryResult<import('@shared/discovery').BrowsePage>>({
+    queryKey: ['browse', 'page', sourceId, kind, query, page, JSON.stringify(filterValues)],
+    queryFn: async () => {
+      if (!source) throw new Error('Choose a source first.')
+      const filters = buildFilterChanges(source.filters, filterValues as never)
+      const request: BrowseRequest = {
+        sourceId: source.id,
+        kind,
+        page,
+        ...(kind === 'SEARCH' ? { query: query.trim() || undefined } : {}),
+        ...(filters.length > 0 ? { filters } : {})
+      }
+      return api.discoveryBrowse(request)
+    },
+    enabled: sourcesOk && Boolean(source) && showAdult !== null,
+    retry: false
+  })
+
+  const pageData = browse.data
+  const pageOk = pageData?.ok === true
+  const mangas = pageOk ? pageData.data.mangas : []
+  const hasNext = pageOk ? pageData.data.hasNextPage : false
+
+  const activeFilters = useMemo(() => {
+    const changes = buildFilterChanges(source?.filters ?? [], filterValues as never)
+    return changes.length
+  }, [source, filterValues])
+
+  // When adult content is off and the source itself is NSFW, show nothing.
+  const visible = useMemo(() => {
+    if (showAdult === false && source?.contentWarning === 'NSFW') return []
+    return [...mangas]
+  }, [mangas, showAdult, source])
+
+  const errorObj = sources.error || browse.error
+  const errorMessage = errorObj
+    ? errorObj instanceof Error
+      ? errorObj.message
+      : String(errorObj)
+    : null
+
+  const filterCount = activeFilters
+
+  if (sources.isLoading || browse.isLoading) {
+    return (
+      <div className="flex h-full flex-col">
+        <TopBar title="Browse" />
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">
+          <p className="text-sm text-text-muted">Loading sourcesâ€¦</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (sources.isError || browse.isError) {
+    return (
+      <div className="flex h-full flex-col">
+        <TopBar title="Browse" />
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">
+          <ErrorState
+            title="Could not load the catalogue"
+            message={errorMessage ?? 'Unknown error'}
+            onRetry={() => {
+              void sources.refetch()
+              void browse.refetch()
+            }}
+          />
+        </div>
+      </div>
+    )
+  }
+
+  if (!sourcesOk) {
+    return (
+      <div className="flex h-full flex-col">
+        <TopBar title="Browse" />
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">
+          <ErrorState
+            title="The catalogue is not available"
+            message={view?.ok === false ? view.error.message : 'The engine is not reachable.'}
+            onRetry={() => void sources.refetch()}
+          />
+        </div>
+      </div>
+    )
+  }
+
+  if (!sourceList.length) {
+    return (
+      <div className="flex h-full flex-col">
+        <TopBar title="Browse" />
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">
+          <EmptyState
+            title="No sources yet"
+            description="Install an extension first, then its sources appear here."
+            action={
+              <button
+                type="button"
+                onClick={() => navigate('/extensions')}
+                className="hit-target btn-primary cursor-pointer rounded-pill px-4 text-sm font-semibold"
+              >
+                Open Extensions
+              </button>
+            }
+          />
+        </div>
+      </div>
+    )
+  }
+
+  const isSearch = kind === 'SEARCH'
+  const canPrev = page > 1
+
+  return (
+    <div className="flex h-full flex-col">
+      <TopBar title="Browse">
+        <button
+          type="button"
+          data-testid="browse-refresh"
+          onClick={() => {
+            void sources.refetch()
+            void browse.refetch()
+          }}
+          disabled={browse.isFetching}
+          className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-50"
+        >
+          {browse.isFetching ? 'Refreshingâ€¦' : 'Refresh'}
+        </button>
+      </TopBar>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-5xl px-6 py-6">
+
+          {/* Source + kind ------------------------------------------------------------ */}
+          <section className="mb-6">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="sr-only" htmlFor="browse-source">Source</label>
+              <select
+                id="browse-source"
+                value={sourceId ?? ''}
+                onChange={(e) => {
+                  setSourceId(e.target.value)
+                  resetPage()
+                }}
+                className="rounded-pill border border-border bg-surface px-4 py-2 text-sm text-text focus:border-accent focus:outline-none"
+              >
+                {sourceList.map((s: DiscoverySource) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} — {s.extension.name} ({s.lang})
+                  </option>
+                ))}
+              </select>
+
+              <div className="flex gap-1">
+                {['POPULAR', 'LATEST', 'SEARCH'].map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="radio"
+                    aria-checked={kind === k}
+                    onClick={() => {
+                      setKind(k as BrowseKind)
+                      setQuery('')
+                      resetPage()
+                    }}
+                    className={`hit-target cursor-pointer rounded-pill border px-3 py-1.5 text-xs text-text-sm font-medium transition-colors ${
+                      kind === k
+                        ? 'border-accent bg-accent/10 text-accent'
+                        : 'border-border text-text-muted hover:bg-hover-tint hover:text-text'
+                    }`}
+                  >
+                    {k === 'POPULAR' ? 'Popular' : k === 'LATEST' ? 'Latest' : 'Search'}
+                  </button>
+                ))}
+              </div>
+
+              {isSearch ? (
+                <input
+                  id="browse-search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onSubmit={(e) => { e.preventDefault(); resetPage() }}
+                  placeholder="Search titlesâ€¦"
+                  className="rounded-pill border border-border bg-surface px-4 py-2 text-sm text-text focus:border-accent focus:outline-none w-full md:w-72"
+                />
+              ) : null}
+            </div>
+          </section>
+
+          {/* Filters ----------------------------------------------------------------- */}
+          {source && source.filters.length > 0 && (
+            <section className="mb-6">
+              <div className="flex items-baseline justify-between gap-2 mb-2">
+                <button
+                  type="button"
+                  onClick={() => setFiltersOpen((o) => !o)}
+                  className="hit-target cursor-pointer inline-flex items-center gap-1.5 rounded-pill border border-border px-3 py-1 text-xs text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
+                >
+                  <Filter className="size-4" aria-hidden="true" />
+                  Filters {filterCount > 0 ? `· ${filterCount}` : ''}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterValues({})
+                    setFiltersOpen(false)
+                  }}
+                  disabled={filterCount === 0}
+                  className="hit-target cursor-pointer rounded-pill border border-border px-3 py-1 text-xs text-text-muted transition-colors disabled:opacity-50 hover:bg-hover-tint hover:text-text disabled:opacity-50"
+                >
+                  Reset
+                </button>
+              </div>
+              {filtersOpen && (
+                <div className="rounded-card border border-border bg-surface p-4 space-y-3">
+                  {source.filters.map((filter: SourceFilter) => {
+                    if (!isFilterControl(filter)) return null
+                    const key = String(filter.position)
+                    const value = filterValues[key]
+                    switch (filter.kind) {
+                      case 'checkbox': {
+                        const checked = typeof value === 'boolean' ? value : filter.default
+                        return (
+                          <label key={key} className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                setFilterValues((v) => ({ ...v, [key]: e.target.checked }))
+                              }
+                              className="rounded border-border bg-surface text-accent focus:ring-accent"
+                            />
+                            {filter.name}
+                          </label>
+                        )
+                      }
+                      case 'select': {
+                        const selected = typeof value === 'number' ? value : filter.default
+                        return (
+                          <div className="flex flex-col gap-1">
+                            <label className="text-xs text-text-muted">{filter.name}</label>
+                            <select
+                              value={String(selected)}
+                              onChange={(e) =>
+                                setFilterValues((v) => ({ ...v, [key]: Number(e.target.value) }))
+                              }
+                              className="rounded-pill border border-border bg-surface px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
+                            >
+                              {filter.values.map((v: string, i: number) => (
+                                <option key={i} value={String(i)}>
+                                  {v}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )
+                      }
+                      case 'text': {
+                        const text = typeof value === 'string' ? value : filter.default
+                        return (
+                          <div className="flex flex-col gap-1">
+                            <label className="text-xs text-text-muted">{filter.name}</label>
+                            <input
+                              value={text}
+                              onChange={(e) =>
+                                setFilterValues((v) => ({ ...v, [key]: e.target.value }))
+                              }
+                              className="rounded-pill border border-border bg-surface px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
+                            />
+                          </div>
+                        )
+                      }
+                      case 'tristate': {
+                        const tri =
+                          value === 'INCLUDE' || value === 'EXCLUDE' || value === 'IGNORE'
+                            ? value
+                            : filter.default
+                        return (
+                          <div className="flex flex-col gap-1">
+                            <label className="text-xs text-text-muted">{filter.name}</label>
+                            <select
+                              value={tri}
+                              onChange={(e) =>
+                                setFilterValues((v) => ({ ...v, [key]: e.target.value }))
+                              }
+                              className="rounded-pill border border-border bg-surface px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
+                            >
+                              <option value="IGNORE">Ignore</option>
+                              <option value="INCLUDE">Include</option>
+                              <option value="EXCLUDE">Exclude</option>
+                            </select>
+                          </div>
+                        )
+                      }
+                      case 'sort': {
+                        const defaultSel = filter.default as
+                          | { readonly index: number; readonly ascending: boolean }
+                          | null
+                        const sel = (typeof value === 'object' && value !== null
+                          ? value
+                          : defaultSel) as { readonly index: number; readonly ascending: boolean } | null
+                        return (
+                          <div className="flex flex-col gap-1">
+                            <label className="text-xs text-text-muted">{filter.name}</label>
+                            <select
+                              value={String(sel?.index ?? 0)}
+                              onChange={(e) =>
+                                setFilterValues((v) => ({
+                                  ...v,
+                                  [key]: {
+                                    index: Number(e.target.value),
+                                    ascending: sel?.ascending ?? true
+                                  }
+                                }))
+                              }
+                              className="rounded-pill border border-border bg-surface px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
+                            >
+                              {filter.values.map((v: string, i: number) => (
+                                <option key={i} value={String(i)}>
+                                  {v}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )
+                      }
+                    }
+                    return null
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Results ------------------------------------------------------------------ */}
+          {browse.isLoading ? (
+            <p className="mt-4 text-sm text-text-muted">Loading titlesâ€¦</p>
+          ) : null}
+
+          {!browse.isLoading && visible.length === 0 && pageOk ? (
+            <EmptyState
+              title={isSearch && query ? `No results for “${query}”` : 'Nothing here yet'}
+              description={isSearch
+                ? 'Try another search term or clear the filters.'
+                : 'This source has no titles to show right now.'}
+            />
+          ) : null}
+
+          <ul className="mt-3 space-y-2">
+            {visible.map((manga) => (
+              <li
+                key={manga.id}
+                data-testid={`browse-row-${manga.id}`}
+                className="flex items-center gap-3 rounded-card bg-surface-raised p-3"
+              >
+                <span
+                  aria-hidden="true"
+                  className="grid size-9 shrink-0 place-items-center rounded-card bg-surface text-sm font-semibold text-text-muted"
+                >
+                  {manga.title.slice(0, 1).toUpperCase()}
+                </span>
+                <div className="min-w-0 flex-1 pl-2">
+                  <p className="truncate text-sm font-medium" title={manga.title}>
+                    {manga.title}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {manga.inLibrary ? (
+                    <span className="chip px-2 py-0.5 text-[11px] text-accent">In library</span>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  data-testid={`browse-open-${manga.id}`}
+                  onClick={() => navigate(`/manga/${manga.id}`)}
+                  className="hit-target shrink-0 cursor-pointer rounded-pill border border-accent/60 px-3 text-xs text-accent transition-colors hover:bg-accent/10"
+                >
+                  Open
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          {/* Pagination ----------------------------------------------------------------- */}
+          {pageOk && mangas.length > 0 && (
+            <div className="mt-6 flex items-center justify-between">
+              <button
+                type="button"
+                disabled={!canPrev}
+                onClick={() => setPage((p) => p - 1)}
+                className="hit-target cursor-pointer rounded-pill border border-border px-3 py-1.5 text-sm text-text-muted transition-colors disabled:opacity-50 hover:bg-hover-tint hover:text-text"
+              >
+                <ChevronLeft className="size-4 mr-1.5" aria-hidden="true" /> Prev
+              </button>
+              <span className="text-xs text-text-muted">Page {page}</span>
+              <button
+                type="button"
+                disabled={!hasNext}
+                onClick={() => setPage((p) => p + 1)}
+                className="hit-target cursor-pointer rounded-pill border border-border px-3 py-1.5 text-sm text-text-muted transition-colors disabled:opacity-50 hover:bg-hover-tint hover:text-text"
+              >
+                Next <ChevronRight className="size-4 ml-1.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -253,8 +253,25 @@ describe('extension stores (SYS-11/SYS-12)', () => {
       })
     ])
 
-    expect(await api.extensionStores()).toEqual([{ indexUrl: STORE_URL, name: 'Keiyoushi' }])
+    expect(await api.extensionStores()).toEqual([
+      { indexUrl: STORE_URL, name: 'Keiyoushi', extensionCount: null }
+    ])
     expect(String(calls[0].init.body)).toContain('extensionStores')
+  })
+
+  it('reads extensionCount from the nested totalCount', async () => {
+    const { api } = client({}, [
+      jsonResponse({
+        data: {
+          extensionStores: {
+            nodes: [{ indexUrl: STORE_URL, name: 'Keiyoushi', extensions: { totalCount: 17 } }]
+          }
+        }
+      })
+    ])
+    expect(await api.extensionStores()).toEqual([
+      { indexUrl: STORE_URL, name: 'Keiyoushi', extensionCount: 17 }
+    ])
   })
 
   it('tolerates a null store list', async () => {

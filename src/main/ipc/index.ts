@@ -4,12 +4,21 @@ import { APP_NAME, ENGINE_DATA_DIR } from '@shared/config'
 import type { PickedFolder } from '@shared/api'
 import { IDLE_ENGINE_STATUS, type EngineStatusView } from '@shared/engine'
 import type { Settings } from '@shared/settings'
+import type { EngineClient } from '@main/engine/client'
 import type { SetupInfo, SetupReposResult, StorageUsage } from '@shared/setup'
 import { createSettingsService, type SettingsService } from '@main/data/service'
 import { checkFolder, resolveDownloadsDir } from '@main/data/folders'
 import { readSeedRepos } from '@main/data/seedRepos'
 import { createStorageMeter, measureStorage, type StorageMeter } from '@main/data/storage'
-import { repoUrlProblem } from '@main/engine/repos'
+import { repoUrlProblem } from '@shared/setup'
+import type { BrowsePage, BrowseRequest, DiscoveryResult, MangaDetails, DiscoverySource } from '@shared/discovery'
+import { EXTENSION_ACTIONS, type ExtensionAction, type ExtensionsView } from '@shared/extensions'
+import { createDiscoveryService, type DiscoveryService } from '@main/discovery/service'
+import {
+  createExtensionsService,
+  type ExtensionEngineClient,
+  type ExtensionsService
+} from '@main/extensions/service'
 
 /**
  * Every channel is registered here and validated there (SYS-07).
@@ -36,13 +45,18 @@ export interface EngineIpcHooks {
   switchDataDir?(path: string): Promise<void>
   /** FR-SETUP-04: hand a freshly saved repo list to the running engine, best effort. */
   reconcile?(repos: readonly string[]): void
+  /** Stage 2: run one catalogue/repo operation against the live engine. Ready only. */
+  withClient<T>(run: (client: ExtensionEngineClient) => Promise<T>): Promise<T>
 }
 
 const NO_ENGINE: EngineIpcHooks = {
   status: () => IDLE_ENGINE_STATUS,
   logs: () => [],
   restart: () => undefined,
-  openLogs: async () => undefined
+  openLogs: async () => undefined,
+  withClient: async <T>(): Promise<T> => {
+    throw new Error('the engine is not ready yet')
+  }
 }
 
 let settings: SettingsService | null = null
@@ -183,6 +197,89 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     }
     return { repos: valid, rejected }
   })
+
+  // --- Extensions (Stage 2, FR-EXT-01..03) --------------------------------------------------
+
+  const extensions: ExtensionsService = createExtensionsService({
+    withClient: (run) => engine.withClient(run),
+    settings: settingsService(),
+    repoProblem: repoUrlProblem
+  })
+
+  ipcMain.handle('extensions:list', (): Promise<ExtensionsView> => extensions.list())
+
+  ipcMain.handle('extensions:act', (_event, pkgName: unknown, action: unknown): Promise<ExtensionsView> => {
+    if (typeof pkgName !== 'string' || pkgName.trim() === '') {
+      throw new Error('extensions:act expects a package name')
+    }
+    if (typeof action !== 'string' || !EXTENSION_ACTIONS.includes(action as ExtensionAction)) {
+      throw new Error('extensions:act expects install, update or uninstall')
+    }
+    return extensions.act(pkgName, action as ExtensionAction)
+  })
+
+  ipcMain.handle('extensions:addRepo', (_event, url: unknown): Promise<ExtensionsView> => {
+    if (typeof url !== 'string' || url.trim() === '') {
+      throw new Error('extensions:addRepo expects a repo URL')
+    }
+    return extensions.addRepo(url)
+  })
+
+  ipcMain.handle('extensions:removeRepo', (_event, indexUrl: unknown): Promise<ExtensionsView> => {
+    if (typeof indexUrl !== 'string' || indexUrl.trim() === '') {
+      throw new Error('extensions:removeRepo expects a repo URL')
+    }
+    return extensions.removeRepo(indexUrl)
+  })
+
+  // --- Discovery (Stage 2, FR-BRW / FR-DET / FR-NSFW) -------------------------------------
+
+  const discovery: DiscoveryService = createDiscoveryService({
+    // engine.withClient (the hooks interface) hands its callback an ExtensionEngineClient, but the
+    // discovery service needs the full EngineClient (sources, fetchSourceManga, mangaWithChapters).
+    // The runtime really does provide a full EngineClient, so the upcast is sound.
+    withClient: (run) =>
+      engine.withClient((client: ExtensionEngineClient) => run(client as EngineClient))
+  })
+
+  function browseRequest(value: unknown): BrowseRequest {
+    if (!isPlainObject(value)) throw new Error('discovery:browse expects a request object')
+    const request = value as { sourceId?: unknown; kind?: unknown; page?: unknown; query?: unknown; filters?: unknown }
+    if (typeof request.sourceId !== 'string' || request.sourceId.trim() === '') {
+      throw new Error('discovery:browse expects a source id')
+    }
+    if (request.kind !== 'POPULAR' && request.kind !== 'LATEST' && request.kind !== 'SEARCH') {
+      throw new Error("discovery:browse expects 'POPULAR', 'LATEST' or 'SEARCH'")
+    }
+    const page = request.page
+    if (typeof page !== 'number' || !Number.isInteger(page) || page < 1) {
+      throw new Error('discovery:browse expects a page number of 1 or greater')
+    }
+    return {
+      sourceId: request.sourceId,
+      kind: request.kind,
+      page,
+      ...(request.query === undefined ? {} : { query: String(request.query) })
+    }
+  }
+
+  ipcMain.handle('discovery:sources', (): Promise<DiscoveryResult<readonly DiscoverySource[]>> =>
+    discovery.sources()
+  )
+
+  ipcMain.handle('discovery:browse', (_event, request: unknown): Promise<DiscoveryResult<BrowsePage>> =>
+    discovery.browse(browseRequest(request))
+  )
+
+  ipcMain.handle(
+    'discovery:details',
+    (_event, mangaId: unknown): Promise<DiscoveryResult<MangaDetails>> => {
+      if (typeof mangaId !== 'number' || !Number.isInteger(mangaId) || mangaId <= 0) {
+        throw new Error('discovery:details expects a manga id')
+      }
+      return discovery.details(mangaId)
+    }
+  )
 
   // --- Storage (FR-DATA-01/04) -------------------------------------------------------------
 
