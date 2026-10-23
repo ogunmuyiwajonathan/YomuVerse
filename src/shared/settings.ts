@@ -10,6 +10,8 @@
  * - Save: atomic write-then-rename, so a crash cannot leave a half-written file.
  */
 
+import { validateViewPrefs } from './uiPrefs'
+
 export interface ReaderSettings {
   /** FR-RDR-07 / FR-RDR-30: `horizontal` is a first-class mode, not a paged variant. */
   mode: 'webtoon' | 'horizontal' | 'paged'
@@ -26,6 +28,11 @@ export interface ReaderSettings {
 export interface Settings {
   version: 1
   sidebarCollapsed: boolean
+  /**
+   * FR-UI-04: per-screen layout choices (list/grid, sort, tab, selected source). A validated
+   * string map keyed by the registry in `uiPrefs.ts`; never component state, never localStorage.
+   */
+  ui: { viewPrefs: Record<string, string> }
   theme: 'dark' | 'light' | 'system'
   accent: string
   fontScale: number
@@ -52,6 +59,7 @@ export const SETTINGS_FILE = 'settings.json'
 export const DEFAULT_SETTINGS: Settings = {
   version: 1,
   sidebarCollapsed: false,
+  ui: { viewPrefs: {} },
   theme: 'dark',
   accent: 'blue',
   fontScale: 1.0,
@@ -128,6 +136,7 @@ export function validateSettings(parsed: unknown): Settings {
   if (!isRecord(parsed)) return structuredClone(d)
   const updates = isRecord(parsed['updates']) ? parsed['updates'] : {}
   const tray = isRecord(parsed['tray']) ? parsed['tray'] : {}
+  const ui = isRecord(parsed['ui']) ? parsed['ui'] : {}
   const downloads = isRecord(parsed['downloads']) ? parsed['downloads'] : {}
   const storage = isRecord(parsed['storage']) ? parsed['storage'] : {}
   const adultAt = parsed['adultConfirmedAt']
@@ -137,6 +146,7 @@ export function validateSettings(parsed: unknown): Settings {
   return {
     version: 1,
     sidebarCollapsed: pickBoolean(parsed['sidebarCollapsed'], d.sidebarCollapsed),
+    ui: { viewPrefs: validateViewPrefs(ui['viewPrefs']) },
     theme: pickOneOf(parsed['theme'], ['dark', 'light', 'system'] as const, d.theme),
     accent: pickString(parsed['accent'], d.accent),
     fontScale: pickNumber(parsed['fontScale'], d.fontScale),

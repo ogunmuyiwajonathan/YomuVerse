@@ -1,5 +1,8 @@
 import { create } from 'zustand'
 
+import { isValidViewPref, type ViewPrefKey, type ViewPrefValues } from '@shared/uiPrefs'
+import { reportFailure } from '@/lib/errors'
+
 interface SettingsState {
   /** null until the first settings:get round-trip completes. */
   sidebarCollapsed: boolean | null
@@ -19,9 +22,15 @@ interface SettingsState {
    * saved preference instead of stranding the sidebar open when it no longer fits.
    */
   autoCollapsed: boolean
+  /**
+   * FR-UI-04: layout choices keyed by the shared registry. Loaded with the rest of the settings,
+   * written back through `settings:set` on every change (a change is a click, not a keystroke).
+   */
+  viewPrefs: Record<string, string>
   load: () => Promise<void>
   setSidebarCollapsed: (collapsed: boolean) => Promise<void>
   setAutoCollapsed: (auto: boolean) => void
+  setViewPref: <K extends ViewPrefKey>(key: K, value: ViewPrefValues[K]) => Promise<void>
 }
 
 /**
@@ -36,6 +45,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
   showAdultContent: false,
   adultConfirmedAt: null,
   autoCollapsed: false,
+  viewPrefs: {},
 
   load: async () => {
     try {
@@ -45,11 +55,18 @@ export const useSettings = create<SettingsState>((set, get) => ({
         sidebarCollapsed: collapsed,
         loaded: true,
         showAdultContent: stored.showAdultContent === true,
-        adultConfirmedAt: stored.adultConfirmedAt ?? null
+        adultConfirmedAt: stored.adultConfirmedAt ?? null,
+        viewPrefs: stored.ui?.viewPrefs ?? {}
       })
     } catch {
       // A failed read must not block the shell; fall back to expanded and adult-safe.
-      set({ sidebarCollapsed: false, loaded: true, showAdultContent: false, adultConfirmedAt: null })
+      set({
+        sidebarCollapsed: false,
+        loaded: true,
+        showAdultContent: false,
+        adultConfirmedAt: null,
+        viewPrefs: {}
+      })
     }
   },
 
@@ -59,8 +76,29 @@ export const useSettings = create<SettingsState>((set, get) => ({
     set({ sidebarCollapsed: collapsed, autoCollapsed: false })
     try {
       await window.api.settingsSet({ sidebarCollapsed: collapsed })
-    } catch {
-      // Persistence is best-effort here; the IPC layer surfaces real failures.
+    } catch (cause) {
+      // The rail keeps the choice for this session; the technical reason belongs in the log.
+      reportFailure('settings:sidebarCollapsed', cause)
+    }
+  },
+
+  /**
+   * FR-UI-04: remember a layout choice.
+   *
+   * `settings:set` merges at the TOP level only, so the whole `viewPrefs` map is sent every time.
+   * Sending one key would replace the map and silently forget the other screens' choices.
+   */
+  setViewPref: async (key, value) => {
+    if (!isValidViewPref(key, value)) return
+    const current = get().viewPrefs
+    if (current[key] === value) return
+    const next = { ...current, [key]: value }
+    // Paint first: the click must feel instant even if the write is slow.
+    set({ viewPrefs: next })
+    try {
+      await window.api.settingsSet({ ui: { viewPrefs: next } })
+    } catch (cause) {
+      reportFailure(`settings:viewPref:${key}`, cause)
     }
   },
 

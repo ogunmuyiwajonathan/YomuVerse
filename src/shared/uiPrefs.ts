@@ -1,0 +1,81 @@
+/**
+ * The registry behind `settings.ui.viewPrefs` (FR-UI-04).
+ *
+ * A screen's layout choice — list or grid, which sort, which tab, which source — is a user
+ * preference, not component state. React state dies the moment the screen unmounts, and this app
+ * unmounts every screen on navigation, so "remember how I left it" has to be written down.
+ *
+ * Why a registry instead of one typed field per screen: the next screen to need this should add
+ * one line here, not a schema migration. The cost is that `viewPrefs` is a string map on disk;
+ * the registry is what makes it typed and validated at the boundary, so a hand-edited
+ * `settings.json` can never put a garbage value into a screen.
+ *
+ * Persistence rules (SRS 2.5 / NFR-08):
+ * - never `localStorage` or `sessionStorage`; the value travels through `settings:get/set`
+ * - unknown keys and out-of-range values are dropped on load, so an older build can read a
+ *   newer file without choking
+ * - transient input (a typed search, a filter form, "show more" count) is deliberately NOT here
+ */
+
+/** Keys whose value must be one of a fixed list. */
+export const VIEW_PREF_CHOICES = {
+  extensionsTab: ['extensions', 'repos'],
+  extensionsView: ['list', 'grid'],
+  extensionsSort: ['az', 'za', 'store', 'lang'],
+  browseKind: ['POPULAR', 'LATEST', 'SEARCH']
+} as const satisfies Record<string, readonly string[]>
+
+/** Keys whose value is free text, but still bounded. */
+export const VIEW_PREF_FREE_TEXT = ['browseSource'] as const
+
+type ChoiceKey = keyof typeof VIEW_PREF_CHOICES
+type FreeTextKey = (typeof VIEW_PREF_FREE_TEXT)[number]
+
+/** The typed shape of a preference, derived from the registry above. */
+export type ViewPrefValues = { [K in ChoiceKey]: (typeof VIEW_PREF_CHOICES)[K][number] } & {
+  [K in FreeTextKey]: string
+}
+
+export type ViewPrefKey = keyof ViewPrefValues
+
+/** Free text is bounded so a hand-edited file cannot grow without limit. */
+const FREE_TEXT_MAX = 200
+
+/** What a fresh profile resolves to. Also the fallback for a key an older file does not have. */
+export const DEFAULT_VIEW_PREFS: { readonly [K in ViewPrefKey]: ViewPrefValues[K] } = {
+  extensionsTab: 'extensions',
+  extensionsView: 'list',
+  extensionsSort: 'az',
+  browseKind: 'POPULAR',
+  browseSource: ''
+}
+
+export function isViewPrefKey(key: string): key is ViewPrefKey {
+  return key in VIEW_PREF_CHOICES || (VIEW_PREF_FREE_TEXT as readonly string[]).includes(key)
+}
+
+/** True when `value` is acceptable for `key`. Unknown keys are never acceptable. */
+export function isValidViewPref(key: string, value: unknown): boolean {
+  if (typeof value !== 'string') return false
+  if ((VIEW_PREF_FREE_TEXT as readonly string[]).includes(key)) {
+    return value.length <= FREE_TEXT_MAX
+  }
+  if (!isViewPrefKey(key)) return false
+  const choices = (VIEW_PREF_CHOICES as Record<string, readonly string[]>)[key]
+  return choices?.includes(value) === true
+}
+
+/**
+ * Validate the stored map into something a screen can trust.
+ *
+ * Bad entries are dropped individually rather than resetting the whole map: one stale key from an
+ * older build must not forget the other four preferences.
+ */
+export function validateViewPrefs(input: unknown): Record<string, string> {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return {}
+  const out: Record<string, string> = {}
+  for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+    if (isValidViewPref(key, value)) out[key] = value as string
+  }
+  return out
+}

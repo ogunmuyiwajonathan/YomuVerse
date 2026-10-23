@@ -1,0 +1,83 @@
+/**
+ * The `ui.viewPrefs` registry (FR-UI-04).
+ *
+ * The point of these tests is the boundary, not the screen: a hand-edited or older
+ * `settings.json` must never put a value a screen cannot render into a preference, and one bad
+ * key must not forget the others.
+ */
+import { describe, expect, it } from 'vitest'
+
+import { DEFAULT_SETTINGS, validateSettings } from './settings.js'
+import {
+  DEFAULT_VIEW_PREFS,
+  isValidViewPref,
+  validateViewPrefs,
+  VIEW_PREF_CHOICES,
+  VIEW_PREF_FREE_TEXT
+} from './uiPrefs.js'
+
+describe('validateViewPrefs', () => {
+  it('keeps every valid choice and the free-text source id', () => {
+    const input = {
+      extensionsTab: 'repos',
+      extensionsView: 'grid',
+      extensionsSort: 'store',
+      browseKind: 'LATEST',
+      browseSource: '42'
+    }
+    expect(validateViewPrefs(input)).toEqual(input)
+  })
+
+  it('drops unknown keys instead of carrying them into the next save', () => {
+    expect(validateViewPrefs({ extensionsView: 'grid', madeUpKey: 'x' })).toEqual({
+      extensionsView: 'grid'
+    })
+  })
+
+  it('drops an out-of-range value but keeps its valid neighbours', () => {
+    expect(
+      validateViewPrefs({ extensionsView: 'masonry', extensionsSort: 'za', browseKind: 'LATEST' })
+    ).toEqual({ extensionsSort: 'za', browseKind: 'LATEST' })
+  })
+
+  it('rejects non-strings, including numbers that look right', () => {
+    expect(validateViewPrefs({ extensionsTab: 1, browseSource: null })).toEqual({})
+  })
+
+  it('bounds free text so a hand-edited file cannot grow without limit', () => {
+    expect(isValidViewPref('browseSource', 'x'.repeat(200))).toBe(true)
+    expect(isValidViewPref('browseSource', 'x'.repeat(201))).toBe(false)
+  })
+
+  it('treats a missing or non-object map as empty rather than throwing', () => {
+    expect(validateViewPrefs(undefined)).toEqual({})
+    expect(validateViewPrefs(['extensionsView'])).toEqual({})
+  })
+})
+
+describe('the registry and the schema agree', () => {
+  it('has a default for every registered key', () => {
+    for (const key of Object.keys(VIEW_PREF_CHOICES)) {
+      expect(DEFAULT_VIEW_PREFS).toHaveProperty(key)
+    }
+    for (const key of VIEW_PREF_FREE_TEXT) {
+      expect(DEFAULT_VIEW_PREFS).toHaveProperty(key)
+    }
+  })
+
+  it('defaults are themselves valid', () => {
+    for (const [key, value] of Object.entries(DEFAULT_VIEW_PREFS)) {
+      expect(isValidViewPref(key, value)).toBe(true)
+    }
+  })
+
+  it('round-trips through validateSettings', () => {
+    const out = validateSettings({ ui: { viewPrefs: { extensionsView: 'grid', nonsense: 'x' } } })
+    expect(out.ui.viewPrefs).toEqual({ extensionsView: 'grid' })
+  })
+
+  it('a file with no ui section still resolves to an empty map, not undefined', () => {
+    expect(validateSettings({}).ui.viewPrefs).toEqual({})
+    expect(DEFAULT_SETTINGS.ui.viewPrefs).toEqual({})
+  })
+})
