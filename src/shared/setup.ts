@@ -39,6 +39,8 @@ export interface StorageUsage {
   /** YomuVerse SQLite + the engine's library database. */
   readonly libraryBytes: number
   readonly downloadsBytes: number
+  /** Installed engine extensions (`.jar` files under `<Data>/engine/extensions`). */
+  readonly extensionsBytes: number
   /** Engine-owned temporary caches, measured where the engine writes them. */
   readonly pageCacheBytes: number
   readonly coverCacheBytes: number

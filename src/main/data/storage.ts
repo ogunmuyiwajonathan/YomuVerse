@@ -80,13 +80,17 @@ export function engineCacheRoots(tempDir: string = tmpdir()): { pages: string; c
 export async function measureStorage(inputs: StorageInputs): Promise<StorageUsage> {
   const caches = engineCacheRoots()
 
-  const [appDb, engineDb, downloadsBytes, pageCacheBytes, coverCacheBytes] = await Promise.all([
-    fileSize(join(inputs.dataDir, 'yomuverse.db')),
-    fileSize(join(inputs.engineRoot, 'database.mv.db')),
-    directorySize(inputs.downloadsDir),
-    directorySize(caches.pages),
-    directorySize(caches.covers)
-  ])
+  const [appDb, engineDb, downloadsBytes, extensionsBytes, pageCacheBytes, coverCacheBytes] =
+    await Promise.all([
+      fileSize(join(inputs.dataDir, 'yomuverse.db')),
+      fileSize(join(inputs.engineRoot, 'database.mv.db')),
+      directorySize(inputs.downloadsDir),
+      // FR-DATA-04: installed extensions are engine-owned files on disk. Leaving them out made
+      // the panel's "measured total" understate real usage and hid a whole category.
+      directorySize(join(inputs.engineRoot, 'extensions')),
+      directorySize(caches.pages),
+      directorySize(caches.covers)
+    ])
 
   let freeBytes = 0
   let totalDiskBytes = 0
@@ -99,13 +103,14 @@ export async function measureStorage(inputs: StorageInputs): Promise<StorageUsag
   }
 
   const libraryBytes = appDb + engineDb
-  const totalBytes = libraryBytes + downloadsBytes + pageCacheBytes + coverCacheBytes
+  const totalBytes = libraryBytes + downloadsBytes + extensionsBytes + pageCacheBytes + coverCacheBytes
 
   return {
     dataDir: inputs.dataDir,
     downloadsDir: inputs.downloadsDir,
     libraryBytes,
     downloadsBytes,
+    extensionsBytes,
     pageCacheBytes,
     coverCacheBytes,
     totalBytes,

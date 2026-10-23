@@ -37,13 +37,14 @@ describe('directorySize', () => {
 })
 
 describe('measureStorage (FR-DATA-04)', () => {
-  it('separates library, downloads and the two engine caches', async () => {
+  it('separates library, downloads, installed extensions and the two engine caches', async () => {
     const dataDir = await temp()
     const engineRoot = join(dataDir, 'engine')
     const downloadsDir = join(dataDir, 'downloads')
     await put(dataDir, 'yomuverse.db', 100)
     await put(engineRoot, 'database.mv.db', 200)
     await put(downloadsDir, 'chapter.cbz', 300)
+    await put(engineRoot, join('extensions', 'tachiyomi-en.mangadex-v1.5.0.jar'), 400)
 
     const caches = engineCacheRoots()
     // Measuring the real temp caches would make the test machine-dependent; the cache roots are
@@ -52,10 +53,15 @@ describe('measureStorage (FR-DATA-04)', () => {
 
     expect(usage.libraryBytes).toBe(300)
     expect(usage.downloadsBytes).toBe(300)
+    expect(usage.extensionsBytes).toBe(400)
     expect(usage.pageCacheBytes).toBeGreaterThanOrEqual(0)
     expect(usage.coverCacheBytes).toBeGreaterThanOrEqual(0)
     expect(usage.totalBytes).toBe(
-      usage.libraryBytes + usage.downloadsBytes + usage.pageCacheBytes + usage.coverCacheBytes
+      usage.libraryBytes +
+        usage.downloadsBytes +
+        usage.extensionsBytes +
+        usage.pageCacheBytes +
+        usage.coverCacheBytes
     )
     expect(usage.dataDir).toBe(dataDir)
     expect(usage.downloadsDir).toBe(downloadsDir)
@@ -72,9 +78,10 @@ describe('createStorageMeter', () => {
     downloadsDir: 'D:/downloads',
     libraryBytes: 1,
     downloadsBytes: 2,
+    extensionsBytes: 5,
     pageCacheBytes: 3,
     coverCacheBytes: 4,
-    totalBytes: 10,
+    totalBytes: 15,
     freeBytes: 100,
     totalDiskBytes: 1000,
     measuredAt

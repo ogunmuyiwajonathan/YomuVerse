@@ -147,6 +147,7 @@ export function StorageScreen() {
 
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <UsageCard label="Library data" bytes={data?.libraryBytes} hint="YomuVerse and engine databases" />
+              <UsageCard label="Extensions" bytes={data?.extensionsBytes} hint="Installed engine extensions (.jar)" />
               <UsageCard label="Downloads" bytes={data?.downloadsBytes} hint="Chapters saved for offline reading" />
               <UsageCard label="Page cache" bytes={data?.pageCacheBytes} hint="Engine-owned, temporary" />
               <UsageCard label="Cover cache" bytes={data?.coverCacheBytes} hint="Engine-owned, temporary" />
