@@ -1,0 +1,251 @@
+import {
+  SOURCE_UNAVAILABLE_MESSAGE,
+  failure,
+  success,
+  type BrowsePage,
+  type BrowseRequest,
+  type ContentWarning,
+  type DiscoveryChapter,
+  type DiscoveryManga,
+  type DiscoveryResult,
+  type DiscoverySource,
+  type MangaDetails,
+  type MangaStatus,
+  type SourceFilter
+} from '@shared/discovery'
+import {
+  EngineError,
+  EngineNetworkError,
+  EngineStaleSourceError,
+  EngineTimeoutError,
+  type EngineChapter,
+  type EngineClient,
+  type EngineFilter,
+  type EngineManga,
+  type EngineSource
+} from '@main/engine/client'
+
+/** The validated engine boundary, injected so this module has no lifecycle knowledge. */
+export interface DiscoveryServiceOptions {
+  withClient<T>(work: (client: EngineClient) => Promise<T>): Promise<T>
+}
+
+export interface DiscoveryService {
+  sources(): Promise<DiscoveryResult<readonly DiscoverySource[]>>
+  browse(request: BrowseRequest): Promise<DiscoveryResult<BrowsePage>>
+  details(mangaId: number): Promise<DiscoveryResult<MangaDetails>>
+}
+
+const CONTENT_WARNINGS: readonly ContentWarning[] = ['SAFE', 'MIXED', 'NSFW']
+const MANGA_STATUSES: readonly MangaStatus[] = [
+  'UNKNOWN',
+  'ONGOING',
+  'COMPLETED',
+  'LICENSED',
+  'PUBLISHING_FINISHED',
+  'CANCELLED',
+  'ON_HIATUS'
+]
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function warningOf(source: {
+  readonly contentWarning?: string | null
+  readonly isNsfw?: boolean | null
+}): ContentWarning {
+  if (source.contentWarning && CONTENT_WARNINGS.includes(source.contentWarning as ContentWarning)) {
+    return source.contentWarning as ContentWarning
+  }
+  return source.isNsfw ? 'NSFW' : 'SAFE'
+}
+
+function statusOf(value: string | null | undefined): MangaStatus {
+  return MANGA_STATUSES.includes(value as MangaStatus) ? (value as MangaStatus) : 'UNKNOWN'
+}
+
+function positionFilters(filters: readonly EngineFilter[] | null | undefined): SourceFilter[] {
+  if (!filters) return []
+  return filters.map((filter, position) => toSourceFilter(filter, position))
+}
+
+function toSourceFilter(filter: EngineFilter, position: number): SourceFilter {
+  switch (filter.__typename) {
+    case 'CheckBoxFilter':
+      return { kind: 'checkbox', position, name: filter.name, default: filter.default }
+    case 'SelectFilter':
+      return {
+        kind: 'select',
+        position,
+        name: filter.name,
+        default: filter.default,
+        values: filter.values
+      }
+    case 'TextFilter':
+      return { kind: 'text', position, name: filter.name, default: filter.default }
+    case 'SortFilter':
+      return {
+        kind: 'sort',
+        position,
+        name: filter.name,
+        default: filter.default,
+        values: filter.values
+      }
+    case 'TriStateFilter':
+      return { kind: 'tristate', position, name: filter.name, default: filter.default }
+    case 'HeaderFilter':
+      return { kind: 'header', position, name: filter.name }
+    case 'SeparatorFilter':
+      return { kind: 'separator', position, name: filter.name }
+    case 'GroupFilter':
+      return {
+        kind: 'group',
+        position,
+        name: filter.name,
+        children: filter.filters.map((child, index) => toSourceFilter(child, index))
+      }
+  }
+}
+
+export function toDiscoverySource(source: EngineSource): DiscoverySource {
+  const extension = source.extension ?? {
+    pkgName: source.extensionName ?? source.id,
+    name: source.extensionName ?? 'Unknown extension',
+    lang: source.lang
+  }
+  return {
+    id: source.id,
+    name: source.name,
+    displayName: source.displayName ?? source.name,
+    lang: source.lang,
+    iconUrl: source.iconUrl ?? null,
+    contentWarning: warningOf(source),
+    supportsLatest: source.supportsLatest ?? true,
+    extension,
+    filters: positionFilters(source.filters)
+  }
+}
+
+function toChapter(chapter: EngineChapter): DiscoveryChapter {
+  const uploaded =
+    typeof chapter.uploadDate === 'number'
+      ? chapter.uploadDate
+      : typeof chapter.uploadDate === 'string' && chapter.uploadDate !== ''
+        ? Number(chapter.uploadDate)
+        : null
+  return {
+    id: chapter.id,
+    name: chapter.name ?? `Chapter ${chapter.chapterNumber ?? chapter.id}`,
+    chapterNumber: chapter.chapterNumber ?? null,
+    isRead: chapter.isRead === true,
+    isDownloaded: chapter.isDownloaded === true,
+    isBookmarked: chapter.isBookmarked === true,
+    uploadDate: uploaded !== null && Number.isFinite(uploaded) ? uploaded : null,
+    scanlator: chapter.scanlator ?? null,
+    pageCount: chapter.pageCount ?? 0,
+    lastPageRead: chapter.lastPageRead ?? 0
+  }
+}
+
+function toManga(manga: EngineManga): DiscoveryManga {
+  const source = manga.source
+  return {
+    id: manga.id,
+    title: manga.title,
+    thumbnailUrl: manga.thumbnailUrl ?? null,
+    description: manga.description ?? null,
+    author: manga.author ?? null,
+    artist: manga.artist ?? null,
+    status: statusOf(manga.status),
+    genre: manga.genre ?? [],
+    inLibrary: manga.inLibrary === true,
+    unreadCount: manga.unreadCount ?? 0,
+    source: source
+      ? {
+          id: source.id,
+          name: source.name,
+          displayName: source.displayName ?? source.name,
+          lang: source.lang,
+          contentWarning: warningOf(source)
+        }
+      : null
+  }
+}
+
+/**
+ * Translate a transport/GraphQL failure into the screen's vocabulary. The one special case is
+ * D-22: a resolved-then-uninstalled source gets its own kind so the screen can say exactly one
+ * sentence instead of leaking an engine stack trace.
+ */
+function errorOf(error: unknown, sourceUnavailable: boolean): DiscoveryResult<never> {
+  if (error instanceof EngineStaleSourceError) {
+    return failure('source_unavailable', SOURCE_UNAVAILABLE_MESSAGE)
+  }
+  if (sourceUnavailable) {
+    return failure('source_unavailable', SOURCE_UNAVAILABLE_MESSAGE)
+  }
+  if (error instanceof EngineNetworkError || error instanceof EngineTimeoutError) {
+    return failure('engine_unavailable', 'The engine is not reachable yet. Retry in a moment.')
+  }
+  const message = messageOf(error)
+  if (/not ready/i.test(message)) {
+    return failure('engine_unavailable', message)
+  }
+  if (error instanceof EngineError) return failure('failed', message)
+  return failure('failed', message)
+}
+
+export function createDiscoveryService(options: DiscoveryServiceOptions): DiscoveryService {
+  return {
+    async sources(): Promise<DiscoveryResult<readonly DiscoverySource[]>> {
+      try {
+        const rows = await options.withClient((client) => client.sources())
+        return success(rows.map(toDiscoverySource))
+      } catch (error) {
+        return errorOf(error, false)
+      }
+    },
+
+    async browse(request: BrowseRequest): Promise<DiscoveryResult<BrowsePage>> {
+      try {
+        const page = await options.withClient((client) =>
+          client.fetchSourceManga({
+            source: request.sourceId,
+            type: request.kind,
+            page: request.page,
+            ...(request.query === undefined ? {} : { searchQuery: request.query }),
+            ...(request.filters === undefined ? {} : { filters: request.filters })
+          })
+        )
+        return success({
+          page: request.page,
+          hasNextPage: page.hasNextPage,
+          mangas: page.mangas.map((manga) => ({
+            id: manga.id,
+            title: manga.title,
+            thumbnailUrl: manga.thumbnailUrl ?? null,
+            inLibrary: manga.inLibrary === true
+          }))
+        })
+      } catch (error) {
+        return errorOf(error, false)
+      }
+    },
+
+    async details(mangaId: number): Promise<DiscoveryResult<MangaDetails>> {
+      try {
+        const result = await options.withClient((client) =>
+          client.mangaWithChapters({ mangaId, fetchManga: true, fetchChapters: true })
+        )
+        if (!result.manga) return failure('not_found', 'That title is no longer available.')
+        return success({
+          manga: toManga(result.manga),
+          chapters: result.chapters.map(toChapter)
+        })
+      } catch (error) {
+        return errorOf(error, false)
+      }
+    }
+  }
+}
