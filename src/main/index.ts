@@ -6,7 +6,6 @@ import {
   ENGINE_DATA_DIR,
   ENGINE_DEV_PORT,
   ENGINE_JAR,
-  SURFACE_HEX,
   TOP_BAR_PX
 } from '@shared/config'
 import { IDLE_ENGINE_STATUS, type EngineStatusView } from '@shared/engine'
@@ -316,10 +315,11 @@ function createWindow(): BrowserWindow {
     show: false,
     // FR-NAV-09: hidden title bar with a Windows 11 overlay, so snap layouts and dragging work.
     titleBarStyle: 'hidden',
-    // Colour and height must match the renderer's top bar (--color-surface, 4rem = 64px),
-    // otherwise the caption buttons float on a differently-coloured strip and the bar
-    // cannot be used as a drag region (FR-NAV-09).
-    titleBarOverlay: { color: SURFACE_HEX, symbolColor: '#FFFFFF', height: TOP_BAR_PX },
+    // Transparent overlay: Windows paints no fill of its own, so the caption buttons sit on
+    // whatever the screen paints behind them (the shell's bar, or the wizard's artwork). That
+    // removes the solid patch a translucent bar used to expose (D-43). Height still matches
+    // the renderer's bar so the drag region lines up (FR-NAV-09).
+    titleBarOverlay: { color: '#00000000', symbolColor: '#FFFFFF', height: TOP_BAR_PX },
     backgroundColor: '#050B1F',
     icon: join(__dirname, '../../resources/icon.ico'),
     webPreferences: {
