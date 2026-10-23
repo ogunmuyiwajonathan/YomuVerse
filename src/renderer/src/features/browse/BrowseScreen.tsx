@@ -15,14 +15,19 @@ import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
 import { LoadingState } from '@/components/LoadingState'
 import { TopBar } from '@/components/TopBar'
+import { useViewPref } from '@/lib/useViewPref'
 
 /** Stage 2: Browse / search / latest for one source (FR-BRW-01..05). */
 export function BrowseScreen() {
   const api = window.api
   const navigate = useNavigate()
 
-  const [sourceId, setSourceId] = useState<string | null>(null)
-  const [kind, setKind] = useState<BrowseKind>('POPULAR')
+  // FR-BRW-01: the chosen source is a preference, not component state - leaving Browse and
+  // coming back (or relaunching) must land on the same source. The registry stores '' for
+  // "no explicit choice" so the first installed source stays the default.
+  const [storedSourceId, setStoredSourceId] = useViewPref('browseSource')
+  const sourceId = storedSourceId === '' ? null : storedSourceId
+  const [kind, setKind] = useViewPref('browseKind')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
   const [filterValues, setFilterValues] = useState<Record<string, unknown>>({})
@@ -186,7 +191,7 @@ export function BrowseScreen() {
                 id="browse-source"
                 value={sourceId ?? ''}
                 onChange={(e) => {
-                  setSourceId(e.target.value)
+                  setStoredSourceId(e.target.value)
                   resetPage()
                 }}
                 className="rounded-pill border border-border bg-surface px-4 py-2 text-sm text-text focus:border-accent focus:outline-none"

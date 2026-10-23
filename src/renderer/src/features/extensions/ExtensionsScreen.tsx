@@ -9,21 +9,16 @@ import { ErrorState } from '@/components/ErrorState'
 import { LoadingState } from '@/components/LoadingState'
 import { TopBar } from '@/components/TopBar'
 import { describeFailure, reportFailure } from '@/lib/errors'
+import { useViewPref } from '@/lib/useViewPref'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
 import { ExtensionIcon } from './ExtensionIcon'
 import { repoState } from './repoStatus'
 
-type Tab = 'extensions' | 'repos'
-type ViewMode = 'grid' | 'list'
-type SortKey = 'az' | 'za' | 'store' | 'lang'/** 1,435 rows at once is heavy even before icons; 60 at a time stays instant. */
-const PAGE_SIZE = 60
+type SortKey = 'az' | 'za' | 'store' | 'lang'
 
-/**
- * The tab is a session preference, not a setting: leaving the screen and coming back keeps it,
- * relaunching the app starts on the catalogue again (the daily job).
- */
-let rememberedTab: Tab = 'extensions'
+/** 1,435 rows at once is heavy even before icons; 60 at a time stays instant. */
+const PAGE_SIZE = 60
 
 const SORT_LABELS: Record<SortKey, string> = {
   az: 'A–Z',
@@ -59,9 +54,9 @@ export function ExtensionsScreen() {
   const queryClient = useQueryClient()
   const showAdultContent = useSettings((state) => state.showAdultContent)
 
-  const [tab, setTab] = useState<Tab>(rememberedTab)
-  const [mode, setMode] = useState<ViewMode>('list')
-  const [sort, setSort] = useState<SortKey>('az')
+  const [tab, setTab] = useViewPref('extensionsTab')
+  const [mode, setMode] = useViewPref('extensionsView')
+  const [sort, setSort] = useViewPref('extensionsSort')
   const [filter, setFilter] = useState('')
   const [shown, setShown] = useState(PAGE_SIZE)
 
@@ -128,11 +123,6 @@ export function ExtensionsScreen() {
     const timer = setInterval(() => setElapsed(Math.round((Date.now() - started) / 1000)), 500)
     return () => clearInterval(timer)
   }, [syncing])
-
-  function chooseTab(next: Tab): void {
-    rememberedTab = next
-    setTab(next)
-  }
 
   function apply(next: ExtensionsView): void {
     queryClient.setQueryData(['extensions'], next)
@@ -248,7 +238,7 @@ export function ExtensionsScreen() {
               aria-selected={tab === 'extensions'}
               aria-controls="extensions-panel"
               data-testid="extensions-tab-extensions"
-              onClick={() => chooseTab('extensions')}
+              onClick={() => setTab('extensions')}
               className={`hit-target -mb-px cursor-pointer rounded-t-card border-b-2 px-4 text-sm font-medium transition-colors ${
                 tab === 'extensions'
                   ? 'border-accent text-text'
@@ -267,7 +257,7 @@ export function ExtensionsScreen() {
               aria-selected={tab === 'repos'}
               aria-controls="extensions-panel"
               data-testid="extensions-tab-repos"
-              onClick={() => chooseTab('repos')}
+              onClick={() => setTab('repos')}
               className={`hit-target -mb-px cursor-pointer rounded-t-card border-b-2 px-4 text-sm font-medium transition-colors ${
                 tab === 'repos'
                   ? 'border-accent text-text'
@@ -420,7 +410,7 @@ export function ExtensionsScreen() {
                       <button
                         type="button"
                         data-testid="extensions-empty-add"
-                        onClick={() => chooseTab('repos')}
+                        onClick={() => setTab('repos')}
                         className="btn-primary hit-target mt-4 cursor-pointer rounded-pill px-4 text-sm font-semibold"
                       >
                         Add a repo
