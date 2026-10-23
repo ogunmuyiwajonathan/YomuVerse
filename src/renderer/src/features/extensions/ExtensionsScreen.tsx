@@ -1,11 +1,46 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { LayoutGrid, List } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 
 import type { ExtensionAction, ExtensionSummary, ExtensionsView, RepoSummary } from '@shared/extensions'
 import { repoUrlProblem } from '@shared/setup'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { TopBar } from '@/components/TopBar'
 import { toast } from '@/store/toasts'
+
+type Tab = 'extensions' | 'repos'
+type ViewMode = 'grid' | 'list'
+type SortKey = 'az' | 'za' | 'store' | 'lang'
+
+/** 1,435 rows at once is heavy even before icons; 60 at a time stays instant. */
+const PAGE_SIZE = 60
+
+/**
+ * The tab is a session preference, not a setting: leaving the screen and coming back keeps it,
+ * relaunching the app starts on the catalogue again (the daily job).
+ */
+let rememberedTab: Tab = 'extensions'
+
+const SORT_LABELS: Record<SortKey, string> = {
+  az: 'A–Z',
+  za: 'Z–A',
+  store: 'By store',
+  lang: 'By language'
+}
+
+function compare(a: ExtensionSummary, b: ExtensionSummary, key: SortKey): number {
+  if (key === 'store') {
+    return (a.storeName ?? '').localeCompare(b.storeName ?? '') || a.name.localeCompare(b.name)
+  }
+  if (key === 'lang') {
+    return a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name)
+  }
+  return a.name.localeCompare(b.name)
+}
+
+function countLabel(count: number): string {
+  return count === 1 ? '1 extension' : `${count} extensions`
+}
 
 /**
  * Stage 2: the catalogue and the repo list (FR-EXT-01..04).
@@ -14,19 +49,29 @@ import { toast } from '@/store/toasts'
  * repos the owner chose. Every action answers with a fresh `ExtensionsView`, so the screen
  * never guesses what the engine did. The repo list is editable after setup; removing one warns
  * first because the engine deletes that store's extensions with it (D-57).
+ *
+ * The two jobs are split into tabs because five repo cards used to push the catalogue — the
+ * daily job (install/update) — below the fold. Counts sit in the tab labels so neither side is
+ * hidden while the other is open.
  */
 export function ExtensionsScreen() {
   const api = window.api
   const queryClient = useQueryClient()
 
+  const [tab, setTab] = useState<Tab>(rememberedTab)
+  const [mode, setMode] = useState<ViewMode>('list')
+  const [sort, setSort] = useState<SortKey>('az')
+  const [filter, setFilter] = useState('')
+  const [shown, setShown] = useState(PAGE_SIZE)
+
   const [url, setUrl] = useState('')
   const [addError, setAddError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const [syncing, setSyncing] = useState(false)
+  const [elapsed, setElapsed] = useState(0)
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmUninstall, setConfirmUninstall] = useState<ExtensionSummary | null>(null)
   const [confirmRepo, setConfirmRepo] = useState<RepoSummary | null>(null)
-  const [filter, setFilter] = useState('')
-  const [syncing, setSyncing] = useState(false)
 
   const catalogue = useQuery<ExtensionsView>({
     queryKey: ['extensions'],
@@ -41,19 +86,39 @@ export function ExtensionsScreen() {
   )
   const updates = useMemo(() => installed.filter((extension) => extension.hasUpdate).length, [installed])
 
-  const visible = useMemo(() => {
+  const matches = useMemo(() => {
     const needle = filter.trim().toLowerCase()
-    const rows = [...(view?.extensions ?? [])]
-    if (needle !== '') {
-      return rows.filter(
-        (row) =>
-          row.name.toLowerCase().includes(needle) ||
-          row.pkgName.toLowerCase().includes(needle) ||
-          row.lang.toLowerCase().includes(needle)
-      )
-    }
-    return rows
+    const rows = view?.extensions ?? []
+    if (needle === '') return rows
+    return rows.filter(
+      (row) =>
+        row.name.toLowerCase().includes(needle) ||
+        row.pkgName.toLowerCase().includes(needle) ||
+        row.lang.toLowerCase().includes(needle) ||
+        (row.storeName ?? '').toLowerCase().includes(needle)
+    )
   }, [view, filter])
+
+  const sorted = useMemo(() => {
+    const rows = [...matches]
+    rows.sort((a, b) => compare(a, b, sort))
+    return sort === 'za' ? rows.reverse() : rows
+  }, [matches, sort])
+
+  const visible = sorted.slice(0, shown)
+
+  // A long fetch must look alive: the engine gives no progress, so the screen counts seconds.
+  useEffect(() => {
+    if (!syncing) return
+    const started = Date.now()
+    const timer = setInterval(() => setElapsed(Math.round((Date.now() - started) / 1000)), 500)
+    return () => clearInterval(timer)
+  }, [syncing])
+
+  function chooseTab(next: Tab): void {
+    rememberedTab = next
+    setTab(next)
+  }
 
   function apply(next: ExtensionsView): void {
     queryClient.setQueryData(['extensions'], next)
@@ -66,6 +131,7 @@ export function ExtensionsScreen() {
    */
   async function sync(): Promise<void> {
     setSyncing(true)
+    setElapsed(0)
     try {
       apply(await api.extensionsSync())
     } catch (cause) {
@@ -85,9 +151,10 @@ export function ExtensionsScreen() {
       else if (action === 'update') toast.success('Extension updated', extension.name)
       else toast.info('Extension uninstalled', extension.name)
     } catch (cause) {
+      console.error('[extensions] action failed', cause)
       toast.error(
         `Could not ${action} ${extension.name}`,
-        cause instanceof Error ? cause.message : String(cause)
+        'Check your connection and try again.'
       )
     } finally {
       setBusy(null)
@@ -110,7 +177,8 @@ export function ExtensionsScreen() {
       setUrl('')
       toast.success('Repo added', 'Its extensions are in the catalogue now.')
     } catch (cause) {
-      setAddError(cause instanceof Error ? cause.message : String(cause))
+      console.error('[extensions] add repo failed', cause)
+      setAddError('Could not fetch that repo. Check the URL and your connection, then try again.')
     } finally {
       setAdding(false)
     }
@@ -123,15 +191,16 @@ export function ExtensionsScreen() {
       apply(next)
       toast.info('Repo removed', `${repo.name} and its extensions were removed.`)
     } catch (cause) {
-      toast.error(
-        `Could not remove ${repo.name}`,
-        cause instanceof Error ? cause.message : String(cause)
-      )
+      console.error('[extensions] remove repo failed', cause)
+      toast.error(`Could not remove ${repo.name}`, 'Check your connection and try again.')
     } finally {
       setBusy(null)
       setConfirmRepo(null)
     }
   }
+
+  const repoCount = view?.repos.length ?? 0
+  const total = view?.extensions.length ?? 0
 
   return (
     <div className="flex h-full flex-col">
@@ -154,6 +223,69 @@ export function ExtensionsScreen() {
             next refresh.
           </p>
 
+          <div
+            role="tablist"
+            aria-label="Extensions sections"
+            className="mt-5 flex items-center gap-1 border-b border-border"
+          >
+            <button
+              type="button"
+              role="tab"
+              id="extensions-tab-extensions"
+              aria-selected={tab === 'extensions'}
+              aria-controls="extensions-panel"
+              data-testid="extensions-tab-extensions"
+              onClick={() => chooseTab('extensions')}
+              className={`hit-target -mb-px cursor-pointer rounded-t-card border-b-2 px-4 text-sm font-medium transition-colors ${
+                tab === 'extensions'
+                  ? 'border-accent text-text'
+                  : 'border-transparent text-text-muted hover:text-text'
+              }`}
+            >
+              Extensions
+              <span className="ml-2 text-xs text-text-subtle" data-testid="extensions-tab-count">
+                {view ? total.toLocaleString() : '…'}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="extensions-tab-repos"
+              aria-selected={tab === 'repos'}
+              aria-controls="extensions-panel"
+              data-testid="extensions-tab-repos"
+              onClick={() => chooseTab('repos')}
+              className={`hit-target -mb-px cursor-pointer rounded-t-card border-b-2 px-4 text-sm font-medium transition-colors ${
+                tab === 'repos'
+                  ? 'border-accent text-text'
+                  : 'border-transparent text-text-muted hover:text-text'
+              }`}
+            >
+              Repos
+              <span className="ml-2 text-xs text-text-subtle" data-testid="extensions-repo-count">
+                {view ? repoCount : '…'}
+              </span>
+            </button>
+          </div>
+
+          {syncing ? (
+            <div
+              role="status"
+              aria-live="polite"
+              data-testid="extensions-indexing"
+              className="mt-4 flex flex-wrap items-center gap-3 rounded-card border border-accent/40 bg-accent/10 px-4 py-3 text-sm text-text"
+            >
+              <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-accent" />
+              <span>
+                Fetching extension indexes from {repoCount === 1 ? '1 repo' : `${repoCount} repos`}…{' '}
+                {elapsed}s
+              </span>
+              <span className="text-xs text-text-muted">
+                The engine re-checks every repo. Big stores take about ten seconds.
+              </span>
+            </div>
+          ) : null}
+
           {catalogue.isError ? (
             <div
               role="alert"
@@ -161,12 +293,10 @@ export function ExtensionsScreen() {
               className="mt-5 rounded-card border border-danger/50 bg-danger/10 px-4 py-3 text-sm text-danger"
             >
               <p className="font-medium">The catalogue is not available.</p>
-              <p className="mt-1 text-danger/80">
-                {catalogue.error instanceof Error ? catalogue.error.message : String(catalogue.error)}
-              </p>
+              <p className="mt-1 text-danger/80">Check your connection and try again.</p>
               <button
                 type="button"
-                onClick={() => void catalogue.refetch()}
+                onClick={() => void sync()}
                 className="mt-3 hit-target cursor-pointer rounded-pill border border-danger/60 px-4 text-danger hover:bg-danger/10"
               >
                 Try again
@@ -174,216 +304,342 @@ export function ExtensionsScreen() {
             </div>
           ) : null}
 
-          {/* --- Repos ------------------------------------------------------------------ */}
-          <section className="mt-6" aria-label="Repos">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-sm font-semibold">Repos</h2>
-              <span className="text-xs text-text-subtle">
-                {view ? `${view.repos.length} configured` : 'Loading…'}
-              </span>
-            </div>
+          <div role="tabpanel" id="extensions-panel" aria-labelledby={`extensions-tab-${tab}`}>
+            {tab === 'extensions' ? (
+              <section className="mt-5" aria-label="Extensions">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-text-muted" data-testid="extensions-counts">
+                    {view
+                      ? `${total.toLocaleString()} available · ${installed.length} installed · ${updates} ${
+                          updates === 1 ? 'update' : 'updates'
+                        }`
+                      : 'Loading…'}
+                  </p>
 
-            <div className="mt-3 space-y-2">
-              {view?.repos.map((repo, index) => (
-                <div
-                  key={repo.indexUrl}
-                  data-testid={`extensions-repo-${index}`}
-                  className="flex items-start justify-between gap-3 rounded-card bg-surface-raised p-3"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium" title={repo.name}>
-                      {repo.name}
-                    </p>
-                    <p className="mt-0.5 truncate font-mono text-xs text-text-subtle" title={repo.indexUrl}>
-                      {repo.indexUrl}
-                    </p>
-                    <p className="mt-1 text-xs text-text-muted">
-                      {repo.extensionCount === 1 ? '1 extension' : `${repo.extensionCount} extensions`}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    data-testid={`extensions-repo-remove-${index}`}
-                    disabled={busy !== null}
-                    onClick={() => setConfirmRepo(repo)}
-                    className="hit-target shrink-0 cursor-pointer rounded-pill border border-border px-3 text-xs text-text-muted transition-colors hover:border-danger hover:text-danger disabled:opacity-50"
-                  >
-                    {busy === `repo:${repo.indexUrl}` ? 'Removing…' : 'Remove'}
-                  </button>
-                </div>
-              ))}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="sr-only" htmlFor="extensions-filter">
+                      Filter extensions
+                    </label>
+                    <input
+                      id="extensions-filter"
+                      data-testid="extensions-filter"
+                      value={filter}
+                      onChange={(event) => {
+                        setFilter(event.target.value)
+                        setShown(PAGE_SIZE)
+                      }}
+                      placeholder="Filter by name, language or store"
+                      className="w-56 rounded-pill border border-border bg-surface px-4 py-2 text-sm text-text placeholder:text-text-subtle focus:border-accent focus:outline-none"
+                    />
 
-              {view && view.repos.length === 0 ? (
-                <p className="rounded-card border border-dashed border-border px-3 py-4 text-sm text-text-muted">
-                  No repos yet. Add one below, or re-run setup.
-                </p>
-              ) : null}
-            </div>
-
-            <form
-              className="mt-3 flex flex-col gap-2 sm:flex-row"
-              onSubmit={(event) => {
-                event.preventDefault()
-                void addRepo()
-              }}
-            >
-              <label className="sr-only" htmlFor="extensions-repo-url">
-                Repo URL
-              </label>
-              <input
-                id="extensions-repo-url"
-                data-testid="extensions-add-input"
-                value={url}
-                onChange={(event) => {
-                  setUrl(event.target.value)
-                  if (addError !== null) setAddError(null)
-                }}
-                placeholder="https://example.com/repo/index.min.json"
-                spellCheck={false}
-                className="min-w-0 flex-1 rounded-pill border border-border bg-surface px-4 py-2 font-mono text-xs text-text placeholder:text-text-subtle focus:border-accent focus:outline-none"
-              />
-              <button
-                type="submit"
-                data-testid="extensions-add-submit"
-                disabled={adding || url.trim() === ''}
-                className="btn-primary hit-target cursor-pointer rounded-pill px-5 text-sm font-semibold disabled:opacity-50"
-              >
-                {adding ? 'Adding…' : 'Add repo'}
-              </button>
-            </form>
-            {addError !== null ? (
-              <p data-testid="extensions-add-error" role="alert" className="mt-2 text-xs text-danger">
-                {addError}
-              </p>
-            ) : null}
-          </section>
-
-          {/* --- Catalogue --------------------------------------------------------------- */}
-          <section className="mt-7" aria-label="Extensions">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-sm font-semibold">Extensions</h2>
-              <span className="text-xs text-text-subtle" data-testid="extensions-counts">
-                {view
-                  ? `${installed.length} installed · ${updates} ${updates === 1 ? 'update' : 'updates'}`
-                  : 'Loading…'}
-              </span>
-            </div>
-
-            <div className="mt-3 flex items-center gap-2">
-              <label className="sr-only" htmlFor="extensions-filter">
-                Filter extensions
-              </label>
-              <input
-                id="extensions-filter"
-                data-testid="extensions-filter"
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-                placeholder="Filter by name or language"
-                className="w-full max-w-sm rounded-pill border border-border bg-surface px-4 py-2 text-sm text-text placeholder:text-text-subtle focus:border-accent focus:outline-none"
-              />
-            </div>
-
-            {catalogue.isLoading ? (
-              <p className="mt-4 text-sm text-text-muted">Loading the catalogue…</p>
-            ) : null}
-
-            {!catalogue.isLoading && view && view.extensions.length === 0 ? (
-              <p className="mt-4 rounded-card border border-dashed border-border px-4 py-6 text-sm text-text-muted">
-                Nothing to install yet. Add a repo above and the engine will fetch its index.
-              </p>
-            ) : null}
-
-            {!catalogue.isLoading && view && view.extensions.length > 0 && visible.length === 0 ? (
-              <p className="mt-4 text-sm text-text-muted">No extension matches “{filter}”.</p>
-            ) : null}
-
-            <ul className="mt-3 space-y-2">
-              {visible.map((extension) => {
-                const pending = busy === extension.pkgName
-                return (
-                  <li
-                    key={extension.pkgName}
-                    data-testid={`extensions-row-${extension.pkgName}`}
-                    className="flex flex-wrap items-center gap-3 rounded-card bg-surface-raised p-3"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="grid size-9 shrink-0 place-items-center rounded-card bg-surface text-sm font-semibold text-text-muted"
+                    <label className="sr-only" htmlFor="extensions-sort">
+                      Sort extensions
+                    </label>
+                    <select
+                      id="extensions-sort"
+                      data-testid="extensions-sort"
+                      value={sort}
+                      onChange={(event) => setSort(event.target.value as SortKey)}
+                      className="hit-target cursor-pointer rounded-pill border border-border bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
                     >
-                      {extension.name.slice(0, 1).toUpperCase()}
-                    </span>
+                      {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
+                        <option key={key} value={key}>
+                          {SORT_LABELS[key]}
+                        </option>
+                      ))}
+                    </select>
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="truncate text-sm font-medium" title={extension.pkgName}>
-                          {extension.name}
-                        </p>
-                        {extension.isNsfw ? (
-                          <span className="chip border border-warning/40 px-2 py-0.5 text-[11px] text-warning">
-                            18+
-                          </span>
-                        ) : null}
-                        {extension.isObsolete ? (
-                          <span className="chip px-2 py-0.5 text-[11px] text-text-subtle">Obsolete</span>
-                        ) : null}
-                        {extension.hasUpdate ? (
-                          <span className="chip px-2 py-0.5 text-[11px] text-accent">Update</span>
-                        ) : null}
-                      </div>
-                      <p className="mt-0.5 truncate text-xs text-text-muted">
-                        {[
-                          extension.lang.toUpperCase(),
-                          extension.versionName,
-                          extension.storeName ?? extension.storeIndexUrl ?? 'Unknown repo'
-                        ]
-                          .filter((part) => part !== '')
-                          .join(' · ')}
-                      </p>
+                    <div className="flex items-center gap-1" role="group" aria-label="Layout">
+                      <button
+                        type="button"
+                        data-testid="extensions-view-list"
+                        aria-pressed={mode === 'list'}
+                        title="List view"
+                        onClick={() => setMode('list')}
+                        className={`hit-target grid size-9 cursor-pointer place-items-center rounded-pill border transition-colors ${
+                          mode === 'list'
+                            ? 'border-accent bg-accent/10 text-accent'
+                            : 'border-border text-text-muted hover:text-text'
+                        }`}
+                      >
+                        <List aria-hidden="true" className="size-4" />
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="extensions-view-grid"
+                        aria-pressed={mode === 'grid'}
+                        title="Grid view"
+                        onClick={() => setMode('grid')}
+                        className={`hit-target grid size-9 cursor-pointer place-items-center rounded-pill border transition-colors ${
+                          mode === 'grid'
+                            ? 'border-accent bg-accent/10 text-accent'
+                            : 'border-border text-text-muted hover:text-text'
+                        }`}
+                      >
+                        <LayoutGrid aria-hidden="true" className="size-4" />
+                      </button>
                     </div>
+                  </div>
+                </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
-                      {!extension.isInstalled ? (
-                        <button
-                          type="button"
-                          data-testid={`extensions-action-${extension.pkgName}`}
-                          disabled={busy !== null}
-                          onClick={() => void runAction(extension, 'install')}
-                          className="btn-primary hit-target cursor-pointer rounded-pill px-4 text-sm font-semibold disabled:opacity-50"
+                {catalogue.isLoading ? (
+                  <p className="mt-4 text-sm text-text-muted" data-testid="extensions-loading">
+                    Reading the catalogue…
+                  </p>
+                ) : null}
+
+                {!catalogue.isLoading && view && total === 0 ? (
+                  repoCount === 0 ? (
+                    <div className="mt-4 rounded-card border border-dashed border-border px-4 py-8 text-center">
+                      <p className="text-sm font-medium">No repos yet</p>
+                      <p className="mx-auto mt-1 max-w-md text-sm text-text-muted">
+                        An extension repo lists the sources you can install. Add one to fill the
+                        catalogue.
+                      </p>
+                      <button
+                        type="button"
+                        data-testid="extensions-empty-add"
+                        onClick={() => chooseTab('repos')}
+                        className="btn-primary hit-target mt-4 cursor-pointer rounded-pill px-4 text-sm font-semibold"
+                      >
+                        Add a repo
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mt-4 rounded-card border border-dashed border-border px-4 py-8 text-center">
+                      <p className="text-sm font-medium">
+                        Your repos are added, but they haven’t been listed yet.
+                      </p>
+                      <p className="mx-auto mt-1 max-w-md text-sm text-text-muted">
+                        Fetching the indexes reads each repo once and fills the catalogue.
+                      </p>
+                      <button
+                        type="button"
+                        data-testid="extensions-empty-sync"
+                        onClick={() => void sync()}
+                        disabled={syncing}
+                        className="btn-primary hit-target mt-4 cursor-pointer rounded-pill px-4 text-sm font-semibold disabled:opacity-50"
+                      >
+                        {syncing ? 'Fetching…' : 'Refresh'}
+                      </button>
+                    </div>
+                  )
+                ) : null}
+
+                {!catalogue.isLoading && total > 0 && sorted.length === 0 ? (
+                  <p className="mt-4 text-sm text-text-muted">No extension matches “{filter}”.</p>
+                ) : null}
+
+                {sorted.length > 0 ? (
+                  <p className="mt-4 text-xs text-text-subtle">
+                    Showing {Math.min(shown, sorted.length).toLocaleString()} of{' '}
+                    {sorted.length.toLocaleString()}
+                    {filter.trim() === '' ? '' : ' matching'}
+                  </p>
+                ) : null}
+
+                <ul
+                  data-testid="extensions-list"
+                  data-view={mode}
+                  className={
+                    mode === 'grid'
+                      ? 'mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3'
+                      : 'mt-3 space-y-2'
+                  }
+                >
+                  {visible.map((extension) => {
+                    const pending = busy === extension.pkgName
+                    return (
+                      <li
+                        key={extension.pkgName}
+                        data-testid={`extensions-row-${extension.pkgName}`}
+                        className={`flex gap-3 rounded-card bg-surface-raised p-3 ${
+                          mode === 'grid' ? 'flex-col' : 'items-center'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="grid size-9 shrink-0 place-items-center rounded-card bg-surface text-sm font-semibold text-text-muted"
                         >
-                          {pending ? 'Installing…' : 'Install'}
-                        </button>
-                      ) : (
-                        <>
-                          {extension.hasUpdate ? (
+                          {extension.name.slice(0, 1).toUpperCase()}
+                        </span>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="truncate text-sm font-medium" title={extension.pkgName}>
+                              {extension.name}
+                            </p>
+                            {extension.isNsfw ? (
+                              <span className="chip border border-warning/40 px-2 py-0.5 text-[11px] text-warning">
+                                18+
+                              </span>
+                            ) : null}
+                            {extension.isObsolete ? (
+                              <span className="chip px-2 py-0.5 text-[11px] text-text-subtle">
+                                Obsolete
+                              </span>
+                            ) : null}
+                            {extension.hasUpdate ? (
+                              <span className="chip px-2 py-0.5 text-[11px] text-accent">Update</span>
+                            ) : null}
+                          </div>
+                          <p className="mt-0.5 truncate text-xs text-text-muted">
+                            {[
+                              extension.lang.toUpperCase(),
+                              extension.versionName,
+                              extension.storeName ?? extension.storeIndexUrl ?? 'Unknown repo'
+                            ]
+                              .filter((part) => part !== '')
+                              .join(' · ')}
+                          </p>
+                        </div>
+
+                        <div
+                          className={`flex shrink-0 items-center gap-2 ${
+                            mode === 'grid' ? 'mt-1 w-full justify-end' : ''
+                          }`}
+                        >
+                          {!extension.isInstalled ? (
                             <button
                               type="button"
-                              data-testid={`extensions-update-${extension.pkgName}`}
+                              data-testid={`extensions-action-${extension.pkgName}`}
                               disabled={busy !== null}
-                              onClick={() => void runAction(extension, 'update')}
-                              className="hit-target cursor-pointer rounded-pill border border-accent/60 px-4 text-sm text-accent transition-colors hover:bg-accent/10 disabled:opacity-50"
+                              onClick={() => void runAction(extension, 'install')}
+                              className="btn-primary hit-target cursor-pointer rounded-pill px-4 text-sm font-semibold disabled:opacity-50"
                             >
-                              {pending ? 'Updating…' : 'Update'}
+                              {pending ? 'Installing…' : 'Install'}
                             </button>
                           ) : (
-                            <span className="text-xs text-text-subtle">Installed</span>
+                            <>
+                              {extension.hasUpdate ? (
+                                <button
+                                  type="button"
+                                  data-testid={`extensions-update-${extension.pkgName}`}
+                                  disabled={busy !== null}
+                                  onClick={() => void runAction(extension, 'update')}
+                                  className="hit-target cursor-pointer rounded-pill border border-accent/60 px-4 text-sm text-accent transition-colors hover:bg-accent/10 disabled:opacity-50"
+                                >
+                                  {pending ? 'Updating…' : 'Update'}
+                                </button>
+                              ) : (
+                                <span className="text-xs text-text-subtle">Installed</span>
+                              )}
+                              <button
+                                type="button"
+                                data-testid={`extensions-uninstall-${extension.pkgName}`}
+                                disabled={busy !== null}
+                                onClick={() => setConfirmUninstall(extension)}
+                                className="hit-target cursor-pointer rounded-pill border border-border px-3 text-xs text-text-muted transition-colors hover:border-danger hover:text-danger disabled:opacity-50"
+                              >
+                                Uninstall
+                              </button>
+                            </>
                           )}
-                          <button
-                            type="button"
-                            data-testid={`extensions-uninstall-${extension.pkgName}`}
-                            disabled={busy !== null}
-                            onClick={() => setConfirmUninstall(extension)}
-                            className="hit-target cursor-pointer rounded-pill border border-border px-3 text-xs text-text-muted transition-colors hover:border-danger hover:text-danger disabled:opacity-50"
-                          >
-                            Uninstall
-                          </button>
-                        </>
-                      )}
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+
+                {shown < sorted.length ? (
+                  <div className="mt-4 flex justify-center">
+                    <button
+                      type="button"
+                      data-testid="extensions-show-more"
+                      onClick={() => setShown((current) => current + PAGE_SIZE)}
+                      className="hit-target cursor-pointer rounded-pill border border-border px-5 text-sm text-text-muted transition-colors hover:border-accent hover:text-text"
+                    >
+                      Show {Math.min(PAGE_SIZE, sorted.length - shown)} more
+                    </button>
+                  </div>
+                ) : null}
+              </section>
+            ) : (
+              <section className="mt-5" aria-label="Repos">
+                <form
+                  className="flex flex-col gap-2 rounded-card bg-surface-raised p-3 sm:flex-row"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void addRepo()
+                  }}
+                >
+                  <label className="sr-only" htmlFor="extensions-repo-url">
+                    Repo URL
+                  </label>
+                  <input
+                    id="extensions-repo-url"
+                    data-testid="extensions-add-input"
+                    value={url}
+                    onChange={(event) => {
+                      setUrl(event.target.value)
+                      if (addError !== null) setAddError(null)
+                    }}
+                    placeholder="https://example.com/repo/index.min.json"
+                    spellCheck={false}
+                    className="min-w-0 flex-1 rounded-pill border border-border bg-surface px-4 py-2 font-mono text-xs text-text placeholder:text-text-subtle focus:border-accent focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    data-testid="extensions-add-submit"
+                    disabled={adding || url.trim() === ''}
+                    className="btn-primary hit-target cursor-pointer rounded-pill px-5 text-sm font-semibold disabled:opacity-50"
+                  >
+                    {adding ? 'Fetching index…' : 'Add repo'}
+                  </button>
+                </form>
+                {adding ? (
+                  <p className="mt-2 text-xs text-text-muted" role="status">
+                    The engine is fetching this repo’s index. Large stores take about ten seconds.
+                  </p>
+                ) : null}
+                {addError !== null ? (
+                  <p data-testid="extensions-add-error" role="alert" className="mt-2 text-xs text-danger">
+                    {addError}
+                  </p>
+                ) : null}
+
+                <div className="mt-4 space-y-2">
+                  {view?.repos.map((repo, index) => (
+                    <div
+                      key={repo.indexUrl}
+                      data-testid={`extensions-repo-${index}`}
+                      className="flex items-start justify-between gap-3 rounded-card bg-surface-raised p-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium" title={repo.name}>
+                          {repo.name}
+                        </p>
+                        <p
+                          className="mt-0.5 truncate font-mono text-xs text-text-subtle"
+                          title={repo.indexUrl}
+                        >
+                          {repo.indexUrl}
+                        </p>
+                        <p className="mt-1 text-xs text-text-muted">
+                          {countLabel(repo.extensionCount)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid={`extensions-repo-remove-${index}`}
+                        disabled={busy !== null}
+                        onClick={() => setConfirmRepo(repo)}
+                        className="hit-target shrink-0 cursor-pointer rounded-pill border border-border px-3 text-xs text-text-muted transition-colors hover:border-danger hover:text-danger disabled:opacity-50"
+                      >
+                        {busy === `repo:${repo.indexUrl}` ? 'Removing…' : 'Remove'}
+                      </button>
                     </div>
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
+                  ))}
+
+                  {view && view.repos.length === 0 ? (
+                    <p className="rounded-card border border-dashed border-border px-3 py-4 text-sm text-text-muted">
+                      No repos yet. Add one above, or re-run setup.
+                    </p>
+                  ) : null}
+                </div>
+              </section>
+            )}
+          </div>
         </div>
       </div>
 
