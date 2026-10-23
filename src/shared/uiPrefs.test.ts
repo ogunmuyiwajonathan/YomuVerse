@@ -71,6 +71,10 @@ describe('the registry and the schema agree', () => {
     }
   })
 
+  it('starts a fresh profile in grid, not list', () => {
+    expect(DEFAULT_VIEW_PREFS.extensionsView).toBe('grid')
+  })
+
   it('round-trips through validateSettings', () => {
     const out = validateSettings({ ui: { viewPrefs: { extensionsView: 'grid', nonsense: 'x' } } })
     expect(out.ui.viewPrefs).toEqual({ extensionsView: 'grid' })

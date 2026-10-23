@@ -44,7 +44,7 @@ const FREE_TEXT_MAX = 200
 /** What a fresh profile resolves to. Also the fallback for a key an older file does not have. */
 export const DEFAULT_VIEW_PREFS: { readonly [K in ViewPrefKey]: ViewPrefValues[K] } = {
   extensionsTab: 'extensions',
-  extensionsView: 'list',
+  extensionsView: 'grid',
   extensionsSort: 'az',
   browseKind: 'POPULAR',
   browseSource: ''

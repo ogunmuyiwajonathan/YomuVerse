@@ -7,6 +7,7 @@ import { repoUrlProblem } from '@shared/setup'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ErrorState } from '@/components/ErrorState'
 import { LoadingState } from '@/components/LoadingState'
+import { SelectMenu } from '@/components/SelectMenu'
 import { TopBar } from '@/components/TopBar'
 import { describeFailure, reportFailure } from '@/lib/errors'
 import { useViewPref } from '@/lib/useViewPref'
@@ -98,9 +99,7 @@ export function ExtensionsScreen() {
 
   const matches = useMemo(() => {
     const needle = filter.trim().toLowerCase()
-    const rows = (view?.extensions ?? []).filter(
-      (row) => showAdultContent || !row.isNsfw
-    )
+    const rows = (view?.extensions ?? []).filter((row) => showAdultContent || !row.isNsfw)
     if (needle === '') return rows
     return rows.filter(
       (row) =>
@@ -338,7 +337,7 @@ export function ExtensionsScreen() {
                       : 'Loading…'}
                   </p>
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pr-2">
                     <div className="flex flex-nowrap items-center gap-1.5">
                       <label className="sr-only" htmlFor="extensions-filter">
                         Filter extensions
@@ -351,43 +350,23 @@ export function ExtensionsScreen() {
                           setFilter(event.target.value)
                           setShown(PAGE_SIZE)
                         }}
-                        placeholder="Filter by name or language"
-                        className="w-52 rounded-pill border border-border bg-surface px-4 py-2 text-sm text-text placeholder:text-text-subtle focus:border-accent focus:outline-none"
+                        placeholder="Filter name, language or store"
+                        className="w-64 rounded-pill border border-border bg-surface px-4 py-2 text-sm text-text placeholder:text-text-subtle focus:border-accent focus:outline-none"
                       />
 
-                      <label className="sr-only" htmlFor="extensions-sort">
-                        Sort extensions
-                      </label>
-                      <select
-                        id="extensions-sort"
-                        data-testid="extensions-sort"
+                      <SelectMenu
+                        testId="extensions-sort"
+                        label="Sort extensions"
                         value={sort}
-                        onChange={(event) => setSort(event.target.value as SortKey)}
-                        className="hit-target cursor-pointer rounded-pill border border-border bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-                      >
-                        {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
-                          <option key={key} value={key}>
-                            {SORT_LABELS[key]}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setSort}
+                        options={(Object.keys(SORT_LABELS) as SortKey[]).map((key) => ({
+                          value: key,
+                          label: SORT_LABELS[key]
+                        }))}
+                      />
                     </div>
 
                     <div className="flex items-center gap-1" role="group" aria-label="Layout">
-                      <button
-                        type="button"
-                        data-testid="extensions-view-list"
-                        aria-pressed={mode === 'list'}
-                        title="List view"
-                        onClick={() => setMode('list')}
-                        className={`hit-target grid size-9 cursor-pointer place-items-center rounded-pill border transition-colors ${
-                          mode === 'list'
-                            ? 'border-accent bg-accent/10 text-accent'
-                            : 'border-border text-text-muted hover:text-text'
-                        }`}
-                      >
-                        <List aria-hidden="true" className="size-4" />
-                      </button>
                       <button
                         type="button"
                         data-testid="extensions-view-grid"
@@ -401,6 +380,20 @@ export function ExtensionsScreen() {
                         }`}
                       >
                         <LayoutGrid aria-hidden="true" className="size-4" />
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="extensions-view-list"
+                        aria-pressed={mode === 'list'}
+                        title="List view"
+                        onClick={() => setMode('list')}
+                        className={`hit-target grid size-9 cursor-pointer place-items-center rounded-pill border transition-colors ${
+                          mode === 'list'
+                            ? 'border-accent bg-accent/10 text-accent'
+                            : 'border-border text-text-muted hover:text-text'
+                        }`}
+                      >
+                        <List aria-hidden="true" className="size-4" />
                       </button>
                     </div>
                   </div>
@@ -493,11 +486,15 @@ export function ExtensionsScreen() {
                       <li
                         key={extension.pkgName}
                         data-testid={`extensions-row-${extension.pkgName}`}
-                        className={`flex gap-3 rounded-card bg-surface-raised p-3 ${
-                          mode === 'grid' ? 'flex-col' : 'items-center'
+                        className={`flex rounded-card bg-surface-raised ${
+                          mode === 'grid' ? 'flex-col gap-4 p-4' : 'items-center gap-3 p-3'
                         }`}
                       >
-                        <ExtensionIcon pkgName={extension.pkgName} name={extension.name} />
+                        <ExtensionIcon
+                          pkgName={extension.pkgName}
+                          name={extension.name}
+                          className={mode === 'grid' ? 'size-14 text-lg' : 'size-9 text-sm'}
+                        />
 
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">

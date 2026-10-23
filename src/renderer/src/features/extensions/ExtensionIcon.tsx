@@ -33,7 +33,7 @@ function subscribe(listener: () => void): () => void {
  * only the visible page should cost a round trip. The initial letter stands in until then, and
  * stays if the store has no icon.
  */
-export function ExtensionIcon({ pkgName, name, className = '' }: ExtensionIconProps) {
+export function ExtensionIcon({ pkgName, name, className = 'size-9 text-sm' }: ExtensionIconProps) {
   const src = useSyncExternalStore(subscribe, () => cache.get(pkgName) ?? null)
   const [near, setNear] = useState(
     () => cache.has(pkgName) || typeof IntersectionObserver === 'undefined'
@@ -85,7 +85,7 @@ export function ExtensionIcon({ pkgName, name, className = '' }: ExtensionIconPr
       aria-hidden="true"
       data-testid={`extension-icon-${pkgName}`}
       data-loaded={src !== null}
-      className={`grid size-9 shrink-0 place-items-center overflow-hidden rounded-card bg-surface text-sm font-semibold text-text-muted ${className}`}
+      className={`grid shrink-0 place-items-center overflow-hidden rounded-card bg-surface font-semibold text-text-muted ${className}`}
     >
       {src !== null ? (
         <img
