@@ -772,3 +772,28 @@ is different from the launch one **and** that it is rejected with `401`.
 **Sampling note:** immediately after a stop, `Get-CimInstance` can still list the dying JVM for a
 second or two. The authoritative checks are the integration test's assertions (port free and
 socket-owner pid dead) plus a settle before a manual process sweep.
+
+### 9.9 Where the engine keeps state
+
+Read this before deleting anything, and before trusting a path that appears in an error message.
+The engine root is `<Data>/engine` (`server.rootDir`); everything durable is under it.
+
+| Path | What it is | Safe to delete? |
+| --- | --- | --- |
+| `engine/extensions/*.jar` | The installed extensions. A row is "installed" because its jar is here. | Yes, but every source it provided disappears from browse until reinstalled |
+| `engine/extensions/icon/` | Extracted icon files for installed extensions | Yes, regenerated |
+| `engine/database/` | The engine DB (sources, manga, chapters, library). Holds a lock while the JVM runs | Only when the engine is stopped; deleting loses library/progress |
+| `engine/server.conf` | Rewritten before every launch with safe-at-rest throwaway credentials (SYS-02 / D-15) | Yes, rewritten on next launch |
+| `engine/downloads/`, `engine/backups/` | Engine-side downloads and backups | Depends — user data |
+
+Two more locations are **not** the Data folder and are routinely mistaken for it:
+
+- `%TEMP%\Tachidesk\extensions\` — the engine's staging area while installing or updating a jar.
+  A leftover jar here can appear in a `NoSuchFileException` long after the operation; it does not
+  mean the install folder is broken.
+- `%TEMP%\Tachidesk\...` generally — engine scratch space, safe to clear while the engine is
+  stopped.
+
+Counting extensions for the Storage screen reads `engine/extensions` (jars only), which is why the
+number there can be smaller than the folder's on-disk size suggests: the icons live beside them
+under `icon/`. Both are counted in the Extensions row (FR-DATA-04).

@@ -463,6 +463,48 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 
 ---
 
+## Stage 7.5: Automated end-to-end verification (before Ship)
+
+**Goal:** Prove the **built** app works the way a person uses it — first launch, setup, add a repo, install an extension, browse, read, close, reopen — automatically and repeatably, so a release never depends on someone remembering to click through everything.
+
+**Why this is its own stage, not polish:** three times in this project every static gate passed while the real app was broken — the blank window from an ESM preload (0.6), the extension catalogue stuck at 0 after adding a repo (Stage 2), and the Extensions grid resetting on navigation (FR-UI-04). Typecheck, lint and 235 unit tests cannot see a missing preload bridge, an unmounted screen, or a live engine answering 0 rows. The Stage 4 MVP checkpoint is the right checklist; this stage makes it executable. **D-62** records the decision.
+
+**SRS IDs:** NFR-15 (**extended with the E2E level**); FR-SETUP-01..07; FR-EXT-01, 04, 05; FR-BRW-01; FR-DET-01; FR-RDR smoke; FR-UI-01, 04; SYS-09; NFR-05
+
+**Status:** ⬜ Not started
+
+**Tool:** Playwright's first-party Electron driver (`_electron.launch`), against the **built** app. It gives real Chromium, real IPC, a trace, video and screenshots on failure, and one exit code. The existing `scripts/cdp.mjs` stays the manual debugging path; it is not the regression gate.
+
+**Prerequisite — isolation, first task, no exceptions:** a suite that writes into the real profile is unsafe to run. `resolveDataDir` gains a test-only `YOMUVERSE_DATA_DIR` override (checked before `data-location.json`) plus `YOMUVERSE_E2E=1` to disable the single-instance lock, tray and updater. Each run starts from an empty temp folder and deletes it on success; on failure the folder and trace are kept.
+
+### Done when
+- [ ] `npm run e2e` builds the app and runs the suite against a temp Data folder; the exit code is the verdict, and a failure saves a Playwright trace plus a screenshot
+- [ ] The run starts from a genuinely empty profile: no `settings.json`, no engine database, no extensions
+- [ ] **First run:** the five wizard steps complete (folders, engine ready, repos, 18+, ready) and the shell opens on Library
+- [ ] **Catalogue:** adding a repo fills the catalogue **without an engine restart** — the exact Stage 2 defect, now a regression test
+- [ ] **Install:** installing one extension succeeds, the jar exists under `<temp>/engine/extensions`, and the row reads Installed
+- [ ] **Browse:** choose a source, see rows, open a manga, see its chapters
+- [ ] **Reader smoke:** `/read/:id` opens, scrolling advances the page counter, Esc returns to the details screen
+- [ ] **Persistence (FR-UI-04):** switch Extensions to grid + Z–A, visit Data and storage, return — still grid + Z–A; **quit and relaunch the same temp profile** — still grid + Z–A; the same for Browse's selected source
+- [ ] **18+ gate:** with adult off the catalogue hides NSFW rows and shows the hidden-count notice; enabling it reveals them
+- [ ] **Failure state:** with the engine stopped, the affected screen shows the translated sentence and a working Retry — never a raw IPC string, never a silent empty pane
+- [ ] **On disk:** `settings.json` contains `ui.viewPrefs`; installed extensions are still listed after a relaunch
+- [ ] **Determinism:** two consecutive clean runs both pass, and a deliberately broken build (one IPC handler removed) fails with a message that names the screen and the action
+- [ ] **Wiring:** the suite is a required step before publishing a release, and Stage 8's release gate references it
+
+### Non-goals
+- Replacing unit tests — this level only covers wiring and real-engine behaviour that unit tests cannot see.
+- Pixel-diffing every screen on every run; a small, stable set of key-screen screenshots is enough.
+
+**Entry gate:** the engine bundle is present (`npm run engine:fetch`), because every flow needs a real engine.
+
+### Report
+- Requirement IDs covered:
+- Deviations from SRS:
+- Flows automated / still manual:
+
+---
+
 ## Stage 8: Ship
 
 **Goal:** A clean installer anyone can run, with a safe public variant.
@@ -485,7 +527,8 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 - [ ] The full MVP checkpoint passes on the installed build
 
 ### Release gate (revised)
-- [ ] Every stage's Done-when checks (0 to 8) are ticked with evidence
+- [ ] Every stage's Done-when checks (0 to 8, **including 7.5**) are ticked with evidence
+- [ ] `npm run e2e` passes against the release build, and its trace/screenshots are attached to the release notes (Stage 7.5)
 - [ ] MVP checkpoint passes on a clean Windows 11 laptop
 - [ ] Installer works with no prerequisites
 - [ ] Public-build variant built and checked
@@ -593,6 +636,8 @@ Before starting: write the new SRS sections and a privacy policy (opt-in analyti
 | **D-58** | **One app, one engine: the single-instance lock is taken before `whenReady`.** A second launch on Windows opened a second window *and* started a second JVM against the same Data folder; the engine refuses that with exit code 8 (its database is already open), so the duplicate window sat on the failure screen while the first instance was fine. Requesting the lock at module scope — before `whenReady` — means the duplicate quits without creating a window, starting an engine or opening the app database. The first instance raises the window it already has and logs the focus the OS actually granted (`focused=true visible=true`), not the one it asked for. A Chromium caveat, measured: the duplicate still initialises its own profile cache (and its own `--remote-debugging-port`) before the app code runs — that is Chromium, not the app, and it is why the claim is about windows, engines and the app database, not about the profile | SYS-04, SYS-08, Stage 1a |
 | **D-59** | **`addExtensionStore` fetches the index inside the mutation, so it needs its own timeout — and `index.min.json` is a deprecation stub, not an index.** A bare `curl` of the same index took **12.4 s** on the reference connection, so the client-wide 15 s read budget turned a slow network into a false "bad repo" verdict; the operation now carries a **120 s** budget of its own (`Operation.timeoutMs`) while reads keep 15 s. The stub: `…/keiyoushi/extensions/repo/index.min.json` answers `200` with **765 bytes** of placeholder entries ("Outdated App", "Update to Mihon"), the engine accepts the mutation and then **never lists the store** — the live path is `…/repo/index.pb` (111 KB). Both facts cost a failed live run to learn, and both are now asserted in the notes and in the real-jar test | SYS-11, SYS-12, FR-EXT-04a, Stage 1a |
 | **D-60** | **Native caption clearance is only proven by a DPI-aware OS-level capture, on every screen that has a top bar.** A CDP `Page.captureScreenshot` stops at the web contents, so it can never show the Windows overlay buttons; `PrintWindow` does not composite them either. Worse, PowerShell starts DPI-unaware, so on the 150 % reference display `GetWindowRect` reported a virtualised **1295x727** for a **1920x1080** window and every early screenshot was silently cropped at the right edge — including the native buttons the shot existed to prove. `scripts/window-shot.ps1` now calls `SetProcessDpiAwareness(2)` before measuring (full captures are **1942x1091**), raises the window with the AttachThreadInput/Alt-tap sequence, verifies `GetForegroundWindow` and refuses to save the wrong window. Required set: wizard steps 2-5, Storage, Library, Settings, Reader. With the whole window visible, the wizard's transparent bar also showed the overlay's solid fill only behind the buttons, so the wizard bar is now `bg-surface` like every other bar. Evidence `docs/evidence/setup/20261022-110938-caption-repos/`; caption and header sampled `#0B1533` at y=2..61 on all nine screens | D-43, D-54, SYS-10, Stage 1c |
+| **D-61** | **A screen's layout choice is a setting, not component state — and the map is written whole.** Every screen unmounts on navigation, so `useState` forgets list/grid, sort, tab and the selected source the moment the user opens another screen; the Extensions tab only survived because a module-level variable happened to stay loaded, and it died on relaunch. Preferences now live in `settings.json` under `ui.viewPrefs`, keyed by a typed registry (`src/shared/uiPrefs.ts`), read through `useViewPref()` and written through `settings:set`. Two rules matter: **`settings:set` merges at the top level only**, so the whole map is sent on every write (one key would erase the other screens' choices), and **transient input is excluded** — a typed search, a filter form, the page number and the "Show more" count stay in component state, because restoring a stale filter would hide rows the user did not ask to hide. Unknown keys and out-of-range values are dropped individually on load, so one stale key cannot forget the rest. `localStorage` remains forbidden (NFR-08) | FR-UI-04, FR-BRW-01, NFR-08, Stage 2 |
+| **D-62** | **Static gates are necessary and not sufficient: end-to-end runs get their own stage before Ship (Stage 7.5).** Three times the full static suite — typecheck, lint, 235+ unit tests, build — was green while the built app was broken: the ESM preload/blank window, the extension catalogue stuck at 0 after adding a repo, and the Extensions grid resetting on navigation. None of those are visible to a unit test, because each is a wiring or real-engine fact. The MVP checkpoint is a manual checklist; Stage 7.5 makes it executable with Playwright's `_electron` driver against the **built** app, the real bundled engine and a **throwaway Data folder** (a test-only `YOMUVERSE_DATA_DIR` override, because a suite that writes into the owner's profile is unsafe to run). `scripts/cdp.mjs` stays the manual debugging path, not the regression gate. Placed as **7.5, not by renumbering**: dozens of decisions, requirements and release notes say "Stage 8" for Ship and for the local `.jar` install (D-23), and renumbering would invalidate them for no gain | NFR-15, FR-UI-01, Stage 7.5, Stage 8 |
 
 ### Standing checklist: screen top-bar / header changes
 
@@ -664,3 +709,4 @@ Every screen with a top bar must render `TopBar` (which renders `WindowBar`, own
 
 | 0.25 | 2026-10-22 | **Stage 1 closed: the first-launch wizard, repo selection and the caption strip — with OS-level evidence.** The wizard is five resumable steps (Welcome + both folders, Engine, Repos, 18+, Ready) that keeps its footer on screen at 720p; repo rows carry the owner''s tips, three ''(unverified)'' chips (cursed-manga, Kareadita, Suwayomi), real checkboxes and save-on-Continue, and only the selected URLs reach the engine. A live five-step drill on the built app saved **5 of 6** repos and the engine logged ''5 configured, 5 added, 0 present, 0 failed'' while the deselected cursed repo (HTTP 404 index) stayed out. The caption proof was itself wrong at first: window-shot.ps1 was DPI-unaware and every screenshot was cropped before the native buttons, so it now opts into per-monitor DPI, verifies the foreground window and captures the whole **1942x1091** window; the wizard bar also became g-surface so the overlay strip and the bar match (**D-60**). Captures for steps 2-5 plus Library, Storage, Settings and Reader are in docs/evidence/setup/20261022-110938-caption-repos/. Gates: typecheck, lint, **208 passed + 1 skipped**, build. Commits 5ce2639, 6a4e613, 6d00ea7, 8bbaa39. Stage 1b closes with the installer-retention item moved to Stage 8; Stage 1c closes with install-first-extension moved to Stage 2. |
 | 0.26 | 2026-10-23 | **Docs only — Stage 7 gains the three sidebar/window requirements.** FR-NAV-10 (resizable sidebar: 64 px to a ~400-480 px cap, never >~40 % of window width, persisted, double-click resets to 264 px), FR-NAV-11 (narrow-window floating overlay with blurred backdrop, closed by backdrop click or Esc, threshold settled against FR-NAV-04/the built 1000 px auto-collapse from D-42), FR-NAV-12 (lower the 1100x700 minimum for half-screen use at 100 %/150 % scaling, chosen only after testing the whole layout, with overlay mode guaranteed below it). Stage 7's SRS-ID list and Done-when list updated, with an explicit rule that the three are one design and must be implemented together. Nothing implemented |
+| 0.27 | 2026-10-23 | **Stage 7.5 added: automated end-to-end verification before Ship (D-62), plus the persisted-view-preference rule (D-61).** The E2E stage drives the **built** app with Playwright's Electron driver against a throwaway Data folder (`YOMUVERSE_DATA_DIR`), from an empty profile through setup → add repo → catalogue without restart → install → browse → read → close → reopen → state on disk. It exists because three live defects passed every static gate, and the Stage 4 MVP checkpoint is manual. FR-UI-04 is new (view preferences persist in `settings.json`; never `localStorage`), FR-DATA-04 now counts installed extensions, NFR-15 gains the E2E level, and Stage 8's release gate requires the suite. Stage 2's status now records the live-verified catalogue fix |

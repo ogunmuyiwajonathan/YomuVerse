@@ -22,6 +22,40 @@ A shared layout fix (like the caption-button reserve) must live in **ONE shared 
 
 Engine source IDs are deterministic and survive a DB reset, but a stale id throws a **bare NPE** from the engine (`getSourceOrNull(id)!!`, no message) — it looks valid but is rejected (D-22). Always check against the live loaded-sources list before using a stored ID; map a missing source or the NPE to "Source unavailable — install the extension".
 
+## Component state is not storage
+
+A screen's layout choice (list/grid, sort, tab, selected source) looks like component state and is
+not: every screen unmounts on navigation, so `useState` forgets it, and a module-level variable
+survives navigation but dies on relaunch. Preferences go in `settings.json` under `ui.viewPrefs`
+through `useViewPref()` and the typed registry in `src/shared/uiPrefs.ts` (D-61). Two traps:
+
+- **`settings:set` merges at the top level only.** Send the whole `viewPrefs` map on every write;
+  sending one key erases the other screens' choices.
+- **Transient input is not a preference.** A typed filter, a page number and the "Show more" count
+  stay in component state — restoring a stale filter would hide rows the user did not ask to hide.
+
+`localStorage` and `sessionStorage` remain forbidden (NFR-08).
+
+## An orphan JVM blocks startup
+
+Symptom: the shell opens on "The local engine could not start" while the previous session's engine
+is still running. Cause: a `java.exe` from an earlier launch still holds the engine database, so
+the new JVM exits with **code 8** ("database is already open"). The app cannot distinguish that
+from a broken engine. Before debugging the engine itself:
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Select ProcessId, CommandLine
+```
+
+Kill the orphan (and the electron processes) and relaunch. This is also why the single-instance
+lock is taken before `whenReady` (D-58): a second window must never start a second JVM.
+
+Related noise, not a bug: `app.log` can show
+`NoSuchFileException: …\AppData\Local\Temp\Tachidesk\extensions\<name>.jar` from an old
+`updateExtension`. That is the engine's **temp** staging folder for an install/update, not the Data
+folder — the installed jars live in `<Data>/engine/extensions`. Deleting the stale temp jar clears
+the message.
+
 ## More from the decision log (brief)
 
 - Preload must be emitted as CommonJS (`.cjs`); a sandboxed renderer cannot load an ESM preload, so `window.api` is silently absent — no error, just a missing API (D-30).
