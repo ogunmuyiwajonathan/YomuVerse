@@ -588,6 +588,41 @@ Before starting: write the new SRS sections and a privacy policy (opt-in analyti
 | **D-59** | **`addExtensionStore` fetches the index inside the mutation, so it needs its own timeout — and `index.min.json` is a deprecation stub, not an index.** A bare `curl` of the same index took **12.4 s** on the reference connection, so the client-wide 15 s read budget turned a slow network into a false "bad repo" verdict; the operation now carries a **120 s** budget of its own (`Operation.timeoutMs`) while reads keep 15 s. The stub: `…/keiyoushi/extensions/repo/index.min.json` answers `200` with **765 bytes** of placeholder entries ("Outdated App", "Update to Mihon"), the engine accepts the mutation and then **never lists the store** — the live path is `…/repo/index.pb` (111 KB). Both facts cost a failed live run to learn, and both are now asserted in the notes and in the real-jar test | SYS-11, SYS-12, FR-EXT-04a, Stage 1a |
 | **D-60** | **Native caption clearance is only proven by a DPI-aware OS-level capture, on every screen that has a top bar.** A CDP `Page.captureScreenshot` stops at the web contents, so it can never show the Windows overlay buttons; `PrintWindow` does not composite them either. Worse, PowerShell starts DPI-unaware, so on the 150 % reference display `GetWindowRect` reported a virtualised **1295x727** for a **1920x1080** window and every early screenshot was silently cropped at the right edge — including the native buttons the shot existed to prove. `scripts/window-shot.ps1` now calls `SetProcessDpiAwareness(2)` before measuring (full captures are **1942x1091**), raises the window with the AttachThreadInput/Alt-tap sequence, verifies `GetForegroundWindow` and refuses to save the wrong window. Required set: wizard steps 2-5, Storage, Library, Settings, Reader. With the whole window visible, the wizard's transparent bar also showed the overlay's solid fill only behind the buttons, so the wizard bar is now `bg-surface` like every other bar. Evidence `docs/evidence/setup/20261022-110938-caption-repos/`; caption and header sampled `#0B1533` at y=2..61 on all nine screens | D-43, D-54, SYS-10, Stage 1c |
 
+### Standing checklist: screen top-bar / header changes
+
+Before committing any change to a screen's top bar or header:
+- (a) CDP screenshot showing the web content is correct
+- (b) OS-level screenshot via `scripts/window-shot.ps1` showing the caption-button zone (minimise / maximise / close) is clear
+- (c) update the "Screen inventory — shared component usage" table's `Last OS-screenshot verified` date for that screen
+
+This applies to ALL future header/top-bar work, not just this pass.
+
+## Screen inventory — shared component usage
+
+Every screen with a top bar must render `TopBar` (which renders `WindowBar`, owning the 64 px bar and 160 px caption reserve) or justify a custom primitive below. "Verified" means an OS-level screenshot via `scripts/window-shot.ps1` showing the caption-button zone is clear; screens that are still `PagePlaceholder` have no real header content to verify.
+
+| Screen | Route | Shared primitive | Last OS-screenshot verified |
+|---|---|---|---|
+| Library | /library | custom — `PagePlaceholder`, no real shell header yet | — unverified |
+| Updates | /updates | custom — `PagePlaceholder` | — unverified |
+| Recent | /recent | custom — `PagePlaceholder` | — unverified |
+| Browse | /browse | `TopBar` → `WindowBar` | — unverified (built, not OS-captured) |
+| Downloads | /downloads | custom — `PagePlaceholder` | — unverified |
+| Extensions | /extensions | `TopBar` → `WindowBar` | — unverified (built, not OS-captured) |
+| Categories | /categories | custom — `PagePlaceholder` | — unverified |
+| Statistics | /statistics | custom — `PagePlaceholder` | — unverified |
+| Data and storage | /storage | `TopBar` → `WindowBar` | 2026-10-22 (`screen-storage.png`) |
+| Settings | /settings | custom — `PagePlaceholder` | — unverified |
+| About | /about | custom — `PagePlaceholder` | — unverified |
+| Setup — Welcome | wizard step 1 | SetupWizard bar (solid `bg-surface`, shares `SURFACE_HEX` with caption strip — D-43/D-60) | — unverified (step-1 capture is the older cropped shot) |
+| Setup — Engine | wizard step 2 | SetupWizard bar (solid `bg-surface`) | 2026-10-22 (`step-2-engine.png`) |
+| Setup — Repos | wizard step 3 | SetupWizard bar (solid `bg-surface`) | 2026-10-22 (`step-3-repos.png`) |
+| Setup — 18+ | wizard step 4 | SetupWizard bar (solid `bg-surface`) | 2026-10-22 (`step-4-adult.png`) |
+| Setup — Ready | wizard step 5 | SetupWizard bar (solid `bg-surface`) | 2026-10-22 (`step-5-ready.png`) |
+| Reader | /read/:id | Reader's own bar on `TOP_BAR_PX` + `pr-40` reserve (D-56) | 2026-10-22 (`screen-reader.png`) |
+| Dev — components | /dev/components | custom — dev playground | — unverified |
+| Dev — scroll spike | /dev/scroll-spike | custom — dev spike harness | — unverified |
+
 ---
 
 ## Change log
