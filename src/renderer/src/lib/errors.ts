@@ -9,7 +9,7 @@
  * plus Retry), success. A silently empty screen is a defect, not a state.
  */
 
-export type FailureKind = 'engine' | 'offline' | 'timeout' | 'not_found' | 'unknown'
+export type FailureKind = 'engine' | 'offline' | 'timeout' | 'not_found' | 'bug' | 'unknown'
 
 export interface FriendlyFailure {
   readonly kind: FailureKind
@@ -25,6 +25,13 @@ const TIMEOUT = /timed out|timeout|AbortError|aborted/i
 const NOT_FOUND = /not found|404/i
 /** `settings.json` lists repos but the engine would not accept any of them (SYS-11). */
 const REPOS = /repos_unreachable/i
+/**
+ * The engine rejected our own query. That is never the owner's fault and never something a
+ * network change fixes, so it gets its own sentence instead of the generic fallback: the raw
+ * text ("engine GraphQL error: Validation error (FieldsConflict)…") is for the log only.
+ */
+const GRAPHQL =
+  /engine graphql error|graphql error|validation error|FieldsConflict|FieldUndefined|FieldNotFound|syntax error|Cannot query field/i
 
 function textOf(cause: unknown): string {
   if (typeof cause === 'string') return cause
@@ -45,6 +52,16 @@ export function describeFailure(cause: unknown): FriendlyFailure {
       kind: 'offline',
       title: 'Your extension repos couldn’t be loaded',
       message: 'They are still saved. Check your internet connection, then try again.',
+      retry: true
+    }
+  }
+
+  if (GRAPHQL.test(text)) {
+    return {
+      kind: 'bug',
+      title: 'The engine didn’t understand that request',
+      message:
+        'This is a bug in YomuVerse, not something you did. Retry, and report it if it persists.',
       retry: true
     }
   }

@@ -43,4 +43,25 @@ describe('describeFailure', () => {
     expect(failure.retry).toBe(true)
     expect(failure.title).toBe('Something went wrong')
   })
+
+  it('never repeats an engine GraphQL rejection to the owner', () => {
+    // The exact strings Browse rendered before this rule existed. They are a YomuVerse bug,
+    // not a user error, and must never be the sentence on screen.
+    const cases = [
+      "engine GraphQL error: Validation error (FieldsConflict) : 'sources/filters/default' : returns different types 'Boolean' and 'Int'",
+      "engine GraphQL error: Validation error (FieldUndefined@[sources/nodes/extensionName]) : Field 'extensionName' in type 'SourceType' is undefined"
+    ]
+
+    for (const raw of cases) {
+      const failure = describeFailure(new Error(raw))
+
+      expect(failure.kind).toBe('bug')
+      expect(failure.retry).toBe(true)
+      expect(failure.title).toBe('The engine didn’t understand that request')
+      expect(failure.message).toContain('bug in YomuVerse')
+      expect(`${failure.title} ${failure.message}`).not.toMatch(
+        /graphql|validation error|FieldsConflict|FieldUndefined/i
+      )
+    }
+  })
 })

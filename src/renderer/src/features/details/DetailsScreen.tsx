@@ -50,8 +50,7 @@ export function DetailsScreen() {
         <TopBar title="Manga" />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
           <ErrorState
-            cause={details.error}
-            message={view?.ok === false ? view.error.message : undefined}
+            cause={details.error ?? (view?.ok === false ? view.error.message : undefined)}
             onRetry={() => void details.refetch()}
           />
         </div>

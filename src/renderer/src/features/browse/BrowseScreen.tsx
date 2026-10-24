@@ -129,7 +129,7 @@ export function BrowseScreen() {
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
           <ErrorState
             title="The catalogue is not available"
-            message={view?.ok === false ? view.error.message : 'The engine is not reachable.'}
+            cause={view?.ok === false ? view.error.message : 'The engine is not reachable.'}
             onRetry={() => void sources.refetch()}
           />
         </div>
@@ -392,7 +392,7 @@ export function BrowseScreen() {
           {!browse.isLoading && pageData?.ok === false ? (
             <ErrorState
               title={pageData.error.kind === 'source_unavailable' ? 'Source unavailable' : undefined}
-              message={pageData.error.message}
+              cause={pageData.error.message}
               onRetry={
                 pageData.error.kind === 'source_unavailable' ? undefined : () => void browse.refetch()
               }
