@@ -14,6 +14,13 @@ interface SelectMenuProps<T extends string> {
   label: string
   /** Base `data-testid`: the trigger takes it, the panel `${testId}-menu`, options `${testId}-option-${value}`. */
   testId: string
+  /**
+   * Which edge the panel hangs from. `right` (the default) suits controls at the end of a bar;
+   * a control near the left edge needs `left`, or a wide panel grows off the layout.
+   */
+  align?: 'left' | 'right'
+  /** Extra trigger classes: width caps and truncation for long values. */
+  triggerClassName?: string
 }
 
 /**
@@ -33,7 +40,9 @@ export function SelectMenu<T extends string>({
   options,
   onChange,
   label,
-  testId
+  testId,
+  align = 'right',
+  triggerClassName = ''
 }: SelectMenuProps<T>) {
   const [open, setOpen] = useState(false)
   const selectedIndex = Math.max(
@@ -133,9 +142,9 @@ export function SelectMenu<T extends string>({
         data-testid={testId}
         data-value={value}
         onClick={() => (open ? setOpen(false) : openMenu())}
-        className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill border border-border bg-surface py-2 pl-3 pr-2.5 text-sm text-text transition-colors hover:border-accent focus:border-accent focus:outline-none"
+        className={`hit-target inline-flex max-w-[22rem] cursor-pointer items-center gap-1.5 rounded-pill border border-border bg-surface py-2 pl-3 pr-2.5 text-sm text-text transition-colors hover:border-accent focus:border-accent focus:outline-none ${triggerClassName}`}
       >
-        <span>{current.label}</span>
+        <span className="truncate">{current.label}</span>
         <ChevronDown
           aria-hidden="true"
           className={`size-3.5 text-text-muted transition-transform duration-150 motion-reduce:transition-none ${
@@ -150,7 +159,9 @@ export function SelectMenu<T extends string>({
         aria-labelledby={labelId}
         data-testid={`${testId}-menu`}
         data-open={open}
-        className={`absolute right-0 top-full z-20 mt-1.5 w-max min-w-full rounded-card border border-border bg-surface-raised p-1 shadow-xl transition-[opacity,transform] duration-150 motion-reduce:transition-none ${
+        className={`absolute top-full z-20 mt-1.5 w-max min-w-full max-w-[min(34rem,calc(100vw-4rem))] rounded-card border border-border bg-surface-raised p-1 shadow-xl transition-[opacity,transform] duration-150 motion-reduce:transition-none ${
+          align === 'left' ? 'left-0' : 'right-0'
+        } ${
           open ? 'visible translate-y-0 opacity-100' : 'invisible -translate-y-1 opacity-0'
         }`}
       >
@@ -174,8 +185,10 @@ export function SelectMenu<T extends string>({
                     : 'text-text-muted hover:bg-hover-tint hover:text-text'
                 }`}
               >
-                <span>{option.label}</span>
-                {isSelected ? <Check aria-hidden="true" className="size-3.5" /> : null}
+                <span className="min-w-0 truncate">{option.label}</span>
+                {isSelected ? (
+                  <Check aria-hidden="true" className="size-3.5 shrink-0" />
+                ) : null}
               </button>
             </li>
           )

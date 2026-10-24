@@ -22,7 +22,8 @@ export const VIEW_PREF_CHOICES = {
   extensionsTab: ['extensions', 'repos'],
   extensionsView: ['list', 'grid'],
   extensionsSort: ['az', 'za', 'store', 'lang'],
-  browseKind: ['POPULAR', 'LATEST', 'SEARCH']
+  browseKind: ['POPULAR', 'LATEST', 'SEARCH'],
+  browseView: ['list', 'grid']
 } as const satisfies Record<string, readonly string[]>
 
 /** Keys whose value is free text, but still bounded. */
@@ -47,6 +48,7 @@ export const DEFAULT_VIEW_PREFS: { readonly [K in ViewPrefKey]: ViewPrefValues[K
   extensionsView: 'grid',
   extensionsSort: 'az',
   browseKind: 'POPULAR',
+  browseView: 'grid',
   browseSource: ''
 }
 

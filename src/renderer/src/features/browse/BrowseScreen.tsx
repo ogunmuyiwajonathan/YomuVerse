@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { Filter, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Filter, ChevronLeft, ChevronRight, LayoutGrid, List } from 'lucide-react'
 
 import type {
   BrowseKind,
@@ -14,8 +14,11 @@ import { buildFilterChanges, isFilterControl } from '@shared/discovery'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
 import { LoadingState } from '@/components/LoadingState'
+import { MangaCover } from '@/components/MangaCover'
+import { SelectMenu } from '@/components/SelectMenu'
 import { TopBar } from '@/components/TopBar'
 import { useViewPref } from '@/lib/useViewPref'
+import { readBrowseMemory, writeBrowseMemory } from './browseMemory'
 
 /** Stage 2: Browse / search / latest for one source (FR-BRW-01..05). */
 export function BrowseScreen() {
@@ -28,10 +31,19 @@ export function BrowseScreen() {
   const [storedSourceId, setStoredSourceId] = useViewPref('browseSource')
   const sourceId = storedSourceId === '' ? null : storedSourceId
   const [kind, setKind] = useViewPref('browseKind')
-  const [query, setQuery] = useState('')
-  const [page, setPage] = useState(1)
-  const [filterValues, setFilterValues] = useState<Record<string, unknown>>({})
-  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [mode, setMode] = useViewPref('browseView')
+  // Where the reader was when they opened a title: page, search text and the filter form.
+  const remembered = useMemo(() => readBrowseMemory(), [])
+  const [query, setQuery] = useState(remembered?.query ?? '')
+  const [page, setPage] = useState(remembered?.page ?? 1)
+  const [filterValues, setFilterValues] = useState<Record<string, unknown>>(
+    remembered?.filterValues ?? {}
+  )
+  const [filtersOpen, setFiltersOpen] = useState(remembered?.filtersOpen ?? false)
+
+  useEffect(() => {
+    writeBrowseMemory({ page, query, filterValues, filtersOpen })
+  }, [page, query, filterValues, filtersOpen])
 
   const sources = useQuery<DiscoveryResult<readonly DiscoverySource[]>>({
     queryKey: ['browse', 'sources'],
@@ -166,6 +178,36 @@ export function BrowseScreen() {
   return (
     <div className="flex h-full flex-col">
       <TopBar title="Browse">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            data-testid="browse-view-grid"
+            aria-pressed={mode === 'grid'}
+            title="Grid view"
+            onClick={() => setMode('grid')}
+            className={`hit-target grid size-9 cursor-pointer place-items-center rounded-pill border transition-colors ${
+              mode === 'grid'
+                ? 'border-accent bg-accent/10 text-accent'
+                : 'border-border text-text-muted hover:text-text'
+            }`}
+          >
+            <LayoutGrid aria-hidden="true" className="size-4" />
+          </button>
+          <button
+            type="button"
+            data-testid="browse-view-list"
+            aria-pressed={mode === 'list'}
+            title="List view"
+            onClick={() => setMode('list')}
+            className={`hit-target grid size-9 cursor-pointer place-items-center rounded-pill border transition-colors ${
+              mode === 'list'
+                ? 'border-accent bg-accent/10 text-accent'
+                : 'border-border text-text-muted hover:text-text'
+            }`}
+          >
+            <List aria-hidden="true" className="size-4" />
+          </button>
+        </div>
         <button
           type="button"
           data-testid="browse-refresh"
@@ -186,22 +228,21 @@ export function BrowseScreen() {
           {/* Source + kind ------------------------------------------------------------ */}
           <section className="mb-6">
             <div className="flex flex-wrap items-center gap-3">
-              <label className="sr-only" htmlFor="browse-source">Source</label>
-              <select
-                id="browse-source"
-                value={sourceId ?? ''}
-                onChange={(e) => {
-                  setStoredSourceId(e.target.value)
+              <SelectMenu
+                label="Source"
+                testId="browse-source"
+                align="left"
+                value={sourceId ?? sourceList[0]?.id ?? ''}
+                options={sourceList.map((s: DiscoverySource) => ({
+                  value: s.id,
+                  label: `${s.name} — ${s.extension.name} (${s.lang})`
+                }))}
+                onChange={(next) => {
+                  setStoredSourceId(next)
                   resetPage()
                 }}
-                className="rounded-pill border border-border bg-surface px-4 py-2 text-sm text-text focus:border-accent focus:outline-none"
-              >
-                {sourceList.map((s: DiscoverySource) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} — {s.extension.name} ({s.lang})
-                  </option>
-                ))}
-              </select>
+                triggerClassName="max-w-[26rem]"
+              />
 
               <div className="flex gap-1">
                 {['POPULAR', 'LATEST', 'SEARCH'].map((k) => (
@@ -289,21 +330,21 @@ export function BrowseScreen() {
                       case 'select': {
                         const selected = typeof value === 'number' ? value : filter.default
                         return (
-                          <div className="flex flex-col gap-1">
+                          <div key={key} className="flex flex-col gap-1">
                             <label className="text-xs text-text-muted">{filter.name}</label>
-                            <select
+                            <SelectMenu
+                              label={filter.name}
+                              testId={`browse-filter-${key}`}
+                              align="left"
                               value={String(selected)}
-                              onChange={(e) =>
-                                setFilterValues((v) => ({ ...v, [key]: Number(e.target.value) }))
+                              options={filter.values.map((v: string, i: number) => ({
+                                value: String(i),
+                                label: v
+                              }))}
+                              onChange={(next) =>
+                                setFilterValues((v) => ({ ...v, [key]: Number(next) }))
                               }
-                              className="rounded-pill border border-border bg-surface px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
-                            >
-                              {filter.values.map((v: string, i: number) => (
-                                <option key={i} value={String(i)}>
-                                  {v}
-                                </option>
-                              ))}
-                            </select>
+                            />
                           </div>
                         )
                       }
@@ -328,19 +369,22 @@ export function BrowseScreen() {
                             ? value
                             : filter.default
                         return (
-                          <div className="flex flex-col gap-1">
+                          <div key={key} className="flex flex-col gap-1">
                             <label className="text-xs text-text-muted">{filter.name}</label>
-                            <select
+                            <SelectMenu
+                              label={filter.name}
+                              testId={`browse-filter-${key}`}
+                              align="left"
                               value={tri}
-                              onChange={(e) =>
-                                setFilterValues((v) => ({ ...v, [key]: e.target.value }))
+                              options={[
+                                { value: 'IGNORE', label: 'Ignore' },
+                                { value: 'INCLUDE', label: 'Include' },
+                                { value: 'EXCLUDE', label: 'Exclude' }
+                              ]}
+                              onChange={(next) =>
+                                setFilterValues((v) => ({ ...v, [key]: next }))
                               }
-                              className="rounded-pill border border-border bg-surface px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
-                            >
-                              <option value="IGNORE">Ignore</option>
-                              <option value="INCLUDE">Include</option>
-                              <option value="EXCLUDE">Exclude</option>
-                            </select>
+                            />
                           </div>
                         )
                       }
@@ -352,27 +396,27 @@ export function BrowseScreen() {
                           ? value
                           : defaultSel) as { readonly index: number; readonly ascending: boolean } | null
                         return (
-                          <div className="flex flex-col gap-1">
+                          <div key={key} className="flex flex-col gap-1">
                             <label className="text-xs text-text-muted">{filter.name}</label>
-                            <select
+                            <SelectMenu
+                              label={filter.name}
+                              testId={`browse-filter-${key}`}
+                              align="left"
                               value={String(sel?.index ?? 0)}
-                              onChange={(e) =>
+                              options={filter.values.map((v: string, i: number) => ({
+                                value: String(i),
+                                label: v
+                              }))}
+                              onChange={(next) =>
                                 setFilterValues((v) => ({
                                   ...v,
                                   [key]: {
-                                    index: Number(e.target.value),
+                                    index: Number(next),
                                     ascending: sel?.ascending ?? true
                                   }
                                 }))
                               }
-                              className="rounded-pill border border-border bg-surface px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
-                            >
-                              {filter.values.map((v: string, i: number) => (
-                                <option key={i} value={String(i)}>
-                                  {v}
-                                </option>
-                              ))}
-                            </select>
+                            />
                           </div>
                         )
                       }
@@ -410,39 +454,73 @@ export function BrowseScreen() {
             />
           ) : null}
 
-          <ul className="mt-3 space-y-2">
-            {visible.map((manga) => (
-              <li
-                key={manga.id}
-                data-testid={`browse-row-${manga.id}`}
-                className="flex items-center gap-3 rounded-card bg-surface-raised p-3"
-              >
-                <span
-                  aria-hidden="true"
-                  className="grid size-9 shrink-0 place-items-center rounded-card bg-surface text-sm font-semibold text-text-muted"
+          <ul
+            data-testid="browse-list"
+            data-view={mode}
+            className={
+              mode === 'grid'
+                ? 'mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4'
+                : 'mt-3 space-y-2'
+            }
+          >
+            {visible.map((manga) =>
+              mode === 'grid' ? (
+                <li key={manga.id} data-testid={`browse-row-${manga.id}`}>
+                  <button
+                    type="button"
+                    data-testid={`browse-open-${manga.id}`}
+                    onClick={() => navigate(`/manga/${manga.id}`, { state: { from: '/browse' } })}
+                    className="group relative block w-full cursor-pointer overflow-hidden rounded-card bg-surface-raised text-left transition-transform duration-150 hover:-translate-y-0.5 motion-reduce:hover:translate-y-0"
+                  >
+                    <MangaCover
+                      src={manga.thumbnailUrl}
+                      title={manga.title}
+                      className="aspect-[2/3] w-full"
+                    />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-2.5 pt-10">
+                      <p className="line-clamp-2 text-xs font-medium leading-snug text-white">
+                        {manga.title}
+                      </p>
+                      {manga.inLibrary ? (
+                        <span className="mt-1 inline-block text-[10px] font-semibold uppercase tracking-wide text-accent">
+                          In library
+                        </span>
+                      ) : null}
+                    </div>
+                  </button>
+                </li>
+              ) : (
+                <li
+                  key={manga.id}
+                  data-testid={`browse-row-${manga.id}`}
+                  className="flex items-center gap-3 rounded-card bg-surface-raised p-3"
                 >
-                  {manga.title.slice(0, 1).toUpperCase()}
-                </span>
-                <div className="min-w-0 flex-1 pl-2">
-                  <p className="truncate text-sm font-medium" title={manga.title}>
-                    {manga.title}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {manga.inLibrary ? (
-                    <span className="chip px-2 py-0.5 text-[11px] text-accent">In library</span>
-                  ) : null}
-                </div>
-                <button
-                  type="button"
-                  data-testid={`browse-open-${manga.id}`}
-                  onClick={() => navigate(`/manga/${manga.id}`)}
-                  className="hit-target shrink-0 cursor-pointer rounded-pill border border-accent/60 px-3 text-xs text-accent transition-colors hover:bg-accent/10"
-                >
-                  Open
-                </button>
-              </li>
-            ))}
+                  <MangaCover
+                    src={manga.thumbnailUrl}
+                    title={manga.title}
+                    className="h-14 w-10"
+                  />
+                  <div className="min-w-0 flex-1 pl-2">
+                    <p className="truncate text-sm font-medium" title={manga.title}>
+                      {manga.title}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {manga.inLibrary ? (
+                      <span className="chip px-2 py-0.5 text-[11px] text-accent">In library</span>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    data-testid={`browse-open-${manga.id}`}
+                    onClick={() => navigate(`/manga/${manga.id}`, { state: { from: '/browse' } })}
+                    className="hit-target shrink-0 cursor-pointer rounded-pill border border-accent/60 px-3 text-xs text-accent transition-colors hover:bg-accent/10"
+                  >
+                    Open
+                  </button>
+                </li>
+              )
+            )}
           </ul>
 
           {/* Pagination ----------------------------------------------------------------- */}
