@@ -147,6 +147,53 @@ export interface EngineSource {
   readonly filters?: readonly EngineFilter[] | null
 }
 
+/**
+ * `filter.default` cannot be selected under its own name across the filter union: the validator
+ * merges the sibling inline fragments and sees Boolean, Int, String and enum under one response
+ * key, so it rejects the whole `sources` query (FieldsConflict). Each fragment therefore aliases
+ * it (`checkBoxDefault: default`), and this map puts the value back under `default` before any
+ * caller sees it — the wire quirk stops at the client.
+ */
+const FILTER_DEFAULT_ALIASES = {
+  CheckBoxFilter: 'checkBoxDefault',
+  SelectFilter: 'selectDefault',
+  TextFilter: 'textDefault',
+  SortFilter: 'sortDefault',
+  TriStateFilter: 'triStateDefault'
+} as const
+
+type RawFilter = Record<string, unknown> & { readonly __typename?: string }
+
+function restoreFilterDefaults(raw: RawFilter): EngineFilter {
+  const alias = FILTER_DEFAULT_ALIASES[raw.__typename as keyof typeof FILTER_DEFAULT_ALIASES]
+  const next: Record<string, unknown> = { ...raw }
+
+  if (alias !== undefined && alias in next) {
+    next['default'] = next[alias]
+    delete next[alias]
+  }
+
+  if (Array.isArray(next['filters'])) {
+    next['filters'] = (next['filters'] as RawFilter[]).map(restoreFilterDefaults)
+  }
+
+  return next as unknown as EngineFilter
+}
+
+function restoreSourceFilters(source: EngineSource): EngineSource {
+  return {
+    ...source,
+    // `SourceType` has no `extensionName`; the owning extension arrives as an object, so the
+    // display name callers expect is derived here rather than costing a second round-trip.
+    ...(source.extensionName == null && source.extension?.name !== undefined
+      ? { extensionName: source.extension.name }
+      : {}),
+    ...(Array.isArray(source.filters)
+      ? { filters: (source.filters as unknown as RawFilter[]).map(restoreFilterDefaults) }
+      : {})
+  }
+}
+
 export interface EngineSourceManga {
   readonly id: number
   readonly title: string
@@ -272,33 +319,33 @@ const LIST_SOURCES: Operation = {
   document: `
     fragment FilterNode on Filter {
       __typename
-      ... on CheckBoxFilter { name default }
-      ... on SelectFilter { name default values }
-      ... on TextFilter { name default }
-      ... on SortFilter { name default { index ascending } values }
-      ... on TriStateFilter { name default }
+      ... on CheckBoxFilter { name checkBoxDefault: default }
+      ... on SelectFilter { name selectDefault: default values }
+      ... on TextFilter { name textDefault: default }
+      ... on SortFilter { name sortDefault: default { index ascending } values }
+      ... on TriStateFilter { name triStateDefault: default }
       ... on HeaderFilter { name }
       ... on SeparatorFilter { name }
       ... on GroupFilter {
         name
         filters {
           __typename
-          ... on CheckBoxFilter { name default }
-          ... on SelectFilter { name default values }
-          ... on TextFilter { name default }
-          ... on SortFilter { name default { index ascending } values }
-          ... on TriStateFilter { name default }
+          ... on CheckBoxFilter { name checkBoxDefault: default }
+          ... on SelectFilter { name selectDefault: default values }
+          ... on TextFilter { name textDefault: default }
+          ... on SortFilter { name sortDefault: default { index ascending } values }
+          ... on TriStateFilter { name triStateDefault: default }
           ... on HeaderFilter { name }
           ... on SeparatorFilter { name }
           ... on GroupFilter {
             name
             filters {
               __typename
-              ... on CheckBoxFilter { name default }
-              ... on SelectFilter { name default values }
-              ... on TextFilter { name default }
-              ... on SortFilter { name default { index ascending } values }
-              ... on TriStateFilter { name default }
+              ... on CheckBoxFilter { name checkBoxDefault: default }
+              ... on SelectFilter { name selectDefault: default values }
+              ... on TextFilter { name textDefault: default }
+              ... on SortFilter { name sortDefault: default { index ascending } values }
+              ... on TriStateFilter { name triStateDefault: default }
               ... on HeaderFilter { name }
               ... on SeparatorFilter { name }
             }
@@ -309,17 +356,18 @@ const LIST_SOURCES: Operation = {
 
     query ListSources {
       sources {
-        id
-        name
-        displayName
-        lang
-        iconUrl
-        contentWarning
-        isNsfw
-        supportsLatest
-        extensionName
-        extension { pkgName name lang }
-        filters { ...FilterNode }
+        nodes {
+          id
+          name
+          displayName
+          lang
+          iconUrl
+          contentWarning
+          isNsfw
+          supportsLatest
+          extension { pkgName name lang }
+          filters { ...FilterNode }
+        }
       }
     }
   `
@@ -351,7 +399,7 @@ const MANGA_BY_KEY: Operation = {
   name: 'MangaByKey',
   document: `
     query MangaByKey($filter: MangaFilterInput!) {
-      mangas(filter: $filter) { id title url thumbnailUrl description sourceId }
+      mangas(filter: $filter) { nodes { id title url thumbnailUrl description sourceId } }
     }
   `
 }
@@ -717,8 +765,13 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
     },
 
     async sources(): Promise<EngineSource[]> {
-      const data = await withRetry<{ sources: EngineSource[] | null }>(LIST_SOURCES, {}, 'sources')
-      return data.sources ?? []
+      // `sources` is a SourceNodeList, not a bare array (engine v2.4).
+      const data = await withRetry<{ sources: { nodes: EngineSource[] } | null }>(
+        LIST_SOURCES,
+        {},
+        'sources'
+      )
+      return (data.sources?.nodes ?? []).map(restoreSourceFilters)
     },
 
     fetchSourceManga(input): Promise<SourceMangaPage> {
@@ -745,12 +798,12 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
       const variables: Record<string, unknown> = {
         filter: { sourceId: { equalTo: input.sourceId }, url: { equalTo: input.mangaKey } }
       }
-      const data = await withRetry<{ mangas: EngineManga[] | null }>(
+      const data = await withRetry<{ mangas: { nodes: EngineManga[] } | null }>(
         MANGA_BY_KEY,
         variables,
         input.sourceId
       )
-      return data.mangas?.[0] ?? null
+      return data.mangas?.nodes[0] ?? null
     },
 
     mangaWithChapters(input): Promise<MangaWithChapters> {

@@ -126,12 +126,69 @@ describe('transport', () => {
 describe('operations', () => {
   it('lists sources and tolerates a null list', async () => {
     const ok = client({}, [
-      jsonResponse({ data: { sources: [{ id: '1', name: 'MangaDex', lang: 'en' }] } })
+      jsonResponse({ data: { sources: { nodes: [{ id: '1', name: 'MangaDex', lang: 'en' }] } } })
     ])
     expect(await ok.api.sources()).toEqual([{ id: '1', name: 'MangaDex', lang: 'en' }])
 
     const empty = client({}, [jsonResponse({ data: { sources: null } })])
     expect(await empty.api.sources()).toEqual([])
+
+    const noNodes = client({}, [jsonResponse({ data: { sources: { nodes: null } } })])
+    expect(await noNodes.api.sources()).toEqual([])
+  })
+
+  it('restores aliased filter defaults, including nested groups', async () => {
+    // The engine rejects `default` selected under its own name across the filter union
+    // (FieldsConflict: Boolean vs Int), so every fragment aliases it. Callers must still see
+    // a plain `default`, at any nesting depth.
+    const { api } = client({}, [
+      jsonResponse({
+        data: {
+          sources: {
+            nodes: [
+              {
+                id: '1',
+                name: 'Asura',
+                lang: 'en',
+                filters: [
+                  { __typename: 'CheckBoxFilter', name: 'Completed', checkBoxDefault: false },
+                  { __typename: 'SelectFilter', name: 'Order', selectDefault: 2, values: ['a', 'b', 'c'] },
+                  { __typename: 'TextFilter', name: 'Query', textDefault: '' },
+                  {
+                    __typename: 'SortFilter',
+                    name: 'Sort',
+                    sortDefault: { index: 0, ascending: true },
+                    values: ['Popular']
+                  },
+                  { __typename: 'TriStateFilter', name: 'Read', triStateDefault: 'IGNORE' },
+                  {
+                    __typename: 'GroupFilter',
+                    name: 'Group',
+                    filters: [
+                      { __typename: 'CheckBoxFilter', name: 'Nested', checkBoxDefault: true }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      })
+    ])
+
+    const [source] = await api.sources()
+    expect(source?.filters).toEqual([
+      { __typename: 'CheckBoxFilter', name: 'Completed', default: false },
+      { __typename: 'SelectFilter', name: 'Order', default: 2, values: ['a', 'b', 'c'] },
+      { __typename: 'TextFilter', name: 'Query', default: '' },
+      { __typename: 'SortFilter', name: 'Sort', default: { index: 0, ascending: true }, values: ['Popular'] },
+      { __typename: 'TriStateFilter', name: 'Read', default: 'IGNORE' },
+      {
+        __typename: 'GroupFilter',
+        name: 'Group',
+        filters: [{ __typename: 'CheckBoxFilter', name: 'Nested', default: true }]
+      }
+    ])
   })
 
   it('sends POPULAR without a searchQuery and SEARCH with one', async () => {
@@ -179,7 +236,7 @@ describe('operations', () => {
 
   it('resolves a manga_key through MangaFilterInput equalTo (V-11)', async () => {
     const { api, calls } = client({}, [
-      jsonResponse({ data: { mangas: [{ id: 42, title: 'Found', url: '/manga/found' }] } })
+      jsonResponse({ data: { mangas: { nodes: [{ id: 42, title: 'Found', url: '/manga/found' }] } } })
     ])
     const manga = await api.mangaByKey({ mangaKey: '/manga/found', sourceId: '2499283573021220255' })
 
@@ -194,7 +251,7 @@ describe('operations', () => {
   })
 
   it('returns null when a manga_key does not resolve', async () => {
-    const { api } = client({}, [jsonResponse({ data: { mangas: [] } })])
+    const { api } = client({}, [jsonResponse({ data: { mangas: { nodes: [] } } })])
     expect(await api.mangaByKey({ mangaKey: '/nope', sourceId: '1' })).toBeNull()
   })
 
