@@ -23,6 +23,8 @@ const ENGINE = /engine (is )?(not ready|not running|not reachable|stopped)|engin
 const OFFLINE = /ENOTFOUND|EAI_AGAIN|getaddrinfo|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|network is unreachable|no internet|fetch failed|ECONNRESET|socket hang up/i
 const TIMEOUT = /timed out|timeout|AbortError|aborted/i
 const NOT_FOUND = /not found|404/i
+/** `settings.json` lists repos but the engine would not accept any of them (SYS-11). */
+const REPOS = /repos_unreachable/i
 
 function textOf(cause: unknown): string {
   if (typeof cause === 'string') return cause
@@ -35,6 +37,17 @@ function textOf(cause: unknown): string {
 
 export function describeFailure(cause: unknown): FriendlyFailure {
   const text = textOf(cause)
+
+  // Checked before the engine/offline rules: a repo that could not be loaded is not a dead
+  // engine, and the owner needs to know the list is still saved.
+  if (REPOS.test(text)) {
+    return {
+      kind: 'offline',
+      title: 'Your extension repos couldn’t be loaded',
+      message: 'They are still saved. Check your internet connection, then try again.',
+      retry: true
+    }
+  }
 
   if (ENGINE.test(text)) {
     return {

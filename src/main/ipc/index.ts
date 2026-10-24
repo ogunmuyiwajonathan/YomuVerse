@@ -5,6 +5,7 @@ import type { PickedFolder } from '@shared/api'
 import { IDLE_ENGINE_STATUS, type EngineStatusView } from '@shared/engine'
 import type { Settings } from '@shared/settings'
 import type { EngineClient } from '@main/engine/client'
+import type { ReconcileReposResult } from '@main/engine/repos'
 import type { SetupInfo, SetupReposResult, StorageUsage } from '@shared/setup'
 import { createSettingsService, type SettingsService } from '@main/data/service'
 import { checkFolder, resolveDownloadsDir } from '@main/data/folders'
@@ -45,8 +46,12 @@ export interface EngineIpcHooks {
   openLogs(): Promise<void>
   /** FR-SETUP-02: copy the (still empty) app data to `path`, write the pointer, relaunch. */
   switchDataDir?(path: string): Promise<void>
-  /** FR-SETUP-04: hand a freshly saved repo list to the running engine, best effort. */
-  reconcile?(repos: readonly string[]): void
+  /**
+   * FR-SETUP-04 / SYS-11: hand a freshly saved repo list to the running engine and report what it
+   * refused. `null` means the engine was not ready — the list is saved and the next launch
+   * reconciles it, so the caller must not treat that as a failure.
+   */
+  reconcile?(repos: readonly string[]): Promise<ReconcileReposResult | null>
   /** Stage 2: run one catalogue/repo operation against the live engine. Ready only. */
   withClient<T>(run: (client: ExtensionEngineClient) => Promise<T>): Promise<T>
 }
@@ -209,12 +214,20 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     }
 
     await settingsService().set({ repos: valid })
+
+    // Saving is the promise, but a save the engine refused is a failure the owner has to see
+    // here — advancing on it is what leaves the catalogue silently empty (SYS-11).
+    let report: ReconcileReposResult | null = null
     try {
-      engine.reconcile?.(valid)
+      report = (await engine.reconcile?.(valid)) ?? null
     } catch (error) {
-      // Saving the list is the promise; the engine catches up on the next launch either way.
+      // The list is still saved; the next launch reconciles it. Keep the detail in the log.
       console.error(`[ipc] repo reconcile failed: ${error instanceof Error ? error.message : String(error)}`)
     }
+    for (const failure of report?.failed ?? []) {
+      rejected.push({ url: failure.url, reason: 'Could not be fetched. Check the URL and your internet connection.' })
+    }
+
     return { repos: valid, rejected }
   })
 
@@ -224,6 +237,10 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     withClient: (run) => engine.withClient(run),
     settings: settingsService(),
     repoProblem: repoUrlProblem,
+    // SYS-11/SYS-12: settings own the repo list and the engine's copy is a cache. Re-add what the
+    // engine lost before deciding the catalogue is empty — that read is what showed a silent
+    // "No repos yet" for a profile whose setup ran while the repos were unreachable.
+    reconcile: async (repos) => (await engine.reconcile?.(repos))?.failed ?? [],
     // A failed inventory sweep is recoverable (Refresh retries); keep the technical detail in
     // the log where View Logs can find it, never on screen.
     log: (message) => console.error(message)

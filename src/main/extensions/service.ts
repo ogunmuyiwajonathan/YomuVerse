@@ -45,6 +45,15 @@ export interface ExtensionsServiceOptions {
   }
   /** Shared with the setup wizard: one URL rule for both entry points. */
   repoProblem(url: string): string | null
+  /**
+   * SYS-11/SYS-12: `settings.json` owns the repo list, the engine's copy is a cache. Called when
+   * the engine has lost stores (a profile that finished setup while the network was down, engine
+   * data reset, a fresh data folder). Per-URL failures are returned rather than thrown: one dead
+   * repo must not hide the live ones.
+   */
+  reconcile?(
+    repos: readonly string[]
+  ): Promise<readonly { readonly url: string; readonly reason: string }[]>
   /** Technical detail goes to the log, never to the screen (NFR-05). */
   log?: (message: string) => void
 }
@@ -114,6 +123,28 @@ export function createExtensionsService(options: ExtensionsServiceOptions): Exte
     }
   }
 
+  /**
+   * The engine's store list is a cache of `settings.repos` (SYS-11). When settings has repos and
+   * the engine has none, the cache is gone — typically a wizard run that finished while every
+   * repo was unreachable. Reading that state as "no repos yet" is a silent empty, so re-add the
+   * stores once and, if the engine still refuses all of them, fail loudly instead of lying.
+   */
+  async function hydrate(client: ExtensionEngineClient): Promise<ExtensionsView> {
+    const saved = await options.settings.get()
+    const first = await read(client)
+    if (first.repos.length > 0 || saved.repos.length === 0) return first
+
+    const failed = (await options.reconcile?.(saved.repos)) ?? []
+    const healed = await read(client)
+    if (healed.repos.length > 0) return healed
+
+    options.log?.(
+      `[extensions] none of the ${saved.repos.length} saved repos could be added to the engine` +
+        (failed.length > 0 ? ` (first failure: ${failed[0].url} — ${failed[0].reason})` : '')
+    )
+    throw new Error('repos_unreachable: the saved extension repos could not be loaded from the engine')
+  }
+
   // Icons are immutable per package version and each one costs a network round trip. 2,000
   // slots covers the whole Keiyoushi catalogue with room to spare; nulls are cached too so a
   // broken icon is not retried on every scroll.
@@ -138,13 +169,13 @@ export function createExtensionsService(options: ExtensionsServiceOptions): Exte
 
     list(): Promise<ExtensionsView> {
       return options.withClient(async (client) => {
-        const first = await read(client)
+        const view = await hydrate(client)
         // The engine keeps the store list and the catalogue in two tables: adding a repo
         // fetches that one index, but only `fetchExtensions` parses every store into catalogue
         // rows (V-16). A profile that finished setup therefore reads "0 extensions" for every
         // repo until the engine restarts. Heal that state on the first read instead of asking
         // the owner to press a button — the empty catalogue is the only case worth paying for.
-        if (first.repos.length === 0 || first.extensions.length > 0) return first
+        if (view.extensions.length > 0 || view.repos.length === 0) return view
         await client.fetchExtensions()
         return read(client)
       })
@@ -152,8 +183,18 @@ export function createExtensionsService(options: ExtensionsServiceOptions): Exte
 
     sync(): Promise<ExtensionsView> {
       return options.withClient(async (client) => {
+        const saved = await options.settings.get()
+        // Refresh means "make the engine match settings, then re-read every store": a repo the
+        // engine dropped is re-added here, so Retry after a failed reconcile can actually recover.
+        if (saved.repos.length > 0) await options.reconcile?.(saved.repos)
         await client.fetchExtensions()
-        return read(client)
+        const view = await read(client)
+        if (view.repos.length === 0 && saved.repos.length > 0) {
+          throw new Error(
+            'repos_unreachable: the saved extension repos could not be loaded from the engine'
+          )
+        }
+        return view
       })
     },
 

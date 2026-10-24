@@ -340,10 +340,13 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
     try {
       const saved = await api.setupSetRepos([...effectiveSelected])
       setRepos([...saved.repos])
+      // The engine reports what it could not load. The selection has to shrink with the list or
+      // the "N of M selected" counter describes repos that are no longer there ("6 of 5").
+      setSelected(new Set(saved.repos))
       if (saved.rejected.length > 0) {
         setRejected([...saved.rejected])
         setError(
-          'Some repos could not be fetched. Check the URL and your internet connection, then try again.'
+          'Some repos could not be loaded. Check the URL and your internet connection, then try again.'
         )
         return
       }

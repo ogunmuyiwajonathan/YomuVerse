@@ -443,25 +443,26 @@ app.whenReady().then(() => {
       if (!runtime) throw new Error('the engine is not ready yet')
       return runtime.withClient(run)
     },
-    reconcile: (repos) => {
+    reconcile: async (repos) => {
       const runtime = engine
       if (!runtime || runtime.status().status !== 'ready') {
         console.log('[engine] repos saved; the next launch reconciles them')
-        return
+        return null
       }
-      void runtime
-        .reconcileRepos([...repos])
-        .then((result) => {
-          console.log(
-            `[engine] repos (setup): ${result.configured} configured, ${result.added.length} added, ${result.alreadyPresent.length} present, ${result.failed.length} failed`
-          )
-          for (const failure of result.failed) {
-            console.warn(`[engine] repo skipped: ${failure.url} (${failure.reason})`)
-          }
-        })
-        .catch((error: unknown) => {
-          console.error('[engine] setup repo reconcile failed:', error instanceof Error ? error.message : String(error))
-        })
+      try {
+        const result = await runtime.reconcileRepos([...repos])
+        console.log(
+          `[engine] repos: ${result.configured} configured, ${result.added.length} added, ${result.alreadyPresent.length} present, ${result.failed.length} failed`
+        )
+        for (const failure of result.failed) {
+          console.warn(`[engine] repo skipped: ${failure.url} (${failure.reason})`)
+        }
+        return result
+      } catch (error) {
+        // The list is saved either way; a caller that needs the detail logs this itself.
+        console.error('[engine] repo reconcile failed:', error instanceof Error ? error.message : String(error))
+        return null
+      }
     }
   })
 

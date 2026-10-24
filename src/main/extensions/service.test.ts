@@ -269,4 +269,101 @@ describe('createExtensionsService', () => {
     expect(client.fetchExtensions).toHaveBeenCalledTimes(1)
     expect(view.extensions).toHaveLength(1)
   })
+
+  /**
+   * SYS-11: settings own the repo list and the engine's copy is a cache. A wizard run that
+   * finished while the repos were unreachable leaves settings full and the engine empty — that
+   * state used to render as "No repos yet", which is a silent empty, not an answer.
+   */
+  it('re-adds the saved repos when the engine lost them, then reads the healed view', async () => {
+    const stores: { indexUrl: string; name: string }[] = []
+    const client = fakeClient({
+      extensionStores: vi.fn(async () => [...stores]),
+      addExtensionStore: vi.fn(async (indexUrl: string) => {
+        stores.push({ indexUrl, name: 'Repo A' })
+      })
+    })
+    const reconcile = vi.fn(async (repos: readonly string[]) => {
+      for (const url of repos) await client.addExtensionStore(url)
+      return []
+    })
+    const service = createExtensionsService({
+      withClient: (run) => run(client),
+      settings: fakeSettings(),
+      repoProblem: repoUrlProblem,
+      reconcile
+    })
+
+    const view = await service.list()
+
+    expect(reconcile).toHaveBeenCalledWith(['https://a.example/index.min.json'])
+    expect(view.repos).toHaveLength(1)
+    expect(view.extensions).toHaveLength(1)
+  })
+
+  it('fails loudly when settings has repos and the engine still refuses them all', async () => {
+    const client = fakeClient({
+      extensionStores: vi.fn(async () => []),
+      extensions: vi.fn(async () => [])
+    })
+    const log = vi.fn()
+    const service = createExtensionsService({
+      withClient: (run) => run(client),
+      settings: fakeSettings(),
+      repoProblem: repoUrlProblem,
+      reconcile: async () => [
+        { url: 'https://a.example/index.min.json', reason: 'unknown host' }
+      ],
+      log
+    })
+
+    await expect(service.list()).rejects.toThrow(/repos_unreachable/)
+    // The detail belongs in the log, not on screen (NFR-05).
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('unknown host'))
+  })
+
+  it('sync reconciles first, so Retry after a failed load can actually recover', async () => {
+    const stores: { indexUrl: string; name: string }[] = []
+    const client = fakeClient({
+      extensionStores: vi.fn(async () => [...stores]),
+      addExtensionStore: vi.fn(async (indexUrl: string) => {
+        stores.push({ indexUrl, name: 'Repo A' })
+      })
+    })
+    const reconcile = vi.fn(async (repos: readonly string[]) => {
+      for (const url of repos) await client.addExtensionStore(url)
+      return []
+    })
+    const service = createExtensionsService({
+      withClient: (run) => run(client),
+      settings: fakeSettings(),
+      repoProblem: repoUrlProblem,
+      reconcile
+    })
+
+    const view = await service.sync()
+
+    expect(reconcile).toHaveBeenCalledTimes(1)
+    expect(view.repos).toHaveLength(1)
+  })
+
+  it('still reports an empty catalogue honestly when settings has no repos at all', async () => {
+    const client = fakeClient({
+      extensionStores: vi.fn(async () => []),
+      extensions: vi.fn(async () => [])
+    })
+    const reconcile = vi.fn(async () => [])
+    const service = createExtensionsService({
+      withClient: (run) => run(client),
+      settings: fakeSettings({ ...BASE_SETTINGS, repos: [] }),
+      repoProblem: repoUrlProblem,
+      reconcile
+    })
+
+    const view = await service.list()
+
+    // Owner genuinely added nothing: "No repos yet" is the correct, honest answer.
+    expect(view.repos).toEqual([])
+    expect(reconcile).not.toHaveBeenCalled()
+  })
 })
