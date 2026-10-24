@@ -32,8 +32,11 @@ interface SelectMenuProps<T extends string> {
  * the trigger and `aria-activedescendant` names the highlighted row, so arrow keys work without
  * moving focus into the list, and Escape always lands back on the trigger.
  *
- * The panel stays mounted and fades, so opening costs no layout jump and closing can animate.
- * While closed it is `invisible`, which also removes it from the accessibility tree.
+ * The panel is only in the DOM while open. It used to stay mounted as `invisible` so it could
+ * fade in and out, but `visibility: hidden` still contributes to scrollable overflow: the
+ * Browse filter panel's Creators list is ~300 rows, and its closed panel stretched the screen's
+ * scroll area from ~2.4k to 11.7k pixels — a long, empty scroll below the pagination. The CSS
+ * entrance animation gives the same feel without the layout debt.
  */
 export function SelectMenu<T extends string>({
   value,
@@ -153,47 +156,46 @@ export function SelectMenu<T extends string>({
         />
       </button>
 
-      <ul
-        id={listId}
-        role="listbox"
-        aria-labelledby={labelId}
-        data-testid={`${testId}-menu`}
-        data-open={open}
-        className={`absolute top-full z-20 mt-1.5 w-max min-w-full max-w-[min(34rem,calc(100vw-4rem))] rounded-card border border-border bg-surface-raised p-1 shadow-xl transition-[opacity,transform] duration-150 motion-reduce:transition-none ${
-          align === 'left' ? 'left-0' : 'right-0'
-        } ${
-          open ? 'visible translate-y-0 opacity-100' : 'invisible -translate-y-1 opacity-0'
-        }`}
-      >
-        {options.map((option, index) => {
-          const isSelected = option.value === value
-          const isActive = index === active
-          return (
-            <li key={option.value} role="none">
-              <button
-                type="button"
-                role="option"
-                id={`${listId}-${option.value}`}
-                aria-selected={isSelected}
-                tabIndex={-1}
-                data-testid={`${testId}-option-${option.value}`}
-                onMouseEnter={() => setActive(index)}
-                onClick={() => commit(option.value)}
-                className={`flex w-full cursor-pointer items-center justify-between gap-6 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors ${
-                  isActive
-                    ? 'bg-active-tint text-accent'
-                    : 'text-text-muted hover:bg-hover-tint hover:text-text'
-                }`}
-              >
-                <span className="min-w-0 truncate">{option.label}</span>
-                {isSelected ? (
-                  <Check aria-hidden="true" className="size-3.5 shrink-0" />
-                ) : null}
-              </button>
-            </li>
-          )
-        })}
-      </ul>
+      {open ? (
+        <ul
+          id={listId}
+          role="listbox"
+          aria-labelledby={labelId}
+          data-testid={`${testId}-menu`}
+          className={`absolute top-full z-20 mt-1.5 max-h-[min(18rem,50vh)] w-max min-w-full max-w-[min(34rem,calc(100vw-4rem))] animate-[menu-in_120ms_ease-out] overflow-y-auto overscroll-contain rounded-card border border-border bg-surface-raised p-1 shadow-xl ${
+            align === 'left' ? 'left-0' : 'right-0'
+          }`}
+        >
+          {options.map((option, index) => {
+            const isSelected = option.value === value
+            const isActive = index === active
+            return (
+              <li key={`${option.value}-${index}`} role="none">
+                <button
+                  type="button"
+                  role="option"
+                  id={`${listId}-${option.value}`}
+                  aria-selected={isSelected}
+                  tabIndex={-1}
+                  data-testid={`${testId}-option-${option.value}`}
+                  onMouseEnter={() => setActive(index)}
+                  onClick={() => commit(option.value)}
+                  className={`flex w-full cursor-pointer items-center justify-between gap-6 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors ${
+                    isActive
+                      ? 'bg-active-tint text-accent'
+                      : 'text-text-muted hover:bg-hover-tint hover:text-text'
+                  }`}
+                >
+                  <span className="min-w-0 truncate">{option.label}</span>
+                  {isSelected ? (
+                    <Check aria-hidden="true" className="size-3.5 shrink-0" />
+                  ) : null}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      ) : null}
     </div>
   )
 }

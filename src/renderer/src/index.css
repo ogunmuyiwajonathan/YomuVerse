@@ -59,6 +59,22 @@
   }
 }
 
+/*
+ * SelectMenu's panel is mounted on open (a closed `invisible` panel still adds its full
+ * height to scrollable overflow). This gives the open the 120ms lift the old always-mounted
+ * panel used to get from its opacity transition.
+ */
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @layer base {
   :root {
     color-scheme: dark;
