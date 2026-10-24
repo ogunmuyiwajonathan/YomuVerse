@@ -2,19 +2,22 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUp, LayoutGrid, List, LoaderCircle } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState, type UIEvent } from 'react'
 
+import { ENGINE_BOOT_TIMEOUT_MS, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
 import type { ExtensionAction, ExtensionSummary, ExtensionsView, RepoSummary } from '@shared/extensions'
 import { repoUrlProblem } from '@shared/setup'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ErrorState } from '@/components/ErrorState'
-import { LoadingState } from '@/components/LoadingState'
 import { SelectMenu } from '@/components/SelectMenu'
+import { TimeoutBoundary } from '@/components/TimeoutBoundary'
 import { TopBar } from '@/components/TopBar'
 import { describeFailure, reportFailure } from '@/lib/errors'
+import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useViewPref } from '@/lib/useViewPref'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
 import { shouldShowBackToTop } from './backToTop'
 import { ExtensionIcon } from './ExtensionIcon'
+import { ExtensionsSkeleton } from './ExtensionsSkeleton'
 import { repoState } from './repoStatus'
 
 type SortKey = 'az' | 'za' | 'store' | 'lang'
@@ -243,9 +246,30 @@ export function ExtensionsScreen() {
   const repoCount = view?.repos.length ?? 0
   const total = view?.extensions.length ?? 0
 
+  /**
+   * The catalogue call throws `engine_unavailable` for the first seconds of a cold start. That
+   * is the boot, not a failure: it belongs on the skeleton, with one Retry only once the wait
+   * has actually become unreasonable (FR-UI-01, SYS-09).
+   */
+  const engine = useEngineStatus()
+  const engineReady = engine?.status === 'ready'
+  const engineBooting =
+    engine !== null && engine.status !== 'ready' && engine.status !== 'failed'
+  const warming =
+    catalogue.isError && engineBooting && describeFailure(catalogue.error).kind === 'engine'
+  const waitingForCatalogue = catalogue.isLoading || warming
+  const waitBudget = engineReady ? SCREEN_LOAD_TIMEOUT_MS : ENGINE_BOOT_TIMEOUT_MS
+
+  const wasReady = useRef(engineReady)
+  useEffect(() => {
+    if (engineReady && !wasReady.current && (catalogue.isError || !catalogue.data)) {
+      void catalogue.refetch()
+    }
+    wasReady.current = engineReady
+  }, [engineReady, catalogue])
+
   // Never offer the way back on Repos, while loading or failed, or on an empty catalogue.
-  const canScroll =
-    tab === 'extensions' && !catalogue.isLoading && !catalogue.isError && sorted.length > 0
+  const canScroll = tab === 'extensions' && !waitingForCatalogue && !catalogue.isError && sorted.length > 0
 
   return (
     <div className="relative flex h-full flex-col">
@@ -336,7 +360,7 @@ export function ExtensionsScreen() {
             </div>
           ) : null}
 
-          {catalogue.isError ? (
+          {catalogue.isError && !warming ? (
             <div className="mt-5 rounded-card border border-border bg-surface-raised">
               <ErrorState
                 cause={catalogue.error}
@@ -448,14 +472,28 @@ export function ExtensionsScreen() {
                   </div>
                 ) : null}
 
-                {catalogue.isLoading ? (
-                  <LoadingState
-                    label="Reading the catalogue…"
-                    detail="The engine lists every installed and available extension."
-                  />
+                {waitingForCatalogue ? (
+                  <div className="mt-4">
+                    <TimeoutBoundary
+                      waiting
+                      skeleton={<ExtensionsSkeleton mode={mode} />}
+                      timeoutMs={waitBudget}
+                      onRetry={() => void sync()}
+                      timeoutTitle={
+                        engineReady ? 'The catalogue didn’t load' : 'The engine is still starting'
+                      }
+                      timeoutMessage={
+                        engineReady
+                          ? 'The engine has every repo but has not listed them yet. Retry to ask again.'
+                          : 'A cold start takes a while on this machine. Retry if it looks stuck.'
+                      }
+                    >
+                      {null}
+                    </TimeoutBoundary>
+                  </div>
                 ) : null}
 
-                {!catalogue.isLoading && view && total === 0 ? (
+                {!waitingForCatalogue && view && total === 0 ? (
                   repoCount === 0 ? (
                     <div className="mt-4 rounded-card border border-dashed border-border px-4 py-8 text-center">
                       <p className="text-sm font-medium">No repos yet</p>
@@ -493,7 +531,7 @@ export function ExtensionsScreen() {
                   )
                 ) : null}
 
-                {!catalogue.isLoading &&
+                {!waitingForCatalogue &&
                 total > 0 &&
                 sorted.length === 0 &&
                 (filter.trim() !== '' || installFilter !== 'all') ? (

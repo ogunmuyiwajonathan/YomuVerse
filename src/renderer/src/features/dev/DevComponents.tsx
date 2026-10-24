@@ -143,7 +143,7 @@ export function DevComponents() {
           <div className="mt-4">
             <TimeoutBoundary
               key={attempt}
-              loading={loading}
+              waiting={loading}
               timeoutMs={3000}
               onRetry={() => {
                 setAttempt((n) => n + 1)

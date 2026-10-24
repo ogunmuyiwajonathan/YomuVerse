@@ -1,54 +1,56 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
+
+import { SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
+import { useSlowLoad } from '@/lib/useSlowLoad'
+
 import { ErrorState } from './ErrorState'
 import { Skeleton } from './Skeleton'
 
 interface TimeoutBoundaryProps {
-  /** True while the data is still loading. */
-  loading: boolean
-  children: ReactNode
-  /** After this long, a still-loading skeleton becomes an ErrorState with Retry. */
-  timeoutMs?: number
+  /** True while the screen has no answer yet — including "the engine is still booting". */
+  waiting: boolean
+  /** The screen's own skeleton, shaped like the content it replaces. */
+  skeleton?: ReactNode
+  /** Fresh window starts when this runs, then the caller refetches. */
   onRetry: () => void
+  timeoutMs?: number
   timeoutTitle?: string
   timeoutMessage?: string
+  children: ReactNode
 }
 
 /**
- * A skeleton that never resolves must not spin forever — the engine can fail to start, and a
- * permanent shimmer is the worst possible feedback (NFR-01, SYS-03, FR-UI-01).
+ * A skeleton that never resolves must not shimmer forever — the engine can fail to start, and
+ * an endless placeholder is the worst possible feedback (NFR-01, SYS-03, FR-UI-01).
  *
- * IMPORTANT: give this component a new `key` for every load attempt. A timeout is remembered in
- * state and the component cannot clear it itself (calling setState in an effect is a lint error
- * — react-hooks/set-state-in-effect), so reusing a key after a timeout shows the stale error
- * immediately on the next load instead of a fresh skeleton.
+ * One state at a time: while waiting it renders the skeleton, and past the timeout it renders
+ * the failure — never both. That double render was a real defect: a screen showed "The library
+ * engine isn't ready" above "Loading…" because the error branch and the loading branch were
+ * independent conditions.
+ *
+ * Screens that know what they look like pass `skeleton`; the default block is a fallback for
+ * one-off surfaces and the component gallery.
  */
 export function TimeoutBoundary({
-  loading,
-  children,
-  timeoutMs = 25_000,
+  waiting,
+  skeleton,
   onRetry,
-  timeoutTitle = 'Still loading',
-  timeoutMessage = 'This is taking longer than expected.'
+  timeoutMs = SCREEN_LOAD_TIMEOUT_MS,
+  timeoutTitle = 'This is taking longer than usual',
+  timeoutMessage = 'The engine has not answered yet. Retry, and it will ask again.',
+  children
 }: TimeoutBoundaryProps) {
-  const [timedOut, setTimedOut] = useState(false)
+  const { slow, reset } = useSlowLoad(waiting, timeoutMs)
 
-  useEffect(() => {
-    if (!loading) return
-    // setState lives in the timer callback, not the effect body: the timer is the external
-    // system this effect is synchronising with.
-    const t = setTimeout(() => setTimedOut(true), timeoutMs)
-    return () => clearTimeout(t)
-  }, [loading, timeoutMs])
+  if (!waiting) return <>{children}</>
 
-  if (!loading) return <>{children}</>
-
-  if (timedOut) {
+  if (slow) {
     return (
       <ErrorState
         title={timeoutTitle}
         message={timeoutMessage}
         onRetry={() => {
-          setTimedOut(false)
+          reset()
           onRetry()
         }}
       />
@@ -56,14 +58,18 @@ export function TimeoutBoundary({
   }
 
   return (
-    <div className="flex flex-col gap-3 p-6" data-testid="loading-skeleton">
-      <Skeleton height={20} width="35%" />
-      <Skeleton height={12} width="60%" />
-      <div className="mt-2 grid grid-cols-3 gap-3">
-        <Skeleton height={120} radius="card" />
-        <Skeleton height={120} radius="card" />
-        <Skeleton height={120} radius="card" />
-      </div>
-    </div>
+    <>
+      {skeleton ?? (
+        <div className="flex flex-col gap-3 p-6" data-testid="loading-skeleton">
+          <Skeleton height={20} width="35%" />
+          <Skeleton height={12} width="60%" />
+          <div className="mt-2 grid grid-cols-3 gap-3">
+            <Skeleton height={120} radius="card" />
+            <Skeleton height={120} radius="card" />
+            <Skeleton height={120} radius="card" />
+          </div>
+        </div>
+      )}
+    </>
   )
 }

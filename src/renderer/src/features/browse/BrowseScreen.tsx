@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { Filter, ChevronLeft, ChevronRight, LayoutGrid, List } from 'lucide-react'
 
+import { ENGINE_BOOT_TIMEOUT_MS, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
 import type {
   BrowseKind,
   BrowseRequest,
@@ -13,12 +14,14 @@ import type {
 import { buildFilterChanges, isFilterControl } from '@shared/discovery'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
-import { LoadingState } from '@/components/LoadingState'
 import { MangaCover } from '@/components/MangaCover'
 import { SelectMenu } from '@/components/SelectMenu'
+import { TimeoutBoundary } from '@/components/TimeoutBoundary'
 import { TopBar } from '@/components/TopBar'
+import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useViewPref } from '@/lib/useViewPref'
 import { readBrowseMemory, writeBrowseMemory } from './browseMemory'
+import { BrowseSkeleton } from './BrowseSkeleton'
 
 /** Stage 2: Browse / search / latest for one source (FR-BRW-01..05). */
 export function BrowseScreen() {
@@ -89,6 +92,34 @@ export function BrowseScreen() {
   const mangas = pageOk ? pageData.data.mangas : []
   const hasNext = pageOk ? pageData.data.hasNextPage : false
 
+  /**
+   * "The engine is still booting" is not a failure, and it is not success either — it is the
+   * skeleton, for as long as the boot takes.
+   *
+   * The IPC answers straight away with `engine_unavailable` while the JVM is warming up, which
+   * is how the old screen ended up showing an error panel above its own loading line. Watching
+   * the published status is the only honest way to tell that apart from a dead engine.
+   */
+  const engine = useEngineStatus()
+  const engineReady = engine?.status === 'ready'
+  const engineBooting =
+    engine !== null && engine.status !== 'ready' && engine.status !== 'failed'
+  const sourcesWaiting = !sourcesOk && !sources.isError && (sources.isLoading || engineBooting)
+  const pageWaiting = !pageOk && !sources.isError && (browse.isLoading || engineBooting)
+  /** The boot is slower than the data budget, so it gets the longer one. */
+  const waitBudget = engineReady ? SCREEN_LOAD_TIMEOUT_MS : ENGINE_BOOT_TIMEOUT_MS
+
+  // A cold start answers the first calls with engine_unavailable. When the engine finishes
+  // booting, ask again on its behalf instead of leaving the owner on a Retry button.
+  const wasReady = useRef(engineReady)
+  useEffect(() => {
+    if (engineReady && !wasReady.current) {
+      void sources.refetch()
+      if (sourcesOk) void browse.refetch()
+    }
+    wasReady.current = engineReady
+  }, [engineReady, sources, browse, sourcesOk])
+
   const activeFilters = useMemo(() => {
     const changes = buildFilterChanges(source?.filters ?? [], filterValues as never)
     return changes.length
@@ -102,15 +133,32 @@ export function BrowseScreen() {
 
   const filterCount = activeFilters
 
-  if (sources.isLoading || browse.isLoading) {
+  if (sourcesWaiting) {
     return (
       <div className="flex h-full flex-col">
         <TopBar title="Browse" />
-        <div className="min-h-0 flex-1 overflow-y-auto p-6">
-          <LoadingState
-            label="Loading sources…"
-            detail="The engine is listing the extensions you can browse."
-          />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-5xl px-6 py-6">
+            <TimeoutBoundary
+              waiting
+              skeleton={<BrowseSkeleton mode={mode} />}
+              timeoutMs={waitBudget}
+              onRetry={() => {
+                void sources.refetch()
+                void browse.refetch()
+              }}
+              timeoutTitle={
+                engineReady ? 'The catalogue didn’t load' : 'The engine is still starting'
+              }
+              timeoutMessage={
+                engineReady
+                  ? 'The engine is listing your sources but has not answered yet. Retry to ask again.'
+                  : 'A cold start takes a while on this machine. Retry if it looks stuck.'
+              }
+            >
+              {null}
+            </TimeoutBoundary>
+          </div>
         </div>
       </div>
     )
@@ -429,11 +477,21 @@ export function BrowseScreen() {
           )}
 
           {/* Results ------------------------------------------------------------------ */}
-          {browse.isLoading ? (
-            <LoadingState label="Loading titles…" detail="The source is answering with its catalogue." />
-          ) : null}
-
-          {!browse.isLoading && pageData?.ok === false ? (
+          <TimeoutBoundary
+            waiting={pageWaiting}
+            skeleton={<BrowseSkeleton mode={mode} />}
+            timeoutMs={waitBudget}
+            onRetry={() => void browse.refetch()}
+            timeoutTitle={
+              engineReady ? 'This source didn’t answer' : 'The engine is still starting'
+            }
+            timeoutMessage={
+              engineReady
+                ? 'The source may be slow or offline. Retry to ask again.'
+                : 'A cold start takes a while on this machine. Retry if it looks stuck.'
+            }
+          >
+          {pageData?.ok === false ? (
             <ErrorState
               title={pageData.error.kind === 'source_unavailable' ? 'Source unavailable' : undefined}
               cause={pageData.error.message}
@@ -445,7 +503,7 @@ export function BrowseScreen() {
             />
           ) : null}
 
-          {!browse.isLoading && visible.length === 0 && pageOk ? (
+          {visible.length === 0 && pageOk ? (
             <EmptyState
               title={isSearch && query ? `No results for “${query}”` : 'Nothing here yet'}
               description={isSearch
@@ -545,7 +603,7 @@ export function BrowseScreen() {
               </button>
             </div>
           )}
-
+          </TimeoutBoundary>
         </div>
       </div>
     </div>

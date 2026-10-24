@@ -51,3 +51,19 @@ export const ENGINE_DEV_PORT = 4571
 
 /** Engine-ready budget (NFR-01, D-19). */
 export const ENGINE_READY_TIMEOUT_MS = 60_000
+
+/**
+ * How long a screen may sit on its skeleton before it admits something is wrong and offers
+ * Retry (owner request: 10–15 s). A skeleton with no end is the worst feedback there is; this
+ * is the point where "loading" becomes "stuck".
+ */
+export const SCREEN_LOAD_TIMEOUT_MS = 15_000
+
+/**
+ * The same budget while the ENGINE itself is still booting.
+ *
+ * Measured on this machine: a cold start takes ~18 s (JVM + migrations + extensions), so a
+ * 15 s Retry there would fire on every healthy launch and invite the owner to restart an engine
+ * that was about to be ready. 20 s still bounds the wait without punishing a normal start.
+ */
+export const ENGINE_BOOT_TIMEOUT_MS = 20_000

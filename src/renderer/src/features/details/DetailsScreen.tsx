@@ -1,13 +1,17 @@
+import { useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { ChevronLeft, Play } from 'lucide-react'
 
+import { ENGINE_BOOT_TIMEOUT_MS, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
 import { needsWarningBadge } from '@shared/discovery'
 import { ErrorState } from '@/components/ErrorState'
-import { LoadingState } from '@/components/LoadingState'
 import { MangaCover } from '@/components/MangaCover'
+import { TimeoutBoundary } from '@/components/TimeoutBoundary'
 import { TopBar } from '@/components/TopBar'
+import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useSettings } from '@/store/settings'
+import { DetailsSkeleton } from './DetailsSkeleton'
 
 /** Stage 2: one title with its chapters (FR-DET-01..06). */
 export function DetailsScreen() {
@@ -32,15 +36,42 @@ export function DetailsScreen() {
   const adultLocked =
     ok && view?.data.manga.source?.contentWarning === 'NSFW' && !showAdultContent
 
-  if (details.isLoading || (!ok && !details.isError && !adultLocked)) {
+  const engine = useEngineStatus()
+  const engineReady = engine?.status === 'ready'
+  const engineBooting =
+    engine !== null && engine.status !== 'ready' && engine.status !== 'failed'
+  // Still booting is not a failure: the fetch comes back `engine_unavailable` in milliseconds
+  // while the JVM is warming up, and the old screen turned that into an error instantly.
+  const warming = !ok && !details.isError && (details.isLoading || engineBooting)
+  const waitBudget = engineReady ? SCREEN_LOAD_TIMEOUT_MS : ENGINE_BOOT_TIMEOUT_MS
+
+  const wasReady = useRef(engineReady)
+  useEffect(() => {
+    if (engineReady && !wasReady.current && !ok) void details.refetch()
+    wasReady.current = engineReady
+  }, [engineReady, ok, details])
+
+  if (warming) {
     return (
       <div className="flex h-full flex-col">
         <TopBar title="Manga" />
-        <div className="min-h-0 flex-1 overflow-y-auto p-6">
-          <LoadingState
-            label="Loading title…"
-            detail="The engine is fetching the details and chapter list."
-          />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-4xl px-6 py-6">
+            <TimeoutBoundary
+              waiting
+              skeleton={<DetailsSkeleton />}
+              timeoutMs={waitBudget}
+              onRetry={() => void details.refetch()}
+              timeoutTitle={engineReady ? 'This title didn’t load' : 'The engine is still starting'}
+              timeoutMessage={
+                engineReady
+                  ? 'The source has not answered yet. Retry to ask again.'
+                  : 'A cold start takes a while on this machine. Retry if it looks stuck.'
+              }
+            >
+              {null}
+            </TimeoutBoundary>
+          </div>
         </div>
       </div>
     )
