@@ -191,6 +191,25 @@ describe('operations', () => {
     ])
   })
 
+  it('normalises engine-relative thumbnails so a cover can load in the renderer', async () => {
+    const page = {
+      hasNextPage: false,
+      mangas: [
+        { id: 1, title: 'A', thumbnailUrl: '/api/v1/manga/1/thumbnail' },
+        { id: 2, title: 'B', thumbnailUrl: 'https://cdn.example/2.jpg' },
+        { id: 3, title: 'C', thumbnailUrl: null }
+      ]
+    }
+    const { api } = client({}, [jsonResponse({ data: { fetchSourceManga: page } })])
+
+    const result = await api.fetchSourceManga({ source: '1', type: 'POPULAR', page: 1 })
+    expect(result.mangas.map((m) => m.thumbnailUrl)).toEqual([
+      `http://127.0.0.1:${PORT}/api/v1/manga/1/thumbnail`,
+      'https://cdn.example/2.jpg',
+      null
+    ])
+  })
+
   it('sends POPULAR without a searchQuery and SEARCH with one', async () => {
     const popular = client({}, [
       jsonResponse({ data: { fetchSourceManga: { hasNextPage: false, mangas: [] } } })

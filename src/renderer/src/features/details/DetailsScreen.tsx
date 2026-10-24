@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate, useParams } from 'react-router-dom'
-import { BookOpen, ChevronLeft, Play } from 'lucide-react'
+import { useNavigate, useParams, useLocation } from 'react-router-dom'
+import { ChevronLeft, Play } from 'lucide-react'
 
 import { needsWarningBadge } from '@shared/discovery'
 import { ErrorState } from '@/components/ErrorState'
 import { LoadingState } from '@/components/LoadingState'
+import { MangaCover } from '@/components/MangaCover'
 import { TopBar } from '@/components/TopBar'
 import { useSettings } from '@/store/settings'
 
@@ -12,6 +13,7 @@ import { useSettings } from '@/store/settings'
 export function DetailsScreen() {
   const api = window.api
   const navigate = useNavigate()
+  const location = useLocation()
   const { id } = useParams()
   const mangaId = Number(id)
   const showAdultContent = useSettings((state) => state.showAdultContent)
@@ -80,17 +82,26 @@ export function DetailsScreen() {
 
   return (
     <div className="flex h-full flex-col">
-      <TopBar title={manga.title}>
-        <button
-          type="button"
-          data-testid="details-back"
-          onClick={() => navigate(-1)}
-          className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text"
-        >
-          <ChevronLeft className="size-4 mr-1.5" aria-hidden="true" />
-          Back
-        </button>
-      </TopBar>
+      <TopBar
+        title={manga.title}
+        leading={
+          <button
+            type="button"
+            data-testid="details-back"
+            onClick={() => {
+              // Return to where the reader came from. `navigate(-1)` alone loses the origin when
+              // the entry was replaced (e.g. a sidebar jump in between).
+              const origin = (location.state as { from?: string } | null)?.from
+              if (origin) navigate(origin)
+              else navigate(-1)
+            }}
+            className="-ml-2 inline-flex cursor-pointer items-center gap-0.5 rounded-pill py-1 pl-1 pr-3 text-sm font-medium text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
+          >
+            <ChevronLeft className="size-4" aria-hidden="true" />
+            Back
+          </button>
+        }
+      />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-4xl px-6 py-6">
@@ -105,22 +116,12 @@ export function DetailsScreen() {
 
           <div className="flex flex-col md:flex-row gap-6">
             <div className="shrink-0">
-              {manga.thumbnailUrl ? (
-                <img
-                  src={manga.thumbnailUrl}
-                  alt=""
-                  className="size-48 md:size-64 rounded-xl bg-surface object-cover"
-                  loading="lazy"
-                  decoding="async"
-                />
-              ) : (
-                <span
-                  aria-hidden="true"
-                  className="grid size-48 md:size-64 place-items-center rounded-xl bg-surface text-4xl text-text-muted"
-                >
-                  <BookOpen className="size-24 md:size-32" />
-                </span>
-              )}
+              <MangaCover
+                src={manga.thumbnailUrl}
+                title={manga.title}
+                icon
+                className="aspect-[2/3] w-44 md:w-56 rounded-xl bg-surface text-4xl"
+              />
             </div>
             <div className="flex-1 min-w-0">
               <h1 className="text-xl font-semibold text-text">{manga.title}</h1>

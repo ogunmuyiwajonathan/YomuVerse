@@ -656,6 +656,19 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
   const pageUrl = (relativePath: string): string =>
     `${origin}/api/v1/${relativePath.replace(/^\/+/, '')}`
 
+  /**
+   * `thumbnailUrl` comes back as an engine-relative path (`/api/v1/manga/1/thumbnail`). An
+   * `<img>` in the renderer would resolve that against the app's own origin — `file://` in a
+   * build, the Vite server in dev — so the cover never loads. Normalising it here gives every
+   * caller a URL that works, and `installEngineAuthHeaders` already adds the credential for
+   * loopback requests (D-01).
+   */
+  const imageUrl = (value: string | null | undefined): string | null => {
+    if (!value) return null
+    if (/^https?:\/\//i.test(value)) return value
+    return value.startsWith('/') ? `${origin}${value}` : pageUrl(value)
+  }
+
   async function execute<TData>(
     operation: Operation,
     variables: Record<string, unknown>,
@@ -791,7 +804,16 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
         FETCH_SOURCE_MANGA,
         variables,
         input.source
-      ).then((data) => data.fetchSourceManga ?? { hasNextPage: false, mangas: [] })
+      ).then((data) => {
+        const page = data.fetchSourceManga ?? { hasNextPage: false, mangas: [] }
+        return {
+          ...page,
+          mangas: page.mangas.map((manga) => ({
+            ...manga,
+            thumbnailUrl: imageUrl(manga.thumbnailUrl)
+          }))
+        }
+      })
     },
 
     async mangaByKey(input): Promise<EngineManga | null> {
@@ -803,7 +825,8 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
         variables,
         input.sourceId
       )
-      return data.mangas?.nodes[0] ?? null
+      const found = data.mangas?.nodes[0]
+      return found ? { ...found, thumbnailUrl: imageUrl(found.thumbnailUrl) } : null
     },
 
     mangaWithChapters(input): Promise<MangaWithChapters> {
@@ -818,13 +841,15 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
         FETCH_MANGA_AND_CHAPTERS,
         variables,
         String(input.mangaId)
-      ).then(
-        (data) =>
-          data.fetchMangaAndChapters ?? {
-            manga: null,
-            chapters: []
-          }
-      )
+      ).then((data) => {
+        const result = data.fetchMangaAndChapters ?? { manga: null, chapters: [] }
+        return {
+          ...result,
+          manga: result.manga
+            ? { ...result.manga, thumbnailUrl: imageUrl(result.manga.thumbnailUrl) }
+            : null
+        }
+      })
     },
 
     async fetchChapterPages(input): Promise<ChapterPages> {
