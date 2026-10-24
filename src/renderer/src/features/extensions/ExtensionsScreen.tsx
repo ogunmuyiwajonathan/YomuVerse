@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUp, LayoutGrid, List, LoaderCircle } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type UIEvent } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type UIEvent } from 'react'
 
 import type { ExtensionAction, ExtensionSummary, ExtensionsView, RepoSummary } from '@shared/extensions'
 import { repoUrlProblem } from '@shared/setup'
@@ -128,8 +128,14 @@ export function ExtensionsScreen() {
   const sorted = useMemo(() => {
     const rows = [...matches]
     rows.sort((a, b) => compare(a, b, sort))
-    return sort === 'za' ? rows.reverse() : rows
-  }, [matches, sort])
+    if (sort === 'za') rows.reverse()
+    // "All" is a working list, so what you already have sits at the top and the rest is one
+    // scroll away. `sort` is stable, so the chosen order survives inside each group.
+    if (installFilter === 'all') {
+      rows.sort((a, b) => Number(b.isInstalled) - Number(a.isInstalled))
+    }
+    return rows
+  }, [matches, sort, installFilter])
 
   const visible = sorted.slice(0, shown)
 
@@ -517,11 +523,25 @@ export function ExtensionsScreen() {
                       : 'mt-3 space-y-2'
                   }
                 >
-                  {visible.map((extension) => {
+                  {visible.map((extension, index) => {
                     const pending = busy === extension.pkgName
+                    const previous = visible[index - 1]
+                    const startsInstalled = extension.isInstalled && previous?.isInstalled !== true
+                    const startsAvailable =
+                      !extension.isInstalled && previous?.isInstalled === true
                     return (
+                      <Fragment key={extension.pkgName}>
+                        {installFilter === 'all' && startsInstalled ? (
+                          <li className="col-span-full px-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
+                            Installed
+                          </li>
+                        ) : null}
+                        {installFilter === 'all' && startsAvailable ? (
+                          <li className="col-span-full px-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
+                            Not installed
+                          </li>
+                        ) : null}
                       <li
-                        key={extension.pkgName}
                         data-testid={`extensions-row-${extension.pkgName}`}
                         className={`flex rounded-card bg-surface-raised ${
                           mode === 'grid' ? 'flex-col gap-4 p-4' : 'items-center gap-3 p-3'
@@ -606,6 +626,7 @@ export function ExtensionsScreen() {
                           )}
                         </div>
                       </li>
+                      </Fragment>
                     )
                   })}
                 </ul>
