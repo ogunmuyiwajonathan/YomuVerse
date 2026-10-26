@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom'
 
+import offlineArt from '@/assets/offline.webp'
+import offlineArt2x from '@/assets/offline@2x.webp'
 import { describeFailure } from '@/lib/errors'
 
 interface ErrorStateProps {
@@ -19,7 +21,22 @@ interface ErrorStateProps {
   actionTo?: string
 }
 
-/** Every failure a user sees is this, never a raw exception (NFR-05, FR-UI-01). */
+/** The last word of the heading gets the brand gradient, as in the offline artwork. */
+const ACCENT_WORD = 'Connection'
+
+/**
+ * Every failure a user sees is this, never a raw exception (NFR-05, FR-UI-01).
+ *
+ * Losing the network deserves a picture rather than a warning triangle: nothing here is broken,
+ * the connection is simply missing. The illustration is cropped from the design with its baked
+ * caption removed, so the words stay real text — translatable, selectable, announced once by the
+ * screen reader, and able to grow with the user's font size. The image is decorative (`alt=""`)
+ * because the heading right below says exactly the same thing.
+ *
+ * The artwork's background is blended down to `--color-bg` at export time, so its vignette fades
+ * into the page instead of sitting in a dark rectangle. That makes it dark-theme art: the light
+ * theme (Stage 7) needs its own export.
+ */
 export function ErrorState({
   title,
   message,
@@ -32,20 +49,51 @@ export function ErrorState({
   const friendly = cause === undefined ? null : describeFailure(cause)
   const heading = title ?? friendly?.title ?? 'Something went wrong'
   const body = friendly?.message ?? message ?? 'The action didn’t finish. Try again.'
+  const offline = friendly?.kind === 'offline'
+  const accented = offline && heading.endsWith(ACCENT_WORD)
+  const lead = accented ? heading.slice(0, heading.length - ACCENT_WORD.length) : heading
 
   return (
     <div
       role="alert"
       data-testid="error-state"
-      className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center"
+      data-variant={offline ? 'offline' : 'error'}
+      className={`flex flex-col items-center justify-center gap-3 px-6 text-center ${
+        offline ? 'py-8' : 'py-16'
+      }`}
     >
-      <div
-        aria-hidden="true"
-        className="grid size-16 place-items-center rounded-pill bg-surface-raised text-2xl text-danger"
-      >
-        ⚠
-      </div>
-      <h2 className="text-base font-semibold">{heading}</h2>
+      {offline ? (
+        <img
+          src={offlineArt}
+          srcSet={`${offlineArt} 480w, ${offlineArt2x} 960w`}
+          sizes="(min-width: 640px) 460px, 300px"
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          width={480}
+          height={270}
+          className="offline-art mb-2 w-full max-w-[300px] select-none sm:max-w-[460px]"
+        />
+      ) : (
+        <div
+          aria-hidden="true"
+          className="grid size-16 place-items-center rounded-pill bg-surface-raised text-2xl text-danger"
+        >
+          ⚠
+        </div>
+      )}
+      <h2 className={offline ? 'text-xl font-semibold' : 'text-base font-semibold'}>
+        {accented ? (
+          <>
+            {lead}
+            <span className="bg-linear-to-r from-accent to-accent-purple bg-clip-text text-transparent">
+              {ACCENT_WORD}
+            </span>
+          </>
+        ) : (
+          heading
+        )}
+      </h2>
       <p className="max-w-md text-sm text-text-muted">{body}</p>
       <div className="flex items-center gap-2">
         {onRetry ? (
