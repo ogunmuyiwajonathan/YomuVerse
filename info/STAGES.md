@@ -263,6 +263,24 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 - `src/main/index.ts` + `src/renderer/src/main.tsx` — **D-54**: the shell is pinned at 1× so the native caption buttons stay on the 64 px header (see the decision for the measured failure). Reader zoom will live over the page images, not on the shell.
 - **Next:** paged and horizontal mode (FR-RDR-02/07, direction LTR/RTL, position preserved across a mode switch per FR-RDR-33), then progress/resume (FR-RDR-24/25) once the Stage 2 page schema exists. Pinch zoom needs a page-level gesture handler because the shell pins visual zoom (D-54). **Auto-scroll stays held (D-53).**
 
+**Planned — reader controls (owner request 2026-10-26, not started).** The owner asked for four reading directions and a gear that opens a settings sidebar, plus prev/next page icons. Written down here so it is scheduled, not improvised later:
+
+- **Settings drawer.** Gear at the right of the reader top bar opens a panel over the page (scrim behind, Esc or click-outside closes, focus trapped, `aria-modal`, labelled). One control per concept: fit mode and zoom stay in the top bar and are **not** duplicated in the drawer.
+- **View mode** as a radio group, not buttons: *Left to right* (comic), *Right to left* (manga), *Vertical strip*, *Vertical strip with gaps*. Switching must keep the reading position (FR-RDR-33) — the fit module already has the page+fraction anchor for exactly this.
+- **Prev / next** arrows either side of the `1 / 24` counter, disabled at the ends, doing what the arrow keys already do. They are labelled by **action**, never by side: in RTL the left arrow is *next*. In strip modes they scroll one viewport instead of flipping a page.
+- **Autoplay — timed page turn, paged modes only.** Off by default; interval **3 / 5 / 8 / 10 s, default 5**. A thin countdown arc fills on the page counter and resets per page, so the wait is visible instead of feeling frozen. Any wheel, key, pointer or blur input pauses it and it resumes after ~2–3 s idle; it **stops at the last page** rather than looping. This is *not* FR-RDR-10..15 auto-scroll: that is continuous px/s scrolling and stays on hold under D-53.
+- **Strip modes get no flip timer** — a page jump every N seconds is unusable in a continuous strip. Continuous auto-scroll with a speed control is a later item and would reuse the held FR-RDR-11 curve; hiding autoplay in strip modes is the v1 answer.
+- **Persistence:** mode, direction and autoplay interval are user preferences (settings store), applied to every chapter. They are not chapter state, so they must not ride along with per-chapter position.
+- **Keyboard:** the reader already binds arrows, `f`/`w` and `Ctrl+= / - / 0`, so any shortcut for the drawer has to be checked against that keymap first; shipping it click-only is acceptable for v1.
+
+**Acceptance for the controls (all unchecked — nothing is built yet):**
+- [ ] A gear opens the reader settings drawer; Esc and click-outside close it; focus is trapped and returns to the gear
+- [ ] Four view modes switch without losing the position; direction changes arrows, key bindings and page order together
+- [ ] Prev/next icons flank the page counter, disable at the ends, and follow the reading direction
+- [ ] Autoplay advances one page after the chosen interval, shows its countdown, pauses on any interaction, and stops at the last page
+- [ ] Autoplay does not appear in the two strip modes
+- [ ] View mode, direction and interval survive a restart and apply to the next chapter
+
 **On hold (D-53, owner decision 2026-10-19):** auto-scroll — FR-RDR-10, 11, 12, 13, 14, 15 and 34 — plus the Turbo 1200 preset. The modules are committed, tested and unwired; this is a held slice **of Stage 3**, not a move to another stage. Turbo 1200 stays unmeasured: at 0.6 s per screen it is not a reading speed, and it was never part of the gate.
 
 ### Stage 3 entry gate (D-34, protocol amended by owner order D-35)
