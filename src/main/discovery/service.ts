@@ -185,7 +185,12 @@ function errorOf(error: unknown, sourceUnavailable: boolean): DiscoveryResult<ne
   if (sourceUnavailable) {
     return failure('source_unavailable', SOURCE_UNAVAILABLE_MESSAGE)
   }
-  if (error instanceof EngineNetworkError || error instanceof EngineTimeoutError) {
+  if (error instanceof EngineTimeoutError) {
+    // The loopback link is fine - the engine answered other calls. What ran out of time is the
+    // engine's own fetch from the source site, so this must not claim the engine is missing.
+    return failure('failed', 'The source timed out. Retry in a moment.')
+  }
+  if (error instanceof EngineNetworkError) {
     return failure('engine_unavailable', 'The engine is not reachable yet. Retry in a moment.')
   }
   const message = messageOf(error)
@@ -214,7 +219,7 @@ export function createDiscoveryService(options: DiscoveryServiceOptions): Discov
             source: request.sourceId,
             type: request.kind,
             page: request.page,
-            ...(request.query === undefined ? {} : { searchQuery: request.query }),
+            ...(request.query === undefined ? {} : { query: request.query }),
             ...(request.filters === undefined ? {} : { filters: request.filters })
           })
         )

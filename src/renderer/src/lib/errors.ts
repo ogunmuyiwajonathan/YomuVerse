@@ -9,7 +9,14 @@
  * plus Retry), success. A silently empty screen is a defect, not a state.
  */
 
-export type FailureKind = 'engine' | 'offline' | 'timeout' | 'not_found' | 'bug' | 'unknown'
+export type FailureKind =
+  | 'engine'
+  | 'offline'
+  | 'source'
+  | 'timeout'
+  | 'not_found'
+  | 'bug'
+  | 'unknown'
 
 export interface FriendlyFailure {
   readonly kind: FailureKind
@@ -33,6 +40,30 @@ const REPOS = /repos_unreachable/i
 const GRAPHQL =
   /engine graphql error|graphql error|validation error|FieldsConflict|FieldUndefined|FieldNotFound|syntax error|Cannot query field/i
 
+/**
+ * A loopback address with a port. A failure against one of these is our own engine being down;
+ * anything else that refuses a connection is the outside world failing.
+ */
+const LOOPBACK = /(?:127\.0\.0\.1|localhost|\[::1\]):\d+/i
+
+/**
+ * The engine reports an outside fetch by re-throwing the source library's Java exception inside
+ * the same `engine GraphQL error:` wrapper it uses for our own bad queries. The wrapper alone is
+ * therefore not a verdict - the cause inside it is. These markers all mean the request left the
+ * app and never came back.
+ *
+ * Captured live on 2026-10-26 with the SOCKS proxy down:
+ *   engine GraphQL error: java.io.IOException: Connection refused: getsockopt
+ */
+const UPSTREAM_TRANSPORT =
+  /java\.net\.|java\.io\.(?:IOException|UncheckedIOException)|SocksSocketImpl|getsockopt|UnknownHostException|SocketException|ConnectException|NoRouteToHostException|SSLHandshakeException|SSLException|Connection refused|Connection reset|Network is unreachable|Read timed out|connect timed out|Failed to connect|Could not resolve host|Name or service not known|ENETUNREACH|EHOSTUNREACH/i
+
+/**
+ * The source site answered, but with an error of its own. The internet is fine, so this must not
+ * tell the owner to check their connection.
+ */
+const UPSTREAM_HTTP = /response code (?:4\d\d|5\d\d)|HTTP (?:4\d\d|5\d\d)|status (?:code )?(?:4\d\d|5\d\d)/i
+
 function textOf(cause: unknown): string {
   if (typeof cause === 'string') return cause
   if (cause instanceof Error) return `${cause.name}: ${cause.message}`
@@ -52,6 +83,39 @@ export function describeFailure(cause: unknown): FriendlyFailure {
       kind: 'offline',
       title: 'Your extension repos couldn’t be loaded',
       message: 'They are still saved. Check your internet connection, then try again.',
+      retry: true
+    }
+  }
+
+  /**
+   * Where did it fail? This is decided before any wording rule, because the engine puts the same
+   * `engine GraphQL error:` prefix on three completely different things: our own invalid query,
+   * the source site answering with an error, and the network failing. The old order called all
+   * three "a bug in YomuVerse" - the owner saw exactly that on Browse while the proxy was down.
+   */
+  if (/ECONNREFUSED|ECONNRESET|EPIPE/i.test(text) && LOOPBACK.test(text)) {
+    return {
+      kind: 'engine',
+      title: 'The library engine isn’t ready',
+      message: 'It may still be starting. Retry in a moment.',
+      retry: true
+    }
+  }
+
+  if (UPSTREAM_HTTP.test(text)) {
+    return {
+      kind: 'source',
+      title: 'That source site is having trouble',
+      message: 'The site answered with an error. It is usually temporary - retry in a minute.',
+      retry: true
+    }
+  }
+
+  if (UPSTREAM_TRANSPORT.test(text)) {
+    return {
+      kind: 'offline',
+      title: 'No Internet Connection',
+      message: 'It looks like you’re offline. Check your internet connection and try again.',
       retry: true
     }
   }
@@ -78,8 +142,8 @@ export function describeFailure(cause: unknown): FriendlyFailure {
   if (OFFLINE.test(text)) {
     return {
       kind: 'offline',
-      title: 'No internet connection',
-      message: 'Check your network connection and try again.',
+      title: 'No Internet Connection',
+      message: 'It looks like you’re offline. Check your internet connection and try again.',
       retry: true
     }
   }
