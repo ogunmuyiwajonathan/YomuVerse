@@ -11,6 +11,7 @@ import { TimeoutBoundary } from '@/components/TimeoutBoundary'
 import { TopBar } from '@/components/TopBar'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useSettings } from '@/store/settings'
+import { CoverGlow } from './CoverGlow'
 import { DetailsSkeleton } from './DetailsSkeleton'
 
 /** Stage 2: one title with its chapters (FR-DET-01..06). */
@@ -134,131 +135,136 @@ export function DetailsScreen() {
         }
       />
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-4xl px-6 py-6">
-          {adultLocked && (
-            <div role="alert" className="mb-6 rounded-card border border-warning/50 bg-warning/10 px-4 py-3 text-sm text-warning">
-              <p className="font-medium">18+ content is hidden.</p>
-              <p className="mt-1 text-warning/80">
-                Turn on “Show adult content” in Setup or Settings to see this title.
-              </p>
-            </div>
-          )}
-
-          <div className="flex flex-col md:flex-row gap-6">
-            <div className="shrink-0">
-              <MangaCover
-                src={manga.thumbnailUrl}
-                title={manga.title}
-                icon
-                className="aspect-[2/3] w-44 md:w-56 rounded-xl bg-surface text-4xl"
-              />
-            </div>
-            <div className="flex-1 min-w-0">
-              <h1 className="text-xl font-semibold text-text">{manga.title}</h1>
-              <p className="mt-1 truncate text-sm text-text-muted">
-                {manga.source?.name ?? ''} · {manga.source?.lang.toUpperCase()}
-              </p>
-
-              <div className="mt-4 flex flex-wrap gap-2">
-                {showBadge && (
-                  <span className={`chip px-2 py-0.5 text-[11px] ${
-                    warning === 'NSFW' ? 'border-warning/40 text-warning' : 'border-warning/40 text-warning'
-                  }`} title={warning === 'NSFW' ? '18+' : 'Mixed'}>
-                    {warning === 'NSFW' ? '18+' : 'Mixed'}
-                  </span>
-                )}
-                {manga.status && manga.status !== 'UNKNOWN' ? (
-                  <span className="chip px-2 py-0.5 text-[11px] text-text-subtle">
-                    {manga.status.replace(/_/g, ' ').toLowerCase()}
-                  </span>
-                ) : null}
-                {manga.inLibrary ? (
-                  <span className="chip px-2 py-0.5 text-[11px] text-accent">In library</span>
-                ) : null}
-              </div>
-
-              <p className="mt-3 text-sm text-text-muted">
-                {[manga.author, manga.artist].filter(Boolean).join(' · ')}
-              </p>
-
-              {manga.genre.length > 0 && (
-                <p className="mt-1 text-xs text-text-muted">
-                  Genres: {manga.genre.join(', ')}
+      <div className="relative min-h-0 flex-1">
+        {/* Ambient light from the cover. Skipped while the 18+ gate is covering the title,
+            so a hidden cover cannot announce its colours. */}
+        {!adultLocked && <CoverGlow src={manga.thumbnailUrl} title={manga.title} />}
+        <div className="relative h-full overflow-y-auto">
+          <div className="mx-auto w-full max-w-4xl px-6 py-6">
+            {adultLocked && (
+              <div role="alert" className="mb-6 rounded-card border border-warning/50 bg-warning/10 px-4 py-3 text-sm text-warning">
+                <p className="font-medium">18+ content is hidden.</p>
+                <p className="mt-1 text-warning/80">
+                  Turn on “Show adult content” in Setup or Settings to see this title.
                 </p>
-              )}
-
-              {manga.description && (
-                <div className="mt-4">
-                  <p className="text-xs font-semibold text-text-subtle">Description</p>
-                  <p className="text-sm text-text">{manga.description}</p>
-                </div>
-              )}
-
-              <div className="mt-6 flex items-center gap-3">
-                <button
-                  type="button"
-                  data-testid="details-read"
-                  onClick={() => navigate(`/read/${mangaId}`)}
-                  className="btn-primary hit-target cursor-pointer flex items-center gap-2 rounded-px-4 px-5 py-2 text-sm font-semibold"
-                >
-                  <Play className="size-4" aria-hidden="true" /> Read
-                </button>
               </div>
-            </div>
-          </div>
+            )}
 
-          {/* Chapters ----------------------------------------------------------------- */}
-          <section className="mt-8" aria-label="Chapters">
-            <div className="flex items-baseline justify-between gap-2 mb-3">
-              <h2 className="text-sm font-semibold">Chapters</h2>
-              <span className="text-xs text-text-subtle" data-testid="details-chapter-count">
-                {chapters.length} {chapters.length === 1 ? 'chapter' : 'chapters'}
-              </span>
-            </div>
+            <div className="flex flex-col md:flex-row gap-6">
+              <div className="shrink-0">
+                <MangaCover
+                  src={manga.thumbnailUrl}
+                  title={manga.title}
+                  icon
+                  className="aspect-[2/3] w-44 md:w-56 rounded-xl bg-surface text-4xl"
+                />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h1 className="text-xl font-semibold text-text">{manga.title}</h1>
+                <p className="mt-1 truncate text-sm text-text-muted">
+                  {manga.source?.name ?? ''} · {manga.source?.lang.toUpperCase()}
+                </p>
 
-            {chapters.length === 0 ? (
-              <p className="rounded-card border border-dashed border-border px-4 py-6 text-sm text-text-muted">
-                No chapters available yet.
-              </p>
-            ) : null}
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {showBadge && (
+                    <span className={`chip px-2 py-0.5 text-[11px] ${
+                      warning === 'NSFW' ? 'border-warning/40 text-warning' : 'border-warning/40 text-warning'
+                    }`} title={warning === 'NSFW' ? '18+' : 'Mixed'}>
+                      {warning === 'NSFW' ? '18+' : 'Mixed'}
+                    </span>
+                  )}
+                  {manga.status && manga.status !== 'UNKNOWN' ? (
+                    <span className="chip px-2 py-0.5 text-[11px] text-text-subtle">
+                      {manga.status.replace(/_/g, ' ').toLowerCase()}
+                    </span>
+                  ) : null}
+                  {manga.inLibrary ? (
+                    <span className="chip px-2 py-0.5 text-[11px] text-accent">In library</span>
+                  ) : null}
+                </div>
 
-            <ul className="space-y-1">
-              {chapters.map((chapter) => (
-                <li
-                  key={chapter.id}
-                  data-testid={`details-chapter-${chapter.id}`}
-                  className="flex items-center justify-between gap-3 rounded-card bg-surface-raised p-3"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <p className="truncate text-sm font-medium" title={chapter.name}>
-                        {chapter.name}
-                      </p>
-                      {chapter.isRead ? (
-                        <span className="chip px-2 py-0.5 text-[11px] text-accent">Read</span>
-                      ) : null}
-                      {chapter.isBookmarked ? (
-                        <span className="chip px-2 py-0.5 text-[11px] text-text-muted">Bookmark</span>
-                      ) : null}
-                    </div>
-                    <p className="mt-0.5 text-xs text-text-muted">
-                      {chapter.chapterNumber != null ? `Chapter ${chapter.chapterNumber}` : ''}
-                      {chapter.uploadDate != null ? ` · ${new Date(chapter.uploadDate).toLocaleDateString()}` : ''}
-                      {chapter.pageCount > 0 ? ` · ${chapter.pageCount} pages` : ''}
-                    </p>
+                <p className="mt-3 text-sm text-text-muted">
+                  {[manga.author, manga.artist].filter(Boolean).join(' · ')}
+                </p>
+
+                {manga.genre.length > 0 && (
+                  <p className="mt-1 text-xs text-text-muted">
+                    Genres: {manga.genre.join(', ')}
+                  </p>
+                )}
+
+                {manga.description && (
+                  <div className="mt-4">
+                    <p className="text-xs font-semibold text-text-subtle">Description</p>
+                    <p className="text-sm text-text">{manga.description}</p>
                   </div>
+                )}
+
+                <div className="mt-6 flex items-center gap-3">
                   <button
                     type="button"
+                    data-testid="details-read"
                     onClick={() => navigate(`/read/${mangaId}`)}
-                    className="hit-target shrink-0 cursor-pointer rounded-pill border border-accent/60 px-3 py-1 text-xs text-accent transition-colors hover:bg-accent/10"
+                    className="btn-primary hit-target cursor-pointer flex items-center gap-2 rounded-px-4 px-5 py-2 text-sm font-semibold"
                   >
-                    Read
+                    <Play className="size-4" aria-hidden="true" /> Read
                   </button>
-                </li>
-              ))}
-            </ul>
-          </section>
+                </div>
+              </div>
+            </div>
+
+            {/* Chapters ----------------------------------------------------------------- */}
+            <section className="mt-8" aria-label="Chapters">
+              <div className="flex items-baseline justify-between gap-2 mb-3">
+                <h2 className="text-sm font-semibold">Chapters</h2>
+                <span className="text-xs text-text-subtle" data-testid="details-chapter-count">
+                  {chapters.length} {chapters.length === 1 ? 'chapter' : 'chapters'}
+                </span>
+              </div>
+
+              {chapters.length === 0 ? (
+                <p className="rounded-card border border-dashed border-border px-4 py-6 text-sm text-text-muted">
+                  No chapters available yet.
+                </p>
+              ) : null}
+
+              <ul className="space-y-1">
+                {chapters.map((chapter) => (
+                  <li
+                    key={chapter.id}
+                    data-testid={`details-chapter-${chapter.id}`}
+                    className="flex items-center justify-between gap-3 rounded-card bg-surface-raised p-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="truncate text-sm font-medium" title={chapter.name}>
+                          {chapter.name}
+                        </p>
+                        {chapter.isRead ? (
+                          <span className="chip px-2 py-0.5 text-[11px] text-accent">Read</span>
+                        ) : null}
+                        {chapter.isBookmarked ? (
+                          <span className="chip px-2 py-0.5 text-[11px] text-text-muted">Bookmark</span>
+                        ) : null}
+                      </div>
+                      <p className="mt-0.5 text-xs text-text-muted">
+                        {chapter.chapterNumber != null ? `Chapter ${chapter.chapterNumber}` : ''}
+                        {chapter.uploadDate != null ? ` · ${new Date(chapter.uploadDate).toLocaleDateString()}` : ''}
+                        {chapter.pageCount > 0 ? ` · ${chapter.pageCount} pages` : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/read/${mangaId}`)}
+                      className="hit-target shrink-0 cursor-pointer rounded-pill border border-accent/60 px-3 py-1 text-xs text-accent transition-colors hover:bg-accent/10"
+                    >
+                      Read
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
         </div>
       </div>
     </div>

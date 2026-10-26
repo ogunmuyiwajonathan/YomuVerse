@@ -202,6 +202,33 @@
     border-radius: var(--radius-pill);
   }
 
+  /*
+   * Details ambient glow: the cover as coloured light, not as an image.
+   *
+   * The mask lives on the wrapper rather than on the blurred image so the fade follows the
+   * pane. On the image it would follow the `scale(1.45)` box instead, pushing the transparent
+   * end below the clip - which turns the fade back into the hard edge it exists to remove.
+   * `overflow-hidden` on the wrapper is what keeps the over-scaled blur inside the page.
+   */
+  .details-glow {
+    mask-image: linear-gradient(to bottom, #000 0%, rgb(0 0 0 / 0.55) 30%, transparent 72%);
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      #000 0%,
+      rgb(0 0 0 / 0.55) 30%,
+      transparent 72%
+    );
+  }
+
+  /*
+   * A single small source and a CSS-only filter: one composited layer, no scroll listener and
+   * no `backdrop-filter`, so scrolling the chapter list never re-blurs anything.
+   */
+  .details-glow-image {
+    filter: blur(56px) saturate(1.8);
+    transform: scale(1.45);
+  }
+
   /* Honour prefers-reduced-motion (SRS 6.1). */
   @media (prefers-reduced-motion: reduce) {
     *,
