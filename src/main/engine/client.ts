@@ -589,7 +589,8 @@ export interface EngineClient {
     source: string
     type: BrowseKind
     page?: number
-    searchQuery?: string
+    /** The engine's own field name is `query`; `searchQuery` is rejected by its validator. */
+    query?: string
     /** FilterChangeInput list; only SEARCH reads it. */
     filters?: readonly unknown[]
   }): Promise<SourceMangaPage>
@@ -793,8 +794,9 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
           source: input.source,
           type: input.type,
           page: input.page ?? 1,
-          // SEARCH only; POPULAR and LATEST ignore both (engine-api-notes §5.5).
-          ...(input.searchQuery === undefined ? {} : { searchQuery: input.searchQuery }),
+          // SEARCH only; POPULAR and LATEST ignore it (engine-api-notes §5.4). The field is
+          // `query` in `FetchSourceMangaInput` — sending `searchQuery` fails validation.
+          ...(input.query === undefined ? {} : { query: input.query }),
           ...(input.filters === undefined || input.filters.length === 0
             ? {}
             : { filters: input.filters })

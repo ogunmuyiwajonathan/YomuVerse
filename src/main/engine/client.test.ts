@@ -210,7 +210,7 @@ describe('operations', () => {
     ])
   })
 
-  it('sends POPULAR without a searchQuery and SEARCH with one', async () => {
+  it('sends POPULAR without a query and SEARCH with one, using the engine field name', async () => {
     const popular = client({}, [
       jsonResponse({ data: { fetchSourceManga: { hasNextPage: false, mangas: [] } } })
     ])
@@ -220,7 +220,7 @@ describe('operations', () => {
     ).variables.input
     expect(popularInput['type']).toBe('POPULAR')
     expect(popularInput['page']).toBe(1)
-    expect(popularInput).not.toHaveProperty('searchQuery')
+    expect(popularInput).not.toHaveProperty('query')
 
     const search = client({}, [
       jsonResponse({ data: { fetchSourceManga: { hasNextPage: false, mangas: [] } } })
@@ -228,12 +228,13 @@ describe('operations', () => {
     await search.api.fetchSourceManga({
       source: '2499283573021220255',
       type: 'SEARCH',
-      searchQuery: 'one piece'
+      query: 'one piece'
     })
     const searchInput = (
       JSON.parse(String(search.calls[0].init.body)) as { variables: { input: Record<string, unknown> } }
     ).variables.input
-    expect(searchInput['searchQuery']).toBe('one piece')
+    expect(searchInput['query']).toBe('one piece')
+    expect(searchInput).not.toHaveProperty('searchQuery')
   })
 
   it('returns a plain mangas list, not a Relay connection (engine-api-notes §5.5)', async () => {
