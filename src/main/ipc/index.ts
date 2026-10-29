@@ -10,7 +10,8 @@ import type { SetupInfo, SetupReposResult, StorageUsage } from '@shared/setup'
 import { createSettingsService, type SettingsService } from '@main/data/service'
 import { checkFolder, resolveDownloadsDir } from '@main/data/folders'
 import { readSeedRepos } from '@main/data/seedRepos'
-import { createStorageMeter, measureStorage, type StorageMeter } from '@main/data/storage'
+import { createStorageMeter, clearCacheDirectory, engineCacheRoots, measureStorage, type StorageMeter } from '@main/data/storage'
+import type { ClearCoversResult } from '@shared/setup'
 import { resolveDataDir } from '@main/data/dataLocation'
 import { createRotatingLogger, type RotatingLogger } from '@main/services/logger'
 import { repoUrlProblem } from '@shared/setup'
@@ -85,7 +86,8 @@ function meter(): StorageMeter {
     return measureStorage({
       dataDir,
       downloadsDir: resolveDownloadsDir(dataDir, saved.downloadsDir),
-      engineRoot: join(dataDir, ENGINE_DATA_DIR)
+      engineRoot: join(dataDir, ENGINE_DATA_DIR),
+      coversDir: join(app.getPath('userData'), 'thumbnail-cache')
     })
   })
   return storageMeter
@@ -376,6 +378,23 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       throw new Error('storage:usage expects a boolean')
     }
     return meter().get(force === true)
+  })
+
+  /**
+   * Drops both cover caches: the engine's downloaded originals and our resized copies. Covers are
+   * derived data, so this is offered as a plain button - no library row, download or reading
+   * position is touched, and the next grid refetches what it shows.
+   */
+  ipcMain.handle('storage:clearCovers', async (): Promise<ClearCoversResult> => {
+    const engineBytes = await clearCacheDirectory(engineCacheRoots().covers)
+    // The cache instance is created lazily on the first thumbnail request, so on a fresh launch
+    // it is still null while the folder holds megabytes from earlier sessions. `covers.clear()`
+    // is therefore only half the job: the directory sweep below is the part that always runs,
+    // and it is also what catches files whose unlink lost a race with an in-flight write.
+    const instanceBytes = covers === null ? 0 : await covers.clear()
+    const leftoverBytes = await clearCacheDirectory(join(app.getPath('userData'), 'thumbnail-cache'))
+    const usage = await meter().get(true)
+    return { freedBytes: engineBytes + instanceBytes + leftoverBytes, usage }
   })
 
   ipcMain.handle('test:echo', (_event, message: unknown) => {

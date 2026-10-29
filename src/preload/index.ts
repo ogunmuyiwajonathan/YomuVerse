@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { AppApi, PickedFolder } from '@shared/api'
 import type { EngineStatusView } from '@shared/engine'
 import type { Settings } from '@shared/settings'
-import type { FolderCheck, SetupInfo, SetupReposResult, StorageUsage } from '@shared/setup'
+import type { FolderCheck, SetupInfo, SetupReposResult, StorageUsage, ClearCoversResult } from '@shared/setup'
 import type {
   BrowsePage,
   BrowseRequest,
@@ -38,6 +38,7 @@ const api: AppApi = {
     ipcRenderer.invoke('setup:setRepos', repos) as Promise<SetupReposResult>,
   storageUsage: (force?: boolean) =>
     ipcRenderer.invoke('storage:usage', force) as Promise<StorageUsage>,
+  storageClearCovers: () => ipcRenderer.invoke('storage:clearCovers') as Promise<ClearCoversResult>,
   extensionsList: () => ipcRenderer.invoke('extensions:list') as Promise<ExtensionsView>,
   extensionsSync: () => ipcRenderer.invoke('extensions:sync') as Promise<ExtensionsView>,
   extensionsAct: (pkgName: string, action: ExtensionAction) =>

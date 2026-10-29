@@ -2,7 +2,7 @@
 
 import type { Settings } from '@shared/settings'
 import type { EngineStatusView } from '@shared/engine'
-import type { FolderCheck, SetupInfo, SetupReposResult, StorageUsage } from '@shared/setup'
+import type { FolderCheck, SetupInfo, SetupReposResult, StorageUsage, ClearCoversResult } from '@shared/setup'
 import type {
   BrowsePage,
   BrowseRequest,
@@ -62,6 +62,8 @@ export interface AppApi {
   /** Measured usage for the storage screen; cached in main for a minute (FR-DATA-04). */
   storageUsage(force?: boolean): Promise<StorageUsage>
 
+  /** Empties both cover caches (derived data only) and re-measures. */
+  storageClearCovers(): Promise<ClearCoversResult>
 
   // --- Extensions and repos (Stage 2, FR-EXT-01..03) ---------------------------------------
 

@@ -16,6 +16,7 @@ export function StorageScreen() {
   const queryClient = useQueryClient()
   const [changing, setChanging] = useState(false)
   const [downloadsChanged, setDownloadsChanged] = useState(false)
+  const [clearing, setClearing] = useState(false)
 
   const usage = useQuery<StorageUsage>({
     queryKey: ['storage', 'usage'],
@@ -49,6 +50,27 @@ export function StorageScreen() {
       toast.error('Could not save the Downloads folder', cause instanceof Error ? cause.message : String(cause))
     } finally {
       setChanging(false)
+    }
+  }
+
+  /**
+   * Covers are derived data, so this needs no confirmation dialog: nothing in the library,
+   * downloads or reading positions can be lost. The numbers are re-measured immediately, which
+   * is also the honest way to show what was actually freed.
+   */
+  async function clearCovers(): Promise<void> {
+    setClearing(true)
+    try {
+      const result = await api.storageClearCovers()
+      queryClient.setQueryData(['storage', 'usage'], result.usage)
+      toast.success(
+        result.freedBytes > 0 ? `Freed ${formatBytes(result.freedBytes)}` : 'Cache was already empty',
+        'Covers download again the next time you browse. Nothing else changes.'
+      )
+    } catch (cause) {
+      toast.error('Could not clear the cover cache', cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setClearing(false)
     }
   }
 
@@ -150,7 +172,17 @@ export function StorageScreen() {
               <UsageCard label="Extensions" bytes={data?.extensionsBytes} hint="Installed engine extensions (.jar)" />
               <UsageCard label="Downloads" bytes={data?.downloadsBytes} hint="Chapters saved for offline reading" />
               <UsageCard label="Page cache" bytes={data?.pageCacheBytes} hint="Engine-owned, temporary" />
-              <UsageCard label="Cover cache" bytes={data?.coverCacheBytes} hint="Engine-owned, temporary" />
+              <UsageCard label="Cover cache" bytes={data?.coverCacheBytes} hint="Rebuilt on demand — safe to clear">
+                <button
+                  type="button"
+                  data-testid="storage-clear-covers"
+                  onClick={() => void clearCovers()}
+                  disabled={clearing}
+                  className="mt-3 hit-target cursor-pointer rounded-pill border border-border px-3 text-xs text-text-muted hover:bg-surface hover:text-text disabled:cursor-wait disabled:opacity-60"
+                >
+                  {clearing ? 'Clearing…' : 'Clear cache'}
+                </button>
+              </UsageCard>
             </div>
 
             <div className="mt-3 rounded-card bg-surface-raised p-4">
@@ -184,7 +216,17 @@ export function StorageScreen() {
   )
 }
 
-function UsageCard({ label, bytes, hint }: { label: string; bytes?: number; hint: string }) {
+function UsageCard({
+  label,
+  bytes,
+  hint,
+  children
+}: {
+  label: string
+  bytes?: number
+  hint: string
+  children?: React.ReactNode
+}) {
   return (
     <div className="rounded-card bg-surface-raised p-4">
       <p className="text-xs font-medium text-text-muted">{label}</p>
@@ -192,6 +234,7 @@ function UsageCard({ label, bytes, hint }: { label: string; bytes?: number; hint
         {bytes === undefined ? '…' : formatBytes(bytes)}
       </p>
       <p className="mt-1 text-xs text-text-subtle">{hint}</p>
+      {children}
     </div>
   )
 }

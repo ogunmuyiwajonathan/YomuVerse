@@ -51,6 +51,12 @@ export interface StorageUsage {
   readonly measuredAt: number
 }
 
+/** Answer to "clear the cover caches": what went away, and the fresh measurement. */
+export interface ClearCoversResult {
+  readonly freedBytes: number
+  readonly usage: StorageUsage
+}
+
 /**
  * FR-EXT-04a: null when a repo URL is usable; otherwise the reason, in the words the user sees.
  *

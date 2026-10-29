@@ -1,10 +1,10 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import type { StorageUsage } from '@shared/setup'
-import { createStorageMeter, directorySize, engineCacheRoots, measureStorage } from './storage.js'
+import { createStorageMeter, clearCacheDirectory, directorySize, engineCacheRoots, measureStorage } from './storage.js'
 
 const dirs: string[] = []
 async function temp(): Promise<string> {
@@ -23,6 +23,25 @@ async function put(root: string, relative: string, bytes: number): Promise<strin
   await writeFile(path, Buffer.alloc(bytes, 1))
   return path
 }
+
+describe('clearCacheDirectory', () => {
+  it('removes the contents, keeps the folder, and reports the bytes freed', async () => {
+    const root = await temp()
+    await put(root, 'a.img', 100)
+    await put(root, 'nested/b.img', 250)
+
+    const freed = await clearCacheDirectory(root)
+
+    expect(freed).toBe(350)
+    expect(await directorySize(root)).toBe(0)
+    // The folder itself survives, so the next write does not have to recreate it.
+    expect(await readdir(root)).toHaveLength(0)
+  })
+
+  it('answers zero for a folder that does not exist', async () => {
+    expect(await clearCacheDirectory(join(tmpdir(), 'yomu-missing-cache-xyz'))).toBe(0)
+  })
+})
 
 describe('directorySize', () => {
   it('sums nested files and treats a missing folder as zero', async () => {

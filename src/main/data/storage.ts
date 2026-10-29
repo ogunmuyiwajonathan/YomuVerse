@@ -14,7 +14,7 @@
  * rather than a fresh walk on every render.
  */
 
-import { readdir, stat, statfs } from 'node:fs/promises'
+import { readdir, rm, stat, statfs } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -25,6 +25,8 @@ export interface StorageInputs {
   readonly downloadsDir: string
   /** `<Data folder>/engine` — the engine's library database lives here. */
   readonly engineRoot: string
+  /** YomuVerse's own resized-cover cache; derived data, safe to clear. */
+  readonly coversDir?: string
 }
 
 /** Recursive size of a directory; missing paths and unreadable entries count as zero. */
@@ -77,20 +79,57 @@ export function engineCacheRoots(tempDir: string = tmpdir()): { pages: string; c
   }
 }
 
+/**
+ * Empties a cache folder without touching the folder itself, answering the bytes freed.
+ *
+ * Used for data that can be rebuilt by refetching: the engine's thumbnail cache and our own
+ * resized covers. It never deletes a library row, a download or a reading position, which is why
+ * the Data screen can offer it as a plain button.
+ */
+export async function clearCacheDirectory(root: string): Promise<number> {
+  let freed = 0
+  try {
+    const entries = await readdir(root, { withFileTypes: true })
+    for (const entry of entries) {
+      const path = join(root, entry.name)
+      const bytes = entry.isDirectory() ? await directorySize(path) : await fileSize(path)
+      try {
+        await rm(path, { recursive: true, force: true })
+        freed += bytes
+      } catch {
+        // A locked file stays where it is; the caller re-measures and reports the truth.
+      }
+    }
+  } catch {
+    // No folder yet means nothing to clear.
+  }
+  return freed
+}
+
 export async function measureStorage(inputs: StorageInputs): Promise<StorageUsage> {
   const caches = engineCacheRoots()
 
-  const [appDb, engineDb, downloadsBytes, extensionsBytes, pageCacheBytes, coverCacheBytes] =
-    await Promise.all([
-      fileSize(join(inputs.dataDir, 'yomuverse.db')),
-      fileSize(join(inputs.engineRoot, 'database.mv.db')),
-      directorySize(inputs.downloadsDir),
-      // FR-DATA-04: installed extensions are engine-owned files on disk. Leaving them out made
-      // the panel's "measured total" understate real usage and hid a whole category.
-      directorySize(join(inputs.engineRoot, 'extensions')),
-      directorySize(caches.pages),
-      directorySize(caches.covers)
-    ])
+  const [
+    appDb,
+    engineDb,
+    downloadsBytes,
+    extensionsBytes,
+    pageCacheBytes,
+    engineCoversBytes,
+    ownCoversBytes
+  ] = await Promise.all([
+    fileSize(join(inputs.dataDir, 'yomuverse.db')),
+    fileSize(join(inputs.engineRoot, 'database.mv.db')),
+    directorySize(inputs.downloadsDir),
+    // FR-DATA-04: installed extensions are engine-owned files on disk. Leaving them out made
+    // the panel's "measured total" understate real usage and hid a whole category.
+    directorySize(join(inputs.engineRoot, 'extensions')),
+    directorySize(caches.pages),
+    directorySize(caches.covers),
+    // Our own resized covers are a second cache the panel used to hide entirely.
+    inputs.coversDir === undefined ? Promise.resolve(0) : directorySize(inputs.coversDir)
+  ])
+  const coverCacheBytes = engineCoversBytes + ownCoversBytes
 
   let freeBytes = 0
   let totalDiskBytes = 0
