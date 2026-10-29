@@ -210,6 +210,21 @@ describe('operations', () => {
     ])
   })
 
+  it('re-points a cover URL left over from a previous engine port', async () => {
+    // The engine picks a new port every launch. A Browse list cached before a restart carries
+    // the old one; the card must still resolve, or every cover turns into a letter after a crash.
+    const page = {
+      hasNextPage: false,
+      mangas: [{ id: 1, title: 'A', thumbnailUrl: 'http://127.0.0.1:51868/api/v1/manga/1/thumbnail' }]
+    }
+    const { api } = client({}, [jsonResponse({ data: { fetchSourceManga: page } })])
+
+    const result = await api.fetchSourceManga({ source: '1', type: 'POPULAR', page: 1 })
+    expect(result.mangas[0].thumbnailUrl).toBe(
+      `http://127.0.0.1:${PORT}/api/v1/manga/1/thumbnail`
+    )
+  })
+
   it('sends POPULAR without a query and SEARCH with one, using the engine field name', async () => {
     const popular = client({}, [
       jsonResponse({ data: { fetchSourceManga: { hasNextPage: false, mangas: [] } } })
@@ -221,6 +236,7 @@ describe('operations', () => {
     expect(popularInput['type']).toBe('POPULAR')
     expect(popularInput['page']).toBe(1)
     expect(popularInput).not.toHaveProperty('query')
+    expect(popularInput).not.toHaveProperty('searchQuery')
 
     const search = client({}, [
       jsonResponse({ data: { fetchSourceManga: { hasNextPage: false, mangas: [] } } })

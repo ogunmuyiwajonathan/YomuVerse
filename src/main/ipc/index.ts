@@ -17,11 +17,9 @@ import { repoUrlProblem } from '@shared/setup'
 import type { BrowsePage, BrowseRequest, DiscoveryResult, MangaDetails, DiscoverySource } from '@shared/discovery'
 import { EXTENSION_ACTIONS, type ExtensionAction, type ExtensionsView } from '@shared/extensions'
 import { createDiscoveryService, type DiscoveryService } from '@main/discovery/service'
-import {
-  createExtensionsService,
-  type ExtensionEngineClient,
-  type ExtensionsService
-} from '@main/extensions/service'
+import { createCoverCache, type CoverCache } from '@main/images/covers'
+import { resizeCoverToJpeg } from '@main/images/resize'
+import { createExtensionsService, type ExtensionsService } from '@main/extensions/service'
 
 /**
  * Every channel is registered here and validated there (SYS-07).
@@ -53,7 +51,7 @@ export interface EngineIpcHooks {
    */
   reconcile?(repos: readonly string[]): Promise<ReconcileReposResult | null>
   /** Stage 2: run one catalogue/repo operation against the live engine. Ready only. */
-  withClient<T>(run: (client: ExtensionEngineClient) => Promise<T>): Promise<T>
+  withClient<T>(run: (client: EngineClient) => Promise<T>): Promise<T>
 }
 
 const NO_ENGINE: EngineIpcHooks = {
@@ -283,14 +281,53 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     return extensions.icon(pkgName)
   })
 
+  // --- Covers (FR-BRW-05) ------------------------------------------------------------------
+
+  /**
+   * Longest main will wait for one cover. This is a stall-breaker, not a deadline the screen
+   * waits for: the card paints the plain engine URL after 700 ms (`GRACE_MS` in MangaCover), so a
+   * slow cover costs one cache miss, never an empty box.
+   *
+   * It is deliberately generous. The engine fetches the original from the source site with no
+   * timeout of its own - measured here, one title answered in 36 ms while another had not
+   * answered after 10 s. A short budget (8 s was tried) aborted exactly those slow covers, so
+   * nothing was written to disk and the second visit was as slow as the first. Waiting lets the
+   * background build finish and warm the cache for the next visit.
+   */
+  const COVER_FETCH_BUDGET_MS = 25_000
+
+  // The renderer shows a 176 px card; the engine hands back the source's original. Resizing in
+  // main and caching the result keeps twenty multi-megapixel JPEGs off the renderer's GPU, and
+  // the disk half means a second visit renders before the network could answer.
+  let covers: CoverCache | null = null
+  ipcMain.handle(
+    'covers:thumbnail',
+    (_event, url: unknown, width: unknown, title: unknown): Promise<string | null> => {
+      if (typeof url !== 'string' || url.trim() === '') {
+        throw new Error('covers:thumbnail expects a URL')
+      }
+      const boxWidth = typeof width === 'number' && Number.isFinite(width) ? width : 320
+      const label = typeof title === 'string' ? title : ''
+      covers ??= createCoverCache({
+        dir: join(app.getPath('userData'), 'thumbnail-cache'),
+        // A dead or restarting engine answers null: the renderer falls back to the plain URL.
+        // The budget is longer than the client's 15 s default on purpose - the engine waits on the
+        // source site with no timeout of its own, and aborting early is what left slow covers
+        // permanently uncached.
+        fetchBytes: (target) =>
+          engine.withClient((client) => client.coverBytes(target, COVER_FETCH_BUDGET_MS)).catch(() => null),
+        resize: resizeCoverToJpeg
+      })
+      return covers.thumbnail(url, boxWidth, label)
+    }
+  )
+
   // --- Discovery (Stage 2, FR-BRW / FR-DET / FR-NSFW) -------------------------------------
 
   const discovery: DiscoveryService = createDiscoveryService({
-    // engine.withClient (the hooks interface) hands its callback an ExtensionEngineClient, but the
-    // discovery service needs the full EngineClient (sources, fetchSourceManga, mangaWithChapters).
-    // The runtime really does provide a full EngineClient, so the upcast is sound.
-    withClient: (run) =>
-      engine.withClient((client: ExtensionEngineClient) => run(client as EngineClient))
+    // The hooks interface now types `withClient` with the full `EngineClient`, so discovery and
+    // covers both get the methods they need without an upcast.
+    withClient: (run) => engine.withClient(run)
   })
 
   function browseRequest(value: unknown): BrowseRequest {

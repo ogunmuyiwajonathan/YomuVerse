@@ -62,6 +62,7 @@ export interface AppApi {
   /** Measured usage for the storage screen; cached in main for a minute (FR-DATA-04). */
   storageUsage(force?: boolean): Promise<StorageUsage>
 
+
   // --- Extensions and repos (Stage 2, FR-EXT-01..03) ---------------------------------------
 
   /** Configured repos plus the engine's whole catalogue (installed and offered). */
@@ -82,6 +83,15 @@ export interface AppApi {
    * with the engine's credentials; the renderer never sees the password.
    */
   extensionsIcon(pkgName: string): Promise<string | null>
+
+  // --- Images (FR-BRW-05) --------------------------------------------------------------------
+
+  /**
+   * A cover resized for a `width`-px box, as a `data:image/jpeg` URL, or null when it cannot be
+   * produced. Main fetches with the engine's credentials and caches the result on disk, so a
+   * repeat visit never touches the network. A caller that gets null keeps using the original URL.
+   */
+  coverThumbnail(url: string, width: number, title?: string): Promise<string | null>
 
   // --- Discovery: sources, browse, manga details (Stage 2, FR-BRW / FR-DET) ---------------
 

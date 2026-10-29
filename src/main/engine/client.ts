@@ -308,6 +308,15 @@ interface Operation {
   readonly timeoutMs?: number
 }
 
+/**
+ * Ceiling for one cover download. Real thumbnails here are 300 KB–2 MB; anything past this is
+ * a wrong URL (a source answering with an archive or an HTML error page), not a cover.
+ */
+const MAX_IMAGE_BYTES = 12 * 1024 * 1024
+
+/** Hosts that mean "the engine on this machine", whatever port a stale URL mentions. */
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
+
 /** Health probe used by the sidecar's `probeReady` (SYS-01). */
 const PING: Operation = {
   name: 'Ping',
@@ -616,6 +625,14 @@ export interface EngineClient {
   fetchExtensions(): Promise<void>
   /** One extension's icon as a `data:` URL, or null when the store ships none. */
   extensionIcon(pkgName: string): Promise<string | null>
+  /**
+   * Raw bytes of a cover, fetched with the engine's credentials (SYS-06a).
+   *
+   * The renderer cannot ask for this itself: an `<img>` cannot carry BASIC_AUTH, which is why
+   * Chromium injects it for the renderer's own image requests. Main has no such injector, so it
+   * sends the header here and hands the renderer a resized data URL instead.
+   */
+  coverBytes(url: string, budgetMs?: number): Promise<{ bytes: Buffer; mime: string } | null>
 }
 
 interface GraphQLEnvelope<T> {
@@ -666,8 +683,23 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
    */
   const imageUrl = (value: string | null | undefined): string | null => {
     if (!value) return null
-    if (/^https?:\/\//i.test(value)) return value
+    if (/^https?:\/\//i.test(value)) return retargetLoopback(value)
     return value.startsWith('/') ? `${origin}${value}` : pageUrl(value)
+  }
+
+  /**
+   * The engine listens on a new loopback port every launch, and a list fetched before a restart
+   * carries the old one. Anything pointing at a loopback origin is re-pointed at the engine that
+   * is actually running now; a real remote URL is left alone.
+   */
+  const retargetLoopback = (value: string): string => {
+    try {
+      const parsed = new URL(value)
+      if (!LOOPBACK_HOSTS.has(parsed.hostname)) return value
+      return `${origin}${parsed.pathname}${parsed.search}`
+    } catch {
+      return value
+    }
   }
 
   async function execute<TData>(
@@ -941,6 +973,49 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
         return `data:${mime};base64,${bytes.toString('base64')}`
       } catch {
         // A missing icon is cosmetic: the renderer falls back to the initial.
+        return null
+      } finally {
+        clearTimeout(timer)
+      }
+    },
+
+    /**
+     * Cover bytes for the thumbnail cache (see `src/main/images/covers.ts`).
+     *
+     * Same shape as `extensionIcon`, with one difference that matters: a cover may legitimately
+     * be an absolute CDN URL, which must NOT receive the engine's credential. The header is
+     * therefore attached only when the resolved URL is this engine's own origin.
+     *
+     * `budgetMs` exists because the engine fetches the source image with no timeout of its own.
+     * One unreachable title can therefore hold the request open until the client-wide budget
+     * expires; the cover cache gives it a shorter one so a single hang cannot keep a build slot.
+     */
+    async coverBytes(
+      url: string,
+      budgetMs = timeoutMs
+    ): Promise<{ bytes: Buffer; mime: string } | null> {
+      const target = imageUrl(url.trim())
+      if (target === null || !/^https?:\/\//i.test(target)) return null
+
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), budgetMs)
+      try {
+        const response = await fetchImpl(target, {
+          headers:
+            credentials && target.startsWith(`${origin}/`)
+              ? { authorization: basicAuth(credentials) }
+              : {},
+          signal: controller.signal
+        })
+        if (!response.ok) return null
+        const bytes = Buffer.from(await response.arrayBuffer())
+        if (bytes.byteLength === 0 || bytes.byteLength > MAX_IMAGE_BYTES) return null
+        return {
+          bytes,
+          mime: (response.headers.get('content-type') ?? 'image/jpeg').split(';')[0]
+        }
+      } catch {
+        // A missing cover is cosmetic: the renderer keeps its letter block.
         return null
       } finally {
         clearTimeout(timer)

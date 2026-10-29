@@ -48,6 +48,8 @@ const api: AppApi = {
     ipcRenderer.invoke('extensions:removeRepo', indexUrl) as Promise<ExtensionsView>,
   extensionsIcon: (pkgName: string) =>
     ipcRenderer.invoke('extensions:icon', pkgName) as Promise<string | null>,
+  coverThumbnail: (url: string, width: number, title?: string) =>
+    ipcRenderer.invoke('covers:thumbnail', url, width, title) as Promise<string | null>,
   /** Technical detail behind a translated error; goes to app.log, never to the screen. */
   logError: (context: string, detail: string) =>
     ipcRenderer.invoke('app:log', context, detail) as Promise<void>,
