@@ -58,19 +58,36 @@ export function BrowseScreen() {
   const sourcesOk = view?.ok === true
   const sourceList: readonly DiscoverySource[] = sourcesOk ? view.data : []
 
-  const source = useMemo(
-    () =>
-      sourceList.find(
-        (s: DiscoverySource) => s.id === (sourceId ?? sourceList[0]?.id)
-      ),
-    [sourceList, sourceId]
-  )
+  /**
+   * The stored id is a wish, not a fact: the extension behind it can be uninstalled while Browse
+   * still remembers it, and the id survives in settings. Resolving it against the list the engine
+   * just answered with keeps the dropdown honest and the query runnable; a dead id falls back to
+   * the first source and is reported once, below.
+   */
+  const resolved = useMemo(() => {
+    if (!sourcesOk) return { source: undefined as DiscoverySource | undefined, removed: false }
+    const wanted = sourceId === null ? undefined : sourceList.find((s) => s.id === sourceId)
+    if (wanted) return { source: wanted, removed: false }
+    return { source: sourceList[0], removed: sourceId !== null && sourceList.length > 0 }
+  }, [sourcesOk, sourceList, sourceId])
+  const source = resolved.source
+
+  // Why the source changed under the user's feet, shown once above the toolbar.
+  const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!resolved.removed || resolved.source === undefined) return
+    // Clearing the preference ('' means "the first installed source") rather than repointing it:
+    // the dead id must not come back after the next launch.
+    setStoredSourceId('')
+    setNotice(`The source you were browsing was removed; switched to ${resolved.source.name}.`)
+  }, [resolved, setStoredSourceId])
 
   // Reset page whenever the source/kind/query changes.
   const resetPage = useCallback(() => setPage(1), [])
 
   const browse = useQuery<DiscoveryResult<import('@shared/discovery').BrowsePage>>({
-    queryKey: ['browse', 'page', sourceId, kind, query, page, JSON.stringify(filterValues)],
+    queryKey: ['browse', 'page', source?.id ?? null, kind, query, page, JSON.stringify(filterValues)],
     queryFn: async () => {
       if (!source) throw new Error('Choose a source first.')
       const filters = buildFilterChanges(source.filters, filterValues as never)
@@ -203,8 +220,8 @@ export function BrowseScreen() {
         <TopBar title="Browse" />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
           <EmptyState
-            title="No sources yet"
-            description="Install an extension first, then its sources appear here."
+            title="No sources installed"
+            description="Install an extension in Extensions, then its sources appear here."
             action={
               <button
                 type="button"
@@ -273,6 +290,16 @@ export function BrowseScreen() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-5xl px-6 py-6">
 
+          {/* The remembered source is gone: explain the screen changing under the user ----- */}
+          {notice !== null ? (
+            <p
+              role="status"
+              className="mb-4 rounded-card border border-border bg-surface px-4 py-2.5 text-sm text-text-muted"
+            >
+              {notice}
+            </p>
+          ) : null}
+
           {/* Source + kind ------------------------------------------------------------ */}
           <section className="mb-6">
             <div className="flex flex-wrap items-center gap-3">
@@ -280,13 +307,14 @@ export function BrowseScreen() {
                 label="Source"
                 testId="browse-source"
                 align="left"
-                value={sourceId ?? sourceList[0]?.id ?? ''}
+                value={source?.id ?? ''}
                 options={sourceList.map((s: DiscoverySource) => ({
                   value: s.id,
                   label: `${s.name} — ${s.extension.name} (${s.lang})`
                 }))}
                 onChange={(next) => {
                   setStoredSourceId(next)
+                  setNotice(null)
                   resetPage()
                 }}
                 triggerClassName="max-w-[26rem]"
@@ -492,15 +520,16 @@ export function BrowseScreen() {
             }
           >
           {pageData?.ok === false ? (
-            <ErrorState
-              title={pageData.error.kind === 'source_unavailable' ? 'Source unavailable' : undefined}
-              cause={pageData.error.message}
-              onRetry={
-                pageData.error.kind === 'source_unavailable' ? undefined : () => void browse.refetch()
-              }
-              actionLabel={pageData.error.kind === 'source_unavailable' ? 'Open Extensions' : undefined}
-              actionTo={pageData.error.kind === 'source_unavailable' ? '/extensions' : undefined}
-            />
+            pageData.error.kind === 'source_unavailable' ? (
+              <ErrorState
+                title="This source is no longer installed"
+                message="Pick another source above, or reinstall its extension."
+                actionLabel="Open Extensions"
+                actionTo="/extensions"
+              />
+            ) : (
+              <ErrorState cause={pageData.error.message} onRetry={() => void browse.refetch()} />
+            )
           ) : null}
 
           {visible.length === 0 && pageOk ? (
