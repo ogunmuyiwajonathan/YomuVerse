@@ -56,8 +56,23 @@ export function success<T>(data: T): { ok: true; data: T } {
   return { ok: true, data }
 }
 
-/** The one sentence FR-BRW-08 mandates. Kept here so every screen says exactly the same thing. */
-export const SOURCE_UNAVAILABLE_MESSAGE = 'Source unavailable — install the extension.'
+/** What a screen says when a source id outlived its extension (FR-BRW-08, D-22). */
+export const SOURCE_REMOVED_MESSAGE = 'This source is no longer installed.'
+
+/**
+ * The engine's two ways of saying "that source id is not loaded" (D-22). Neither is typed, so the
+ * text is the only signal:
+ *
+ *  - a bare `NullPointerException` out of `getSourceOrNull(id)!!`, with no message of its own;
+ *  - `Missing source <id>` from a resolver that looks the id up itself — captured live from
+ *    `discoveryDetails` after its extension was uninstalled.
+ *
+ * Both arrive as ordinary GraphQL errors. Left alone they reach the user as "the engine didn't
+ * understand that request", which blames the app for something the user can fix.
+ */
+export function isRemovedSourceMessage(message: string): boolean {
+  return /Missing source\b/i.test(message) || /NullPointerException|\bNPE\b/i.test(message)
+}
 
 // ---------------------------------------------------------------------------
 // Sources

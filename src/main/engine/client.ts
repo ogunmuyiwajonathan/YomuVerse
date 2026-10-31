@@ -24,6 +24,7 @@
  */
 
 import { ENGINE_READY_TIMEOUT_MS } from '@shared/config'
+import { isRemovedSourceMessage } from '@shared/discovery'
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -92,9 +93,9 @@ function truncate(text: string, max = 200): string {
  * error the user sees.
  */
 function looksLikeStaleSourceNpe(errors: readonly EngineGraphQLErrorDetail[]): boolean {
-  return errors.some((e) =>
-    /NullPointerException|\bNPE\b/i.test(e.message) || e.message.trim() === ''
-  )
+  // An NPE with no message of its own is the same signature as one that names the class, and
+  // "Missing source <id>" is the third form; the shared predicate owns both spellings.
+  return errors.some((e) => e.message.trim() === '' || isRemovedSourceMessage(e.message))
 }
 
 // ---------------------------------------------------------------------------

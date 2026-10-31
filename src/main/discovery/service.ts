@@ -1,6 +1,7 @@
 import {
-  SOURCE_UNAVAILABLE_MESSAGE,
+  SOURCE_REMOVED_MESSAGE,
   failure,
+  isRemovedSourceMessage,
   success,
   type BrowsePage,
   type BrowseRequest,
@@ -14,7 +15,6 @@ import {
   type SourceFilter
 } from '@shared/discovery'
 import {
-  EngineError,
   EngineNetworkError,
   EngineStaleSourceError,
   EngineTimeoutError,
@@ -179,11 +179,17 @@ function toManga(manga: EngineManga): DiscoveryManga {
  * sentence instead of leaking an engine stack trace.
  */
 function errorOf(error: unknown, sourceUnavailable: boolean): DiscoveryResult<never> {
-  if (error instanceof EngineStaleSourceError) {
-    return failure('source_unavailable', SOURCE_UNAVAILABLE_MESSAGE)
-  }
-  if (sourceUnavailable) {
-    return failure('source_unavailable', SOURCE_UNAVAILABLE_MESSAGE)
+  const message = messageOf(error)
+  // D-22: two engine signatures, one situation. The flag covers an id that is no longer in the
+  // loaded list; the message check covers the same id reaching the engine anyway and coming back
+  // as a bare NPE or "Missing source <id>". Left alone, that second shape reaches the user as
+  // "the engine didn't understand that request", which blames the app for something they can fix.
+  if (
+    sourceUnavailable ||
+    error instanceof EngineStaleSourceError ||
+    isRemovedSourceMessage(message)
+  ) {
+    return failure('source_unavailable', SOURCE_REMOVED_MESSAGE)
   }
   if (error instanceof EngineTimeoutError) {
     // The loopback link is fine - the engine answered other calls. What ran out of time is the
@@ -193,11 +199,9 @@ function errorOf(error: unknown, sourceUnavailable: boolean): DiscoveryResult<ne
   if (error instanceof EngineNetworkError) {
     return failure('engine_unavailable', 'The engine is not reachable yet. Retry in a moment.')
   }
-  const message = messageOf(error)
   if (/not ready/i.test(message)) {
     return failure('engine_unavailable', message)
   }
-  if (error instanceof EngineError) return failure('failed', message)
   return failure('failed', message)
 }
 
