@@ -19,6 +19,13 @@ interface ErrorStateProps {
   /** Rendered under the message, e.g. a route to Extensions for a missing source (FR-BRW-08). */
   actionLabel?: string
   actionTo?: string
+  /**
+   * A second route for the cases with two honest exits: a missing source is answered either by
+   * reinstalling the extension or by browsing a different one, and picking one for the user would
+   * be guessing.
+   */
+  secondaryActionLabel?: string
+  secondaryActionTo?: string
 }
 
 /** The last word of the heading gets the brand gradient, as in the offline artwork. */
@@ -44,7 +51,9 @@ export function ErrorState({
   onRetry,
   retryLabel = 'Retry',
   actionLabel,
-  actionTo
+  actionTo,
+  secondaryActionLabel,
+  secondaryActionTo
 }: ErrorStateProps) {
   const friendly = cause === undefined ? null : describeFailure(cause)
   const heading = title ?? friendly?.title ?? 'Something went wrong'
@@ -111,6 +120,14 @@ export function ErrorState({
             className="hit-target inline-flex items-center rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text"
           >
             {actionLabel}
+          </Link>
+        ) : null}
+        {secondaryActionLabel && secondaryActionTo ? (
+          <Link
+            to={secondaryActionTo}
+            className="hit-target inline-flex items-center rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text"
+          >
+            {secondaryActionLabel}
           </Link>
         ) : null}
       </div>

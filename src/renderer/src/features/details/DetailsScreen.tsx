@@ -79,14 +79,28 @@ export function DetailsScreen() {
   }
 
   if (details.isError || (!ok && !adultLocked)) {
+    // The title is intact; the extension that supplied it is not. That deserves its own sentence
+    // instead of "the engine didn't understand that request", and it has two honest exits.
+    const removed = view?.ok === false && view.error.kind === 'source_unavailable'
     return (
       <div className="flex h-full flex-col">
         <TopBar title="Manga" />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
-          <ErrorState
-            cause={details.error ?? (view?.ok === false ? view.error.message : undefined)}
-            onRetry={() => void details.refetch()}
-          />
+          {removed ? (
+            <ErrorState
+              title="This source is no longer installed"
+              message="Reinstall its extension, or pick a title from another source."
+              actionLabel="Choose another source"
+              actionTo="/browse"
+              secondaryActionLabel="Open Extensions"
+              secondaryActionTo="/extensions"
+            />
+          ) : (
+            <ErrorState
+              cause={details.error ?? (view?.ok === false ? view.error.message : undefined)}
+              onRetry={() => void details.refetch()}
+            />
+          )}
         </div>
       </div>
     )
