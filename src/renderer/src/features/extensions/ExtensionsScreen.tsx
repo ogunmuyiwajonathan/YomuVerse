@@ -11,6 +11,7 @@ import { SelectMenu } from '@/components/SelectMenu'
 import { TimeoutBoundary } from '@/components/TimeoutBoundary'
 import { TopBar } from '@/components/TopBar'
 import { describeFailure, reportFailure } from '@/lib/errors'
+import { invalidateSourceQueries } from '@/lib/sourceQueries'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useViewPref } from '@/lib/useViewPref'
 import { useSettings } from '@/store/settings'
@@ -194,6 +195,11 @@ export function ExtensionsScreen() {
     try {
       const next = await api.extensionsAct(extension.pkgName, action)
       apply(next)
+      // Every cached page, detail and source list may name the extension that just changed: an
+      // install adds a source, an uninstall removes one, an update can renumber it. None of the
+      // old answers is still trustworthy, so they are all marked stale here rather than in each
+      // screen's own copy of this handler.
+      void invalidateSourceQueries(queryClient)
       if (action === 'install') toast.success('Extension installed', extension.name)
       else if (action === 'update') toast.success('Extension updated', extension.name)
       else toast.info('Extension uninstalled', extension.name)
