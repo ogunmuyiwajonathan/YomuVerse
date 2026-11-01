@@ -2,6 +2,7 @@ import { motion } from 'framer-motion'
 import { useRef } from 'react'
 import { NavLink } from 'react-router-dom'
 import { PanelLeft } from 'lucide-react'
+import { Badge, type BadgeTone } from './Badge'
 import { Wordmark } from './Wordmark'
 import { EngineStatusBadge } from './EngineStatusBadge'
 import { RailTooltip } from './RailTooltip'
@@ -12,12 +13,20 @@ import {
   type NavItem
 } from '@/lib/nav'
 
+export interface SidebarBadge {
+  readonly count: number
+  /** What is waiting, without the number: "extension update available". */
+  readonly label: string
+  /** Red for "needs you"; accent for ordinary activity. */
+  readonly tone?: BadgeTone
+}
+
 interface SidebarProps {
   collapsed: boolean
   onToggle: () => void
   version: string
-  /** FR-NAV-05 live badge counts, wired in later stages. */
-  badges?: Partial<Record<string, number>>
+  /** FR-NAV-05 live badge counts. */
+  badges?: Partial<Record<string, SidebarBadge>>
 }
 
 export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarProps) {
@@ -66,7 +75,7 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
                 key={item.id}
                 item={item}
                 collapsed={collapsed}
-                badge={badges[item.id] ?? item.badge}
+                badge={badges[item.id]}
               />
             ))}
           </div>
@@ -91,11 +100,14 @@ function SidebarRow({
 }: {
   item: NavItem
   collapsed: boolean
-  badge?: number
+  badge?: SidebarBadge
 }) {
   const Icon = item.icon
-  const hasBadge = typeof badge === 'number' && badge > 0
+  const hasBadge = badge !== undefined && badge.count > 0
   const rowRef = useRef<HTMLAnchorElement>(null)
+  // FR-NAV-05: the number is never the only signal. The row's own label carries it too, so a
+  // screen reader hears "Extensions, 1 extension update available" and colour is decoration.
+  const rowLabel = hasBadge ? `${item.label}, ${badge.count} ${badge.label}` : item.label
 
   const row = ({ isActive }: { isActive: boolean }) =>
     // Expanded rows are 44px tall; collapsed rows are 48px hit areas so a 24px icon
@@ -121,28 +133,31 @@ function SidebarRow({
       ) : null}
       <span className="relative shrink-0">
         <Icon className={collapsed ? 'size-6' : 'size-[1.375rem]'} strokeWidth={isActive ? 2.2 : 1.8} />
-        {/* FR-NAV-05: expanded shows a count; the collapsed rail shows a dot. */}
-        {hasBadge ? (
-          collapsed ? (
-            <span
-              data-testid={`badge-${item.id}`}
-              aria-label={`${badge} pending`}
-              className="absolute -top-0.5 -right-0.5 size-2 rounded-pill bg-accent ring-2 ring-surface"
-            />
-          ) : (
-            <span
-              data-testid={`badge-${item.id}`}
-              className="ml-auto rounded-pill bg-accent/20 px-2 py-0.5 text-[0.6875rem] leading-none font-semibold text-accent"
-            >
-              {badge}
-            </span>
-          )
+        {/* FR-NAV-05: the expanded rail has room for the number; the collapsed rail does not,
+            so it gets a dot and the count moves into the tooltip (D-45). */}
+        {hasBadge && collapsed ? (
+          <Badge
+            variant="dot"
+            tone={badge.tone}
+            count={badge.count}
+            label={badge.label}
+            testId={`badge-${item.id}`}
+            className="absolute -top-0.5 -right-0.5"
+          />
         ) : null}
       </span>
 
       {!collapsed ? (
         <>
           <span className="flex-1 truncate text-[0.9375rem]">{item.label}</span>
+          {hasBadge ? (
+            <Badge
+              tone={badge.tone}
+              count={badge.count}
+              label={badge.label}
+              testId={`badge-${item.id}`}
+            />
+          ) : null}
           {item.shortcut ? (
             <span
               className={`shrink-0 text-xs ${isActive ? 'text-white/70' : 'text-text-subtle'}`}
@@ -159,7 +174,7 @@ function SidebarRow({
   // is visible - and it must be the styled one (D-45), never the native `title` box.
   if (!collapsed) {
     return (
-      <NavLink to={item.path} aria-label={item.label} className={row}>
+      <NavLink to={item.path} aria-label={rowLabel} className={row}>
         {content}
       </NavLink>
     )
@@ -170,7 +185,7 @@ function SidebarRow({
       <NavLink
         ref={rowRef}
         to={item.path}
-        aria-label={item.label}
+        aria-label={rowLabel}
         data-testid={`nav-${item.id}`}
         className={row}
       >
@@ -182,7 +197,7 @@ function SidebarRow({
         shortcut={item.shortcut}
         // The dot in the collapsed rail has no room for a number, so the count moves into
         // the tooltip where it is still readable.
-        detail={hasBadge ? `${badge} pending` : undefined}
+        detail={hasBadge ? `${badge.count} ${badge.label}` : undefined}
       />
     </>
   )

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from '@/components/Sidebar'
+import { useExtensionUpdates } from '@/lib/extensionUpdates'
 import { useSettings } from '@/store/settings'
 import { GLOBAL_SHORTCUTS, matchesShortcut } from '@/lib/shortcuts'
 
@@ -26,6 +27,11 @@ export function AppLayout({ version }: { version: string }) {
   const load = useSettings((s) => s.load)
   const loaded = useSettings((s) => s.loaded)
   const location = useLocation()
+
+  // FR-NAV-05: extension updates are the first thing to use the red "needs you" badge. The
+  // number comes from the same `['extensions']` cache the Extensions screen writes, so a
+  // refresh or an install/update/uninstall moves both without a timer.
+  const extensionUpdates = useExtensionUpdates()
 
   // D-42: the saved choice, OR a temporary narrow-window collapse. The narrow case never
   // writes settings, so widening the window restores whatever the user last chose.
@@ -83,7 +89,21 @@ export function AppLayout({ version }: { version: string }) {
 
   return (
     <div className="flex h-full w-full bg-bg">
-      <Sidebar collapsed={collapsed} onToggle={() => void setCollapsed(!collapsed)} version={version} />
+      <Sidebar
+        collapsed={collapsed}
+        onToggle={() => void setCollapsed(!collapsed)}
+        version={version}
+        badges={{
+          extensions: {
+            count: extensionUpdates,
+            label:
+              extensionUpdates === 1
+                ? 'extension update available'
+                : 'extension updates available',
+            tone: 'notify'
+          }
+        }}
+      />
       <main className="min-w-0 flex-1 overflow-y-auto">
         <Outlet />
       </main>

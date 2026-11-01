@@ -17,6 +17,12 @@
   --color-text-subtle: #6f82ad;
   --color-border: #1d2b57;
   --color-danger: #ff5c72;
+  /*
+   * "Something needs you" - extension updates today, new chapters later. Deliberately a
+   * different red from `danger`, which means a destructive action: a badge must never read as
+   * a warning about what a button is about to do.
+   */
+  --color-notify: #ff3b5c;
   --color-success: #35d0a5;
   --color-warning: #ffc65c;
 

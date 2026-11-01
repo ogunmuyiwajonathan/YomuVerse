@@ -6,11 +6,13 @@ import { ENGINE_BOOT_TIMEOUT_MS, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
 import type { ExtensionAction, ExtensionSummary, ExtensionsView, RepoSummary } from '@shared/extensions'
 import { repoUrlProblem } from '@shared/setup'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { Badge } from '@/components/Badge'
 import { ErrorState } from '@/components/ErrorState'
 import { SelectMenu } from '@/components/SelectMenu'
 import { TimeoutBoundary } from '@/components/TimeoutBoundary'
 import { TopBar } from '@/components/TopBar'
 import { describeFailure, reportFailure } from '@/lib/errors'
+import { countVisibleUpdates } from '@/lib/extensionUpdates'
 import { invalidateSourceQueries } from '@/lib/sourceQueries'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useViewPref } from '@/lib/useViewPref'
@@ -24,12 +26,13 @@ import { repoState } from './repoStatus'
 type SortKey = 'az' | 'za' | 'store' | 'lang'
 
 /** Filtering by install state is transient like the text filter, so it is not a view preference. */
-type InstallFilter = 'all' | 'installed' | 'available'
+type InstallFilter = 'all' | 'installed' | 'available' | 'updates'
 
 const INSTALL_FILTER_LABELS: Record<InstallFilter, string> = {
   all: 'All',
   installed: 'Installed',
-  available: 'Not installed'
+  available: 'Not installed',
+  updates: 'Updates available'
 }
 
 /** 1,435 rows at once is heavy even before icons; 60 at a time stays instant. */
@@ -99,7 +102,10 @@ export function ExtensionsScreen() {
     () => (view?.extensions ?? []).filter((extension) => extension.isInstalled),
     [view]
   )
-  const updates = useMemo(() => installed.filter((extension) => extension.hasUpdate).length, [installed])
+  const updates = useMemo(
+    () => countVisibleUpdates(view, showAdultContent),
+    [view, showAdultContent]
+  )
 
   /**
    * D-17: with adult content off, NSFW extensions are hidden; MIXED-rated content stays visible
@@ -117,7 +123,11 @@ export function ExtensionsScreen() {
       (row) =>
         (showAdultContent || !row.isNsfw) &&
         (installFilter === 'all' ||
-          (installFilter === 'installed' ? row.isInstalled : !row.isInstalled))
+          (installFilter === 'installed'
+            ? row.isInstalled
+            : installFilter === 'updates'
+              ? row.isInstalled && row.hasUpdate
+              : !row.isInstalled))
     )
     if (needle === '') return rows
     return rows.filter(
@@ -323,8 +333,21 @@ export function ExtensionsScreen() {
               }`}
             >
               Extensions
-              <span className="ml-2 text-xs text-text-subtle" data-testid="extensions-tab-count">
+              <span
+                className="ml-2 inline-flex items-center gap-1.5 text-xs text-text-subtle"
+                data-testid="extensions-tab-count"
+              >
                 {view ? total.toLocaleString() : '…'}
+                <Badge
+                  variant="dot"
+                  count={updates}
+                  label={
+                    updates === 1
+                      ? 'extension update available'
+                      : 'extension updates available'
+                  }
+                  tone="notify"
+                />
               </span>
             </button>
             <button
@@ -380,12 +403,49 @@ export function ExtensionsScreen() {
             {tab === 'extensions' ? (
               <section className="mt-5" aria-label="Extensions">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xs text-text-muted" data-testid="extensions-counts">
-                    {view
-                      ? `${total.toLocaleString()} available · ${installed.length} installed · ${updates} ${
-                          updates === 1 ? 'update' : 'updates'
-                        }`
-                      : 'Loading…'}
+                  <p
+                    className="flex flex-wrap items-center gap-1.5 text-xs text-text-muted"
+                    data-testid="extensions-counts"
+                  >
+                    {view ? (
+                      <>
+                        <span>
+                          {total.toLocaleString()} available · {installed.length} installed ·
+                        </span>
+                        {updates > 0 ? (
+                          <button
+                            type="button"
+                            data-testid="extensions-updates-filter"
+                            aria-pressed={installFilter === 'updates'}
+                            aria-label={`Show only the ${updates} ${
+                              updates === 1 ? 'extension that has an update' : 'extensions that have updates'
+                            }`}
+                            onClick={() => {
+                              setInstallFilter(installFilter === 'updates' ? 'all' : 'updates')
+                              setShown(PAGE_SIZE)
+                            }}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-pill px-1.5 py-0.5 font-medium text-text transition-colors hover:bg-hover-tint"
+                          >
+                            <Badge
+                              variant="dot"
+                              count={updates}
+                              label={
+                                updates === 1
+                                  ? 'extension update available'
+                                  : 'extension updates available'
+                              }
+                              tone="notify"
+                              decorative
+                            />
+                            {updates} {updates === 1 ? 'update' : 'updates'}
+                          </button>
+                        ) : (
+                          <span>0 updates</span>
+                        )}
+                      </>
+                    ) : (
+                      'Loading…'
+                    )}
                   </p>
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pr-2">
@@ -544,9 +604,11 @@ export function ExtensionsScreen() {
                   <p className="mt-4 text-sm text-text-muted">
                     {filter.trim() !== ''
                       ? `No extension matches “${filter}”.`
-                      : installFilter === 'installed'
-                        ? 'No extensions are installed yet.'
-                        : 'Every extension in the catalogue is installed.'}
+                      : installFilter === 'updates'
+                        ? 'Every installed extension is up to date.'
+                        : installFilter === 'installed'
+                          ? 'No extensions are installed yet.'
+                          : 'Every extension in the catalogue is installed.'}
                   </p>
                 ) : null}
 
