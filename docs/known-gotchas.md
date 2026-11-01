@@ -20,7 +20,29 @@ A shared layout fix (like the caption-button reserve) must live in **ONE shared 
 
 ## Engine source IDs
 
-Engine source IDs are deterministic and survive a DB reset, but a stale id throws a **bare NPE** from the engine (`getSourceOrNull(id)!!`, no message) — it looks valid but is rejected (D-22). Always check against the live loaded-sources list before using a stored ID; map a missing source or the NPE to "Source unavailable — install the extension".
+Engine source IDs are deterministic and survive a DB reset, but an id **outlives the extension
+that supplied it** — uninstalling Akaza Scans left `browseSource` pointing at it across
+relaunches. The engine says so in two shapes, neither typed (D-22): a **bare NPE** from
+`getSourceOrNull(id)!!` with no message of its own, and `Missing source <id>` from a resolver that
+looks the id up itself. Both arrive as ordinary GraphQL errors, so `isRemovedSourceMessage()` in
+`src/shared/discovery.ts` owns both spellings and is the only place they are matched.
+
+What that means in practice:
+
+- **Resolve every stored id against the live list before using it.** Browse re-resolves on every
+  render; a dead id falls back to the first source, clears the preference to `''` (which means
+  "first installed source") and says once why the screen changed. A dropdown bound to the stored
+  id rather than the resolved source will display a source that is not selected.
+- **Invalidate every source-keyed query after an extension changes.** `invalidateSourceQueries()`
+  (`src/renderer/src/lib/sourceQueries.ts`) marks the `browse` and `details` roots stale from the
+  one place installs/updates/uninstalls happen. Without it the screen keeps rendering the removed
+  source's cards and never notices.
+- **Retry re-resolves first.** `sourceStillInstalled()` answers yes / no / unknown, and a page is
+  only re-sent when its source is still there. Retrying a known-dead request just doubles the
+  engine's stack trace.
+- **The sentence is "This source is no longer installed."** — "Source unavailable — install the
+  extension." read as an instruction when the extension was already gone — with the two exits that
+  work: another source, or Extensions.
 
 ## Component state is not storage
 
