@@ -1,8 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUp, LayoutGrid, List, LoaderCircle } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState, type UIEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
 
 import { ENGINE_BOOT_TIMEOUT_MS, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
+import type { DiscoveryResult, DiscoverySource } from '@shared/discovery'
 import type { ExtensionAction, ExtensionSummary, ExtensionsView, RepoSummary } from '@shared/extensions'
 import { repoUrlProblem } from '@shared/setup'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -22,6 +24,7 @@ import { shouldShowBackToTop } from './backToTop'
 import { ExtensionIcon } from './ExtensionIcon'
 import { ExtensionsSkeleton } from './ExtensionsSkeleton'
 import { repoState } from './repoStatus'
+import { VisitSourceDialog } from './VisitSourceDialog'
 
 type SortKey = 'az' | 'za' | 'store' | 'lang'
 
@@ -90,6 +93,13 @@ export function ExtensionsScreen() {
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmUninstall, setConfirmUninstall] = useState<ExtensionSummary | null>(null)
   const [confirmRepo, setConfirmRepo] = useState<RepoSummary | null>(null)
+  /** Set only when Visit has a real choice to offer; a single-source extension goes straight on. */
+  const [visit, setVisit] = useState<{
+    extension: ExtensionSummary
+    sources: readonly DiscoverySource[]
+  } | null>(null)
+  const [, setBrowseSource] = useViewPref('browseSource')
+  const navigate = useNavigate()
 
   const catalogue = useQuery<ExtensionsView>({
     queryKey: ['extensions'],
@@ -220,6 +230,69 @@ export function ExtensionsScreen() {
       setBusy(null)
       setConfirmUninstall(null)
     }
+  }
+
+  /**
+   * FR-BRW-01 / D-16: Visit opens Browse on a source this extension provides. One extension can
+   * expose dozens of sources, so the source has to be chosen rather than guessed; a
+   * single-source extension has nothing to ask.
+   *
+   * The source list comes from the same `['browse','sources']` entry Browse itself reads, so a
+   * visit costs no round trip when Browse has already been opened. A stale entry is refetched:
+   * an extension installed a second ago would otherwise look like it has no sources.
+   */
+  async function openVisit(extension: ExtensionSummary): Promise<void> {
+    const cached = queryClient.getQueryData<DiscoveryResult<readonly DiscoverySource[]>>([
+      'browse',
+      'sources'
+    ])
+    const fromCache = cached?.ok
+      ? cached.data.filter((source) => source.extension.pkgName === extension.pkgName)
+      : []
+
+    // The cache is only trusted when it already knows this extension. An extension installed a
+    // second ago is absent from a list fetched a minute ago (the key is invalidated, not deleted),
+    // and "no sources" would be the wrong answer, so that case asks the engine once more.
+    let mine: readonly DiscoverySource[] = fromCache
+    if (mine.length === 0) {
+      try {
+        const fresh = await queryClient.fetchQuery<DiscoveryResult<readonly DiscoverySource[]>>({
+          queryKey: ['browse', 'sources'],
+          queryFn: () => api.discoverySources(),
+          staleTime: 0
+        })
+        if (!fresh.ok) {
+          toast.error('Could not open Browse', fresh.error.message)
+          return
+        }
+        mine = fresh.data.filter((source) => source.extension.pkgName === extension.pkgName)
+      } catch (cause) {
+        reportFailure('extensions:visit', cause)
+        toast.error('Could not open Browse', describeFailure(cause).message)
+        return
+      }
+    }
+
+    if (mine.length === 0) {
+      toast.info(
+        'No sources yet',
+        `${extension.name} did not register a source. Try Refresh, or reinstall it.`
+      )
+      return
+    }
+    if (mine.length === 1) {
+      goToSource(mine[0].id)
+      return
+    }
+    setVisit({ extension, sources: mine })
+  }
+
+  function goToSource(sourceId: string): void {
+    setVisit(null)
+    // Browse reads the same view preference, so setting it first means the screen opens on the
+    // chosen source instead of briefly rendering whatever was selected last.
+    setBrowseSource(sourceId)
+    navigate('/browse')
   }
 
   async function addRepo(): Promise<void> {
@@ -721,6 +794,15 @@ export function ExtensionsScreen() {
                               )}
                               <button
                                 type="button"
+                                data-testid={`extensions-visit-${extension.pkgName}`}
+                                disabled={busy !== null}
+                                onClick={() => void openVisit(extension)}
+                                className="hit-target cursor-pointer rounded-pill border border-border px-3 text-xs text-text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-50"
+                              >
+                                Visit
+                              </button>
+                              <button
+                                type="button"
                                 data-testid={`extensions-uninstall-${extension.pkgName}`}
                                 disabled={busy !== null}
                                 onClick={() => setConfirmUninstall(extension)}
@@ -899,6 +981,14 @@ export function ExtensionsScreen() {
         onConfirm={() => {
           if (confirmUninstall) void runAction(confirmUninstall, 'uninstall')
         }}
+      />
+
+      <VisitSourceDialog
+        open={visit !== null}
+        extensionName={visit?.extension.name ?? ''}
+        sources={visit?.sources ?? []}
+        onCancel={() => setVisit(null)}
+        onPick={(source) => goToSource(source.id)}
       />
 
       <ConfirmDialog
