@@ -19,6 +19,7 @@ import { SelectMenu } from '@/components/SelectMenu'
 import { TimeoutBoundary } from '@/components/TimeoutBoundary'
 import { TopBar } from '@/components/TopBar'
 import { useEngineStatus } from '@/lib/useEngineStatus'
+import { sourceStillInstalled } from '@/lib/sourceStillInstalled'
 import { useViewPref } from '@/lib/useViewPref'
 import { readBrowseMemory, writeBrowseMemory } from './browseMemory'
 import { BrowseSkeleton } from './BrowseSkeleton'
@@ -110,6 +111,22 @@ export function BrowseScreen() {
   const hasNext = pageOk ? pageData.data.hasNextPage : false
 
   /**
+   * Retry asks the live list first. A failed page may have failed because its source's extension
+   * is gone, and re-sending that request only produces the same answer (and another engine stack
+   * trace). The list is fetched again, the source resolved against it, and the page retried only
+   * when that resolution is the source already on screen — a different one arrives by its query
+   * key changing, so nothing is fetched twice.
+   */
+  const retryPage = useCallback(async () => {
+    const next = await sources.refetch()
+    if (next.data?.ok !== true) return
+    const stillInstalled = sourceId !== null && sourceStillInstalled(next.data, sourceId) === true
+    const target = stillInstalled ? sourceId : next.data.data[0]?.id
+    if (target === undefined || target !== source?.id) return
+    await browse.refetch()
+  }, [sources, sourceId, source, browse])
+
+  /**
    * "The engine is still booting" is not a failure, and it is not success either — it is the
    * skeleton, for as long as the boot takes.
    *
@@ -160,10 +177,7 @@ export function BrowseScreen() {
               waiting
               skeleton={<BrowseSkeleton mode={mode} />}
               timeoutMs={waitBudget}
-              onRetry={() => {
-                void sources.refetch()
-                void browse.refetch()
-              }}
+              onRetry={() => void retryPage()}
               timeoutTitle={
                 engineReady ? 'The catalogue didn’t load' : 'The engine is still starting'
               }
@@ -189,10 +203,7 @@ export function BrowseScreen() {
           <ErrorState
             title="Could not load the catalogue"
             cause={errorObj}
-            onRetry={() => {
-              void sources.refetch()
-              void browse.refetch()
-            }}
+            onRetry={() => void retryPage()}
           />
         </div>
       </div>
@@ -509,7 +520,7 @@ export function BrowseScreen() {
             waiting={pageWaiting}
             skeleton={<BrowseSkeleton mode={mode} />}
             timeoutMs={waitBudget}
-            onRetry={() => void browse.refetch()}
+            onRetry={() => void retryPage()}
             timeoutTitle={
               engineReady ? 'This source didn’t answer' : 'The engine is still starting'
             }
@@ -528,7 +539,7 @@ export function BrowseScreen() {
                 actionTo="/extensions"
               />
             ) : (
-              <ErrorState cause={pageData.error.message} onRetry={() => void browse.refetch()} />
+              <ErrorState cause={pageData.error.message} onRetry={() => void retryPage()} />
             )
           ) : null}
 

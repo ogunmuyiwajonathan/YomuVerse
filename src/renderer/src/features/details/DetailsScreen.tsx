@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { ChevronLeft, Play } from 'lucide-react'
 
@@ -46,6 +46,44 @@ export function DetailsScreen() {
   const warming = !ok && !details.isError && (details.isLoading || engineBooting)
   const waitBudget = engineReady ? SCREEN_LOAD_TIMEOUT_MS : ENGINE_BOOT_TIMEOUT_MS
 
+  const queryClient = useQueryClient()
+
+  /**
+   * Retry asks the live list first. The extension behind this title may have been reinstalled —
+   * or another one removed — since the failure, and a request for a source the engine no longer
+   * has can only answer the same way. A removed source does not get this button at all.
+   */
+  const retry = useCallback(async () => {
+    await queryClient.fetchQuery({
+      queryKey: ['browse', 'sources'],
+      queryFn: () => api.discoverySources(),
+      staleTime: 0
+    })
+    await details.refetch()
+  }, [queryClient, api, details])
+
+  /**
+   * The same back affordance on every state of this screen: a title that failed to load, or whose
+   * source is gone, must not be a dead end (FR-NAV-04).
+   */
+  const back = (
+    <button
+      type="button"
+      data-testid="details-back"
+      onClick={() => {
+        // Return to where the reader came from. `navigate(-1)` alone loses the origin when
+        // the entry was replaced (e.g. a sidebar jump in between).
+        const origin = (location.state as { from?: string } | null)?.from
+        if (origin) navigate(origin)
+        else navigate(-1)
+      }}
+      className="-ml-2 inline-flex cursor-pointer items-center gap-0.5 rounded-pill py-1 pl-1 pr-3 text-sm font-medium text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
+    >
+      <ChevronLeft className="size-4" aria-hidden="true" />
+      Back
+    </button>
+  )
+
   const wasReady = useRef(engineReady)
   useEffect(() => {
     if (engineReady && !wasReady.current && !ok) void details.refetch()
@@ -55,14 +93,14 @@ export function DetailsScreen() {
   if (warming) {
     return (
       <div className="flex h-full flex-col">
-        <TopBar title="Manga" />
+        <TopBar title="Manga" leading={back} />
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-4xl px-6 py-6">
             <TimeoutBoundary
               waiting
               skeleton={<DetailsSkeleton />}
               timeoutMs={waitBudget}
-              onRetry={() => void details.refetch()}
+              onRetry={() => void retry()}
               timeoutTitle={engineReady ? 'This title didn’t load' : 'The engine is still starting'}
               timeoutMessage={
                 engineReady
@@ -84,7 +122,7 @@ export function DetailsScreen() {
     const removed = view?.ok === false && view.error.kind === 'source_unavailable'
     return (
       <div className="flex h-full flex-col">
-        <TopBar title="Manga" />
+        <TopBar title="Manga" leading={back} />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
           {removed ? (
             <ErrorState
@@ -98,7 +136,7 @@ export function DetailsScreen() {
           ) : (
             <ErrorState
               cause={details.error ?? (view?.ok === false ? view.error.message : undefined)}
-              onRetry={() => void details.refetch()}
+              onRetry={() => void retry()}
             />
           )}
         </div>
@@ -109,12 +147,12 @@ export function DetailsScreen() {
   if (!ok) {
     return (
       <div className="flex h-full flex-col">
-        <TopBar title="Manga" />
+        <TopBar title="Manga" leading={back} />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
           <ErrorState
             title="Title not found"
             message="That title is no longer available in the engine."
-            onRetry={() => void details.refetch()}
+            onRetry={() => void retry()}
           />
         </div>
       </div>
@@ -128,26 +166,7 @@ export function DetailsScreen() {
 
   return (
     <div className="flex h-full flex-col">
-      <TopBar
-        title={manga.title}
-        leading={
-          <button
-            type="button"
-            data-testid="details-back"
-            onClick={() => {
-              // Return to where the reader came from. `navigate(-1)` alone loses the origin when
-              // the entry was replaced (e.g. a sidebar jump in between).
-              const origin = (location.state as { from?: string } | null)?.from
-              if (origin) navigate(origin)
-              else navigate(-1)
-            }}
-            className="-ml-2 inline-flex cursor-pointer items-center gap-0.5 rounded-pill py-1 pl-1 pr-3 text-sm font-medium text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
-          >
-            <ChevronLeft className="size-4" aria-hidden="true" />
-            Back
-          </button>
-        }
-      />
+      <TopBar title={manga.title} leading={back} />
 
       <div className="relative min-h-0 flex-1">
         {/* Ambient light from the cover. Skipped while the 18+ gate is covering the title,
