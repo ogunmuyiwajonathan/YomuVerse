@@ -23,7 +23,7 @@ Tick a box only on **evidence**: a command output, a screenshot, a number. Paste
 | 1a | Engine: sidecar, loopback, auth, repo reconcile | ✅ | ✅ Done — the engine is wired and verified in the built app (2026-10-20): the restart error screen, the repo reconcile and the single-instance lock all landed with runtime evidence (`docs/evidence/engine/`) | Pre (spike answers), Stage 0 |
 | 1b | Storage: SQLite, settings, data-location pointer, GraphQL client, logging | ✅ | ✅ Done — settings + pointer + SQLite + log writer + the typed GraphQL client and loopback image auth all landed; the uninstall-retention setting is deferred to packaging (Stage 8, no installer yet) | 1a |
 | 1c | First-launch wizard + folder choice | ✅ | ✅ Done — five-step resumable wizard, folder checks, engine progress, repo selection, 18+ choice, Storage screen (2026-10-22). Install-first-extension moved to Stage 2 | 1b |
-| 2 | Discovery | ✅ | 🟡 In progress — extensions, repos and discovery UI | 1c |
+| 2 | Discovery | ✅ | 🟡 Nearly done (2026-11-02) — every discovery screen is built and measured in the built app; three exit criteria are still open (community gate, a 1,500-row chapter-list proof, `manga_key` resolution) and are listed at the end of the stage | 1c |
 | 3 | Reader | ✅ | ⬜ Not started | Stage 2, **Stage 3 entry gate** (spike) passed |
 | 4 | Library | ✅ | ⬜ Not started | Stage 3 |
 | — | **MVP complete** | | | after Stage 4 |
@@ -219,7 +219,7 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 
 **SRS IDs:** FR-EXT-01..08; FR-NSFW-01..05, 07; FR-BRW-01..05, 07; FR-DET-01..06, 08, 09; FR-COM-01..03; FR-NAV-07. **FR-EXT-09 (local extension install) is NOT this stage** — D-23 made it `.jar`-only and demoted it to **P2, Stage 8** (an `.apk` fails with `java.lang.VerifyError`; see V-10/D-21)
 
-**Status:** 🟡 In progress (2026-10-23) — extension-store management, the catalogue, Browse and manga details are live. The Extensions screen was rebuilt after live testing found the catalogue stuck at 0.
+**Status:** 🟡 Nearly done (2026-11-02) — extension-store management, the catalogue, Browse and manga details are live, and the last two dangling references (the 18+ switch and the repo warning) are closed. Three exit criteria remain open and are named under *Still open* below.
 
 ### Progress
 - The extension IPC/schema contract is in place: inventory from `extensions`, install/update/uninstall through `updateExtension`, and repo add/remove with the untrusted-code warning. Local `.jar` install stays out (Stage 8).
@@ -236,17 +236,26 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 - **Measured:** 347-chapter list scrolls 22,974 px with 11 rows visible; Auto paging grew to ~158 titles while keeping 10 rows in the DOM; staged filters refetched exactly once; the sort toggle persisted `detailsChapterSort`. Full suite **305 passed, 1 skipped** (36 files + 1 skipped), `typecheck` clean, `lint` clean apart from the pre-existing `details/CoverGlow.tsx:50` setState-in-effect error, production build green.
 - **Known limitation:** Asura's declared filters produce identical POPULAR/LATEST/SEARCH lists even when every `FilterChangeInput` field is populated; SEARCH is the only path that applies anything (`docs/engine-api-notes.md` §5.5). Recorded as a source-side limitation, not a plumbing defect. The missing-chapter notice could not be shown live — 91 Asura titles were sampled and none has a numbering hole, so it is covered by unit tests only.
 
+**Progress 2026-11-02 (later) — the two dangling references.**
+- **Settings → Content.** The Details 18+ gate told a locked title to turn "Show adult content" on *in Setup or Settings*, and `/settings/*` was still a Stage 7 placeholder, so the sentence led nowhere. Settings now owns the one switch (FR-NSFW-05/07): turning it on asks for confirmation once and records the date, turning it off is one click with no dialog. Measured in the built app: off → dialog → confirm wrote `showAdultContent: true` + `adultConfirmedAt`, the Extensions catalogue's "885 extensions hidden" notice disappeared, and turning it off brought it back with the confirmation date still on record. `d782d27`.
+- **Adding a repo warns first (FR-EXT-02).** `Add repo` used to fetch the index immediately. It now validates the URL, then names the host in a confirmation that says what an extension can actually reach; Cancel fetches nothing (16 repos before and after), and an `http://` URL still fails in the form before any dialog opens. `2584988`.
+
+### Still open (three exit criteria, each with a reason)
+- **Community section behind `FEATURE_COMMUNITY`** — not built here; `src/shared/community.ts`, `lib/communityMock.ts` and `app/ScreenTransition.tsx` are in progress in a separate workstream. Nothing is gated by the flag yet, so the criterion cannot pass.
+- **A 1,500-row chapter list** — the fixture's longest title is Overgeared at 347 chapters, which scrolls 22,974 px in ten jumps with 11 rows visible. Offscreen rows skip layout and paint (`content-visibility`), which is the mechanism 1,500 rows would rely on, but it has not been measured at that size; the number here is 347, not 1,500.
+- **`manga_key` → id resolution** — routes already carry numeric engine ids, but nothing stores a `manga_key` yet: the `favourites` / `bookmarks` / `reader_prefs` tables are only written from Stage 4 onwards. The resolution path has no caller to prove it with until the Library stage.
+
 ### Done when
-- [ ] From a clean install, the user can install an extension from the preloaded list with one tap
-- [ ] Adding a repo validates HTTPS only, hands the URL to the engine, and shows the engine's result (our app does not parse index files)
-- [ ] **Adding a repo populates the catalogue without restarting the engine** — `addRepo()` runs the engine's `fetchExtensions` sweep before returning; the inventory is never left at a misleading 0
-- [ ] Adding a repo shows an untrusted-code warning (the local `.jar` install warning belongs to Stage 8, FR-EXT-09 — D-23)
-- [ ] **No screen shows a silent-empty state on engine/network failure** — every engine or network call renders loading (spinner/skeleton), then a plain-English failure with Retry, or success; the raw cause goes to `app.log`
-- [ ] Adult extensions, sources, and titles are invisible until the confirmation dialog is accepted; re-lock hides them again
-- [ ] A source can be browsed (Popular, Latest), searched, and filtered; failures show Retry
-- [ ] A manga page shows description, genres, status, and a chapter list that scrolls smoothly with 1,500 rows
-- [ ] Routes use numeric engine IDs (`/manga/:id`); opening from a stored `manga_key` resolves it to an ID
-- [ ] With `FEATURE_COMMUNITY=true` the Community section renders with demo data; with it false nothing appears
+- [x] From a clean install, the user can install an extension from the preloaded list with one tap
+- [x] Adding a repo validates HTTPS only, hands the URL to the engine, and shows the engine's result (our app does not parse index files)
+- [x] **Adding a repo populates the catalogue without restarting the engine** — `addRepo()` runs the engine's `fetchExtensions` sweep before returning; the inventory is never left at a misleading 0
+- [x] Adding a repo shows an untrusted-code warning (the local `.jar` install warning belongs to Stage 8, FR-EXT-09 — D-23) — the host is named before anything is fetched (`2584988`)
+- [x] **No screen shows a silent-empty state on engine/network failure** — every engine or network call renders loading (spinner/skeleton), then a plain-English failure with Retry, or success; the raw cause goes to `app.log`
+- [x] Adult extensions, sources, and titles are invisible until the confirmation dialog is accepted; re-lock hides them again — verified with 885 hidden extensions and the Settings switch (`d782d27`)
+- [x] A source can be browsed (Popular, Latest), searched, and filtered; failures show Retry
+- [ ] A manga page shows description, genres, status, and a chapter list that scrolls smoothly with 1,500 rows — description/genres/status done; the longest fixture title has **347** chapters (22,974 px, 11 rows visible, offscreen rows skipped). 1,500 is the designed case, not a measured one
+- [ ] Routes use numeric engine IDs (`/manga/:id`); opening from a stored `manga_key` resolves it to an ID — numeric ids are in place; nothing stores a `manga_key` until Stage 4, so the resolution path has no caller yet
+- [ ] With `FEATURE_COMMUNITY=true` the Community section renders with demo data; with it false nothing appears — in progress in a separate workstream; nothing is gated by the flag yet
 
 ### Report
 - Requirement IDs covered:
