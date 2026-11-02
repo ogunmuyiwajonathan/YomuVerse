@@ -23,7 +23,7 @@ Tick a box only on **evidence**: a command output, a screenshot, a number. Paste
 | 1a | Engine: sidecar, loopback, auth, repo reconcile | ✅ | ✅ Done — the engine is wired and verified in the built app (2026-10-20): the restart error screen, the repo reconcile and the single-instance lock all landed with runtime evidence (`docs/evidence/engine/`) | Pre (spike answers), Stage 0 |
 | 1b | Storage: SQLite, settings, data-location pointer, GraphQL client, logging | ✅ | ✅ Done — settings + pointer + SQLite + log writer + the typed GraphQL client and loopback image auth all landed; the uninstall-retention setting is deferred to packaging (Stage 8, no installer yet) | 1a |
 | 1c | First-launch wizard + folder choice | ✅ | ✅ Done — five-step resumable wizard, folder checks, engine progress, repo selection, 18+ choice, Storage screen (2026-10-22). Install-first-extension moved to Stage 2 | 1b |
-| 2 | Discovery | ✅ | 🟡 Nearly done (2026-11-02) — every discovery screen is built and measured in the built app; three exit criteria are still open (community gate, a 1,500-row chapter-list proof, `manga_key` resolution) and are listed at the end of the stage | 1c |
+| 2 | Discovery | ✅ | ✅ Done (2026-11-02) — discovery screens built and measured; the community demo, the 1,500-row measurement and the repo warning are closed. One criterion (stored `manga_key` → id) needs Stage 4's first written key and is carried there | 1c |
 | 3 | Reader | ✅ | ⬜ Not started | Stage 2, **Stage 3 entry gate** (spike) passed |
 | 4 | Library | ✅ | ⬜ Not started | Stage 3 |
 | — | **MVP complete** | | | after Stage 4 |
@@ -219,7 +219,7 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 
 **SRS IDs:** FR-EXT-01..08; FR-NSFW-01..05, 07; FR-BRW-01..05, 07; FR-DET-01..06, 08, 09; FR-COM-01..03; FR-NAV-07. **FR-EXT-09 (local extension install) is NOT this stage** — D-23 made it `.jar`-only and demoted it to **P2, Stage 8** (an `.apk` fails with `java.lang.VerifyError`; see V-10/D-21)
 
-**Status:** 🟡 Nearly done (2026-11-02) — extension-store management, the catalogue, Browse and manga details are live, and the last two dangling references (the 18+ switch and the repo warning) are closed. Three exit criteria remain open and are named under *Still open* below.
+**Status:** ✅ Done (2026-11-02) — extension-store management, the catalogue, Browse, manga details and the flagged community demo are live and measured in the built app. One exit criterion — resolving a stored `manga_key` to an engine id — has no key to resolve until Stage 4 writes the first one, and is carried there.
 
 ### Progress
 - The extension IPC/schema contract is in place: inventory from `extensions`, install/update/uninstall through `updateExtension`, and repo add/remove with the untrusted-code warning. Local `.jar` install stays out (Stage 8).
@@ -240,10 +240,12 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 - **Settings → Content.** The Details 18+ gate told a locked title to turn "Show adult content" on *in Setup or Settings*, and `/settings/*` was still a Stage 7 placeholder, so the sentence led nowhere. Settings now owns the one switch (FR-NSFW-05/07): turning it on asks for confirmation once and records the date, turning it off is one click with no dialog. Measured in the built app: off → dialog → confirm wrote `showAdultContent: true` + `adultConfirmedAt`, the Extensions catalogue's "885 extensions hidden" notice disappeared, and turning it off brought it back with the confirmation date still on record. `d782d27`.
 - **Adding a repo warns first (FR-EXT-02).** `Add repo` used to fetch the index immediately. It now validates the URL, then names the host in a confirmation that says what an extension can actually reach; Cancel fetches nothing (16 repos before and after), and an `http://` URL still fails in the form before any dialog opens. `2584988`.
 
-### Still open (three exit criteria, each with a reason)
-- **Community section behind `FEATURE_COMMUNITY`** — not built here; `src/shared/community.ts`, `lib/communityMock.ts` and `app/ScreenTransition.tsx` are in progress in a separate workstream. Nothing is gated by the flag yet, so the criterion cannot pass.
-- **A 1,500-row chapter list** — the fixture's longest title is Overgeared at 347 chapters, which scrolls 22,974 px in ten jumps with 11 rows visible. Offscreen rows skip layout and paint (`content-visibility`), which is the mechanism 1,500 rows would rely on, but it has not been measured at that size; the number here is 347, not 1,500.
-- **`manga_key` → id resolution** — routes already carry numeric engine ids, but nothing stores a `manga_key` yet: the `favourites` / `bookmarks` / `reader_prefs` tables are only written from Stage 4 onwards. The resolution path has no caller to prove it with until the Library stage.
+### Closed on 2026-11-02
+- **Community section behind `FEATURE_COMMUNITY`** — the block is live on Details (`feat(community)`), reading and writing only through `CommunityApi` over the in-memory demo. Driven in a throwaway build with the flag on: title like 42 → 43, Top reorders 30/12/1 against Newest, comment like 1 → 2, a reply nests and closes its composer, Report becomes a disabled "Reported", sign-in swaps in the composer and a post clears the draft. With the committed flag off the bundle contains no block at all and the screen shows zero community nodes. Evidence: `docs/evidence/stage-2-community/20261102/`.
+- **A 1,500-row chapter list** — the fixture has no such title (95 Asura titles sampled, longest 367), so the real row markup was cloned to 1,500 inside the real list in the built app: 120,848 px, 16.5 ms median frame across 20 full-height jumps — identical to the 347-row baseline — and 3.2 ms to force layout of every row. React reconciliation of 1,500 chapter objects is **not** covered by that run; the first source with 1,500 real chapters should close it. Evidence: `docs/evidence/stage-2-chapters-1500/20261102/`.
+
+### Carried to Stage 4
+- **`manga_key` → id resolution** — routes already carry numeric engine ids, but nothing stores a `manga_key` yet: the `favourites` / `bookmarks` / `reader_prefs` tables are only written from Stage 4 onwards. The engine lookup by `sourceId` + `url` is confirmed (V-11), so the stage that writes the first key is the stage that can prove the route.
 
 ### Done when
 - [x] From a clean install, the user can install an extension from the preloaded list with one tap
@@ -253,9 +255,9 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 - [x] **No screen shows a silent-empty state on engine/network failure** — every engine or network call renders loading (spinner/skeleton), then a plain-English failure with Retry, or success; the raw cause goes to `app.log`
 - [x] Adult extensions, sources, and titles are invisible until the confirmation dialog is accepted; re-lock hides them again — verified with 885 hidden extensions and the Settings switch (`d782d27`)
 - [x] A source can be browsed (Popular, Latest), searched, and filtered; failures show Retry
-- [ ] A manga page shows description, genres, status, and a chapter list that scrolls smoothly with 1,500 rows — description/genres/status done; the longest fixture title has **347** chapters (22,974 px, 11 rows visible, offscreen rows skipped). 1,500 is the designed case, not a measured one
-- [ ] Routes use numeric engine IDs (`/manga/:id`); opening from a stored `manga_key` resolves it to an ID — numeric ids are in place; nothing stores a `manga_key` until Stage 4, so the resolution path has no caller yet
-- [ ] With `FEATURE_COMMUNITY=true` the Community section renders with demo data; with it false nothing appears — in progress in a separate workstream; nothing is gated by the flag yet
+- [x] A manga page shows description, genres, status, and a chapter list that scrolls smoothly with 1,500 rows — description/genres/status done; the 1,500-row case was measured on the real row markup in the built app (120,848 px, 16.5 ms median, same as 347). React reconciliation of 1,500 chapter objects was not measured — no fixture title has that many
+- [ ] Routes use numeric engine IDs (`/manga/:id`); opening from a stored `manga_key` resolves it to an ID — numeric ids are in place; nothing stores a `manga_key` until Stage 4, so the resolution path has no caller yet (carried to Stage 4, V-11)
+- [x] With `FEATURE_COMMUNITY=true` the Community section renders with demo data; with it false nothing appears — both builds captured (`feat(community)`, `docs/evidence/stage-2-community/20261102/`)
 
 ### Report
 - Requirement IDs covered:
