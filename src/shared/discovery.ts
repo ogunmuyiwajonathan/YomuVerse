@@ -277,6 +277,40 @@ function changeFor(
 }
 
 /**
+ * How many filters the user has actually set.
+ *
+ * `buildFilterChanges` answers "what does the engine need", which includes every control at its
+ * default - Asura alone declares five, so the raw length is always 5 and a badge built from it
+ * says nothing. This counts only the controls whose stored value differs from their declared
+ * default, which is what "3 filters applied" should mean.
+ */
+export function countActiveFilters(
+  filters: readonly SourceFilter[],
+  values: FilterValues
+): number {
+  let count = 0
+  const changed = (filter: SourceFilter, value: FilterValue | undefined): boolean => {
+    if (value === undefined) return false
+    const fallback = 'default' in filter ? filter.default : undefined
+    if (fallback === undefined) return true
+    return JSON.stringify(fallback) !== JSON.stringify(value)
+  }
+
+  for (const filter of filters) {
+    if (filter.kind === 'group') {
+      for (const child of filter.children) {
+        if (!FILTER_CONTROL_KINDS.has(child.kind)) continue
+        if (changed(child, values[`${filter.position}.${child.position}`])) count += 1
+      }
+      continue
+    }
+    if (!FILTER_CONTROL_KINDS.has(filter.kind)) continue
+    if (changed(filter, values[String(filter.position)])) count += 1
+  }
+  return count
+}
+
+/**
  * Convert the controls' state into the engine's list.
  *
  * POPULAR and LATEST ignore filters entirely (engine notes §5.5), so this only matters for

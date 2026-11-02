@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { Filter, ChevronLeft, ChevronRight, LayoutGrid, List } from 'lucide-react'
@@ -11,7 +11,7 @@ import type {
   DiscoverySource,
   SourceFilter
 } from '@shared/discovery'
-import { buildFilterChanges, isFilterControl } from '@shared/discovery'
+import { buildFilterChanges, countActiveFilters, isFilterControl } from '@shared/discovery'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
 import { MangaCover } from '@/components/MangaCover'
@@ -23,6 +23,13 @@ import { sourceStillInstalled } from '@/lib/sourceStillInstalled'
 import { useViewPref } from '@/lib/useViewPref'
 import { readBrowseMemory, writeBrowseMemory } from './browseMemory'
 import { BrowseSkeleton } from './BrowseSkeleton'
+
+/** Filter values are primitives, strings or `{index, ascending}` objects, so a value compare is enough. */
+function sameFilterValues(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  return keys.every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]))
+}
 
 /** Stage 2: Browse / search / latest for one source (FR-BRW-01..05). */
 export function BrowseScreen() {
@@ -38,9 +45,19 @@ export function BrowseScreen() {
   const [mode, setMode] = useViewPref('browseView')
   // Where the reader was when they opened a title: page, search text and the filter form.
   const remembered = useMemo(() => readBrowseMemory(), [])
+  /**
+   * Both the search box and the filter panel are forms, not live controls. `query` and
+   * `filterValues` are what the page on screen was asked for; the drafts are what the user is
+   * editing. Typing a title must not fire a request per keystroke, and a filter pick must not
+   * refetch twenty cards the user is still choosing.
+   */
   const [query, setQuery] = useState(remembered?.query ?? '')
+  const [queryDraft, setQueryDraft] = useState(remembered?.query ?? '')
   const [page, setPage] = useState(remembered?.page ?? 1)
   const [filterValues, setFilterValues] = useState<Record<string, unknown>>(
+    remembered?.filterValues ?? {}
+  )
+  const [filterDraft, setFilterDraft] = useState<Record<string, unknown>>(
     remembered?.filterValues ?? {}
   )
   const [filtersOpen, setFiltersOpen] = useState(remembered?.filtersOpen ?? false)
@@ -86,6 +103,36 @@ export function BrowseScreen() {
 
   // Reset page whenever the source/kind/query changes.
   const resetPage = useCallback(() => setPage(1), [])
+
+  /** The panel's Filter button: what the user picked becomes what the page asks for. */
+  const applyFilters = useCallback(() => {
+    setFilterValues(filterDraft)
+    setFiltersOpen(false)
+    resetPage()
+  }, [filterDraft, resetPage])
+
+  /** Reset clears the draft and the applied set together, so "Reset" never leaves half a filter. */
+  const resetFilters = useCallback(() => {
+    setFilterDraft({})
+    setFilterValues({})
+    setFiltersOpen(false)
+    resetPage()
+  }, [resetPage])
+
+  /**
+   * The panel edits a draft, so closing it keeps the edits for the next open. The draft is reset
+   * only when it has been applied, cleared, or the source changed underneath it.
+   */
+  const toggleFilters = useCallback(() => setFiltersOpen((open) => !open), [])
+
+  const submitSearch = useCallback(
+    (event: FormEvent) => {
+      event.preventDefault()
+      setQuery(queryDraft.trim())
+      resetPage()
+    },
+    [queryDraft, resetPage]
+  )
 
   const browse = useQuery<DiscoveryResult<import('@shared/discovery').BrowsePage>>({
     queryKey: ['browse', 'page', source?.id ?? null, kind, query, page, JSON.stringify(filterValues)],
@@ -154,10 +201,20 @@ export function BrowseScreen() {
     wasReady.current = engineReady
   }, [engineReady, sources, browse, sourcesOk])
 
-  const activeFilters = useMemo(() => {
-    const changes = buildFilterChanges(source?.filters ?? [], filterValues as never)
-    return changes.length
-  }, [source, filterValues])
+  /** What the page on screen was asked with: only the controls the user changed count. */
+  const activeFilters = useMemo(
+    () => countActiveFilters(source?.filters ?? [], filterValues as never),
+    [source, filterValues]
+  )
+
+  /** What the open panel would apply. Only used to tell "nothing to reset" from "edited". */
+  const draftFilters = useMemo(
+    () => countActiveFilters(source?.filters ?? [], filterDraft as never),
+    [source, filterDraft]
+  )
+
+  const draftChanged =
+    draftFilters !== activeFilters || !sameFilterValues(filterDraft, filterValues)
 
   const visible = useMemo(() => {
     return [...mangas]
@@ -326,6 +383,10 @@ export function BrowseScreen() {
                 onChange={(next) => {
                   setStoredSourceId(next)
                   setNotice(null)
+                  // Filters are positions in one source's declared list, so a set from another
+                  // source means something else (or nothing) here.
+                  setFilterValues({})
+                  setFilterDraft({})
                   resetPage()
                 }}
                 triggerClassName="max-w-[26rem]"
@@ -341,6 +402,7 @@ export function BrowseScreen() {
                     onClick={() => {
                       setKind(k as BrowseKind)
                       setQuery('')
+                      setQueryDraft('')
                       resetPage()
                     }}
                     className={`hit-target cursor-pointer rounded-pill border px-3 py-1.5 text-xs text-text-sm font-medium transition-colors ${
@@ -355,14 +417,28 @@ export function BrowseScreen() {
               </div>
 
               {isSearch ? (
-                <input
-                  id="browse-search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onSubmit={(e) => { e.preventDefault(); resetPage() }}
-                  placeholder="Search titles…"
-                  className="rounded-pill border border-border bg-surface px-4 py-2 text-sm text-text focus:border-accent focus:outline-none w-full md:w-72"
-                />
+                <form
+                  onSubmit={submitSearch}
+                  className="flex w-full items-center gap-2 md:w-auto"
+                >
+                  <label className="sr-only" htmlFor="browse-search">
+                    Search titles
+                  </label>
+                  <input
+                    id="browse-search"
+                    value={queryDraft}
+                    onChange={(e) => setQueryDraft(e.target.value)}
+                    placeholder="Search titles…"
+                    className="w-full min-w-0 rounded-pill border border-border bg-surface px-4 py-2 text-sm text-text focus:border-accent focus:outline-none md:w-72"
+                  />
+                  <button
+                    type="submit"
+                    data-testid="browse-search-submit"
+                    className="btn-primary hit-target shrink-0 cursor-pointer rounded-pill px-4 text-sm font-semibold"
+                  >
+                    Search
+                  </button>
+                </form>
               ) : null}
             </div>
           </section>
@@ -370,36 +446,42 @@ export function BrowseScreen() {
           {/* Filters ----------------------------------------------------------------- */}
           {source && source.filters.length > 0 && (
             <section className="mb-6">
-              <div className="flex items-baseline justify-between gap-2 mb-2">
+              <div className="mb-2 flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setFiltersOpen((o) => !o)}
-                  className="hit-target cursor-pointer inline-flex items-center gap-1.5 rounded-pill border border-border px-3 py-1 text-xs text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
+                  data-testid="browse-filters-toggle"
+                  aria-expanded={filtersOpen}
+                  aria-controls="browse-filters-panel"
+                  onClick={toggleFilters}
+                  className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill border border-border px-3 py-1 text-xs text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
                 >
                   <Filter className="size-4" aria-hidden="true" />
-                  Filters {filterCount > 0 ? `· ${filterCount}` : ''}
+                  Filters
+                  {filterCount > 0 ? (
+                    <span
+                      aria-label={`${filterCount} ${filterCount === 1 ? 'filter' : 'filters'} applied`}
+                      className="rounded-pill bg-accent/20 px-1.5 py-0.5 text-[0.6875rem] leading-none font-semibold text-accent"
+                    >
+                      {filterCount}
+                    </span>
+                  ) : null}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFilterValues({})
-                    setFiltersOpen(false)
-                  }}
-                  disabled={filterCount === 0}
-                  className="hit-target cursor-pointer rounded-pill border border-border px-3 py-1 text-xs text-text-muted transition-colors disabled:opacity-50 hover:bg-hover-tint hover:text-text disabled:opacity-50"
-                >
-                  Reset
-                </button>
+                {draftChanged ? (
+                  <span className="text-xs text-text-subtle">
+                    {filtersOpen ? 'Not applied yet' : 'Unapplied changes'}
+                  </span>
+                ) : null}
               </div>
               {filtersOpen && (
                 <div
+                  id="browse-filters-panel"
                   data-testid="browse-filters-panel"
                   className="grid grid-cols-1 gap-x-4 gap-y-3 rounded-card border border-border bg-surface p-4 sm:grid-cols-2 xl:grid-cols-3"
                 >
                   {source.filters.map((filter: SourceFilter) => {
                     if (!isFilterControl(filter)) return null
                     const key = String(filter.position)
-                    const value = filterValues[key]
+                    const value = filterDraft[key]
                     switch (filter.kind) {
                       case 'checkbox': {
                         const checked = typeof value === 'boolean' ? value : filter.default
@@ -412,7 +494,7 @@ export function BrowseScreen() {
                               type="checkbox"
                               checked={checked}
                               onChange={(e) =>
-                                setFilterValues((v) => ({ ...v, [key]: e.target.checked }))
+                                setFilterDraft((v) => ({ ...v, [key]: e.target.checked }))
                               }
                               className="rounded border-border bg-surface text-accent focus:ring-accent"
                             />
@@ -436,7 +518,7 @@ export function BrowseScreen() {
                                 label: v
                               }))}
                               onChange={(next) =>
-                                setFilterValues((v) => ({ ...v, [key]: Number(next) }))
+                                setFilterDraft((v) => ({ ...v, [key]: Number(next) }))
                               }
                             />
                           </div>
@@ -450,7 +532,7 @@ export function BrowseScreen() {
                             <input
                               value={text}
                               onChange={(e) =>
-                                setFilterValues((v) => ({ ...v, [key]: e.target.value }))
+                                setFilterDraft((v) => ({ ...v, [key]: e.target.value }))
                               }
                               className="w-full min-w-0 rounded-pill border border-border bg-surface px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
                             />
@@ -477,7 +559,7 @@ export function BrowseScreen() {
                                 { value: 'EXCLUDE', label: 'Exclude' }
                               ]}
                               onChange={(next) =>
-                                setFilterValues((v) => ({ ...v, [key]: next }))
+                                setFilterDraft((v) => ({ ...v, [key]: next }))
                               }
                             />
                           </div>
@@ -504,7 +586,7 @@ export function BrowseScreen() {
                                 label: v
                               }))}
                               onChange={(next) =>
-                                setFilterValues((v) => ({
+                                setFilterDraft((v) => ({
                                   ...v,
                                   [key]: {
                                     index: Number(next),
@@ -519,6 +601,27 @@ export function BrowseScreen() {
                     }
                     return null
                   })}
+
+                  {/* The form's own submit row: nothing above has been requested yet. */}
+                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3 sm:col-span-2 xl:col-span-3">
+                    <button
+                      type="button"
+                      data-testid="browse-filters-reset"
+                      onClick={resetFilters}
+                      disabled={!draftChanged && filterCount === 0}
+                      className="hit-target cursor-pointer rounded-pill border border-border px-4 py-1.5 text-xs font-medium text-text-muted transition-colors hover:bg-hover-tint hover:text-text disabled:cursor-default disabled:opacity-40"
+                    >
+                      Reset
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="browse-filters-apply"
+                      onClick={applyFilters}
+                      className="btn-primary hit-target cursor-pointer rounded-pill px-5 py-1.5 text-xs font-semibold"
+                    >
+                      Filter
+                    </button>
+                  </div>
                 </div>
               )}
             </section>
