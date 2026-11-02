@@ -383,6 +383,10 @@ export function DetailsScreen() {
                   <li
                     key={chapter.id}
                     data-testid={`details-chapter-${chapter.id}`}
+                    // FR-DET-04 allows a 1,500-chapter list. The DOM stays (search, selection and
+                    // find-in-page still see every row) but offscreen rows skip layout and paint,
+                    // which is what makes the scroll smooth; 68px is the row's steady height.
+                    style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 68px' }}
                     className="flex items-center justify-between gap-3 rounded-card bg-surface-raised p-3"
                   >
                     <div className="min-w-0 flex-1">
