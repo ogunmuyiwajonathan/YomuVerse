@@ -8,6 +8,12 @@ If the engine process dies or restarts mid-chapter, the current reading position
 
 NOT YET SCHEDULED — do not build without this being pulled into a stage first.
 
+## Chapter-list search and filters
+
+Details can sort its chapter list, but on a 300+ chapter series there is no way to jump to a chapter by name, number or scanlator group. The October 24 work-in-progress carried a filter (`filterChapters`: name, number, scanlator all match, because all three are visible on the row) plus a fixed-row virtualizer (`CHAPTER_ROW_HEIGHT = 64`, `CHAPTER_OVERSCAN = 6`); the shipped screen kept the sort and dropped both, and offscreen rows now skip layout instead (`content-visibility`). Worth rebuilding as a small search box above the list if readers ask for it. Would also be the moment to re-measure the 1,500-row case Stage 2 could only prove at 347 chapters.
+
+NOT YET SCHEDULED — do not build without this being pulled into a stage first.
+
 ## Proactive disk-space warning before a large download batch
 
 Distinct from the existing "disk full" error: warn before queuing a batch, e.g. "this will use ~800 MB, you have 1.2 GB free", so the user can decline rather than hit a hard failure mid-download. Needs engine-reported download sizes plus the storage meter's free-space measurement. Extends: FR-DATA-04 (disk usage measurement) / download area.
