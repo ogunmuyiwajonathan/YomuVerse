@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ExternalLink, LibraryBig, Play } from 'lucide-react'
 
-import { ENGINE_BOOT_TIMEOUT_MS, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
+import { ENGINE_BOOT_TIMEOUT_MS, FEATURE_COMMUNITY, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
 import {
   externalSiteUrl,
   formatChapterGap,
@@ -20,6 +20,7 @@ import { useSettings } from '@/store/settings'
 import { useViewPref } from '@/lib/useViewPref'
 import { CoverGlow } from './CoverGlow'
 import { DetailsSkeleton } from './DetailsSkeleton'
+import { CommunitySection } from '@/features/community/CommunitySection'
 
 /** Stage 2: one title with its chapters (FR-DET-01..06). */
 export function DetailsScreen() {
@@ -360,6 +361,10 @@ export function DetailsScreen() {
                 </div>
               </div>
             </div>
+
+            {/* Community ---------------------------------------------------------------- */}
+            {/* FR-COM-03: with the flag off nothing renders, not even a placeholder. */}
+            {FEATURE_COMMUNITY && <CommunitySection mangaId={mangaId} />}
 
             {/* Chapters ----------------------------------------------------------------- */}
             <section className="mt-8" aria-label="Chapters">
