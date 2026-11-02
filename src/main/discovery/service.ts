@@ -120,6 +120,7 @@ export function toDiscoverySource(source: EngineSource): DiscoverySource {
     displayName: source.displayName ?? source.name,
     lang: source.lang,
     iconUrl: source.iconUrl ?? null,
+    homeUrl: source.homeUrl ?? null,
     contentWarning: warningOf(source),
     supportsLatest: source.supportsLatest ?? true,
     extension,
@@ -167,7 +168,8 @@ function toManga(manga: EngineManga): DiscoveryManga {
           name: source.name,
           displayName: source.displayName ?? source.name,
           lang: source.lang,
-          contentWarning: warningOf(source)
+          contentWarning: warningOf(source),
+          homeUrl: source.homeUrl ?? null
         }
       : null
   }

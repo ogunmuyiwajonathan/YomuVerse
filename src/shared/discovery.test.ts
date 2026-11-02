@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   countActiveFilters,
+  externalSiteUrl,
   formatChapterGap,
   isRemovedSourceMessage,
   missingChapterRanges,
@@ -169,5 +170,27 @@ describe('missingChapterRanges', () => {
   it('formats a single number or a run', () => {
     expect(formatChapterGap({ from: 12, to: 12 })).toBe('12')
     expect(formatChapterGap({ from: 14, to: 16 })).toBe('14–16')
+  })
+})
+
+describe('externalSiteUrl', () => {
+  it('keeps an absolute http(s) site exactly as the extension sent it', () => {
+    expect(externalSiteUrl('https://asuracomic.net')).toBe('https://asuracomic.net')
+    expect(externalSiteUrl('https://asurascans.com/')).toBe('https://asurascans.com/')
+    expect(externalSiteUrl('http://example.org/page?x=1')).toBe('http://example.org/page?x=1')
+  })
+
+  it('refuses everything a site link must not be opened as', () => {
+    // Untrusted extension data: the dangerous schemes parse into URL objects happily, so the
+    // scheme itself is what is checked. A relative path is not a site, and no home page means
+    // no link at all rather than a guessed origin.
+    expect(externalSiteUrl('asurascans.com')).toBeNull()
+    expect(externalSiteUrl('/series/an-example')).toBeNull()
+    expect(externalSiteUrl('javascript:alert(1)')).toBeNull()
+    expect(externalSiteUrl('file:///C:/Windows')).toBeNull()
+    expect(externalSiteUrl('ftp://example.org')).toBeNull()
+    expect(externalSiteUrl('')).toBeNull()
+    expect(externalSiteUrl(null)).toBeNull()
+    expect(externalSiteUrl(undefined)).toBeNull()
   })
 })

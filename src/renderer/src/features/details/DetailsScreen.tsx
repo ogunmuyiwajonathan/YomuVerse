@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, Play } from 'lucide-react'
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ExternalLink, LibraryBig, Play } from 'lucide-react'
 
 import { ENGINE_BOOT_TIMEOUT_MS, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
 import {
+  externalSiteUrl,
   formatChapterGap,
   missingChapterRanges,
   needsWarningBadge,
@@ -198,6 +199,9 @@ export function DetailsScreen() {
         return name.toUpperCase().includes(lang) ? name : `${name} · ${lang}`
       })()
     : ''
+  // The SOURCE row offers the source's own website when the extension declared one that is safe
+  // to open (NFR-07). No usable home page means no link: the row stays text plus Browse.
+  const sourceSiteUrl = externalSiteUrl(manga.source?.homeUrl)
 
   return (
     <div className="flex h-full flex-col">
@@ -267,20 +271,45 @@ export function DetailsScreen() {
                     </dt>
                     <dd className="min-w-0">
                       {manga.source ? (
-                        <button
-                          type="button"
-                          data-testid="details-source"
-                          onClick={() => {
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          {sourceSiteUrl !== null ? (
+                            <a
+                              // NFR-07: registered target=_blank passes the window-open handler,
+                              // which opens http(s) links in the system browser. rel=noreferrer so
+                              // the site does not learn where its visitor came from.
+                              href={sourceSiteUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              data-testid="details-website"
+                              className="inline-flex cursor-pointer items-center gap-1 truncate text-accent underline-offset-2 hover:underline"
+                              title={`Open ${sourceSiteUrl} in your browser`}
+                            >
+                              {sourceLabel}
+                              <ExternalLink
+                                size={12}
+                                aria-hidden="true"
+                                className="shrink-0 text-text-subtle"
+                              />
+                            </a>
+                          ) : (
+                            <span className="truncate text-text-muted">{sourceLabel}</span>
+                          )}
+                          <button
+                            type="button"
+                            data-testid="details-source"
                             // Same source, same list: hand Browse the id it already knows how to
                             // restore, instead of making the reader find it again.
-                            setBrowseSource(manga.source?.id ?? '')
-                            navigate('/browse')
-                          }}
-                          className="cursor-pointer truncate text-left text-accent underline-offset-2 hover:underline"
-                          title={`Browse ${manga.source.displayName || manga.source.name}`}
-                        >
-                          {sourceLabel}
-                        </button>
+                            onClick={() => {
+                              setBrowseSource(manga.source?.id ?? '')
+                              navigate('/browse')
+                            }}
+                            className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-text-muted underline-offset-2 hover:text-accent hover:underline"
+                            title={`Browse ${manga.source.displayName || manga.source.name} in YomuVerse`}
+                          >
+                            <LibraryBig size={13} aria-hidden="true" />
+                            Browse
+                          </button>
+                        </span>
                       ) : (
                         <span className="text-text-muted">Source removed</span>
                       )}

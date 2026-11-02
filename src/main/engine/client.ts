@@ -140,6 +140,8 @@ export interface EngineSource {
   readonly displayName?: string | null
   readonly lang: string
   readonly iconUrl?: string | null
+  /** The source site's own address; extensions declare their manga links relative to it. */
+  readonly homeUrl?: string | null
   readonly contentWarning?: 'SAFE' | 'MIXED' | 'NSFW' | null
   readonly isNsfw?: boolean | null
   readonly supportsLatest?: boolean
@@ -231,6 +233,7 @@ export interface EngineManga {
         readonly displayName?: string | null
         readonly lang: string
         readonly contentWarning?: 'SAFE' | 'MIXED' | 'NSFW' | null
+        readonly homeUrl?: string | null
       }
     | null
 }
@@ -372,6 +375,7 @@ const LIST_SOURCES: Operation = {
           displayName
           lang
           iconUrl
+          homeUrl
           contentWarning
           isNsfw
           supportsLatest
@@ -433,7 +437,7 @@ const FETCH_MANGA_AND_CHAPTERS: Operation = {
           genre
           inLibrary
           unreadCount
-          source { id name displayName lang contentWarning }
+          source { id name displayName lang contentWarning homeUrl }
         }
         chapters {
           id

@@ -85,6 +85,8 @@ export interface DiscoverySource {
   readonly displayName: string
   readonly lang: string
   readonly iconUrl: string | null
+  /** The source site's own address, used to resolve the relative links extensions return. */
+  readonly homeUrl: string | null
   readonly contentWarning: ContentWarning
   readonly supportsLatest: boolean
   readonly extension: {
@@ -395,12 +397,36 @@ export interface DiscoveryManga {
     readonly displayName: string
     readonly lang: string
     readonly contentWarning: ContentWarning
+    readonly homeUrl: string | null
   } | null
 }
 
 export interface MangaDetails {
   readonly manga: DiscoveryManga
   readonly chapters: readonly DiscoveryChapter[]
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A source's own website, if it is safe to hand to the system browser.
+ *
+ * The Details SOURCE row offers it as "read this on the site". Only an absolute http(s) address
+ * qualifies — the one scheme NFR-07 lets the app open externally. Anything else (`file:`,
+ * `javascript:`, `ftp:`, a relative path, or no home page at all) becomes null, and the row stays
+ * plain text: a source without a usable site simply has no link. Extension data is untrusted, so
+ * the scheme is checked rather than merely whether the value parses.
+ */
+export function externalSiteUrl(value: string | null | undefined): string | null {
+  if (value === null || value === undefined || value === '') return null
+  return isHttpUrl(value) ? value : null
 }
 
 /** Oldest-first or newest-first; both keep numbered chapters ordered by their number. */
