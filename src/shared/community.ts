@@ -86,10 +86,6 @@ export function normaliseCommentBody(body: string): string {
 
 /**
  * How old a comment is, in the compact form a comment list uses.
- *
- * The demo seeds comments hours and days apart, so a date would print the same day four times and
- * the sort order would look arbitrary. Anything older than a week falls back to the date, because
- * "23 days ago" stops being easier to read than 2026-10-01.
  */
 export function formatCommentAge(createdAt: number, now: number = Date.now()): string {
   const seconds = Math.max(0, Math.floor((now - createdAt) / 1000))

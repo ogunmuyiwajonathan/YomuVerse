@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { UIEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ExternalLink, LibraryBig, Play } from 'lucide-react'
+import { ArrowDownWideNarrow, ArrowUp, ArrowUpNarrowWide, ChevronLeft, ExternalLink, LibraryBig, Play } from 'lucide-react'
 
-import { ENGINE_BOOT_TIMEOUT_MS, FEATURE_COMMUNITY, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
+import { ENGINE_BOOT_TIMEOUT_MS, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
 import {
   externalSiteUrl,
   formatChapterGap,
@@ -18,9 +19,9 @@ import { TopBar } from '@/components/TopBar'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useSettings } from '@/store/settings'
 import { useViewPref } from '@/lib/useViewPref'
+import { shouldShowBackToTop } from '@/lib/backToTop'
 import { CoverGlow } from './CoverGlow'
 import { DetailsSkeleton } from './DetailsSkeleton'
-import { CommunitySection } from '@/features/community/CommunitySection'
 
 /** Stage 2: one title with its chapters (FR-DET-01..06). */
 export function DetailsScreen() {
@@ -99,6 +100,19 @@ export function DetailsScreen() {
     if (engineReady && !wasReady.current && !ok) void details.refetch()
     wasReady.current = engineReady
   }, [engineReady, ok, details])
+
+  // A title can carry hundreds of chapters, so the way back up sits behind the same 400 px
+  // threshold as Browse and the extension catalogue.
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const [showBackToTop, setShowBackToTop] = useState(false)
+  const handleScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+    const next = shouldShowBackToTop(event.currentTarget.scrollTop)
+    setShowBackToTop((current) => (current === next ? current : next))
+  }, [])
+  function backToTop(): void {
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    scrollRef.current?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' })
+  }
 
   if (warming) {
     return (
@@ -204,6 +218,7 @@ export function DetailsScreen() {
   // to open (NFR-07). No usable home page means no link: the row stays text plus Browse.
   const sourceSiteUrl = externalSiteUrl(manga.source?.homeUrl)
 
+
   return (
     <div className="flex h-full flex-col">
       <TopBar title={manga.title} leading={back} />
@@ -212,7 +227,7 @@ export function DetailsScreen() {
         {/* Ambient light from the cover. Skipped while the 18+ gate is covering the title,
             so a hidden cover cannot announce its colours. */}
         {!adultLocked && <CoverGlow src={manga.thumbnailUrl} title={manga.title} />}
-        <div className="relative h-full overflow-y-auto">
+        <div ref={scrollRef} onScroll={handleScroll} className="relative h-full overflow-y-auto">
           <div className="mx-auto w-full max-w-4xl px-6 py-6">
             {adultLocked && (
               <div role="alert" className="mb-6 rounded-card border border-warning/50 bg-warning/10 px-4 py-3 text-sm text-warning">
@@ -362,10 +377,6 @@ export function DetailsScreen() {
               </div>
             </div>
 
-            {/* Community ---------------------------------------------------------------- */}
-            {/* FR-COM-03: with the flag off nothing renders, not even a placeholder. */}
-            {FEATURE_COMMUNITY && <CommunitySection mangaId={mangaId} />}
-
             {/* Chapters ----------------------------------------------------------------- */}
             <section className="mt-8" aria-label="Chapters">
               <div className="mb-3 flex items-center justify-between gap-2">
@@ -454,6 +465,21 @@ export function DetailsScreen() {
             </section>
           </div>
         </div>
+
+        <button
+          type="button"
+          data-testid="details-back-to-top"
+          aria-label="Back to top"
+          title="Back to top"
+          aria-hidden={!showBackToTop}
+          tabIndex={showBackToTop ? 0 : -1}
+          onClick={backToTop}
+          className={`absolute bottom-6 right-6 z-10 grid size-10 cursor-pointer place-items-center rounded-pill border border-border bg-surface-raised text-text-muted shadow-lg transition-all duration-200 hover:border-accent hover:text-text motion-reduce:transition-none ${
+            showBackToTop ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-2 opacity-0'
+          }`}
+        >
+          <ArrowUp className="size-4" aria-hidden="true" />
+        </button>
       </div>
     </div>
   )
