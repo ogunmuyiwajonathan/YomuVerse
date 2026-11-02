@@ -7,6 +7,7 @@ import { BrowseScreen } from '@/features/browse/BrowseScreen'
 import { DetailsScreen } from '@/features/details/DetailsScreen'
 import { ExtensionsScreen } from '@/features/extensions/ExtensionsScreen'
 import { Reader } from '@/features/reader/Reader'
+import { SettingsScreen } from '@/features/settings/SettingsScreen'
 import { StorageScreen } from '@/features/storage/StorageScreen'
 
 /**
@@ -40,7 +41,8 @@ export function AppRoutes({ version }: { version: string }) {
         <Route path="/categories" element={<PagePlaceholder title="Categories" route="/categories" stage="Stage 4" />} />
         <Route path="/statistics" element={<PagePlaceholder title="Statistics" route="/statistics" stage="Stage 7" />} />
         <Route path="/storage" element={<StorageScreen />} />
-        <Route path="/settings/*" element={<PagePlaceholder title="Settings" route="/settings/*" stage="Stage 7" />} />
+        {/* Stage 2 ships only the Content section here; the rest of Settings is Stage 7. */}
+        <Route path="/settings/*" element={<SettingsScreen />} />
         <Route path="/about" element={<PagePlaceholder title="About" route="/about" stage="Stage 7" />} />
 
         {/* Hidden developer route: every shared component on one page (FR-UI-01). */}

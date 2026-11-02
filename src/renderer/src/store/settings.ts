@@ -31,6 +31,12 @@ interface SettingsState {
   setSidebarCollapsed: (collapsed: boolean) => Promise<void>
   setAutoCollapsed: (auto: boolean) => void
   setViewPref: <K extends ViewPrefKey>(key: K, value: ViewPrefValues[K]) => Promise<void>
+  /**
+   * FR-NSFW-05/07: the one adult switch. Turning it on records the confirmation, turning it off is
+   * the one-click re-lock and leaves the confirmation date alone (the wizard's off path does the
+   * same, so both entry points write identical state).
+   */
+  setShowAdultContent: (on: boolean) => Promise<void>
 }
 
 /**
@@ -104,5 +110,21 @@ export const useSettings = create<SettingsState>((set, get) => ({
 
   setAutoCollapsed: (auto) => {
     if (get().autoCollapsed !== auto) set({ autoCollapsed: auto })
+  },
+
+  setShowAdultContent: async (on) => {
+    // Paint first so the toggle and every gated list react on the same frame as the click.
+    const confirmedAt = on ? new Date().toISOString() : get().adultConfirmedAt
+    set(on ? { showAdultContent: true, adultConfirmedAt: confirmedAt } : { showAdultContent: false })
+    try {
+      await window.api.settingsSet(
+        on
+          ? { showAdultContent: true, adultConfirmedAt: confirmedAt ?? new Date().toISOString() }
+          : { showAdultContent: false }
+      )
+    } catch (cause) {
+      // Reverting would be worse than leaving it: the next launch reads the stored value.
+      reportFailure('settings:showAdultContent', cause)
+    }
   }
 }))
