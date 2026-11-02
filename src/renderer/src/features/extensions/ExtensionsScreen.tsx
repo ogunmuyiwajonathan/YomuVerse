@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type UIEvent } from 're
 import { useNavigate } from 'react-router-dom'
 
 import { ENGINE_BOOT_TIMEOUT_MS, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
+import { repoHost } from '@shared/discovery'
 import type { DiscoveryResult, DiscoverySource } from '@shared/discovery'
 import type { ExtensionAction, ExtensionSummary, ExtensionsView, RepoSummary } from '@shared/extensions'
 import { repoUrlProblem } from '@shared/setup'
@@ -93,6 +94,8 @@ export function ExtensionsScreen() {
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmUninstall, setConfirmUninstall] = useState<ExtensionSummary | null>(null)
   const [confirmRepo, setConfirmRepo] = useState<RepoSummary | null>(null)
+  /** Set between Add and the untrusted-code confirmation (FR-EXT-02). */
+  const [pendingRepoUrl, setPendingRepoUrl] = useState<string | null>(null)
   /** Set only when Visit has a real choice to offer; a single-source extension goes straight on. */
   const [visit, setVisit] = useState<{
     extension: ExtensionSummary
@@ -295,13 +298,23 @@ export function ExtensionsScreen() {
     navigate('/browse')
   }
 
-  async function addRepo(): Promise<void> {
+  /**
+   * FR-EXT-02: a repo is third-party code, so adding one is a decision the user makes knowingly,
+   * not a side effect of pressing Add. The URL is validated first (an invalid one should fail in
+   * the form, not behind a dialog), then the host is named in the confirmation.
+   */
+  function addRepo(): void {
     const trimmed = url.trim()
     const problem = repoUrlProblem(trimmed)
     if (problem !== null) {
       setAddError(problem)
       return
     }
+    setPendingRepoUrl(trimmed)
+  }
+
+  async function commitAddRepo(trimmed: string): Promise<void> {
+    setPendingRepoUrl(null)
     setAdding(true)
     setAddError(null)
     try {
@@ -838,7 +851,7 @@ export function ExtensionsScreen() {
                   className="flex flex-col gap-2 rounded-card bg-surface-raised p-3 sm:flex-row"
                   onSubmit={(event) => {
                     event.preventDefault()
-                    void addRepo()
+                    addRepo()
                   }}
                 >
                   <label className="sr-only" htmlFor="extensions-repo-url">
@@ -1000,6 +1013,19 @@ export function ExtensionsScreen() {
         onCancel={() => setConfirmRepo(null)}
         onConfirm={() => {
           if (confirmRepo) void removeRepo(confirmRepo)
+        }}
+      />
+
+      {/* FR-EXT-02: extensions are third-party code with the app's own reach, so the host is named
+          before anything is fetched from it. */}
+      <ConfirmDialog
+        open={pendingRepoUrl !== null}
+        title={`Add ${pendingRepoUrl ? repoHost(pendingRepoUrl) : 'this repo'}?`}
+        description="Extensions are code written by someone else and run with the app's own permissions: an untrusted one can read your library and use your network. Only add repos you trust."
+        confirmLabel="Add repo"
+        onCancel={() => setPendingRepoUrl(null)}
+        onConfirm={() => {
+          if (pendingRepoUrl) void commitAddRepo(pendingRepoUrl)
         }}
       />
     </div>
