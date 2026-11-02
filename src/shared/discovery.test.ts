@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { countActiveFilters, isRemovedSourceMessage, type SourceFilter } from './discovery'
+import { countActiveFilters, isRemovedSourceMessage, nextBrowsePage, type SourceFilter } from './discovery'
 
 /**
  * The strings below are the ones the engine actually produced, captured on 2026-10-26 after
@@ -59,5 +59,28 @@ describe('countActiveFilters', () => {
     expect(countActiveFilters(filters, { '1': 1, '2': true, '3': 'Oda' })).toBe(3)
     expect(countActiveFilters(filters, { '4': { index: 1, ascending: false } })).toBe(1)
     expect(countActiveFilters(filters, { '5.1': 'EXCLUDE' })).toBe(1)
+  })
+})
+
+describe('nextBrowsePage', () => {
+  const page = (number: number, hasNextPage: boolean) => ({
+    ok: true as const,
+    data: { page: number, hasNextPage, mangas: [] }
+  })
+
+  it('asks for the page the source says exists', () => {
+    expect(nextBrowsePage(page(1, true))).toBe(2)
+    expect(nextBrowsePage(page(7, true))).toBe(8)
+  })
+
+  it('stops at the end of the list', () => {
+    expect(nextBrowsePage(page(3, false))).toBeUndefined()
+    expect(nextBrowsePage(undefined)).toBeUndefined()
+  })
+
+  it('stops on a failed page so the failure is never hidden', () => {
+    expect(
+      nextBrowsePage({ ok: false, error: { kind: 'source_unavailable', message: 'gone' } })
+    ).toBeUndefined()
   })
 })

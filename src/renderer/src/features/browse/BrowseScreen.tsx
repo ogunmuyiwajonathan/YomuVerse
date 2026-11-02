@@ -1,17 +1,28 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent
+} from 'react'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { useNavigate } from 'react-router-dom'
-import { Filter, ChevronLeft, ChevronRight, LayoutGrid, List } from 'lucide-react'
+import { Filter, ChevronLeft, ChevronRight, LayoutGrid, List, LoaderCircle } from 'lucide-react'
 
 import { ENGINE_BOOT_TIMEOUT_MS, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
 import type {
   BrowseKind,
+  BrowseManga,
+  BrowsePage,
   BrowseRequest,
   DiscoveryResult,
   DiscoverySource,
   SourceFilter
 } from '@shared/discovery'
-import { buildFilterChanges, countActiveFilters, isFilterControl } from '@shared/discovery'
+import { buildFilterChanges, countActiveFilters, isFilterControl, nextBrowsePage } from '@shared/discovery'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
 import { MangaCover } from '@/components/MangaCover'
@@ -61,10 +72,37 @@ export function BrowseScreen() {
     remembered?.filterValues ?? {}
   )
   const [filtersOpen, setFiltersOpen] = useState(remembered?.filtersOpen ?? false)
+  /**
+   * FR-BRW-03 allows pagination or infinite scroll, so the user picks: `pages` asks for one page
+   * at a time and steps with Prev/Next, `auto` appends the next page as the list nears its end.
+   * It is a preference like the view mode, not transient state.
+   */
+  const [paging, setPaging] = useViewPref('browsePaging')
+  /** The results area is the virtualizer's viewport: this screen scrolls its own pane, not the window. */
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const sentinelRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const [listWidth, setListWidth] = useState(0)
+  /**
+   * Distance from the top of the scrolled pane to the first row. The virtualizer positions rows
+   * from a zero origin, so without this it would draw them underneath the toolbar.
+   */
+  const [listOffset, setListOffset] = useState(0)
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
 
   useEffect(() => {
     writeBrowseMemory({ page, query, filterValues, filtersOpen })
   }, [page, query, filterValues, filtersOpen])
+
+  /**
+   * The grid's column count follows the app window (2 / 3 / 4), so the virtualizer needs the same
+   * number the CSS is using, plus the width of a column to estimate a row's height.
+   */
+  useEffect(() => {
+    const onResize = (): void => setViewportWidth(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
 
   const sources = useQuery<DiscoveryResult<readonly DiscoverySource[]>>({
     queryKey: ['browse', 'sources'],
@@ -134,28 +172,75 @@ export function BrowseScreen() {
     [queryDraft, resetPage]
   )
 
-  const browse = useQuery<DiscoveryResult<import('@shared/discovery').BrowsePage>>({
-    queryKey: ['browse', 'page', source?.id ?? null, kind, query, page, JSON.stringify(filterValues)],
-    queryFn: async () => {
-      if (!source) throw new Error('Choose a source first.')
+  /** One page request; both paging modes ask for exactly the same shape. */
+  const requestFor = useCallback(
+    (pageNumber: number): BrowseRequest | null => {
+      if (!source) return null
       const filters = buildFilterChanges(source.filters, filterValues as never)
-      const request: BrowseRequest = {
+      return {
         sourceId: source.id,
         kind,
-        page,
+        page: pageNumber,
         ...(kind === 'SEARCH' ? { query: query.trim() || undefined } : {}),
         ...(filters.length > 0 ? { filters } : {})
       }
+    },
+    [source, kind, query, filterValues]
+  )
+
+  /**
+   * Pages mode: one request per page, kept under its own key so Prev/Next can return to a page
+   * that is already in the cache instead of asking again.
+   */
+  const pages = useQuery<DiscoveryResult<BrowsePage>>({
+    queryKey: ['browse', 'page', source?.id ?? null, kind, query, page, JSON.stringify(filterValues)],
+    queryFn: async () => {
+      const request = requestFor(page)
+      if (request === null) throw new Error('Choose a source first.')
       return api.discoveryBrowse(request)
     },
-    enabled: sourcesOk && Boolean(source),
+    enabled: sourcesOk && Boolean(source) && paging === 'pages',
     retry: false
   })
 
-  const pageData = browse.data
+  /**
+   * Auto mode: the same request, but every answer carries the number of the page after it. The
+   * key has no page in it — the whole growing list is one cached result.
+   */
+  const auto = useInfiniteQuery<DiscoveryResult<BrowsePage>>({
+    queryKey: ['browse', 'auto', source?.id ?? null, kind, query, JSON.stringify(filterValues)],
+    queryFn: async ({ pageParam }) => {
+      const request = requestFor(Number(pageParam))
+      if (request === null) throw new Error('Choose a source first.')
+      return api.discoveryBrowse(request)
+    },
+    initialPageParam: 1,
+    getNextPageParam: (last) => nextBrowsePage(last),
+    enabled: sourcesOk && Boolean(source) && paging === 'auto',
+    retry: false
+  })
+
+  const autoPages = paging === 'auto' ? (auto.data?.pages ?? []) : []
+  const autoMangas = autoPages.flatMap((result) => (result.ok ? result.data.mangas : []))
+  const autoLast = autoPages.length > 0 ? autoPages[autoPages.length - 1] : undefined
+  /** A failed page ends the chain: nothing is retried behind the user's back. */
+  const autoNextFailed = autoLast !== undefined && !autoLast.ok
+  const autoHasNext = autoLast !== undefined && autoLast.ok && autoLast.data.hasNextPage
+
+  const pageData = paging === 'pages' ? pages.data : autoPages[0]
   const pageOk = pageData?.ok === true
-  const mangas = pageOk ? pageData.data.mangas : []
-  const hasNext = pageOk ? pageData.data.hasNextPage : false
+  const mangas: readonly BrowseManga[] =
+    paging === 'pages'
+      ? pageData?.ok === true
+        ? pageData.data.mangas
+        : []
+      : autoMangas
+  const hasNext =
+    paging === 'pages'
+      ? pageData?.ok === true
+        ? pageData.data.hasNextPage
+        : false
+      : autoHasNext
 
   /**
    * Retry asks the live list first. A failed page may have failed because its source's extension
@@ -170,8 +255,22 @@ export function BrowseScreen() {
     const stillInstalled = sourceId !== null && sourceStillInstalled(next.data, sourceId) === true
     const target = stillInstalled ? sourceId : next.data.data[0]?.id
     if (target === undefined || target !== source?.id) return
-    await browse.refetch()
-  }, [sources, sourceId, source, browse])
+    if (paging === 'pages') await pages.refetch()
+    else await auto.refetch()
+  }, [sources, sourceId, source, pages, auto, paging])
+
+  /** TopBar Refresh: the catalogue, then the mode that is actually on screen. */
+  const refreshActive = useCallback(async () => {
+    await sources.refetch()
+    if (paging === 'pages') await pages.refetch()
+    else await auto.refetch()
+  }, [sources, pages, auto, paging])
+
+  /** The next page is only ever fetched from the end of the list, once per answer. */
+  const loadMore = useCallback(() => {
+    if (!autoHasNext || auto.isFetchingNextPage) return
+    void auto.fetchNextPage()
+  }, [autoHasNext, auto])
 
   /**
    * "The engine is still booting" is not a failure, and it is not success either — it is the
@@ -186,7 +285,8 @@ export function BrowseScreen() {
   const engineBooting =
     engine !== null && engine.status !== 'ready' && engine.status !== 'failed'
   const sourcesWaiting = !sourcesOk && !sources.isError && (sources.isLoading || engineBooting)
-  const pageWaiting = !pageOk && !sources.isError && (browse.isLoading || engineBooting)
+  const activeLoading = paging === 'pages' ? pages.isLoading : auto.isLoading
+  const pageWaiting = !pageOk && !sources.isError && (activeLoading || engineBooting)
   /** The boot is slower than the data budget, so it gets the longer one. */
   const waitBudget = engineReady ? SCREEN_LOAD_TIMEOUT_MS : ENGINE_BOOT_TIMEOUT_MS
 
@@ -196,10 +296,13 @@ export function BrowseScreen() {
   useEffect(() => {
     if (engineReady && !wasReady.current) {
       void sources.refetch()
-      if (sourcesOk) void browse.refetch()
+      if (sourcesOk) {
+        if (paging === 'pages') void pages.refetch()
+        else void auto.refetch()
+      }
     }
     wasReady.current = engineReady
-  }, [engineReady, sources, browse, sourcesOk])
+  }, [engineReady, sources, pages, auto, sourcesOk, paging])
 
   /** What the page on screen was asked with: only the controls the user changed count. */
   const activeFilters = useMemo(
@@ -216,13 +319,79 @@ export function BrowseScreen() {
   const draftChanged =
     draftFilters !== activeFilters || !sameFilterValues(filterDraft, filterValues)
 
-  const visible = useMemo(() => {
-    return [...mangas]
-  }, [mangas, source])
+  /** `mangas` is already the page list (or every appended page in auto mode). */
+  const visible = mangas
 
-  const errorObj = sources.error || browse.error
+  /**
+   * The results pane scrolls itself, so the virtualizer needs the list's distance from the top of
+   * that pane, plus the column width its rows are measured by.
+   */
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (list === null) return
+    const measure = (): void => {
+      const width = list.getBoundingClientRect().width
+      setListWidth((current) => (Math.abs(current - width) < 0.5 ? current : width))
+      const scroller = scrollRef.current
+      if (scroller === null) return
+      const offset =
+        list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+      setListOffset((current) => (Math.abs(current - offset) < 0.5 ? current : offset))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(list)
+    window.addEventListener('resize', measure)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+    // Re-attach whenever the list node itself can change: skeleton -> rows, mode, a new page, or
+    // anything above the list resizing (the filter panel opening, the notice line appearing).
+  }, [paging, mode, mangas.length, filtersOpen, notice, source?.id, kind])
+
+  const errorObj = sources.error || (paging === 'pages' ? pages.error : auto.error)
 
   const filterCount = activeFilters
+
+  /**
+   * Auto mode can grow past a hundred cards, so it renders only the rows the pane can show. The
+   * grid breakpoints are the same ones in the class name below; the row height follows the measured
+   * column width, so a 2/3/4-column window all scroll to the right place.
+   */
+  const columns =
+    mode === 'grid' ? (viewportWidth >= 1024 ? 4 : viewportWidth >= 640 ? 3 : 2) : 1
+  const rowGap = mode === 'grid' ? 12 : 8
+  const columnWidth =
+    columns > 1 ? (listWidth - rowGap * (columns - 1)) / Math.max(columns, 1) : listWidth
+  const estimatedRowHeight =
+    mode === 'grid' ? Math.round(columnWidth * 1.5) + rowGap : 80 + rowGap
+
+  const virtualizer = useVirtualizer({
+    count: paging === 'auto' ? Math.ceil(visible.length / columns) : 0,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => Math.max(estimatedRowHeight, 40),
+    overscan: 4,
+    scrollMargin: listOffset
+  })
+
+  // The sentinel after the last row asks for the next page before the user reaches the end.
+  useEffect(() => {
+    if (paging !== 'auto') return undefined
+    const target = sentinelRef.current
+    const root = scrollRef.current
+    if (target === null || root === null || !autoHasNext) return undefined
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) loadMore()
+      },
+      { root, rootMargin: '600px 0px' }
+    )
+    observer.observe(target)
+    return () => observer.disconnect()
+    // Re-subscribing after each answer matters for a source whose first page does not fill the
+    // pane: the sentinel is still visible, so a fresh observer immediately asks for the next one.
+  }, [paging, autoHasNext, loadMore, visible.length, auto.isFetchingNextPage])
 
   if (sourcesWaiting) {
     return (
@@ -252,7 +421,7 @@ export function BrowseScreen() {
     )
   }
 
-  if (sources.isError || browse.isError) {
+  if (sources.isError || (paging === 'pages' ? pages.isError : auto.isError)) {
     return (
       <div className="flex h-full flex-col">
         <TopBar title="Browse" />
@@ -341,21 +510,54 @@ export function BrowseScreen() {
             <List aria-hidden="true" className="size-4" />
           </button>
         </div>
+        <div
+          role="group"
+          aria-label="Paging"
+          className="flex items-center gap-1 rounded-pill border border-border p-0.5"
+        >
+          <button
+            type="button"
+            data-testid="browse-paging-pages"
+            aria-pressed={paging === 'pages'}
+            title="One page at a time"
+            onClick={() => {
+              setPaging('pages')
+              resetPage()
+            }}
+            className={`hit-target cursor-pointer rounded-pill px-2.5 py-1 text-xs font-medium transition-colors ${
+              paging === 'pages' ? 'bg-accent/10 text-accent' : 'text-text-muted hover:text-text'
+            }`}
+          >
+            Pages
+          </button>
+          <button
+            type="button"
+            data-testid="browse-paging-auto"
+            aria-pressed={paging === 'auto'}
+            title="Load the next page as you scroll"
+            onClick={() => {
+              setPaging('auto')
+              resetPage()
+            }}
+            className={`hit-target cursor-pointer rounded-pill px-2.5 py-1 text-xs font-medium transition-colors ${
+              paging === 'auto' ? 'bg-accent/10 text-accent' : 'text-text-muted hover:text-text'
+            }`}
+          >
+            Auto
+          </button>
+        </div>
         <button
           type="button"
           data-testid="browse-refresh"
-          onClick={() => {
-            void sources.refetch()
-            void browse.refetch()
-          }}
-          disabled={browse.isFetching}
+          onClick={() => void refreshActive()}
+          disabled={paging === 'pages' ? pages.isFetching : auto.isFetching}
           className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-50"
         >
-          {browse.isFetching ? 'Refreshing…' : 'Refresh'}
+          {(paging === 'pages' ? pages.isFetching : auto.isFetching) ? 'Refreshing…' : 'Refresh'}
         </button>
       </TopBar>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-5xl px-6 py-6">
 
           {/* The remembered source is gone: explain the screen changing under the user ----- */}
@@ -664,89 +866,79 @@ export function BrowseScreen() {
             />
           ) : null}
 
-          <ul
-            data-testid="browse-list"
-            data-view={mode}
-            className={
-              mode === 'grid'
-                ? 'mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4'
-                : 'mt-3 space-y-2'
-            }
-          >
-            {visible.map((manga) =>
-              mode === 'grid' ? (
+          {paging === 'auto' ? (
+            <ul
+              ref={listRef}
+              data-testid="browse-list"
+              data-view={mode}
+              data-paging="auto"
+              className="relative mt-3"
+              style={{ height: Math.max(virtualizer.getTotalSize() - listOffset, 0) }}
+            >
+              {virtualizer.getVirtualItems().map((row) => {
+                const rowItems = visible.slice(row.index * columns, row.index * columns + columns)
+                return (
+                  <li
+                    key={row.key}
+                    className={mode === 'grid' ? 'grid' : ''}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: '100%',
+                      transform: `translateY(${row.start - listOffset}px)`,
+                      ...(mode === 'grid'
+                        ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap: rowGap }
+                        : null)
+                    }}
+                  >
+                    {rowItems.map((manga) => (
+                      <div key={manga.id} data-testid={`browse-row-${manga.id}`}>
+                        {mode === 'grid' ? <MangaTile manga={manga} /> : <MangaLine manga={manga} />}
+                      </div>
+                    ))}
+                  </li>
+                )
+              })}
+            </ul>
+          ) : (
+            <ul
+              ref={listRef}
+              data-testid="browse-list"
+              data-view={mode}
+              data-paging="pages"
+              className={
+                mode === 'grid'
+                  ? 'mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4'
+                  : 'mt-3 space-y-2'
+              }
+            >
+              {visible.map((manga) => (
                 <li key={manga.id} data-testid={`browse-row-${manga.id}`}>
-                  <button
-                    type="button"
-                    data-testid={`browse-open-${manga.id}`}
-                    onClick={() => navigate(`/manga/${manga.id}`, { state: { from: '/browse' } })}
-                    className="group relative block w-full cursor-pointer overflow-hidden rounded-card bg-surface-raised text-left transition-transform duration-150 hover:-translate-y-0.5 motion-reduce:hover:translate-y-0"
-                  >
-                    <MangaCover
-                      src={manga.thumbnailUrl}
-                      title={manga.title}
-                      className="aspect-[2/3] w-full"
-                    />
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-2.5 pt-10">
-                      <p className="line-clamp-2 text-xs font-medium leading-snug text-white">
-                        {manga.title}
-                      </p>
-                      {manga.inLibrary ? (
-                        <span className="mt-1 inline-block text-[10px] font-semibold uppercase tracking-wide text-accent">
-                          In library
-                        </span>
-                      ) : null}
-                    </div>
-                  </button>
+                  {mode === 'grid' ? <MangaTile manga={manga} /> : <MangaLine manga={manga} />}
                 </li>
-              ) : (
-                <li
-                  key={manga.id}
-                  data-testid={`browse-row-${manga.id}`}
-                  className="flex items-center gap-3 rounded-card bg-surface-raised p-3"
-                >
-                  <MangaCover
-                    src={manga.thumbnailUrl}
-                    title={manga.title}
-                    className="h-14 w-10"
-                  />
-                  <div className="min-w-0 flex-1 pl-2">
-                    <p className="truncate text-sm font-medium" title={manga.title}>
-                      {manga.title}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {manga.inLibrary ? (
-                      <span className="chip px-2 py-0.5 text-[11px] text-accent">In library</span>
-                    ) : null}
-                  </div>
-                  <button
-                    type="button"
-                    data-testid={`browse-open-${manga.id}`}
-                    onClick={() => navigate(`/manga/${manga.id}`, { state: { from: '/browse' } })}
-                    className="hit-target shrink-0 cursor-pointer rounded-pill border border-accent/60 px-3 text-xs text-accent transition-colors hover:bg-accent/10"
-                  >
-                    Open
-                  </button>
-                </li>
-              )
-            )}
-          </ul>
+              ))}
+            </ul>
+          )}
 
           {/* Pagination ----------------------------------------------------------------- */}
-          {pageOk && mangas.length > 0 && (
+          {paging === 'pages' && pageOk && mangas.length > 0 ? (
             <div className="mt-6 flex items-center justify-between">
               <button
                 type="button"
+                data-testid="browse-page-prev"
                 disabled={!canPrev}
                 onClick={() => setPage((p) => p - 1)}
                 className="hit-target cursor-pointer rounded-pill border border-border px-3 py-1.5 text-sm text-text-muted transition-colors disabled:opacity-50 hover:bg-hover-tint hover:text-text"
               >
                 <ChevronLeft className="size-4 mr-1.5" aria-hidden="true" /> Prev
               </button>
-              <span className="text-xs text-text-muted">Page {page}</span>
+              <span className="text-xs text-text-muted" data-testid="browse-page-number">
+                Page {page}
+              </span>
               <button
                 type="button"
+                data-testid="browse-page-next"
                 disabled={!hasNext}
                 onClick={() => setPage((p) => p + 1)}
                 className="hit-target cursor-pointer rounded-pill border border-border px-3 py-1.5 text-sm text-text-muted transition-colors disabled:opacity-50 hover:bg-hover-tint hover:text-text"
@@ -754,10 +946,108 @@ export function BrowseScreen() {
                 Next <ChevronRight className="size-4 ml-1.5" aria-hidden="true" />
               </button>
             </div>
-          )}
+          ) : null}
+
+          {/* Auto footer: the sentinel asks for the next page, the button is the manual route -- */}
+          {paging === 'auto' && mangas.length > 0 ? (
+            <div className="mt-4 flex flex-col items-center gap-2">
+              {autoNextFailed ? (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center justify-center gap-2 rounded-card border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger"
+                >
+                  <span>
+                    Could not load the next page
+                    {autoLast !== undefined && !autoLast.ok ? `: ${autoLast.error.message}` : '.'}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="browse-retry-more"
+                    onClick={() => void auto.refetch()}
+                    className="hit-target cursor-pointer rounded-pill border border-danger/60 px-3 py-1 font-medium hover:bg-danger/10"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : autoHasNext ? (
+                <button
+                  type="button"
+                  data-testid="browse-load-more"
+                  onClick={loadMore}
+                  disabled={auto.isFetchingNextPage}
+                  className="hit-target cursor-pointer rounded-pill border border-border px-4 py-1.5 text-xs text-text-muted transition-colors hover:border-accent hover:text-text disabled:cursor-wait disabled:opacity-60"
+                >
+                  {auto.isFetchingNextPage ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                      Loading more…
+                    </span>
+                  ) : (
+                    'Load more'
+                  )}
+                </button>
+              ) : (
+                <p data-testid="browse-end-of-list" className="text-xs text-text-subtle">
+                  All titles loaded
+                </p>
+              )}
+              <div ref={sentinelRef} aria-hidden="true" className="h-px w-full" />
+            </div>
+          ) : null}
           </TimeoutBoundary>
         </div>
       </div>
+    </div>
+  )
+}
+
+/** The grid card: cover with the title over it. Used by both paging modes. */
+function MangaTile({ manga }: { manga: BrowseManga }) {
+  const navigate = useNavigate()
+  return (
+    <button
+      type="button"
+      data-testid={`browse-open-${manga.id}`}
+      onClick={() => navigate(`/manga/${manga.id}`, { state: { from: '/browse' } })}
+      className="group relative block w-full cursor-pointer overflow-hidden rounded-card bg-surface-raised text-left transition-transform duration-150 hover:-translate-y-0.5 motion-reduce:hover:translate-y-0"
+    >
+      <MangaCover src={manga.thumbnailUrl} title={manga.title} className="aspect-[2/3] w-full" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-2.5 pt-10">
+        <p className="line-clamp-2 text-xs font-medium leading-snug text-white">{manga.title}</p>
+        {manga.inLibrary ? (
+          <span className="mt-1 inline-block text-[10px] font-semibold uppercase tracking-wide text-accent">
+            In library
+          </span>
+        ) : null}
+      </div>
+    </button>
+  )
+}
+
+/** The list row: cover, title, and an explicit Open button. */
+function MangaLine({ manga }: { manga: BrowseManga }) {
+  const navigate = useNavigate()
+  return (
+    <div className="flex items-center gap-3 rounded-card bg-surface-raised p-3">
+      <MangaCover src={manga.thumbnailUrl} title={manga.title} className="h-14 w-10" />
+      <div className="min-w-0 flex-1 pl-2">
+        <p className="truncate text-sm font-medium" title={manga.title}>
+          {manga.title}
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {manga.inLibrary ? (
+          <span className="chip px-2 py-0.5 text-[11px] text-accent">In library</span>
+        ) : null}
+      </div>
+      <button
+        type="button"
+        data-testid={`browse-open-${manga.id}`}
+        onClick={() => navigate(`/manga/${manga.id}`, { state: { from: '/browse' } })}
+        className="hit-target shrink-0 cursor-pointer rounded-pill border border-accent/60 px-3 text-xs text-accent transition-colors hover:bg-accent/10"
+      >
+        Open
+      </button>
     </div>
   )
 }

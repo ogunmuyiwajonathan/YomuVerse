@@ -168,6 +168,17 @@ export interface BrowseRequest {
   readonly filters?: readonly FilterChange[]
 }
 
+/**
+ * The page that follows `result` in auto mode, or `undefined` when the list has reached its end.
+ *
+ * A failed page ends the chain too: the failure is shown at the end of the list with its own
+ * Retry, and asking again on the user's behalf would only hide the reason it stopped.
+ */
+export function nextBrowsePage(result: DiscoveryResult<BrowsePage> | undefined): number | undefined {
+  if (result === undefined || !result.ok) return undefined
+  return result.data.hasNextPage ? result.data.page + 1 : undefined
+}
+
 // ---------------------------------------------------------------------------
 // Source filters (FR-BRW-04)
 // ---------------------------------------------------------------------------

@@ -23,7 +23,13 @@ export const VIEW_PREF_CHOICES = {
   extensionsView: ['list', 'grid'],
   extensionsSort: ['az', 'za', 'store', 'lang'],
   browseKind: ['POPULAR', 'LATEST', 'SEARCH'],
-  browseView: ['list', 'grid']
+  browseView: ['list', 'grid'],
+  /**
+   * FR-BRW-03 allows either pagination style, so the choice is the user's: `pages` asks for one
+   * page at a time and steps with Prev/Next, `auto` appends the next page when the list nears its
+   * end and never shows a page button.
+   */
+  browsePaging: ['pages', 'auto']
 } as const satisfies Record<string, readonly string[]>
 
 /** Keys whose value is free text, but still bounded. */
@@ -49,6 +55,7 @@ export const DEFAULT_VIEW_PREFS: { readonly [K in ViewPrefKey]: ViewPrefValues[K
   extensionsSort: 'az',
   browseKind: 'POPULAR',
   browseView: 'grid',
+  browsePaging: 'pages',
   browseSource: ''
 }
 
