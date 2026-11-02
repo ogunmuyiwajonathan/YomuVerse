@@ -226,6 +226,16 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 - The Extensions screen now has **Extensions (default) | Repos** tabs with live counts, a list/grid catalogue with sort, filter, 60-row paging and lazy icons. Adding a repo runs the engine's `fetchExtensions` sweep, so the catalogue fills without a restart; a repo that is not indexed says so instead of reading a bare 0.
 - All engine/network calls on Extensions, Browse, Details and the setup wizard use one loading/error/retry pattern; technical causes go to `app.log`.
 
+**Progress 2026-11-02 — the Stage 2 UI queue is closed.** Everything below was built, measured in the **built** app (never the dev server), and committed separately:
+- **Resilience.** An extension uninstalled or replaced under a screen no longer surfaces as "the engine didn't understand that request": removed sources are classified (`isRemovedSourceMessage`), every source-scoped query is invalidated from one place, Browse falls back to the installed list with a plain-English notice, and Details offers *Choose another source* / *Open Extensions* instead of a dead end.
+- **Update indicators.** One `Badge` component (count and dot variants, `notify` tone on its own token) drives a sidebar pill, a dot with a tooltip, and the Extensions tab's "N updates" filter. The count only includes extensions the adult-content setting lets the user see; there are no timers — the count follows the same invalidation as the catalogue.
+- **Visit a source.** An extension's Visit button opens Browse on one of its sources; a multi-source extension asks which one first, and the choice is written to `browseSource` before navigating, so Browse never flashes the previous source.
+- **Browse filters** are a responsive grid of the source's declared controls, staged until Filter is submitted (Reset restores, the badge counts only controls that differ from the source's default, and typing a search does not refetch).
+- **Browse paging (FR-BRW-03) both ways.** Pages is the default; Auto appends as the list nears its end, renders through `@tanstack/react-virtual` (pinned 3.14.25) so a long list keeps only the visible rows in the DOM, and offers its own Load more / Retry / end-of-list footer plus a Back to top control after 400 px.
+- **Details** has a metadata block (Status, Updated, Source, Genres), a source link that returns to Browse on that source, a remembered chapter sort toggle, and a missing-chapter notice. Updated is the newest chapter's upload date because the engine exposes no last-update field. Chapter rows outside the viewport skip layout and paint (`content-visibility`), which is what keeps a very long list scrolling.
+- **Measured:** 347-chapter list scrolls 22,974 px with 11 rows visible; Auto paging grew to ~158 titles while keeping 10 rows in the DOM; staged filters refetched exactly once; the sort toggle persisted `detailsChapterSort`. Full suite **305 passed, 1 skipped** (36 files + 1 skipped), `typecheck` clean, `lint` clean apart from the pre-existing `details/CoverGlow.tsx:50` setState-in-effect error, production build green.
+- **Known limitation:** Asura's declared filters produce identical POPULAR/LATEST/SEARCH lists even when every `FilterChangeInput` field is populated; SEARCH is the only path that applies anything (`docs/engine-api-notes.md` §5.5). Recorded as a source-side limitation, not a plumbing defect. The missing-chapter notice could not be shown live — 91 Asura titles were sampled and none has a numbering hole, so it is covered by unit tests only.
+
 ### Done when
 - [ ] From a clean install, the user can install an extension from the preloaded list with one tap
 - [ ] Adding a repo validates HTTPS only, hands the URL to the engine, and shows the engine's result (our app does not parse index files)
@@ -420,6 +430,9 @@ All ten items must pass before Stage 5.
 
 **Status:** ⬜ Not started
 
+### Carried in from Stage 2 (owner order, 2026-11-02 — do not build before this stage)
+- [ ] **Extensions while offline** — with the network down, the Extensions tab must show the installed/cached list instead of a failure, filter to installed only, and reload the catalogue by itself once the connection returns. Today a failed catalogue fetch renders the error state, which is the right Stage 2 answer but the wrong offline one; the retry-on-reconnect belongs with the update checks and tray work here.
+
 ### Done when
 - [ ] With the interval set to a short test value, a new chapter appears in Updates and triggers one notification
 - [ ] Clicking the notification opens that chapter
@@ -529,7 +542,7 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 
 **Goal:** A clean installer anyone can run, with a safe public variant.
 
-**SRS IDs:** SRS 6.4; FR-SYS-04; FR-ABOUT-05; SYS-08; NFR-12, NFR-15; SRS 8.2; SRS 12.1
+**SRS IDs:** SRS 6.4; FR-SYS-04; FR-ABOUT-05; SYS-08, **SYS-15**; NFR-12, NFR-15; SRS 8.2; SRS 12.1
 
 **Status:** ⬜ Not started
 
@@ -544,6 +557,7 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 - [ ] Engine data is backed up before an engine version bump; extension list verified after the bump
 - [ ] `dist:public` contains no seed repos and no real manga art; adult content off, empty repo list
 - [ ] About lists licenses (including Suwayomi's) with a source link; the exact license obligations were checked
+- [ ] **SYS-15: the engine outlives the window** — close the window with X, Alt+F4 and the taskbar close in turn: the engine process stays alive on the **same PID** and keeps listening. Reopen the app: it reconnects to that PID with **no "Starting the engine…" wait**. Quit from the tray: the engine process exits. (Docs-only for now — scheduled here by owner order 2026-10-24; do not add an idle-timeout kill.)
 - [ ] The full MVP checkpoint passes on the installed build
 
 ### Release gate (revised)
