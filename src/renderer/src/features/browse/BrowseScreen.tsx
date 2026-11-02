@@ -392,7 +392,10 @@ export function BrowseScreen() {
                 </button>
               </div>
               {filtersOpen && (
-                <div className="rounded-card border border-border bg-surface p-4 space-y-3">
+                <div
+                  data-testid="browse-filters-panel"
+                  className="grid grid-cols-1 gap-x-4 gap-y-3 rounded-card border border-border bg-surface p-4 sm:grid-cols-2 xl:grid-cols-3"
+                >
                   {source.filters.map((filter: SourceFilter) => {
                     if (!isFilterControl(filter)) return null
                     const key = String(filter.position)
@@ -401,7 +404,10 @@ export function BrowseScreen() {
                       case 'checkbox': {
                         const checked = typeof value === 'boolean' ? value : filter.default
                         return (
-                          <label key={key} className="flex items-center gap-2 cursor-pointer">
+                          <label
+                            key={key}
+                            className="flex min-w-0 cursor-pointer items-center gap-2 self-end pb-2"
+                          >
                             <input
                               type="checkbox"
                               checked={checked}
@@ -417,12 +423,13 @@ export function BrowseScreen() {
                       case 'select': {
                         const selected = typeof value === 'number' ? value : filter.default
                         return (
-                          <div key={key} className="flex flex-col gap-1">
+                          <div key={key} className="flex min-w-0 flex-col gap-1">
                             <label className="text-xs text-text-muted">{filter.name}</label>
                             <SelectMenu
                               label={filter.name}
                               testId={`browse-filter-${key}`}
                               align="left"
+                              triggerClassName="w-full"
                               value={String(selected)}
                               options={filter.values.map((v: string, i: number) => ({
                                 value: String(i),
@@ -445,7 +452,7 @@ export function BrowseScreen() {
                               onChange={(e) =>
                                 setFilterValues((v) => ({ ...v, [key]: e.target.value }))
                               }
-                              className="rounded-pill border border-border bg-surface px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
+                              className="w-full min-w-0 rounded-pill border border-border bg-surface px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
                             />
                           </div>
                         )
@@ -456,12 +463,13 @@ export function BrowseScreen() {
                             ? value
                             : filter.default
                         return (
-                          <div key={key} className="flex flex-col gap-1">
+                          <div key={key} className="flex min-w-0 flex-col gap-1">
                             <label className="text-xs text-text-muted">{filter.name}</label>
                             <SelectMenu
                               label={filter.name}
                               testId={`browse-filter-${key}`}
                               align="left"
+                              triggerClassName="w-full"
                               value={tri}
                               options={[
                                 { value: 'IGNORE', label: 'Ignore' },
@@ -483,12 +491,13 @@ export function BrowseScreen() {
                           ? value
                           : defaultSel) as { readonly index: number; readonly ascending: boolean } | null
                         return (
-                          <div key={key} className="flex flex-col gap-1">
+                          <div key={key} className="flex min-w-0 flex-col gap-1">
                             <label className="text-xs text-text-muted">{filter.name}</label>
                             <SelectMenu
                               label={filter.name}
                               testId={`browse-filter-${key}`}
                               align="left"
+                              triggerClassName="w-full"
                               value={String(sel?.index ?? 0)}
                               options={filter.values.map((v: string, i: number) => ({
                                 value: String(i),
