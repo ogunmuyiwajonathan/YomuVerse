@@ -403,6 +403,75 @@ export interface MangaDetails {
   readonly chapters: readonly DiscoveryChapter[]
 }
 
+/** Oldest-first or newest-first; both keep numbered chapters ordered by their number. */
+export type ChapterSortDirection = 'asc' | 'desc'
+
+/** A run of chapter numbers the source does not list, e.g. `{ from: 14, to: 16 }`. */
+export interface ChapterGap {
+  readonly from: number
+  readonly to: number
+}
+
+/**
+ * Chapter order for the Details list.
+ *
+ * The engine returns chapters newest-first, but a chapter's `chapterNumber` is the only thing a
+ * reader actually navigates by, and sources number chapters inconsistently - some send `12.5`
+ * for a bonus, some send `null`. So: numbered chapters sort numerically, `null` and non-finite
+ * numbers go last in both directions (a special is not "chapter 0"), and two chapters with the
+ * same number fall back to the newer upload first so the order is stable.
+ */
+export function sortChapters(
+  chapters: readonly DiscoveryChapter[],
+  direction: ChapterSortDirection
+): DiscoveryChapter[] {
+  const sign = direction === 'asc' ? 1 : -1
+  const numbered = (chapter: DiscoveryChapter): number | null =>
+    chapter.chapterNumber !== null && Number.isFinite(chapter.chapterNumber)
+      ? chapter.chapterNumber
+      : null
+  return [...chapters].sort((a, b) => {
+    const an = numbered(a)
+    const bn = numbered(b)
+    if (an === null && bn === null) return (b.uploadDate ?? 0) - (a.uploadDate ?? 0)
+    if (an === null) return 1
+    if (bn === null) return -1
+    if (an !== bn) return (an - bn) * sign
+    return (b.uploadDate ?? 0) - (a.uploadDate ?? 0)
+  })
+}
+
+/**
+ * Gaps in the numbered sequence, so a title that silently lost chapters 14-16 can say so.
+ *
+ * Only whole numbers between the lowest and highest listed chapter count — a fractional chapter
+ * (12.5) is a bonus, not evidence that 12 and 13 are present, and a missing `chapterNumber`
+ * cannot be placed in the sequence at all.
+ */
+export function missingChapterRanges(chapters: readonly DiscoveryChapter[]): ChapterGap[] {
+  const numbers = [
+    ...new Set(
+      chapters
+        .map((chapter) => chapter.chapterNumber)
+        .filter((n): n is number => n !== null && Number.isInteger(n) && n >= 0)
+    )
+  ].sort((a, b) => a - b)
+
+  const gaps: ChapterGap[] = []
+  for (let i = 1; i < numbers.length; i += 1) {
+    const previous = numbers[i - 1]
+    const current = numbers[i]
+    if (previous === undefined || current === undefined) continue
+    if (current - previous > 1) gaps.push({ from: previous + 1, to: current - 1 })
+  }
+  return gaps
+}
+
+/** `12`, or `14–16` when a whole run is missing. */
+export function formatChapterGap(gap: ChapterGap): string {
+  return gap.from === gap.to ? String(gap.from) : `${gap.from}–${gap.to}`
+}
+
 export interface LibraryToggleRequest {
   readonly mangaId: number
   readonly inLibrary: boolean

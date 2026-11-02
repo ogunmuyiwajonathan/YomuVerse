@@ -29,7 +29,9 @@ export const VIEW_PREF_CHOICES = {
    * page at a time and steps with Prev/Next, `auto` appends the next page when the list nears its
    * end and never shows a page button.
    */
-  browsePaging: ['pages', 'auto']
+  browsePaging: ['pages', 'auto'],
+  /** Details lists chapters by number, so the direction is a user choice like the view mode. */
+  detailsChapterSort: ['desc', 'asc']
 } as const satisfies Record<string, readonly string[]>
 
 /** Keys whose value is free text, but still bounded. */
@@ -56,6 +58,7 @@ export const DEFAULT_VIEW_PREFS: { readonly [K in ViewPrefKey]: ViewPrefValues[K
   browseKind: 'POPULAR',
   browseView: 'grid',
   browsePaging: 'pages',
+  detailsChapterSort: 'desc',
   browseSource: ''
 }
 

@@ -5,12 +5,13 @@ import {
   useMemo,
   useRef,
   useState,
-  type FormEvent
+  type FormEvent,
+  type UIEvent
 } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useNavigate } from 'react-router-dom'
-import { Filter, ChevronLeft, ChevronRight, LayoutGrid, List, LoaderCircle } from 'lucide-react'
+import { Filter, ArrowUp, ChevronLeft, ChevronRight, LayoutGrid, List, LoaderCircle } from 'lucide-react'
 
 import { ENGINE_BOOT_TIMEOUT_MS, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
 import type {
@@ -27,6 +28,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
 import { MangaCover } from '@/components/MangaCover'
 import { SelectMenu } from '@/components/SelectMenu'
+import { shouldShowBackToTop } from '@/lib/backToTop'
 import { TimeoutBoundary } from '@/components/TimeoutBoundary'
 import { TopBar } from '@/components/TopBar'
 import { useEngineStatus } from '@/lib/useEngineStatus'
@@ -89,6 +91,24 @@ export function BrowseScreen() {
    */
   const [listOffset, setListOffset] = useState(0)
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
+  /** Auto mode can grow without limit, so the way back to the top must not be a scroll marathon. */
+  const [showBackToTop, setShowBackToTop] = useState(false)
+
+  const handleScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+    const next = shouldShowBackToTop(event.currentTarget.scrollTop)
+    setShowBackToTop((current) => (current === next ? current : next))
+  }, [])
+
+  function backToTop(): void {
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    scrollRef.current?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' })
+  }
+
+  // Switching modes does not necessarily scroll, so a hidden button could still be "on" from the
+  // other mode's position. Re-read the pane instead of trusting the last event.
+  useEffect(() => {
+    setShowBackToTop(shouldShowBackToTop(scrollRef.current?.scrollTop ?? 0))
+  }, [paging])
 
   useEffect(() => {
     writeBrowseMemory({ page, query, filterValues, filtersOpen })
@@ -478,7 +498,7 @@ export function BrowseScreen() {
   const canPrev = page > 1
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
       <TopBar title="Browse">
         <div className="flex items-center gap-1">
           <button
@@ -557,7 +577,7 @@ export function BrowseScreen() {
         </button>
       </TopBar>
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-5xl px-6 py-6">
 
           {/* The remembered source is gone: explain the screen changing under the user ----- */}
@@ -997,6 +1017,27 @@ export function BrowseScreen() {
           </TimeoutBoundary>
         </div>
       </div>
+
+      {/* Auto mode only: pages mode already ends at a known place, so a jump-to-top control would
+          be clutter there. Behind the same 400 px threshold as the extension catalogue. */}
+      {paging === 'auto' ? (
+        <button
+          type="button"
+          data-testid="browse-back-to-top"
+          aria-label="Back to top"
+          title="Back to top"
+          aria-hidden={!showBackToTop}
+          tabIndex={showBackToTop ? 0 : -1}
+          onClick={backToTop}
+          className={`absolute bottom-6 right-6 z-10 grid size-10 cursor-pointer place-items-center rounded-pill border border-border bg-surface-raised text-text-muted shadow-lg transition-all duration-200 hover:border-accent hover:text-text motion-reduce:transition-none ${
+            showBackToTop
+              ? 'translate-y-0 opacity-100'
+              : 'pointer-events-none translate-y-2 opacity-0'
+          }`}
+        >
+          <ArrowUp className="size-4" aria-hidden="true" />
+        </button>
+      ) : null}
     </div>
   )
 }

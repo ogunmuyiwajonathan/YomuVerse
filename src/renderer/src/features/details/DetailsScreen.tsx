@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
-import { ChevronLeft, Play } from 'lucide-react'
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, Play } from 'lucide-react'
 
 import { ENGINE_BOOT_TIMEOUT_MS, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
-import { needsWarningBadge } from '@shared/discovery'
+import {
+  formatChapterGap,
+  missingChapterRanges,
+  needsWarningBadge,
+  sortChapters
+} from '@shared/discovery'
 import { ErrorState } from '@/components/ErrorState'
 import { MangaCover } from '@/components/MangaCover'
 import { TimeoutBoundary } from '@/components/TimeoutBoundary'
 import { TopBar } from '@/components/TopBar'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useSettings } from '@/store/settings'
+import { useViewPref } from '@/lib/useViewPref'
 import { CoverGlow } from './CoverGlow'
 import { DetailsSkeleton } from './DetailsSkeleton'
 
@@ -22,6 +28,8 @@ export function DetailsScreen() {
   const { id } = useParams()
   const mangaId = Number(id)
   const showAdultContent = useSettings((state) => state.showAdultContent)
+  const [chapterSort, setChapterSort] = useViewPref('detailsChapterSort')
+  const [, setBrowseSource] = useViewPref('browseSource')
 
   const details = useQuery({
     queryKey: ['details', mangaId],
@@ -164,6 +172,33 @@ export function DetailsScreen() {
   const warning = manga.source?.contentWarning ?? 'SAFE'
   const showBadge = needsWarningBadge(warning)
 
+  const orderedChapters = sortChapters(chapters, chapterSort)
+  const gaps = missingChapterRanges(chapters)
+  // The engine has no "last update" field, so the newest chapter date is the honest answer.
+  const updatedAt = chapters.reduce<number | null>(
+    (latest, chapter) =>
+      chapter.uploadDate !== null && (latest === null || chapter.uploadDate > latest)
+        ? chapter.uploadDate
+        : latest,
+    null
+  )
+  const statusLabel =
+    manga.status === 'UNKNOWN'
+      ? 'Unknown'
+      : manga.status
+          .replace(/_/g, ' ')
+          .toLowerCase()
+          .replace(/^./, (first) => first.toUpperCase())
+  const sourceLabel = manga.source
+    ? (() => {
+        const name = manga.source.displayName || manga.source.name
+        const lang = manga.source.lang.toUpperCase()
+        // Many sources already carry their language ("Asura Scans (EN)"); repeating it reads like
+        // a bug. Only add it when the name says nothing about it.
+        return name.toUpperCase().includes(lang) ? name : `${name} · ${lang}`
+      })()
+    : ''
+
   return (
     <div className="flex h-full flex-col">
       <TopBar title={manga.title} leading={back} />
@@ -194,35 +229,86 @@ export function DetailsScreen() {
               </div>
               <div className="flex-1 min-w-0">
                 <h1 className="text-xl font-semibold text-text">{manga.title}</h1>
-                <p className="mt-1 truncate text-sm text-text-muted">
-                  {manga.source?.name ?? ''} · {manga.source?.lang.toUpperCase()}
-                </p>
 
-                <div className="mt-4 flex flex-wrap gap-2">
+                <div className="mt-3 flex flex-wrap gap-2">
                   {showBadge && (
-                    <span className={`chip px-2 py-0.5 text-[11px] ${
-                      warning === 'NSFW' ? 'border-warning/40 text-warning' : 'border-warning/40 text-warning'
-                    }`} title={warning === 'NSFW' ? '18+' : 'Mixed'}>
+                    <span
+                      className="chip border-warning/40 px-2 py-0.5 text-[11px] text-warning"
+                      title={warning === 'NSFW' ? '18+' : 'Mixed'}
+                    >
                       {warning === 'NSFW' ? '18+' : 'Mixed'}
                     </span>
                   )}
-                  {manga.status && manga.status !== 'UNKNOWN' ? (
-                    <span className="chip px-2 py-0.5 text-[11px] text-text-subtle">
-                      {manga.status.replace(/_/g, ' ').toLowerCase()}
-                    </span>
-                  ) : null}
                   {manga.inLibrary ? (
                     <span className="chip px-2 py-0.5 text-[11px] text-accent">In library</span>
                   ) : null}
                 </div>
 
-                <p className="mt-3 text-sm text-text-muted">
-                  {[manga.author, manga.artist].filter(Boolean).join(' · ')}
-                </p>
+                <dl className="mt-4 space-y-1.5 text-sm">
+                  <div className="flex gap-3">
+                    <dt className="w-20 shrink-0 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
+                      Status
+                    </dt>
+                    <dd className="min-w-0 text-text" data-testid="details-status">
+                      {statusLabel}
+                    </dd>
+                  </div>
+                  <div className="flex gap-3">
+                    <dt className="w-20 shrink-0 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
+                      Updated
+                    </dt>
+                    <dd className="min-w-0 text-text-muted" data-testid="details-updated">
+                      {updatedAt !== null ? new Date(updatedAt).toLocaleDateString() : 'No chapters yet'}
+                    </dd>
+                  </div>
+                  <div className="flex gap-3">
+                    <dt className="w-20 shrink-0 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
+                      Source
+                    </dt>
+                    <dd className="min-w-0">
+                      {manga.source ? (
+                        <button
+                          type="button"
+                          data-testid="details-source"
+                          onClick={() => {
+                            // Same source, same list: hand Browse the id it already knows how to
+                            // restore, instead of making the reader find it again.
+                            setBrowseSource(manga.source?.id ?? '')
+                            navigate('/browse')
+                          }}
+                          className="cursor-pointer truncate text-left text-accent underline-offset-2 hover:underline"
+                          title={`Browse ${manga.source.displayName || manga.source.name}`}
+                        >
+                          {sourceLabel}
+                        </button>
+                      ) : (
+                        <span className="text-text-muted">Source removed</span>
+                      )}
+                    </dd>
+                  </div>
+                  <div className="flex gap-3">
+                    <dt className="w-20 shrink-0 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
+                      Genres
+                    </dt>
+                    <dd className="min-w-0" data-testid="details-genres">
+                      {manga.genre.length > 0 ? (
+                        <span className="flex flex-wrap gap-1.5">
+                          {manga.genre.map((genre) => (
+                            <span key={genre} className="chip px-2 py-0.5 text-[11px] text-text-muted">
+                              {genre}
+                            </span>
+                          ))}
+                        </span>
+                      ) : (
+                        <span className="text-text-muted">None listed</span>
+                      )}
+                    </dd>
+                  </div>
+                </dl>
 
-                {manga.genre.length > 0 && (
-                  <p className="mt-1 text-xs text-text-muted">
-                    Genres: {manga.genre.join(', ')}
+                {[manga.author, manga.artist].filter(Boolean).length > 0 && (
+                  <p className="mt-3 text-sm text-text-muted" data-testid="details-credits">
+                    {[manga.author, manga.artist].filter(Boolean).join(' · ')}
                   </p>
                 )}
 
@@ -248,12 +334,43 @@ export function DetailsScreen() {
 
             {/* Chapters ----------------------------------------------------------------- */}
             <section className="mt-8" aria-label="Chapters">
-              <div className="flex items-baseline justify-between gap-2 mb-3">
-                <h2 className="text-sm font-semibold">Chapters</h2>
-                <span className="text-xs text-text-subtle" data-testid="details-chapter-count">
-                  {chapters.length} {chapters.length === 1 ? 'chapter' : 'chapters'}
-                </span>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex items-baseline gap-2">
+                  <h2 className="text-sm font-semibold">Chapters</h2>
+                  <span className="text-xs text-text-subtle" data-testid="details-chapter-count">
+                    {chapters.length} {chapters.length === 1 ? 'chapter' : 'chapters'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="details-chapter-sort"
+                  onClick={() => setChapterSort(chapterSort === 'desc' ? 'asc' : 'desc')}
+                  title={
+                    chapterSort === 'desc'
+                      ? 'Newest chapter first — switch to oldest first'
+                      : 'Oldest chapter first — switch to newest first'
+                  }
+                  aria-label={chapterSort === 'desc' ? 'Sort oldest first' : 'Sort newest first'}
+                  className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill border border-border px-3 py-1 text-xs text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
+                >
+                  {chapterSort === 'desc' ? (
+                    <ArrowDownWideNarrow className="size-3.5" aria-hidden="true" />
+                  ) : (
+                    <ArrowUpNarrowWide className="size-3.5" aria-hidden="true" />
+                  )}
+                  {chapterSort === 'desc' ? 'Newest' : 'Oldest'}
+                </button>
               </div>
+
+              {gaps.length > 0 && (
+                <p
+                  className="mb-3 rounded-card border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning"
+                  data-testid="details-missing-chapters"
+                >
+                  The source does not list {gaps.length === 1 ? 'chapter' : 'chapters'}{' '}
+                  {gaps.map(formatChapterGap).join(', ')}.
+                </p>
+              )}
 
               {chapters.length === 0 ? (
                 <p className="rounded-card border border-dashed border-border px-4 py-6 text-sm text-text-muted">
@@ -262,7 +379,7 @@ export function DetailsScreen() {
               ) : null}
 
               <ul className="space-y-1">
-                {chapters.map((chapter) => (
+                {orderedChapters.map((chapter) => (
                   <li
                     key={chapter.id}
                     data-testid={`details-chapter-${chapter.id}`}

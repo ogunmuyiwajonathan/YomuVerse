@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { countActiveFilters, isRemovedSourceMessage, nextBrowsePage, type SourceFilter } from './discovery'
+import {
+  countActiveFilters,
+  formatChapterGap,
+  isRemovedSourceMessage,
+  missingChapterRanges,
+  nextBrowsePage,
+  sortChapters,
+  type DiscoveryChapter,
+  type SourceFilter
+} from './discovery'
 
 /**
  * The strings below are the ones the engine actually produced, captured on 2026-10-26 after
@@ -82,5 +91,83 @@ describe('nextBrowsePage', () => {
     expect(
       nextBrowsePage({ ok: false, error: { kind: 'source_unavailable', message: 'gone' } })
     ).toBeUndefined()
+  })
+})
+
+describe('sortChapters', () => {
+  const chapter = (id: number, chapterNumber: number | null, uploadDate: number | null = null) => ({
+    id,
+    name: `Chapter ${id}`,
+    chapterNumber,
+    isRead: false,
+    isDownloaded: false,
+    isBookmarked: false,
+    uploadDate,
+    scanlator: null,
+    pageCount: 0,
+    lastPageRead: 0
+  })
+
+  const chapters: readonly DiscoveryChapter[] = [
+    chapter(1, 10, 3000),
+    chapter(2, null, 1000),
+    chapter(3, 2, 500),
+    chapter(4, 9.5, 2000),
+    chapter(5, 2, 9000)
+  ]
+
+  it('orders by chapter number in both directions', () => {
+    expect(sortChapters(chapters, 'asc').map((c) => c.id)).toEqual([5, 3, 4, 1, 2])
+    expect(sortChapters(chapters, 'desc').map((c) => c.id)).toEqual([1, 4, 5, 3, 2])
+  })
+
+  it('keeps an unnumbered chapter last in both directions', () => {
+    expect(sortChapters(chapters, 'asc').at(-1)?.id).toBe(2)
+    expect(sortChapters(chapters, 'desc').at(-1)?.id).toBe(2)
+  })
+
+  it('does not mutate the list it was given', () => {
+    sortChapters(chapters, 'asc')
+    expect(chapters.map((c) => c.id)).toEqual([1, 2, 3, 4, 5])
+  })
+})
+
+describe('missingChapterRanges', () => {
+  const withNumbers = (numbers: (number | null)[]): DiscoveryChapter[] =>
+    numbers.map((chapterNumber, index) => ({
+      id: index,
+      name: `Chapter ${index}`,
+      chapterNumber,
+      isRead: false,
+      isDownloaded: false,
+      isBookmarked: false,
+      uploadDate: null,
+      scanlator: null,
+      pageCount: 0,
+      lastPageRead: 0
+    }))
+
+  it('reports a run and a single hole', () => {
+    expect(missingChapterRanges(withNumbers([1, 2, 5, 6, 7, 9]))).toEqual([
+      { from: 3, to: 4 },
+      { from: 8, to: 8 }
+    ])
+  })
+
+  it('ignores fractional chapters, duplicates and unnumbered rows', () => {
+    // 2.5 is a bonus chapter: it neither fills the hole at 3 nor creates one.
+    expect(missingChapterRanges(withNumbers([1, 2, 2.5, 2.5, null, 4]))).toEqual([
+      { from: 3, to: 3 }
+    ])
+  })
+
+  it('has nothing to say about a complete or empty list', () => {
+    expect(missingChapterRanges(withNumbers([1, 2, 3]))).toEqual([])
+    expect(missingChapterRanges([])).toEqual([])
+  })
+
+  it('formats a single number or a run', () => {
+    expect(formatChapterGap({ from: 12, to: 12 })).toBe('12')
+    expect(formatChapterGap({ from: 14, to: 16 })).toBe('14–16')
   })
 })
