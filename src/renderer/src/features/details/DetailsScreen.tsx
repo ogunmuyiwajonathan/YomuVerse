@@ -21,6 +21,7 @@ import { useSettings } from '@/store/settings'
 import { useViewPref } from '@/lib/useViewPref'
 import { shouldShowBackToTop } from '@/lib/backToTop'
 import { CoverGlow } from './CoverGlow'
+import { DescriptionBlock } from './DescriptionBlock'
 import { DetailsSkeleton } from './DetailsSkeleton'
 
 /** Stage 2: one title with its chapters (FR-DET-01..06). */
@@ -357,12 +358,7 @@ export function DetailsScreen() {
                   </p>
                 )}
 
-                {manga.description && (
-                  <div className="mt-4">
-                    <p className="text-xs font-semibold text-text-subtle">Description</p>
-                    <p className="text-sm text-text">{manga.description}</p>
-                  </div>
-                )}
+                {manga.description && <DescriptionBlock text={manga.description} />}
 
                 <div className="mt-6 flex items-center gap-3">
                   <button
