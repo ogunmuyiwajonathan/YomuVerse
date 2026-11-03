@@ -126,7 +126,24 @@ const TOOL_STEPPER =
 
 type LoadState = 'loading' | 'ready' | 'error'
 
-export function Reader() {
+export interface ReaderFixtureChapter {
+  readonly mangaTitle: string
+  readonly chapterLabel: string
+  readonly pages: readonly ReaderPage[]
+  /** Release the blob URLs when the reader unmounts. */
+  readonly revoke?: () => void
+}
+
+interface ReaderProps {
+  /**
+   * DEV-ONLY (see `#/dev/reader-fixture`): a prepared fixture chapter for window-policy
+   * measurements. Production routes never pass it, so the reader keeps its built-in 24-page
+   * fallback; there is no query-string or test hook in this path.
+   */
+  readonly fixture?: ReaderFixtureChapter
+}
+
+export function Reader({ fixture }: ReaderProps = {}) {
   const navigate = useNavigate()
   const location = useLocation()
   const { id } = useParams()
@@ -242,7 +259,7 @@ export function Reader() {
 
     const showFixtures = (): void => {
       if (cancelled) return
-      const created = createFixtureChapter(PAGE_COUNT)
+      const created = fixture ?? createFixtureChapter(PAGE_COUNT)
       const next: ReaderChapter = {
         mangaTitle: created.mangaTitle,
         chapterLabel: created.chapterLabel,
@@ -303,7 +320,7 @@ export function Reader() {
       chapterRef.current?.revoke?.()
       chapterRef.current = null
     }
-  }, [engineChapterId, reloadKey, routeState, routeSourceId])
+  }, [engineChapterId, reloadKey, routeState, routeSourceId, fixture])
 
   // The viewport drives both fit modes and the window; resizes keep the reading position.
   useEffect(() => {

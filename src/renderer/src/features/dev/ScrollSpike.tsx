@@ -203,6 +203,26 @@ function pageBlobUrls(): string[] {
   })
 }
 
+export interface ScrollFixturePage {
+  readonly url: string
+  readonly width: number
+  readonly height: number
+}
+
+/**
+ * The same 150 byte-unique encodings, for the `/dev/reader-fixture` window-policy run. Even
+ * indices are the 800x4000 webtoon strip and odd ones the 1000x1500 page, matching
+ * `renderBasePage` above.
+ */
+// eslint-disable-next-line react-refresh/only-export-components -- shared with /dev/reader-fixture
+export function scrollSpikeFixturePages(): ScrollFixturePage[] {
+  return pageBlobUrls().map((url, i) =>
+    i % 2 === 0
+      ? { url, width: 800, height: 4000 }
+      : { url, width: 1000, height: 1500 }
+  )
+}
+
 /** Mode C prep: decode at full size, resize to display size, re-encode as JPEG. */
 async function resizedDataUrl(src: string): Promise<string> {
   const img = new Image()

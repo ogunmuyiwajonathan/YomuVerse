@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './AppLayout'
 import { PagePlaceholder } from '@/components/PagePlaceholder'
 import { DevComponents } from '@/features/dev/DevComponents'
+import { ReaderFixture } from '@/features/dev/ReaderFixture'
 import { ScrollSpike } from '@/features/dev/ScrollSpike'
 import { BrowseScreen } from '@/features/browse/BrowseScreen'
 import { DetailsScreen } from '@/features/details/DetailsScreen'
@@ -17,6 +18,13 @@ import { StorageScreen } from '@/features/storage/StorageScreen'
 export function AppRoutes({ version }: { version: string }) {
   return (
     <Routes>
+      {/*
+        Hidden developer route: the real Reader over the 150-page scroll-spike fixture, used for
+        the D-53 window-policy run. Nothing links here; no navigation entry, no query hook.
+        Outside AppLayout so the reader owns the full window as it does on /read.
+      */}
+      <Route path="/dev/reader-fixture" element={<ReaderFixture />} />
+
       <Route element={<AppLayout version={version} />}>
         <Route path="/" element={<Navigate to="/library" replace />} />
 
