@@ -1,0 +1,31 @@
+{
+  "date": "2026-11-03",
+  "build": "npm run build (out/), Electron 44, CDP-driven, 1920x1080 @ 150%",
+  "speedControl": {
+    "route": "#/dev/reader-fixture (real Reader, 150 fixture pages), reader.mode = webtoon",
+    "buttonClosed": "Speed 4",
+    "panelClosedBeforeClick": false,
+    "slider": { "min": "1", "max": "10", "step": "1", "value": "4" },
+    "step1": { "value": "30 px/s", "label": "Speed 1" },
+    "step6": { "value": "186 px/s", "label": "Speed 6" },
+    "step10": { "value": "800 px/s", "label": "Speed 10" },
+    "runningStatus": "Auto-scroll · 186 px/s · Space to pause",
+    "persistedAcrossLeaveAndReturn": "Speed 6",
+    "maxSpeedPxPerSecond": 800
+  },
+  "pagedMode": {
+    "route": "real chapter opened from Details (#/manga/1 -> details-chapter-read-1 -> #/read/1?chapter=1)",
+    "readerMode": "paged",
+    "direction": "ltr",
+    "pagesMounted": 19,
+    "pageImagesLoaded": 4,
+    "speedButton": false,
+    "speedPanel": false,
+    "space": { "scrollTopBefore": 0, "scrollTopAfter": 0, "statusPill": null },
+    "note": "reader.mode was written to the e2e settings file before launch, so the chapter opened in paged LTR. There is no separate 'ltr' reader mode; ltr is reader.direction, and paged LTR is this run."
+  },
+  "engine": {
+    "statusBefore": { "status": "ready", "engineVersion": "v2.4.2366", "selfTest": "passed" },
+    "statusAfter": { "status": "ready", "engineVersion": "v2.4.2366", "selfTest": "passed" }
+  }
+}

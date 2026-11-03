@@ -29,9 +29,15 @@ import {
   type ScrubPosition
 } from '@shared/reader/scrubber'
 import { sessionZoom, wheelZoomStep } from '@shared/reader/zoom'
+import {
+  READER_SPEED_PRESETS,
+  READER_SPEED_STEPS,
+  speedStepToPxPerSecond
+} from '@shared/reader/speed'
 import { useSettings } from '@/store/settings'
 
 import { createFixtureChapter } from './fixtures'
+import { speedFromSliderInput } from './speedControl'
 import { useAutoScroll } from './useAutoScroll'
 
 /**
@@ -200,6 +206,9 @@ export function Reader({ fixture }: ReaderProps = {}) {
   /** FR-RDR-34: URLs whose `<img>` has decoded, so a stall can pause and then resume. */
   const [loadedUrls, setLoadedUrls] = useState<ReadonlySet<string>>(() => new Set())
   const [scrubberRevealed, setScrubberRevealed] = useState(false)
+  /** FR-RDR-11: the speed popover is a reader-bar control, not a route. */
+  const [speedOpen, setSpeedOpen] = useState(false)
+  const speedMenuRef = useRef<HTMLDivElement>(null)
   const [pageLabel, setPageLabel] = useState('1')
   /** FR-RDR-38: the scrubber follows the page+fraction anchor, not raw scroll. */
   const [scrub, setScrub] = useState<ScrubPosition>({ page: 1, fraction: 0 })
@@ -433,6 +442,16 @@ export function Reader({ fixture }: ReaderProps = {}) {
     window.addEventListener('pointermove', onMove)
     return () => window.removeEventListener('pointermove', onMove)
   }, [auto.moving])
+
+  // FR-RDR-11: a click anywhere else closes the speed popover; the button itself toggles it.
+  useEffect(() => {
+    if (!speedOpen) return
+    const onPointerDown = (event: PointerEvent): void => {
+      if (!speedMenuRef.current?.contains(event.target as Node)) setSpeedOpen(false)
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    return () => window.removeEventListener('pointerdown', onPointerDown)
+  }, [speedOpen])
 
   const computeWindow = useCallback(() => {
     const el = scrollerRef.current
@@ -896,6 +915,59 @@ export function Reader({ fixture }: ReaderProps = {}) {
             +
           </button>
         </div>
+
+        {/*
+          FR-RDR-11: the speed slider (1–10) is a reader-bar popover, shown only in the vertical
+          strip mode where auto-scroll exists. Position 10 is capped at the Fast preset (800 px/s)
+          until Turbo is measured; the choice persists globally through the settings store.
+        */}
+        {readerMode === 'webtoon' && (
+          <div ref={speedMenuRef} className="app-no-drag relative">
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={speedOpen}
+              data-testid="reader-speed-button"
+              title="Auto-scroll speed"
+              onClick={() => setSpeedOpen((open) => !open)}
+              className={`${TOOL_BUTTON} px-2.5 py-1 text-xs ${speedOpen ? TOOL_SELECTED : TOOL_IDLE}`}
+            >
+              Speed {auto.speedStep}
+            </button>
+            {speedOpen && (
+              <div
+                role="dialog"
+                aria-label="Auto-scroll speed"
+                data-testid="reader-speed-panel"
+                className="absolute right-0 top-9 z-30 w-60 rounded-card border border-border bg-surface-raised p-3 shadow-lg"
+              >
+                <div className="flex items-baseline justify-between text-xs text-text-muted">
+                  <span>Auto-scroll speed</span>
+                  <span className="font-mono tabular-nums" data-testid="reader-speed-value">
+                    {Math.round(auto.speedPxPerSecond)} px/s
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={READER_SPEED_STEPS}
+                  step={1}
+                  value={auto.speedStep}
+                  aria-label="Auto-scroll speed, 1 to 10"
+                  aria-valuetext={`${auto.speedStep} of ${READER_SPEED_STEPS}, ${Math.round(auto.speedPxPerSecond)} pixels per second`}
+                  data-testid="reader-speed-slider"
+                  onChange={(event) => auto.setSpeed(speedFromSliderInput(event.target.value, auto.speedStep))}
+                  className="mt-2 w-full accent-accent"
+                />
+                <p className="mt-1 text-[11px] text-text-subtle">
+                  1 is slowest; 10 tops out at{' '}
+                  {Math.round(speedStepToPxPerSecond(READER_SPEED_STEPS, READER_SPEED_PRESETS.fast))}{' '}
+                  px/s (Fast).
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
         {/*
           Centred on the bar itself, not on the space the side groups leave — it must not drift
