@@ -284,6 +284,13 @@ Run the current Suwayomi-Server standalone and answer every VERIFY item in `docs
 - `src/main/index.ts` + `src/renderer/src/main.tsx` — **D-54**: the shell is pinned at 1× so the native caption buttons stay on the 64 px header (see the decision for the measured failure). Reader zoom will live over the page images, not on the shell.
 - **Next:** paged and horizontal mode (FR-RDR-02/07, direction LTR/RTL, position preserved across a mode switch per FR-RDR-33), then progress/resume (FR-RDR-24/25) once the Stage 2 page schema exists. Pinch zoom needs a page-level gesture handler because the shell pins visual zoom (D-54). **Auto-scroll stays held (D-53).**
 
+**Progress (2026-11-03) — the reader reads real chapters, and position survives.**
+- **Real chapter pages** (FR-RDR-23) now come from the engine: `FETCH_CHAPTER_PAGES` → main service → IPC → preload → `readerChapterPages`, with the fixtures left as the no-chapter / browser-preview fallback. First live chapter: `#/read/1?chapter=1` (Overgeared, chapter 0 “Prologue”, 19 pages), page URLs `http://127.0.0.1:<port>/api/v1/manga/1/chapter/1/page/0?format=image`, natural 1238x800 laid out at 1280x827, later pages 720x5242, whole chapter 57,493 px tall, counter `1 / 19` → `3 / 19` while scrolling. The id (`· id 1`) is gone from the subtitle.
+- **Fit and zoom persist** (FR-RDR-04/36) through the existing settings store: choosing Height and 150 % writes `reader.fit: "height"` and `reader.zoom: 1.5`; after a full app restart the reader reopened at 150 % on the same page. Invalid stored values fall back per field.
+- **Resume** (FR-RDR-24/25): reading to page 2 and leaving makes Details read **“Continue Ch 0”** with the row meta **“Chapter 0 · Page 2 / 19”**, and reopening lands on page 2 **after** the images have laid out. Reaching the last page marks the chapter finished and clears the resume.
+- **Details Read button** (FR-DET-03, FR-RDR-49 pending the full rule set): four states Read / Continue Ch N / Continue Ch N+1 / Read again, read rows dimmed, in-progress row shows its page; progress is re-read when Details becomes visible again.
+- **Evidence:** `docs/evidence/stage-3-reader/20261103/` — `details-continue-ch0.png`, `details-chapter-progress.png`, captured in the built app with `scripts/window-shot.ps1 -ForceForeground`.
+
 **Planned — reader controls (owner request 2026-10-26, not started).** The owner asked for four reading directions and a gear that opens a settings sidebar, plus prev/next page icons. Written down here so it is scheduled, not improvised later:
 
 - **Settings drawer.** Gear at the right of the reader top bar opens a panel over the page (scrim behind, Esc or click-outside closes, focus trapped, `aria-modal`, labelled). One control per concept: fit mode and zoom stay in the top bar and are **not** duplicated in the drawer.
@@ -437,7 +444,7 @@ The scroll spike gates Stage 3 entry, not the Stage 0 tag. The bar was pre-regis
 - [ ] Auto-scroll holds 60 fps on a 100+ page chapter, and moves at the same speed on 60 Hz and 144 Hz displays
 - [ ] Memory stays bounded across a long chapter
 - [ ] Paged mode works in LTR and RTL; fullscreen and focus mode work; Esc behaves as specified
-- [ ] Closing and reopening resumes at the saved position
+- [x] Closing and reopening resumes at the saved position — verified in the built app 2026-11-03: page 2 of 19 restored after layout on reopen, and fit Height + 150 % zoom survived a full restart (`docs/evidence/stage-3-reader/20261103/`)
 - [ ] One failed page shows a placeholder with Retry, not a broken chapter
 - [x] Unit tests for the auto-scroll speed curve and delta-time accumulation pass, for both axes — `src/shared/reader/speed.ts` + `autoScroll.ts` (17 tests): the 1..10 curve is exponential between 30 and 400 px/s and the presets move only the top end; 60 Hz and 144 Hz walk the same distance; sub-pixel steps survive; a stalled frame is clamped to 100 ms instead of teleporting; `reverse` mirrors and each axis maps to its own scroll property
 - [ ] Horizontal mode (P1, after the checks above pass): mode/direction switch preserves position; horizontal auto-scroll holds its frame budget on a measured Stage 3 run
