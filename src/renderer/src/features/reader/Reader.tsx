@@ -19,6 +19,7 @@ import {
   type PageSize
 } from '@shared/reader/fit'
 import { planPageWindow, type PageSpan, type PageWindowPlan } from '@shared/reader/pageWindow'
+import { sessionZoom, wheelZoomStep } from '@shared/reader/zoom'
 import { useSettings } from '@/store/settings'
 
 import { createFixtureChapter } from './fixtures'
@@ -144,22 +145,24 @@ export function Reader() {
     sourceId: string
     chapterNumber: number | null
   } | null>(null)
-  const zoomSaveRef = useRef<number | null>(null)
-  const pendingZoomRef = useRef<number | null>(null)
   const savedFiredRef = useRef('')
+  /** When the last accepted Ctrl+wheel step fired (FR-RDR-04 throttle). */
+  const wheelZoomAtRef = useRef<number | null>(null)
+  /** The chapter the current zoom belongs to; a different chapter resets it to 100 %. */
+  const [zoomChapter, setZoomChapter] = useState<number | null>(null)
 
   const [chapter, setChapter] = useState<ReaderChapter | null>(null)
   const [loadState, setLoadState] = useState<LoadState>('loading')
   const [reloadKey, setReloadKey] = useState(0)
   const [viewport, setViewport] = useState({ width: 0, height: 0 })
   /**
-   * FR-RDR-04 + FR-UI-04: the fit and zoom are choices, not component state. They start from the
-   * reader settings loaded at launch, and every change is written back through the same
-   * `settings:set` path the rest of the app uses — zoom on a 300 ms debounce, because a wheel
-   * gesture is a burst of changes.
+   * FR-RDR-04: fit is a remembered layout choice (FR-RDR-36), written through the same
+   * `settings:set` path the rest of the app uses. Zoom is **per-session** — it starts at 100 % on
+   * every mount and every chapter change and is never written back, so a stale 400 % from an old
+   * session cannot make the next chapter look broken.
    */
   const [fit, setFit] = useState<FitMode>(() => useSettings.getState().reader.fit ?? DEFAULT_FIT)
-  const [zoom, setZoom] = useState(() => useSettings.getState().reader.zoom ?? DEFAULT_ZOOM)
+  const [zoom, setZoom] = useState(() => sessionZoom(useSettings.getState().reader.zoom))
   const setReader = useSettings((state) => state.setReader)
   const saveReading = useSettings((state) => state.saveReading)
   const finishReading = useSettings((state) => state.finishReading)
@@ -185,6 +188,22 @@ export function Reader() {
     const value = Number(raw)
     return Number.isSafeInteger(value) && value > 0 ? value : null
   }, [searchParams])
+
+  // React's "adjusting state when a prop changes" pattern, done during render rather than in an
+  // effect: opening another chapter (or the first mount, when `zoomChapter` is still null) puts
+  // zoom back at 100 %. The reading position anchor is untouched.
+  if (zoomChapter !== engineChapterId) {
+    setZoomChapter(engineChapterId)
+    setZoom(DEFAULT_ZOOM)
+  }
+
+  // A zoom written by an older build is never applied. Clear it once so the next settings write
+  // (a fit change) cannot carry the stale value forward either.
+  useEffect(() => {
+    if (useSettings.getState().reader.zoom !== DEFAULT_ZOOM) {
+      void setReader({ zoom: DEFAULT_ZOOM })
+    }
+  }, [setReader])
 
   // Load the requested chapter, or the fixtures when no chapter id was given (browser preview and
   // the bare `/read/:id` route). One effect owns both paths so the cleanup always releases blobs.
@@ -486,21 +505,6 @@ export function Reader() {
     })
   }, [])
 
-  const flushZoom = useCallback(() => {
-    if (zoomSaveRef.current !== null) {
-      window.clearTimeout(zoomSaveRef.current)
-      zoomSaveRef.current = null
-    }
-    const pending = pendingZoomRef.current
-    if (pending !== null) {
-      pendingZoomRef.current = null
-      void setReader({ zoom: pending })
-    }
-  }, [setReader])
-
-  // Leaving the reader must not drop a zoom that is still inside its debounce window.
-  useEffect(() => flushZoom, [flushZoom])
-
   const changeLayout = useCallback(
     (next: { fit?: FitMode; zoom?: number }) => {
       const el = scrollerRef.current
@@ -509,20 +513,10 @@ export function Reader() {
       }
       if (next.fit !== undefined) {
         setFit(next.fit)
+        // Fit is the remembered half of the pair (FR-RDR-36); zoom never leaves the session.
         void setReader({ fit: next.fit })
       }
-      if (next.zoom !== undefined) {
-        const value = clampZoom(next.zoom)
-        setZoom(value)
-        pendingZoomRef.current = value
-        if (zoomSaveRef.current !== null) window.clearTimeout(zoomSaveRef.current)
-        zoomSaveRef.current = window.setTimeout(() => {
-          zoomSaveRef.current = null
-          const pending = pendingZoomRef.current
-          pendingZoomRef.current = null
-          if (pending !== null) void setReader({ zoom: pending })
-        }, 300)
-      }
+      if (next.zoom !== undefined) setZoom(clampZoom(next.zoom))
     },
     [setReader]
   )
@@ -539,15 +533,26 @@ export function Reader() {
     changeLayout({ fit: 'width', zoom: 1 })
   }, [changeLayout])
 
-  // Ctrl+wheel zooms the page. Native listener because React's wheel handler is passive and
-  // cannot preventDefault, and because the shell pins its own zoom (D-54).
+  // Ctrl+wheel zooms the page, at most one step per 150 ms — a pinch emits a burst of events and
+  // without the throttle a single gesture ratchets 100 % → 400 %. Native listener because React's
+  // wheel handler is passive and cannot preventDefault, and because the shell pins its own zoom
+  // (D-54).
   useEffect(() => {
     const el = scrollerRef.current
     if (!el) return
     const onWheel = (event: WheelEvent): void => {
       if (!event.ctrlKey) return
       event.preventDefault()
-      zoomBy(event.deltaY < 0 ? 1 : -1)
+      const now = performance.now()
+      const step = wheelZoomStep({
+        ctrlKey: event.ctrlKey,
+        deltaY: event.deltaY,
+        now,
+        lastAt: wheelZoomAtRef.current
+      })
+      if (step === 0) return
+      wheelZoomAtRef.current = now
+      zoomBy(step)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
@@ -721,13 +726,16 @@ export function Reader() {
           >
             −
           </button>
-          <span
-            className="flex h-7 w-14 items-center justify-center rounded-md border border-border/60 font-mono text-xs tabular-nums text-text-muted"
+          <button
+            type="button"
+            className="flex h-7 w-14 cursor-pointer items-center justify-center rounded-md border border-border/60 font-mono text-xs tabular-nums text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
             data-testid="reader-zoom"
-            title="Zoom relative to the current fit"
+            title="Reset zoom to 100%"
+            aria-label="Reset zoom to 100%"
+            onClick={() => changeLayout({ zoom: 1 })}
           >
             {zoomLabel}
-          </span>
+          </button>
           <button
             type="button"
             aria-label="Zoom in"
