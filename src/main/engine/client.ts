@@ -462,7 +462,6 @@ const FETCH_CHAPTER_PAGES: Operation = {
   document: `
     mutation FetchChapterPages($input: FetchChapterPagesInput!) {
       fetchChapterPages(input: $input) {
-        chapterId
         pages
       }
     }
@@ -676,8 +675,12 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
 
   const origin = `http://127.0.0.1:${port}`
   const endpoint = `${origin}/api/graphql`
-  const pageUrl = (relativePath: string): string =>
-    `${origin}/api/v1/${relativePath.replace(/^\/+/, '')}`
+  const pageUrl = (relativePath: string): string => {
+    // The engine really answers with `/api/v1/...` paths (docs/engine-api-notes.md §3.6), while
+    // older fixtures used bare paths. Normalise both without ever doubling the prefix.
+    const clean = relativePath.replace(/^\/+/, '')
+    return clean.startsWith('api/v1/') ? `${origin}/${clean}` : `${origin}/api/v1/${clean}`
+  }
 
   /**
    * `thumbnailUrl` comes back as an engine-relative path (`/api/v1/manga/1/thumbnail`). An
@@ -895,12 +898,11 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
       const variables: Record<string, unknown> = {
         input: { chapterId: input.chapterId, format: input.format ?? 'image' }
       }
-      const data = await withRetry<{ fetchChapterPages: ChapterPages | null }>(
-        FETCH_CHAPTER_PAGES,
-        variables,
-        String(input.chapterId)
-      )
-      return data.fetchChapterPages ?? { chapterId: input.chapterId, pages: [] }
+      const data = await withRetry<{
+        fetchChapterPages: { pages: readonly string[] } | null
+      }>(FETCH_CHAPTER_PAGES, variables, String(input.chapterId))
+      // The payload carries no id of its own; the input is the authority (schema.graphql).
+      return { chapterId: input.chapterId, pages: data.fetchChapterPages?.pages ?? [] }
     },
 
     async extensionStores(): Promise<EngineExtensionStore[]> {

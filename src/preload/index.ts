@@ -11,6 +11,7 @@ import type {
   MangaDetails
 } from '@shared/discovery'
 import type { ExtensionAction, ExtensionsView } from '@shared/extensions'
+import type { ChapterPageUrls } from '@shared/reader/chapter'
 
 /**
  * The only surface the renderer gets (SYS-07). Every call is a named, validated channel —
@@ -60,6 +61,8 @@ const api: AppApi = {
     ipcRenderer.invoke('discovery:browse', request) as Promise<DiscoveryResult<BrowsePage>>,
   discoveryDetails: (mangaId: number) =>
     ipcRenderer.invoke('discovery:details', mangaId) as Promise<DiscoveryResult<MangaDetails>>,
+  readerChapterPages: (chapterId: number) =>
+    ipcRenderer.invoke('reader:chapterPages', chapterId) as Promise<DiscoveryResult<ChapterPageUrls>>,
   onEngineStatus: (listener: (view: EngineStatusView) => void) => {
     // The handler is wrapped so the renderer never receives the Electron event object, and the
     // returned function removes exactly this listener (no blanket removeAllListeners).

@@ -11,6 +11,7 @@ import type {
   MangaDetails
 } from '@shared/discovery'
 import type { ExtensionAction, ExtensionsView } from '@shared/extensions'
+import type { ChapterPageUrls } from '@shared/reader/chapter'
 
 export type PickedFolder =
   | { readonly kind: 'picked'; readonly path: string }
@@ -103,6 +104,16 @@ export interface AppApi {
   discoveryBrowse(request: BrowseRequest): Promise<DiscoveryResult<BrowsePage>>
   /** One title with its chapters (FR-DET-01..06). Ready only; fails `engine_unavailable` before startup. */
   discoveryDetails(mangaId: number): Promise<DiscoveryResult<MangaDetails>>
+
+  // --- Reader: chapter pages (Stage 3, FR-RDR-01/02) ---------------------------------------
+
+  /**
+   * One chapter's page URLs, already resolved to the engine's loopback origin.
+   *
+   * The engine returns relative paths; guessing an origin in the renderer would break under
+   * `file://` and widen the CSP, so the main process resolves them before they cross IPC.
+   */
+  readerChapterPages(chapterId: number): Promise<DiscoveryResult<ChapterPageUrls>>
 }
 
 declare global {

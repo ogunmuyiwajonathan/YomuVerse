@@ -320,15 +320,30 @@ describe('operations', () => {
   it('returns engine-relative chapter pages', async () => {
     const { api, calls } = client({}, [
       jsonResponse({
-        data: { fetchChapterPages: { chapterId: 9, pages: ['series/x/chapter/9/1.jpg'] } }
+        // The real payload is `{ chapter: ChapterType!, pages: [String!]! }` — no chapterId
+        // (src/main/engine/generated/schema.graphql). Asking for one is a validation error the
+        // engine answers with 200 and an error body, which is how this was caught.
+        data: { fetchChapterPages: { pages: ['series/x/chapter/9/1.jpg'] } }
       })
     ])
     const pages = await api.fetchChapterPages({ chapterId: 9 })
-    expect(pages.pages).toEqual(['series/x/chapter/9/1.jpg'])
-    const input = (
-      JSON.parse(String(calls[0].init.body)) as { variables: { input: Record<string, unknown> } }
-    ).variables.input
-    expect(input).toEqual({ chapterId: 9, format: 'image' })
+    expect(pages).toEqual({ chapterId: 9, pages: ['series/x/chapter/9/1.jpg'] })
+    const body = JSON.parse(String(calls[0].init.body)) as {
+      query: string
+      variables: { input: Record<string, unknown> }
+    }
+    expect(body.query).not.toMatch(/chapterId\s*\n\s*pages/)
+    expect(body.variables.input).toEqual({ chapterId: 9, format: 'image' })
+  })
+
+  it('resolves page paths once, whichever shape the engine sends', () => {
+    const { api } = client({}, [])
+    expect(api.pageUrl('/api/v1/manga/1/chapter/3/page/0')).toBe(
+      `http://127.0.0.1:${PORT}/api/v1/manga/1/chapter/3/page/0`
+    )
+    expect(api.pageUrl('manga/1/chapter/3/page/0')).toBe(
+      `http://127.0.0.1:${PORT}/api/v1/manga/1/chapter/3/page/0`
+    )
   })
 })
 

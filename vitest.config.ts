@@ -10,7 +10,8 @@ export default defineConfig({
     alias: {
       '@': `${root}src/renderer/src`,
       '@renderer': `${root}src/renderer/src`,
-      '@shared': `${root}src/shared`
+      '@shared': `${root}src/shared`,
+      '@main': `${root}src/main`
     }
   },
   test: {

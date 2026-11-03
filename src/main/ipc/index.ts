@@ -17,6 +17,7 @@ import { createRotatingLogger, type RotatingLogger } from '@main/services/logger
 import { repoUrlProblem } from '@shared/setup'
 import type { BrowsePage, BrowseRequest, DiscoveryResult, MangaDetails, DiscoverySource } from '@shared/discovery'
 import { EXTENSION_ACTIONS, type ExtensionAction, type ExtensionsView } from '@shared/extensions'
+import type { ChapterPageUrls } from '@shared/reader/chapter'
 import { createDiscoveryService, type DiscoveryService } from '@main/discovery/service'
 import { createCoverCache, type CoverCache } from '@main/images/covers'
 import { resizeCoverToJpeg } from '@main/images/resize'
@@ -368,6 +369,16 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
         throw new Error('discovery:details expects a manga id')
       }
       return discovery.details(mangaId)
+    }
+  )
+
+  ipcMain.handle(
+    'reader:chapterPages',
+    (_event, chapterId: unknown): Promise<DiscoveryResult<ChapterPageUrls>> => {
+      if (typeof chapterId !== 'number' || !Number.isInteger(chapterId) || chapterId <= 0) {
+        throw new Error('reader:chapterPages expects a chapter id')
+      }
+      return discovery.chapterPages(chapterId)
     }
   )
 

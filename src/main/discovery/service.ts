@@ -24,6 +24,7 @@ import {
   type EngineManga,
   type EngineSource
 } from '@main/engine/client'
+import type { ChapterPageUrls } from '@shared/reader/chapter'
 
 /** The validated engine boundary, injected so this module has no lifecycle knowledge. */
 export interface DiscoveryServiceOptions {
@@ -34,6 +35,7 @@ export interface DiscoveryService {
   sources(): Promise<DiscoveryResult<readonly DiscoverySource[]>>
   browse(request: BrowseRequest): Promise<DiscoveryResult<BrowsePage>>
   details(mangaId: number): Promise<DiscoveryResult<MangaDetails>>
+  chapterPages(chapterId: number): Promise<DiscoveryResult<ChapterPageUrls>>
 }
 
 const CONTENT_WARNINGS: readonly ContentWarning[] = ['SAFE', 'MIXED', 'NSFW']
@@ -254,6 +256,27 @@ export function createDiscoveryService(options: DiscoveryServiceOptions): Discov
           manga: toManga(result.manga),
           chapters: result.chapters.map(toChapter)
         })
+      } catch (error) {
+        return errorOf(error, false)
+      }
+    },
+
+    /**
+     * FR-RDR-01/02: the page URLs for one chapter.
+     *
+     * The engine answers with relative paths (§5.2 of the engine notes); they are resolved here
+     * so the renderer never has to guess an origin and the CSP keeps seeing loopback only.
+     */
+    async chapterPages(chapterId: number): Promise<DiscoveryResult<ChapterPageUrls>> {
+      try {
+        const result = await options.withClient(async (client) => {
+          const chapter = await client.fetchChapterPages({ chapterId })
+          return {
+            chapterId: chapter.chapterId,
+            pages: chapter.pages.map((page) => client.pageUrl(page))
+          }
+        })
+        return success(result)
       } catch (error) {
         return errorOf(error, false)
       }
