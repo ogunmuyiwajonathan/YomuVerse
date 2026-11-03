@@ -19,6 +19,14 @@ import {
   type PageSize
 } from '@shared/reader/fit'
 import { planPageWindow, type PageSpan, type PageWindowPlan } from '@shared/reader/pageWindow'
+import {
+  positionForSlider,
+  positionFromScroll,
+  scrubberLabel,
+  scrollForPosition,
+  sliderValue,
+  type ScrubPosition
+} from '@shared/reader/scrubber'
 import { sessionZoom, wheelZoomStep } from '@shared/reader/zoom'
 import { useSettings } from '@/store/settings'
 
@@ -168,6 +176,10 @@ export function Reader() {
   const finishReading = useSettings((state) => state.finishReading)
   const [plan, setPlan] = useState<PageWindowPlan>(EMPTY_PLAN)
   const [pageLabel, setPageLabel] = useState('1')
+  /** FR-RDR-38: the scrubber follows the page+fraction anchor, not raw scroll. */
+  const [scrub, setScrub] = useState<ScrubPosition>({ page: 1, fraction: 0 })
+  const [scrubbing, setScrubbing] = useState(false)
+  const scrubTrackRef = useRef<HTMLDivElement | null>(null)
 
   /**
    * The chapter name is carried in router state by Details, so it survives the navigation but not
@@ -355,6 +367,7 @@ export function Reader() {
       decodedRef.current
     )
     decodedRef.current = next.keep
+    setScrub(positionFromScroll(spans, el.scrollTop))
     const key = `${next.visible.join(',')}|${next.keep.join(',')}`
     if (key !== planKeyRef.current) {
       planKeyRef.current = key
@@ -483,6 +496,38 @@ export function Reader() {
       computeWindow()
     })
   }, [computeWindow])
+
+  /**
+   * FR-RDR-38: a click or drag on the track resolves to a page + fraction and is applied through
+   * the same anchor the fit/zoom changes use, so the reader never paints a half-loaded page.
+   */
+  const scrubTo = useCallback(
+    (clientX: number) => {
+      const el = scrollerRef.current
+      const track = scrubTrackRef.current
+      if (!el || !track || spans.length === 0) return
+      const rect = track.getBoundingClientRect()
+      if (rect.width <= 0) return
+      const position = positionForSlider(spans, (clientX - rect.left) / rect.width)
+      setScrub(position)
+      el.scrollTop = scrollForPosition(spans, position)
+      computeWindow()
+    },
+    [spans, computeWindow]
+  )
+
+  const stepScrubber = useCallback(
+    (direction: 1 | -1) => {
+      const el = scrollerRef.current
+      if (!el || spans.length === 0) return
+      const page = Math.min(spans.length, Math.max(1, scrub.page + direction))
+      const position = { page, fraction: 0 }
+      setScrub(position)
+      el.scrollTop = scrollForPosition(spans, position)
+      computeWindow()
+    },
+    [spans, scrub.page, computeWindow]
+  )
 
   /**
    * A real page reports its true pixel size only after it decodes. Correcting the entry while
@@ -760,6 +805,60 @@ export function Reader() {
           {pageLabel} / {pageCount || '—'}
         </span>
       </header>
+
+      {/*
+        FR-RDR-38: 3 px idle, 8 px on hover/drag; the fill and the bubble come from the page
+        offset mapping, so the thumb sits where the reader actually is. Auto-hide is the default,
+        which for v1 means the thin idle line.
+      */}
+      {loadState === 'ready' && spans.length > 1 ? (
+        <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-1.5" data-testid="reader-scrubber-host">
+          <div
+            ref={scrubTrackRef}
+            role="slider"
+            tabIndex={0}
+            aria-label="Page"
+            aria-valuemin={1}
+            aria-valuemax={spans.length}
+            aria-valuenow={scrub.page}
+            data-testid="reader-scrubber"
+            onPointerDown={(event) => {
+              event.currentTarget.setPointerCapture(event.pointerId)
+              setScrubbing(true)
+              scrubTo(event.clientX)
+            }}
+            onPointerMove={(event) => {
+              if (scrubbing) scrubTo(event.clientX)
+            }}
+            onPointerUp={() => setScrubbing(false)}
+            onPointerCancel={() => setScrubbing(false)}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowLeft') {
+                event.preventDefault()
+                stepScrubber(-1)
+              } else if (event.key === 'ArrowRight') {
+                event.preventDefault()
+                stepScrubber(1)
+              }
+            }}
+            className={`relative w-full cursor-pointer touch-none rounded-full bg-white/20 outline-none transition-[height,background-color] focus-visible:ring-2 focus-visible:ring-accent ${
+              scrubbing ? 'h-2 bg-white/30' : 'h-[3px] hover:h-2 hover:bg-white/30'
+            }`}
+          >
+            <div
+              className="pointer-events-none absolute inset-y-0 left-0 rounded-full bg-accent"
+              style={{ width: `${sliderValue(spans, scrub) * 100}%` }}
+            />
+            {scrubbing ? (
+              <span className="pointer-events-none absolute bottom-full mb-2 -translate-x-1/2 rounded-md bg-surface-raised px-2 py-0.5 font-mono text-[11px] tabular-nums text-text shadow-lg ring-1 ring-border/60"
+                style={{ left: `${sliderValue(spans, scrub) * 100}%` }}
+              >
+                {scrubberLabel(spans, scrub)}
+              </span>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }
