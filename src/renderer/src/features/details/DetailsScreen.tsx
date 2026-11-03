@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { UIEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
-import { ArrowDownWideNarrow, ArrowUp, ArrowUpNarrowWide, ChevronLeft, ExternalLink, LibraryBig, Play } from 'lucide-react'
+import { ArrowDownWideNarrow, ArrowUp, ArrowUpNarrowWide, ChevronLeft, ExternalLink, LibraryBig, Play, Star } from 'lucide-react'
 
 import { ENGINE_BOOT_TIMEOUT_MS, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
 import {
@@ -10,8 +10,10 @@ import {
   formatChapterGap,
   missingChapterRanges,
   needsWarningBadge,
-  sortChapters
+  sortChapters,
+  type DiscoveryChapter
 } from '@shared/discovery'
+import { isChapterFinished, restoreProgress } from '@shared/reading'
 import { ErrorState } from '@/components/ErrorState'
 import { MangaCover } from '@/components/MangaCover'
 import { TimeoutBoundary } from '@/components/TimeoutBoundary'
@@ -20,9 +22,19 @@ import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useSettings } from '@/store/settings'
 import { useViewPref } from '@/lib/useViewPref'
 import { shouldShowBackToTop } from '@/lib/backToTop'
+import { parseSourceDescription } from '@/lib/parseSourceDescription'
+import { AltTitlesBlock } from './AltTitlesBlock'
 import { CoverGlow } from './CoverGlow'
 import { DescriptionBlock } from './DescriptionBlock'
 import { DetailsSkeleton } from './DetailsSkeleton'
+import { readAction } from './readAction'
+
+/** "30 Oct 2026" — the meta line reads as a sentence, not a table. */
+const UPDATED_FORMAT = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric'
+})
 
 /** Stage 2: one title with its chapters (FR-DET-01..06). */
 export function DetailsScreen() {
@@ -32,6 +44,8 @@ export function DetailsScreen() {
   const { id } = useParams()
   const mangaId = Number(id)
   const showAdultContent = useSettings((state) => state.showAdultContent)
+  const reading = useSettings((state) => state.reading)
+  const refreshReading = useSettings((state) => state.refreshReading)
   const [chapterSort, setChapterSort] = useViewPref('detailsChapterSort')
   const [, setBrowseSource] = useViewPref('browseSource')
 
@@ -102,6 +116,15 @@ export function DetailsScreen() {
     wasReady.current = engineReady
   }, [engineReady, ok, details])
 
+  /**
+   * The Reader writes progress outside this screen, so a return visit re-reads it before the
+   * button and the chapter rows are painted (FR-RDR-24/25, FR-DET-03). `mergeReading` keeps
+   * whatever this session already knows, so a late refresh cannot rewind the page.
+   */
+  useEffect(() => {
+    void refreshReading()
+  }, [refreshReading])
+
   // A title can carry hundreds of chapters, so the way back up sits behind the same 400 px
   // threshold as Browse and the extension catalogue.
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -126,11 +149,13 @@ export function DetailsScreen() {
               skeleton={<DetailsSkeleton />}
               timeoutMs={waitBudget}
               onRetry={() => void retry()}
-              timeoutTitle={engineReady ? 'This title didn’t load' : 'The engine is still starting'}
+              timeoutTitle={
+                engineReady ? 'This is taking longer than usual' : 'YomuVerse is still starting up'
+              }
               timeoutMessage={
                 engineReady
-                  ? 'The source has not answered yet. Retry to ask again.'
-                  : 'A cold start takes a while on this machine. Retry if it looks stuck.'
+                  ? 'The site didn’t answer in time. Check your connection and try again.'
+                  : 'This usually takes a few seconds. Try again.'
               }
             >
               {null}
@@ -145,14 +170,22 @@ export function DetailsScreen() {
     // The title is intact; the extension that supplied it is not. That deserves its own sentence
     // instead of "the engine didn't understand that request", and it has two honest exits.
     const removed = view?.ok === false && view.error.kind === 'source_unavailable'
+    const missing = view?.ok === false && view.error.kind === 'not_found'
     return (
       <div className="flex h-full flex-col">
         <TopBar title="Manga" leading={back} />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
-          {removed ? (
+          {missing ? (
             <ErrorState
-              title="This source is no longer installed"
-              message="Reinstall its extension, or pick a title from another source."
+              title="This title isn’t available anymore"
+              message="The site doesn’t list it now. Try another title or source."
+              actionLabel="Open Browse"
+              actionTo="/browse"
+            />
+          ) : removed ? (
+            <ErrorState
+              title="This title’s source is gone"
+              message="Its extension was removed. Reinstall it from Extensions, or open a title from another source."
               actionLabel="Choose another source"
               actionTo="/browse"
               secondaryActionLabel="Open Extensions"
@@ -175,9 +208,10 @@ export function DetailsScreen() {
         <TopBar title="Manga" leading={back} />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
           <ErrorState
-            title="Title not found"
-            message="That title is no longer available in the engine."
-            onRetry={() => void retry()}
+            title="This title isn’t available anymore"
+            message="The site doesn’t list it now. Try another title or source."
+            actionLabel="Open Browse"
+            actionTo="/browse"
           />
         </div>
       </div>
@@ -190,6 +224,23 @@ export function DetailsScreen() {
   const showBadge = needsWarningBadge(warning)
 
   const orderedChapters = sortChapters(chapters, chapterSort)
+
+  /**
+   * FR-RDR-24/25: the title-level button follows the saved position — Read / Continue Ch N /
+   * Continue Ch N+1 / Read again. Reading order is oldest-first, deliberately independent of the
+   * list's sort toggle.
+   */
+  const action = readAction(chapters, reading, mangaId)
+  function openChapter(chapter: DiscoveryChapter): void {
+    navigate(`/read/${mangaId}?chapter=${chapter.id}`, {
+      state: {
+        mangaTitle: manga.title,
+        chapterName: chapter.name,
+        sourceId: manga.source?.id ?? '',
+        chapterNumber: chapter.chapterNumber
+      }
+    })
+  }
   const gaps = missingChapterRanges(chapters)
   // The engine has no "last update" field, so the newest chapter date is the honest answer.
   const updatedAt = chapters.reduce<number | null>(
@@ -218,6 +269,9 @@ export function DetailsScreen() {
   // The SOURCE row offers the source's own website when the extension declared one that is safe
   // to open (NFR-07). No usable home page means no link: the row stays text plus Browse.
   const sourceSiteUrl = externalSiteUrl(manga.source?.homeUrl)
+  // Asura runs the stat block and the alt-title list into the description; split them out so the
+  // synopsis can be read as a synopsis.
+  const parsedDescription = parseSourceDescription(manga.description ?? '')
 
 
   return (
@@ -239,17 +293,19 @@ export function DetailsScreen() {
               </div>
             )}
 
-            <div className="flex flex-col md:flex-row gap-6">
+            <div className="flex flex-col gap-8 md:flex-row md:gap-10">
               <div className="shrink-0">
                 <MangaCover
                   src={manga.thumbnailUrl}
                   title={manga.title}
                   icon
-                  className="aspect-[2/3] w-44 md:w-56 rounded-xl bg-surface text-4xl"
+                  className="aspect-[2/3] w-44 rounded-xl bg-surface text-4xl md:w-60"
                 />
               </div>
-              <div className="flex-1 min-w-0">
-                <h1 className="text-xl font-semibold text-text">{manga.title}</h1>
+              <div className="min-w-0 flex-1">
+                <h1 className="text-2xl font-semibold tracking-tight text-balance text-text">
+                  {manga.title}
+                </h1>
 
                 <div className="mt-3 flex flex-wrap gap-2">
                   {showBadge && (
@@ -265,121 +321,148 @@ export function DetailsScreen() {
                   ) : null}
                 </div>
 
-                <dl className="mt-4 space-y-1.5 text-sm">
-                  <div className="flex gap-3">
-                    <dt className="w-20 shrink-0 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
-                      Status
-                    </dt>
-                    <dd className="min-w-0 text-text" data-testid="details-status">
-                      {statusLabel}
-                    </dd>
-                  </div>
-                  <div className="flex gap-3">
-                    <dt className="w-20 shrink-0 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
-                      Updated
-                    </dt>
-                    <dd className="min-w-0 text-text-muted" data-testid="details-updated">
-                      {updatedAt !== null ? new Date(updatedAt).toLocaleDateString() : 'No chapters yet'}
-                    </dd>
-                  </div>
-                  <div className="flex gap-3">
-                    <dt className="w-20 shrink-0 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
-                      Source
-                    </dt>
-                    <dd className="min-w-0">
-                      {manga.source ? (
-                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          {sourceSiteUrl !== null ? (
-                            <a
-                              // NFR-07: registered target=_blank passes the window-open handler,
-                              // which opens http(s) links in the system browser. rel=noreferrer so
-                              // the site does not learn where its visitor came from.
-                              href={sourceSiteUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              data-testid="details-website"
-                              className="inline-flex cursor-pointer items-center gap-1 truncate text-accent underline-offset-2 hover:underline"
-                              title={`Open ${sourceSiteUrl} in your browser`}
-                            >
-                              {sourceLabel}
-                              <ExternalLink
-                                size={12}
-                                aria-hidden="true"
-                                className="shrink-0 text-text-subtle"
-                              />
-                            </a>
-                          ) : (
-                            <span className="truncate text-text-muted">{sourceLabel}</span>
-                          )}
-                          <button
-                            type="button"
-                            data-testid="details-source"
-                            // Same source, same list: hand Browse the id it already knows how to
-                            // restore, instead of making the reader find it again.
-                            onClick={() => {
-                              setBrowseSource(manga.source?.id ?? '')
-                              navigate('/browse')
-                            }}
-                            className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-text-muted underline-offset-2 hover:text-accent hover:underline"
-                            title={`Browse ${manga.source.displayName || manga.source.name} in YomuVerse`}
-                          >
-                            <LibraryBig size={13} aria-hidden="true" />
-                            Browse
-                          </button>
-                        </span>
+                <p
+                  className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-muted"
+                  data-testid="details-meta"
+                >
+                  <span data-testid="details-status">{statusLabel}</span>
+                  {updatedAt !== null && (
+                    <>
+                      <span aria-hidden="true" className="text-text-subtle">
+                        ·
+                      </span>
+                      <span data-testid="details-updated">
+                        Updated {UPDATED_FORMAT.format(updatedAt)}
+                      </span>
+                    </>
+                  )}
+                  <span aria-hidden="true" className="text-text-subtle">
+                    ·
+                  </span>
+                  <span>{chapters.length} ch</span>
+                </p>
+
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                  {manga.source ? (
+                    <>
+                      {sourceSiteUrl !== null ? (
+                        <a
+                          // NFR-07: registered target=_blank passes the window-open handler, which
+                          // opens http(s) links in the system browser. rel=noreferrer so the site
+                          // does not learn where its visitor came from.
+                          href={sourceSiteUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          data-testid="details-website"
+                          className="inline-flex max-w-full cursor-pointer items-center gap-1 truncate text-accent underline-offset-2 hover:underline"
+                          title={`Open ${sourceSiteUrl} in your browser`}
+                        >
+                          {sourceLabel}
+                          <ExternalLink
+                            size={12}
+                            aria-hidden="true"
+                            className="shrink-0 text-text-subtle"
+                          />
+                        </a>
                       ) : (
-                        <span className="text-text-muted">Source removed</span>
+                        <span className="truncate text-text-muted">{sourceLabel}</span>
                       )}
-                    </dd>
+                      <span aria-hidden="true" className="text-text-subtle">
+                        ·
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="details-source"
+                        // Same source, same list: hand Browse the id it already knows how to
+                        // restore, instead of making the reader find it again.
+                        onClick={() => {
+                          setBrowseSource(manga.source?.id ?? '')
+                          navigate('/browse')
+                        }}
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-text-muted underline-offset-2 hover:text-accent hover:underline"
+                        title={`Browse ${manga.source.displayName || manga.source.name} in YomuVerse`}
+                      >
+                        <LibraryBig size={13} aria-hidden="true" />
+                        Browse
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-text-muted">Source missing</span>
+                  )}
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-1.5" data-testid="details-genres">
+                  {manga.genre.length > 0 ? (
+                    manga.genre.map((genre) => (
+                      <span key={genre} className="chip px-2 py-0.5 text-[11px] text-text-muted">
+                        {genre}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-xs text-text-muted">No genres listed</span>
+                  )}
+                </div>
+
+                {/* Only the parts the source actually publishes. A missing rating is not a zero. */}
+                {(parsedDescription.rating !== null ||
+                  parsedDescription.rank !== null ||
+                  parsedDescription.bookmarks !== null) && (
+                  <div
+                    className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted"
+                    data-testid="details-stats"
+                  >
+                    {parsedDescription.rating !== null && (
+                      <span className="inline-flex items-center gap-1">
+                        <Star className="size-3 text-accent" aria-hidden="true" />
+                        {parsedDescription.rating}
+                      </span>
+                    )}
+                    {parsedDescription.rank !== null && (
+                      <span>Rank #{parsedDescription.rank}</span>
+                    )}
+                    {parsedDescription.bookmarks !== null && (
+                      <span>{parsedDescription.bookmarks} bookmarks</span>
+                    )}
                   </div>
-                  <div className="flex gap-3">
-                    <dt className="w-20 shrink-0 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
-                      Genres
-                    </dt>
-                    <dd className="min-w-0" data-testid="details-genres">
-                      {manga.genre.length > 0 ? (
-                        <span className="flex flex-wrap gap-1.5">
-                          {manga.genre.map((genre) => (
-                            <span key={genre} className="chip px-2 py-0.5 text-[11px] text-text-muted">
-                              {genre}
-                            </span>
-                          ))}
-                        </span>
-                      ) : (
-                        <span className="text-text-muted">None listed</span>
-                      )}
-                    </dd>
-                  </div>
-                </dl>
+                )}
 
                 {[manga.author, manga.artist].filter(Boolean).length > 0 && (
-                  <p className="mt-3 text-sm text-text-muted" data-testid="details-credits">
+                  <p className="mt-2 text-sm text-text-muted" data-testid="details-credits">
                     {[manga.author, manga.artist].filter(Boolean).join(' · ')}
                   </p>
                 )}
 
-                {manga.description && <DescriptionBlock text={manga.description} />}
+                <div className="mt-6 space-y-6 border-t border-white/5 pt-6">
+                  {parsedDescription.synopsis !== '' && (
+                    <DescriptionBlock text={parsedDescription.synopsis} />
+                  )}
 
-                <div className="mt-6 flex items-center gap-3">
-                  <button
-                    type="button"
-                    data-testid="details-read"
-                    onClick={() => navigate(`/read/${mangaId}`)}
-                    className="btn-primary hit-target cursor-pointer flex items-center gap-2 rounded-px-4 px-5 py-2 text-sm font-semibold"
-                  >
-                    <Play className="size-4" aria-hidden="true" /> Read
-                  </button>
+                  <div>
+                    <button
+                      type="button"
+                      data-testid="details-read"
+                      onClick={() => {
+                        if (action.chapter) openChapter(action.chapter)
+                        else navigate(`/read/${mangaId}`)
+                      }}
+                      className="btn-primary hit-target flex cursor-pointer items-center gap-2 rounded-card px-5 py-2.5 text-sm font-semibold"
+                    >
+                      <Play className="size-4" aria-hidden="true" /> {action.label}
+                    </button>
+                  </div>
+
+                  <AltTitlesBlock titles={parsedDescription.altTitles} />
                 </div>
               </div>
             </div>
 
             {/* Chapters ----------------------------------------------------------------- */}
-            <section className="mt-8" aria-label="Chapters">
-              <div className="mb-3 flex items-center justify-between gap-2">
+            <section className="mt-10" aria-label="Chapters">
+              <div className="sticky top-0 z-10 -mx-6 flex items-center justify-between gap-2 border-b border-white/5 bg-bg/90 px-6 py-3 backdrop-blur">
                 <div className="flex items-baseline gap-2">
-                  <h2 className="text-sm font-semibold">Chapters</h2>
+                  <h2 className="text-base font-semibold">Chapters</h2>
                   <span className="text-xs text-text-subtle" data-testid="details-chapter-count">
-                    {chapters.length} {chapters.length === 1 ? 'chapter' : 'chapters'}
+                    {chapters.length}
                   </span>
                 </div>
                 <button
@@ -419,8 +502,11 @@ export function DetailsScreen() {
                 </p>
               ) : null}
 
-              <ul className="space-y-1">
-                {orderedChapters.map((chapter) => (
+              <ul className="mt-1 space-y-1">
+                {orderedChapters.map((chapter) => {
+                  const progress = restoreProgress(reading, mangaId, chapter.id)
+                  const read = chapter.isRead || isChapterFinished(reading, mangaId, chapter.id)
+                  return (
                   <li
                     key={chapter.id}
                     data-testid={`details-chapter-${chapter.id}`}
@@ -428,14 +514,21 @@ export function DetailsScreen() {
                     // find-in-page still see every row) but offscreen rows skip layout and paint,
                     // which is what makes the scroll smooth; 68px is the row's steady height.
                     style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 68px' }}
-                    className="flex items-center justify-between gap-3 rounded-card bg-surface-raised p-3"
+                    className={`group relative flex items-center justify-between gap-3 rounded-card bg-surface-raised px-3 py-3 transition-colors hover:bg-hover-tint ${read ? 'opacity-60' : ''}`}
                   >
-                    <div className="min-w-0 flex-1">
+                    {/* The whole row reads; the visible button stays as the obvious affordance. */}
+                    <button
+                      type="button"
+                      aria-label={`Read ${chapter.name}`}
+                      onClick={() => openChapter(chapter)}
+                      className="absolute inset-0 cursor-pointer rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    />
+                    <div className="pointer-events-none relative min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <p className="truncate text-sm font-medium" title={chapter.name}>
                           {chapter.name}
                         </p>
-                        {chapter.isRead ? (
+                        {read ? (
                           <span className="chip px-2 py-0.5 text-[11px] text-accent">Read</span>
                         ) : null}
                         {chapter.isBookmarked ? (
@@ -444,19 +537,28 @@ export function DetailsScreen() {
                       </div>
                       <p className="mt-0.5 text-xs text-text-muted">
                         {chapter.chapterNumber != null ? `Chapter ${chapter.chapterNumber}` : ''}
-                        {chapter.uploadDate != null ? ` · ${new Date(chapter.uploadDate).toLocaleDateString()}` : ''}
-                        {chapter.pageCount > 0 ? ` · ${chapter.pageCount} pages` : ''}
+                        {progress !== null
+                          ? ` · Page ${progress.pageIndex} / ${progress.totalPages}`
+                          : ''}
+                        {progress === null && chapter.uploadDate != null
+                          ? ` · ${UPDATED_FORMAT.format(chapter.uploadDate)}`
+                          : ''}
+                        {progress === null && chapter.pageCount > 0
+                          ? ` · ${chapter.pageCount} pages`
+                          : ''}
                       </p>
                     </div>
                     <button
                       type="button"
-                      onClick={() => navigate(`/read/${mangaId}`)}
-                      className="hit-target shrink-0 cursor-pointer rounded-pill border border-accent/60 px-3 py-1 text-xs text-accent transition-colors hover:bg-accent/10"
+                      data-testid={`details-chapter-read-${chapter.id}`}
+                      onClick={() => openChapter(chapter)}
+                      className="relative shrink-0 cursor-pointer rounded-pill border border-accent/60 px-3 py-1 text-xs text-accent transition-colors hover:bg-accent/10"
                     >
                       Read
                     </button>
                   </li>
-                ))}
+                  )
+                })}
               </ul>
             </section>
           </div>

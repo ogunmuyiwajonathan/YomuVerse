@@ -39,12 +39,14 @@ export function DescriptionBlock({ text }: { text: string }) {
   }, [expanded, text])
 
   return (
-    <div className="mt-4" data-testid="details-description">
+    <div data-testid="details-description">
       <p className="text-xs font-semibold text-text-subtle">Description</p>
       <p
         ref={bodyRef}
         id="details-description-body"
-        className={`text-sm text-text ${expanded ? '' : CLAMP_CLASS}`}
+        className={`mt-1.5 max-w-[68ch] text-[15px] leading-7 text-text/90 ${
+          expanded ? '' : CLAMP_CLASS
+        }`}
         data-testid="details-description-text"
         data-expanded={expanded ? 'true' : 'false'}
       >
