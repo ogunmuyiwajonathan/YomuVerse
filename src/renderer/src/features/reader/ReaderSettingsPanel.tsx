@@ -1,3 +1,19 @@
+import { useState } from 'react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  ChevronDown,
+  ChevronsDown,
+  Gauge,
+  Keyboard,
+  Lightbulb,
+  Pause,
+  Play,
+  Rows3,
+  X
+} from 'lucide-react'
+
 import { READER_SPEED_STEPS } from '@shared/reader/speed'
 
 import { speedFromSliderInput } from './speedControl'
@@ -14,24 +30,28 @@ export interface ReaderSettingsPanelProps {
   readonly onClose: () => void
 }
 
-const TIPS: ReadonlyArray<{ step: string; text: string }> = [
-  { step: '1', text: 'Add a repo under Extensions so there is something to read.' },
-  { step: '2', text: 'Open Browse, pick a manga, and press Read on its Details screen.' },
-  { step: '3', text: 'In vertical strip, press Space to start auto-scroll and Space again to pause.' },
-  { step: '4', text: 'Use ↑ / ↓ to change the speed while it is scrolling; the wheel hands control back.' }
+const TIPS: ReadonlyArray<{ text: string }> = [
+  { text: 'Add a repo under Extensions so there is something to read.' },
+  { text: 'Open Browse, pick a manga, and press Read on its Details screen.' },
+  { text: 'In the vertical strip, press the Space bar to start auto-scroll; press it again to pause.' },
+  { text: 'Use ↑ / ↓ to change the speed while it scrolls; the mouse wheel hands control back.' }
 ]
 
 const KEYS: ReadonlyArray<{ keys: string; action: string }> = [
-  { keys: 'Space', action: 'Start or pause auto-scroll' },
+  { keys: 'Space bar', action: 'Start or pause auto-scroll' },
   { keys: '↑ / ↓', action: 'Slower / faster while scrolling' },
-  { keys: 'Wheel', action: 'Pause; Space resumes' },
-  { keys: 'Esc', action: 'Leave the reader (or close this panel)' }
+  { keys: 'Mouse wheel', action: 'Pause; press the Space bar to resume' },
+  { keys: 'Esc', action: 'Close this panel, then leave the reader' }
 ]
+
+const ROW = 'flex items-center gap-2.5 rounded-lg px-2 py-1.5'
+const ICON = 'size-4 shrink-0 text-text-subtle'
+const HEADING = 'flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-text-subtle'
 
 /**
  * The reader gear panel: how to start, the reader keys, and the settings that are built.
  * It deliberately does not offer paged modes yet — the Reader only renders the vertical
- * strip, so those rows are labelled as the next step rather than shipped as dead radios.
+ * strip, so those tiles are labelled as the next step rather than shipped as dead controls.
  */
 export function ReaderSettingsPanel({
   mode,
@@ -43,6 +63,7 @@ export function ReaderSettingsPanel({
   onToggleAutoScroll,
   onClose
 }: ReaderSettingsPanelProps) {
+  const [tipsOpen, setTipsOpen] = useState(false)
   const strip = mode === 'webtoon'
 
   return (
@@ -58,126 +79,169 @@ export function ReaderSettingsPanel({
         role="dialog"
         aria-modal="true"
         aria-label="Reader settings"
+        tabIndex={-1}
+        autoFocus
         data-testid="reader-settings-panel"
-        className="absolute right-4 top-20 flex max-h-[72vh] w-80 flex-col gap-4 overflow-y-auto rounded-card border border-border bg-surface-raised p-4 shadow-xl"
+        className="absolute right-4 top-20 flex max-h-[72vh] w-80 flex-col gap-3 overflow-y-auto rounded-card border border-border bg-surface-raised p-4 shadow-xl outline-none"
       >
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-text">Reader settings</h2>
           <button
             type="button"
-            autoFocus
             onClick={onClose}
             aria-label="Close reader settings"
             data-testid="reader-settings-close"
-            className="flex size-7 items-center justify-center rounded-md border border-border bg-surface text-text-muted hover:bg-hover-tint hover:text-text"
+            className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-hover-tint hover:text-text"
           >
-            ×
+            <X className="size-4" />
           </button>
         </div>
 
-        <section className="space-y-2">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
+        {/* How to start: a row that opens the steps, not a wall of text. */}
+        <button
+          type="button"
+          aria-expanded={tipsOpen}
+          data-testid="reader-settings-tips-toggle"
+          onClick={() => setTipsOpen((open) => !open)}
+          className={`${ROW} justify-between border border-border/70 bg-surface/60 text-xs text-text hover:bg-hover-tint`}
+        >
+          <span className="flex items-center gap-2.5">
+            <Lightbulb className={`${ICON} text-accent`} />
             How to start
-          </h3>
-          <ol className="space-y-1.5">
-            {TIPS.map((tip) => (
-              <li key={tip.step} className="flex gap-2 text-xs text-text-muted">
+          </span>
+          <ChevronDown
+            className={`size-3.5 text-text-subtle transition-transform ${tipsOpen ? 'rotate-180' : ''}`}
+          />
+        </button>
+
+        {tipsOpen ? (
+          <ol
+            className="space-y-2 rounded-lg border border-border/60 bg-surface/40 p-3"
+            data-testid="reader-settings-tips"
+          >
+            {TIPS.map((tip, index) => (
+              <li key={tip.text} className="flex gap-2 text-xs text-text-muted">
                 <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-accent/15 font-mono text-[10px] text-accent">
-                  {tip.step}
+                  {index + 1}
                 </span>
                 <span>{tip.text}</span>
               </li>
             ))}
           </ol>
-        </section>
+        ) : null}
 
-        <section className="space-y-1.5">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
+        <section className="space-y-1 border-t border-border pt-2">
+          <h3 className={`${HEADING} px-2 pt-1`}>
+            <Keyboard className={ICON} />
             Reader keys
           </h3>
-          <dl className="grid grid-cols-[64px_1fr] gap-x-2 gap-y-1 text-xs">
+          <dl className="space-y-0.5">
             {KEYS.map((entry) => (
-              <div key={entry.keys} className="contents">
-                <dt className="font-mono text-text">{entry.keys}</dt>
-                <dd className="text-text-muted">{entry.action}</dd>
+              <div key={entry.keys} className={ROW}>
+                <kbd className="w-[74px] shrink-0 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-text">
+                  {entry.keys}
+                </kbd>
+                <dd className="text-xs text-text-muted">{entry.action}</dd>
               </div>
             ))}
           </dl>
         </section>
 
-        <section className="space-y-2 border-t border-border pt-3">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
+        <section className="space-y-1 border-t border-border pt-2">
+          <h3 className={`${HEADING} px-2 pt-1`}>
+            <ChevronsDown className={ICON} />
             Auto-scroll
           </h3>
           {strip ? (
             <>
-              <div className="flex items-center justify-between gap-2">
+              <div className={`${ROW} justify-between`}>
                 <span className="text-xs text-text-muted">
-                  {autoRunning ? 'Running — Space pauses it' : 'Stopped — Space starts it'}
+                  {autoRunning ? 'Running — the Space bar pauses it' : 'Stopped — the Space bar starts it'}
                 </span>
                 <button
                   type="button"
                   onClick={onToggleAutoScroll}
                   data-testid="reader-settings-autoscroll"
-                  className="chip border border-accent bg-accent/10 px-3 py-1 text-xs font-medium text-text hover:bg-accent/20"
+                  aria-label={autoRunning ? 'Pause auto-scroll' : 'Start auto-scroll'}
+                  className="flex items-center gap-1.5 rounded-pill border border-accent bg-accent/10 px-2.5 py-1 text-xs font-medium text-text hover:bg-accent/20"
                 >
+                  {autoRunning ? <Pause className="size-3" /> : <Play className="size-3" />}
                   {autoRunning ? 'Pause' : 'Start'}
                 </button>
               </div>
 
-              <div className="flex items-baseline justify-between text-xs text-text-muted">
-                <label htmlFor="reader-settings-speed">Speed</label>
-                <span className="font-mono tabular-nums" data-testid="reader-settings-speed-value">
-                  {speedPercent}%
-                </span>
+              <div className={`${ROW} flex-col items-stretch gap-1.5`}>
+                <div className="flex items-center justify-between text-xs text-text-muted">
+                  <span className="flex items-center gap-2.5">
+                    <Gauge className={ICON} />
+                    Speed
+                  </span>
+                  <span className="font-mono tabular-nums" data-testid="reader-settings-speed-value">
+                    {speedPercent}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={READER_SPEED_STEPS}
+                  step={1}
+                  value={speedStep}
+                  aria-label={`Auto-scroll speed, 1 to ${READER_SPEED_STEPS}, ${speedPercent} percent`}
+                  data-testid="reader-settings-speed-slider"
+                  onChange={(event) => onSpeedChange(speedFromSliderInput(event.target.value, speedStep))}
+                  className="w-full accent-accent"
+                />
+                <p className="text-[11px] text-text-subtle">
+                  1 is slowest; 100% is the Fast preset cap ({Math.round(speedMaxPxPerSecond)} px/s).
+                </p>
               </div>
-              <input
-                id="reader-settings-speed"
-                type="range"
-                min={1}
-                max={READER_SPEED_STEPS}
-                step={1}
-                value={speedStep}
-                aria-label={`Auto-scroll speed, 1 to ${READER_SPEED_STEPS}, ${speedPercent} percent`}
-                data-testid="reader-settings-speed-slider"
-                onChange={(event) => onSpeedChange(speedFromSliderInput(event.target.value, speedStep))}
-                className="w-full accent-accent"
-              />
-              <p className="text-[11px] text-text-subtle">
-                1 is slowest; 100% is the Fast preset cap ({Math.round(speedMaxPxPerSecond)} px/s).
-              </p>
             </>
           ) : (
-            <p className="text-xs text-text-muted">
-              Auto-scroll runs in the vertical strip only. Switch back to it to use Space.
+            <p className={`${ROW} text-xs text-text-muted`}>
+              Auto-scroll runs in the vertical strip only. Switch back to it to use the Space bar.
             </p>
           )}
         </section>
 
-        <section className="space-y-2 border-t border-border pt-3">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
+        <section className="space-y-2 border-t border-border pt-2">
+          <h3 className={`${HEADING} px-2 pt-1`}>
+            <BookOpen className={ICON} />
             Reading mode
           </h3>
-          <p className="text-xs text-text-muted">
+          <p className="px-2 text-xs text-text-muted">
             Vertical strip is the mode built in this version. Left to right and Right to left paged
             reading arrive in the next reader step.
           </p>
-          <div className="flex flex-wrap gap-1">
-            {(['Left to right', 'Right to left', 'Vertical strip'] as const).map((label) => (
-              <span
-                key={label}
-                className={`chip border px-2 py-1 text-[11px] ${
-                  label === 'Vertical strip' && strip
-                    ? 'border-accent bg-accent/10 text-text'
-                    : 'border-border text-text-subtle'
-                }`}
-              >
-                {label}
-              </span>
-            ))}
+          <div className="flex gap-1.5 px-2">
+            <ModeTile icon={ArrowRight} label="Left to right" active={false} />
+            <ModeTile icon={ArrowLeft} label="Right to left" active={false} />
+            <ModeTile icon={Rows3} label="Vertical strip" active={strip} />
           </div>
         </section>
       </section>
+    </div>
+  )
+}
+
+function ModeTile({
+  icon: Icon,
+  label,
+  active
+}: {
+  readonly icon: typeof ArrowRight
+  readonly label: string
+  readonly active: boolean
+}) {
+  return (
+    <div
+      className={`flex flex-1 flex-col items-center gap-1 rounded-lg border px-2 py-2 text-center text-[11px] ${
+        active
+          ? 'border-accent bg-accent/10 text-text'
+          : 'border-border text-text-subtle'
+      }`}
+    >
+      <Icon className="size-4" />
+      {label}
     </div>
   )
 }

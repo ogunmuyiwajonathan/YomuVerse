@@ -707,7 +707,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
 
   /** FR-RDR-04: Ctrl+0 resets to fit width, not to the previous fit. */
   const resetView = useCallback(() => {
-    changeLayout({ fit: 'width', zoom: 1 })
+    changeLayout({ fit: DEFAULT_FIT, zoom: DEFAULT_ZOOM })
   }, [changeLayout])
 
   // Ctrl+wheel zooms the page, at most one step per 150 ms — a pinch emits a burst of events and
@@ -1048,8 +1048,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
           data-testid="reader-autoscroll-status"
         >
           {auto.moving
-            ? `Auto-scroll · ${speedPercentValue}% · Space to pause`
-            : 'Paused · Space to resume'}
+            ? `Auto-scroll · ${speedPercentValue}% · Space bar to pause`
+            : 'Paused · Space bar to resume'}
         </div>
       ) : null}
 

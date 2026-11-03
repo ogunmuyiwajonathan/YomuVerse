@@ -22,6 +22,15 @@ describe('validateSettings — reader mode', () => {
     expect(validateSettings(null)).toEqual(DEFAULT_SETTINGS)
   })
 
+  it('opens the reader at 1:1 on a fresh profile', () => {
+    expect(validateSettings(null).reader.fit).toBe('original')
+    expect(DEFAULT_SETTINGS.reader.fit).toBe('original')
+  })
+
+  it('falls back to 1:1 for a fit value the reader does not define', () => {
+    expect(validateSettings({ reader: { fit: 'stretch' } }).reader.fit).toBe('original')
+  })
+
   it('drops unknown keys and repairs individual bad values', () => {
     const out = validateSettings({ sidebarCollapsed: 'yes', nonsense: 1, reader: { preloadPages: '5' } })
     expect(out).not.toHaveProperty('nonsense')

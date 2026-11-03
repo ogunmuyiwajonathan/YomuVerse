@@ -79,7 +79,7 @@ export const DEFAULT_SETTINGS: Settings = {
   reader: {
     mode: 'webtoon',
     direction: 'ltr',
-    fit: 'width',
+    fit: 'original',
     zoom: 1,
     background: 'dark',
     preloadPages: 3,

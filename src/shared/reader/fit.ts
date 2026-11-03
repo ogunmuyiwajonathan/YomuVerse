@@ -12,7 +12,8 @@ export type FitMode = 'width' | 'height' | 'original'
 export const ZOOM_STEPS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2] as const
 export const MIN_ZOOM = 0.5
 export const MAX_ZOOM = 2
-export const DEFAULT_FIT: FitMode = 'width'
+/** The reader opens at 1:1 (owner decision, 2026-11-03), unless the saved profile says otherwise. */
+export const DEFAULT_FIT: FitMode = 'original'
 export const DEFAULT_ZOOM = 1
 
 export interface PageSize {
