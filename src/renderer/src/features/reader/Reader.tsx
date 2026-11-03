@@ -7,6 +7,7 @@ import { ErrorState } from '@/components/ErrorState'
 import { TOP_BAR_PX } from '@shared/config'
 import { restoreProgress } from '@shared/reading'
 import { reportFailure } from '@/lib/errors'
+import { useEngineStatus } from '@/lib/useEngineStatus'
 import {
   DEFAULT_FIT,
   DEFAULT_ZOOM,
@@ -202,6 +203,12 @@ export function Reader({ fixture }: ReaderProps = {}) {
   /** FR-RDR-49: auto-scroll lives in the vertical strip only and its speed is global. */
   const readerMode = useSettings((state) => state.reader.mode)
   const autoScrollSpeed = useSettings((state) => state.reader.autoScrollSpeed)
+  /**
+   * The engine outlives the window but boots after it. A chapter deep link used to fetch while
+   * the engine was still starting and landed on the chapter error screen with no retry.
+   */
+  const engine = useEngineStatus()
+  const engineReady = engine?.status === 'ready'
   const [plan, setPlan] = useState<PageWindowPlan>(EMPTY_PLAN)
   /** FR-RDR-34: URLs whose `<img>` has decoded, so a stall can pause and then resume. */
   const [loadedUrls, setLoadedUrls] = useState<ReadonlySet<string>>(() => new Set())
@@ -315,6 +322,12 @@ export function Reader({ fixture }: ReaderProps = {}) {
     }
 
     void (async () => {
+      if (!engineReady) {
+        // Deep-linking into a chapter while the engine is still booting used to end on the
+        // chapter error screen. Wait instead: the status subscription re-runs this effect
+        // when the engine turns ready, and the loading copy says what is happening.
+        return
+      }
       const result = await api.readerChapterPages(engineChapterId)
       if (cancelled) return
       if (!result.ok) {
@@ -350,7 +363,16 @@ export function Reader({ fixture }: ReaderProps = {}) {
       chapterRef.current?.revoke?.()
       chapterRef.current = null
     }
-  }, [engineChapterId, reloadKey, routeState, routeSourceId, fixture])
+  }, [engineChapterId, reloadKey, routeState, routeSourceId, fixture, engineReady])
+
+  // If the engine restarts while the reader is on the error screen, retry once it is back.
+  const wasEngineReady = useRef(engineReady)
+  useEffect(() => {
+    if (engineReady && !wasEngineReady.current && loadState === 'error') {
+      setReloadKey((current) => current + 1)
+    }
+    wasEngineReady.current = engineReady
+  }, [engineReady, loadState])
 
   // The viewport drives both fit modes and the window; resizes keep the reading position.
   useEffect(() => {
@@ -841,7 +863,11 @@ export function Reader({ fixture }: ReaderProps = {}) {
         ) : (
           <div className="flex h-full items-center justify-center">
             <p className="text-sm text-text-subtle">
-              {loadState === 'loading' ? 'Loading chapter…' : 'Preparing fixture pages…'}
+              {loadState === 'loading'
+                ? engineChapterId !== null && !engineReady
+                  ? 'YomuVerse is still starting up'
+                  : 'Loading chapter…'
+                : 'Preparing fixture pages…'}
             </p>
           </div>
         )}
