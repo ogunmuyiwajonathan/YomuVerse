@@ -171,11 +171,6 @@ export function createAutoScrollDriver(options: AutoScrollDriverOptions): AutoSc
   }
 }
 
-/** Wheel gestures settle; the pause clears itself so a scroll does not stick. */
-const WHEEL_CLEAR_MS = 250
-/** Arrow/PageUp/Home navigation: one short hold per key press. */
-const KEY_CLEAR_MS = 400
-
 export interface UseAutoScrollOptions {
   readonly scrollerRef: RefObject<HTMLElement | null>
   /** False in the paged modes: the loop stops and Space is left to the browser. */
@@ -260,14 +255,10 @@ export function useAutoScroll(options: UseAutoScrollOptions): AutoScrollApi {
   useEffect(() => {
     if (!enabled) return
     const element = scrollerRef.current
-    let wheelTimer = 0
-    let keyTimer = 0
 
-    const onWheel = (): void => {
-      driver.pause('wheel')
-      window.clearTimeout(wheelTimer)
-      wheelTimer = window.setTimeout(() => driver.clearPause('wheel'), WHEEL_CLEAR_MS)
-    }
+    // FR-RDR-14: a wheel turn hands control back to the reader. It stays paused until Space,
+    // which is the deliberate "carry on" — auto-resuming would move the page under their eyes.
+    const onWheel = (): void => driver.pause('wheel')
     const onScrollerPointerDown = (): void => driver.pause('drag')
     const onPointerUp = (): void => driver.clearPause('drag')
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -288,8 +279,6 @@ export function useAutoScroll(options: UseAutoScrollOptions): AutoScrollApi {
       }
       if (NAVIGATION_KEYS.has(event.key) && driver.state().running) {
         driver.pause('key')
-        window.clearTimeout(keyTimer)
-        keyTimer = window.setTimeout(() => driver.clearPause('key'), KEY_CLEAR_MS)
       }
     }
     const onBlur = (): void => driver.pause('blur')
@@ -303,8 +292,6 @@ export function useAutoScroll(options: UseAutoScrollOptions): AutoScrollApi {
     window.addEventListener('blur', onBlur)
     window.addEventListener('focus', onFocus)
     return () => {
-      window.clearTimeout(wheelTimer)
-      window.clearTimeout(keyTimer)
       element?.removeEventListener('wheel', onWheel)
       element?.removeEventListener('pointerdown', onScrollerPointerDown)
       window.removeEventListener('pointerup', onPointerUp)
