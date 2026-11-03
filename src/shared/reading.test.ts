@@ -188,6 +188,55 @@ describe('mergeReading', () => {
   })
 })
 
+describe('legacy rows written before source keying', () => {
+  const legacy = validateReading({
+    chapters: {
+      '1:2': {
+        sourceId: '',
+        mangaId: 1,
+        chapterId: 2,
+        pageIndex: 5,
+        totalPages: 20,
+        updatedAt: AT
+      }
+    },
+    lastByManga: { '1': { chapterId: 2, chapterNumber: 2 } }
+  })
+
+  it('loads an old numeric row into the new shape with an empty source', () => {
+    expect(restoreProgress(legacy, '', 1, 2)?.pageIndex).toBe(5)
+    expect(lastReadFor(legacy, '', 1)?.chapterId).toBe(2)
+  })
+
+  it('lets a real source adopt it instead of showing the title as unread', () => {
+    expect(restoreProgress(legacy, 'source-a', 1, 2)?.pageIndex).toBe(5)
+    expect(lastReadFor(legacy, 'source-a', 1)?.chapterId).toBe(2)
+  })
+
+  it('prefers a real-source row over the legacy one', () => {
+    const saved = saveProgress(legacy, {
+      sourceId: 'source-a',
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2,
+      pageIndex: 11,
+      totalPages: 20,
+      updatedAt: AT
+    })
+
+    expect(restoreProgress(saved, 'source-a', 1, 2)?.pageIndex).toBe(11)
+    expect(restoreProgress(saved, 'source-b', 1, 2)?.pageIndex).toBe(5)
+  })
+
+  it('finishes and clears the legacy row wherever it lives', () => {
+    const finished = finishProgress(legacy, 'source-a', 1, 2)
+    expect(isChapterFinished(finished, 'source-a', 1, 2)).toBe(true)
+
+    const cleared = clearProgress(legacy, 'source-a', 1, 2)
+    expect(cleared.chapters[chapterKey('', 1, 2)]).toBeUndefined()
+  })
+})
+
 describe('validateReading', () => {
   it('returns the empty state for garbage', () => {
     expect(validateReading(null)).toEqual(EMPTY_READING)

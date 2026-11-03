@@ -60,6 +60,23 @@ export function lastKey(sourceId: string, mangaId: number): string {
   return `${sourceId}:${mangaId}`
 }
 
+/**
+ * Rows written before source keying carry an empty `sourceId`. They were already shared across
+ * sources, so the honest reading is "whoever asks owns it" until the next save rewrites the entry
+ * with a real source.
+ */
+function findEntry(
+  state: ReadingState,
+  sourceId: string,
+  mangaId: number,
+  chapterId: number
+): ChapterProgress | undefined {
+  return (
+    state.chapters[chapterKey(sourceId, mangaId, chapterId)] ??
+    state.chapters[chapterKey('', mangaId, chapterId)]
+  )
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -151,7 +168,9 @@ export function finishProgress(
   chapterId: number,
   updatedAt: string = new Date().toISOString()
 ): ReadingState {
-  const key = chapterKey(sourceId, mangaId, chapterId)
+  const directKey = chapterKey(sourceId, mangaId, chapterId)
+  const key =
+    state.chapters[directKey] !== undefined ? directKey : chapterKey('', mangaId, chapterId)
   const current = state.chapters[key]
   if (current === undefined) return state
   if (current.finished) return state
@@ -177,10 +196,13 @@ export function clearProgress(
   mangaId: number,
   chapterId: number
 ): ReadingState {
-  const key = chapterKey(sourceId, mangaId, chapterId)
-  if (state.chapters[key] === undefined) return state
+  const keys = [
+    chapterKey(sourceId, mangaId, chapterId),
+    chapterKey('', mangaId, chapterId)
+  ].filter((key) => state.chapters[key] !== undefined)
+  if (keys.length === 0) return state
   const chapters = { ...state.chapters }
-  delete chapters[key]
+  for (const key of keys) delete chapters[key]
   return { ...state, chapters }
 }
 
@@ -191,7 +213,7 @@ export function restoreProgress(
   mangaId: number,
   chapterId: number
 ): ChapterProgress | null {
-  const entry = state.chapters[chapterKey(sourceId, mangaId, chapterId)]
+  const entry = findEntry(state, sourceId, mangaId, chapterId)
   if (entry === undefined || entry.finished) return null
   if (entry.pageIndex >= entry.totalPages) return null
   return entry
@@ -204,7 +226,7 @@ export function isChapterFinished(
   mangaId: number,
   chapterId: number
 ): boolean {
-  return state.chapters[chapterKey(sourceId, mangaId, chapterId)]?.finished === true
+  return findEntry(state, sourceId, mangaId, chapterId)?.finished === true
 }
 
 export function lastReadFor(
@@ -212,7 +234,11 @@ export function lastReadFor(
   sourceId: string,
   mangaId: number
 ): LastReadChapter | null {
-  return state.lastByManga[lastKey(sourceId, mangaId)] ?? null
+  return (
+    state.lastByManga[lastKey(sourceId, mangaId)] ??
+    state.lastByManga[lastKey('', mangaId)] ??
+    null
+  )
 }
 
 /**
