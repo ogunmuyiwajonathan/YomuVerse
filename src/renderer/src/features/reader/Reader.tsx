@@ -20,6 +20,7 @@ import {
   type FitMode,
   type PageSize
 } from '@shared/reader/fit'
+import { dimOpacity } from '@shared/reader/brightness'
 import { planPageWindow, type PageSpan, type PageWindowPlan } from '@shared/reader/pageWindow'
 import {
   positionForSlider,
@@ -204,6 +205,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
   /** FR-RDR-49: auto-scroll lives in the vertical strip only and its speed is global. */
   const readerMode = useSettings((state) => state.reader.mode)
   const autoScrollSpeed = useSettings((state) => state.reader.autoScrollSpeed)
+  /** FR-RDR-06a: dim the pages without touching the chrome. */
+  const brightness = useSettings((state) => state.reader.brightness)
   /**
    * The engine outlives the window but boots after it. A chapter deep link used to fetch while
    * the engine was still starting and landed on the chapter error screen with no retry.
@@ -884,6 +887,20 @@ export function Reader({ fixture }: ReaderProps = {}) {
         )}
       </div>
 
+      {/*
+        FR-RDR-06a: brightness is a black scrim over the page area only. The bar (z-10),
+        scrubber (z-20), status pill and gear panel (z-30) all sit above it, so the chrome
+        stays readable at 30 %.
+      */}
+      {brightness < 100 && (
+        <div
+          aria-hidden
+          data-testid="reader-dim"
+          className="pointer-events-none absolute inset-0 z-[5] bg-black"
+          style={{ opacity: dimOpacity(brightness) }}
+        />
+      )}
+
       <header
         className={`app-drag absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 border-b border-border bg-surface/90 pl-4 backdrop-blur ${CAPTION_RESERVE_CLASS}`}
         data-testid="reader-bar"
@@ -1117,6 +1134,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
           onSpeedChange={auto.setSpeed}
           autoRunning={auto.running}
           onToggleAutoScroll={auto.toggle}
+          brightness={brightness}
+          onBrightnessChange={(value) => void setReader({ brightness: value })}
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}

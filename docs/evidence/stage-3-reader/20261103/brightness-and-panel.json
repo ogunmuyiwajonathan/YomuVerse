@@ -1,0 +1,23 @@
+{
+  "date": "2026-11-03",
+  "build": "npm run build (out/), Electron 44, CDP-driven, 1920x1080 @ 150%, reader.mode = webtoon",
+  "route": "#/dev/reader-fixture (real Reader, 150 fixture pages)",
+  "brightness": {
+    "range": { "min": 30, "max": 100, "default": 100 },
+    "setTo50": {
+      "sliderLabel": "50%",
+      "dimOpacity": 0.5,
+      "dimZIndex": "5",
+      "readerBarZIndex": "10",
+      "readerBarVisible": true,
+      "scrubberVisible": true
+    },
+    "persistedAcrossLeaveAndReturn": { "stored": 50, "dimOpacity": 0.5 },
+    "restoredTo100": { "dimPresent": false, "stored": 100 }
+  },
+  "panel": {
+    "widthPx": 420,
+    "keys": ["Space bar", "↑ / ↓", "Esc"],
+    "mouseWheelRowPresent": false
+  }
+}

@@ -31,6 +31,13 @@ describe('validateSettings — reader mode', () => {
     expect(validateSettings({ reader: { fit: 'stretch' } }).reader.fit).toBe('original')
   })
 
+  it('defaults brightness to 100 and holds it inside 30..100', () => {
+    expect(validateSettings(null).reader.brightness).toBe(100)
+    expect(validateSettings({ reader: { brightness: 12 } }).reader.brightness).toBe(30)
+    expect(validateSettings({ reader: { brightness: 400 } }).reader.brightness).toBe(100)
+    expect(validateSettings({ reader: { brightness: 'dim' } }).reader.brightness).toBe(100)
+  })
+
   it('drops unknown keys and repairs individual bad values', () => {
     const out = validateSettings({ sidebarCollapsed: 'yes', nonsense: 1, reader: { preloadPages: '5' } })
     expect(out).not.toHaveProperty('nonsense')

@@ -11,9 +11,15 @@ import {
   Pause,
   Play,
   Rows3,
+  Sun,
   X
 } from 'lucide-react'
 
+import {
+  READER_BRIGHTNESS_MAX,
+  READER_BRIGHTNESS_MIN,
+  clampBrightness
+} from '@shared/reader/brightness'
 import { READER_SPEED_STEPS } from '@shared/reader/speed'
 
 import { speedFromSliderInput } from './speedControl'
@@ -27,6 +33,9 @@ export interface ReaderSettingsPanelProps {
   readonly onSpeedChange: (step: number) => void
   readonly autoRunning: boolean
   readonly onToggleAutoScroll: () => void
+  /** FR-RDR-06a: 30..100, persisted globally. */
+  readonly brightness: number
+  readonly onBrightnessChange: (value: number) => void
   readonly onClose: () => void
 }
 
@@ -40,13 +49,12 @@ const TIPS: ReadonlyArray<{ text: string }> = [
 const KEYS: ReadonlyArray<{ keys: string; action: string }> = [
   { keys: 'Space bar', action: 'Start or pause auto-scroll' },
   { keys: '↑ / ↓', action: 'Slower / faster while scrolling' },
-  { keys: 'Mouse wheel', action: 'Pause; press the Space bar to resume' },
   { keys: 'Esc', action: 'Close this panel, then leave the reader' }
 ]
 
-const ROW = 'flex items-center gap-2.5 rounded-lg px-2 py-1.5'
+const ROW = 'flex items-center gap-2.5 rounded-lg px-2 py-2'
 const ICON = 'size-4 shrink-0 text-text-subtle'
-const HEADING = 'flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-text-subtle'
+const HEADING = 'flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-text-subtle'
 
 /**
  * The reader gear panel: how to start, the reader keys, and the settings that are built.
@@ -61,6 +69,8 @@ export function ReaderSettingsPanel({
   onSpeedChange,
   autoRunning,
   onToggleAutoScroll,
+  brightness,
+  onBrightnessChange,
   onClose
 }: ReaderSettingsPanelProps) {
   const [tipsOpen, setTipsOpen] = useState(false)
@@ -82,7 +92,7 @@ export function ReaderSettingsPanel({
         tabIndex={-1}
         autoFocus
         data-testid="reader-settings-panel"
-        className="absolute right-4 top-20 flex max-h-[72vh] w-80 flex-col gap-3 overflow-y-auto rounded-card border border-border bg-surface-raised p-4 shadow-xl outline-none"
+        className="absolute right-5 top-20 flex max-h-[80vh] w-[420px] max-w-[calc(100vw-2rem)] flex-col gap-4 overflow-y-auto rounded-card border border-border bg-surface-raised p-5 shadow-xl outline-none"
       >
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-text">Reader settings</h2>
@@ -201,6 +211,41 @@ export function ReaderSettingsPanel({
               Auto-scroll runs in the vertical strip only. Switch back to it to use the Space bar.
             </p>
           )}
+        </section>
+
+        <section className="space-y-1 border-t border-border pt-2">
+          <h3 className={`${HEADING} px-2 pt-1`}>
+            <Sun className={ICON} />
+            Display
+          </h3>
+          <div className={`${ROW} flex-col items-stretch gap-1.5`}>
+            <div className="flex items-center justify-between text-xs text-text-muted">
+              <span className="flex items-center gap-2.5">
+                <Sun className={ICON} />
+                Brightness
+              </span>
+              <span
+                className="font-mono tabular-nums"
+                data-testid="reader-settings-brightness-value"
+              >
+                {brightness}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={READER_BRIGHTNESS_MIN}
+              max={READER_BRIGHTNESS_MAX}
+              step={1}
+              value={brightness}
+              aria-label={`Brightness, ${READER_BRIGHTNESS_MIN} to ${READER_BRIGHTNESS_MAX} percent, ${brightness} percent`}
+              data-testid="reader-settings-brightness"
+              onChange={(event) => onBrightnessChange(clampBrightness(Number(event.target.value)))}
+              className="w-full accent-accent"
+            />
+            <p className="text-[11px] text-text-subtle">
+              Dims the pages only — the bar and scrubber stay readable. 100% is full brightness.
+            </p>
+          </div>
         </section>
 
         <section className="space-y-2 border-t border-border pt-2">

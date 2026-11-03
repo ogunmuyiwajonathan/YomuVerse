@@ -12,6 +12,7 @@
 
 import { validateViewPrefs } from './uiPrefs'
 import { EMPTY_READING, validateReading, type ReadingState } from './reading'
+import { clampBrightness } from './reader/brightness'
 
 export interface ReaderSettings {
   /** FR-RDR-07 / FR-RDR-30: `horizontal` is a first-class mode, not a paged variant. */
@@ -21,6 +22,8 @@ export interface ReaderSettings {
   /** FR-RDR-04: the zoom factor the reader opened at last time, clamped to its steps. */
   zoom: number
   background: 'dark' | 'light'
+  /** FR-RDR-06a: 30..100, 100 = no dim; a black scrim over the pages only. */
+  brightness: number
   preloadPages: number
   autoScrollSpeed: number
   pauseOnBlur: boolean
@@ -82,6 +85,7 @@ export const DEFAULT_SETTINGS: Settings = {
     fit: 'original',
     zoom: 1,
     background: 'dark',
+    brightness: 100,
     preloadPages: 3,
     autoScrollSpeed: 4,
     pauseOnBlur: true,
@@ -131,6 +135,8 @@ function validateReader(value: unknown): ReaderSettings {
     // A hand-edited zoom outside the stepper's range would make the reader unreadable.
     zoom: Math.min(4, Math.max(0.5, pickNumber(value['zoom'], d.zoom))),
     background: pickOneOf(value['background'], ['dark', 'light'] as const, d.background),
+    // FR-RDR-06a: below 30 % the page stops being readable, above 100 it would be a brightener.
+    brightness: clampBrightness(pickNumber(value['brightness'], d.brightness)),
     preloadPages: pickNumber(value['preloadPages'], d.preloadPages),
     autoScrollSpeed: pickNumber(value['autoScrollSpeed'], d.autoScrollSpeed),
     pauseOnBlur: pickBoolean(value['pauseOnBlur'], d.pauseOnBlur),
