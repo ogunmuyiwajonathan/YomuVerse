@@ -32,6 +32,7 @@ import { sessionZoom, wheelZoomStep } from '@shared/reader/zoom'
 import { useSettings } from '@/store/settings'
 
 import { createFixtureChapter } from './fixtures'
+import { useAutoScroll } from './useAutoScroll'
 
 /**
  * The reader (Stage 3).
@@ -192,7 +193,13 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const setReader = useSettings((state) => state.setReader)
   const saveReading = useSettings((state) => state.saveReading)
   const finishReading = useSettings((state) => state.finishReading)
+  /** FR-RDR-49: auto-scroll lives in the vertical strip only and its speed is global. */
+  const readerMode = useSettings((state) => state.reader.mode)
+  const autoScrollSpeed = useSettings((state) => state.reader.autoScrollSpeed)
   const [plan, setPlan] = useState<PageWindowPlan>(EMPTY_PLAN)
+  /** FR-RDR-34: URLs whose `<img>` has decoded, so a stall can pause and then resume. */
+  const [loadedUrls, setLoadedUrls] = useState<ReadonlySet<string>>(() => new Set())
+  const [scrubberRevealed, setScrubberRevealed] = useState(false)
   const [pageLabel, setPageLabel] = useState('1')
   /** FR-RDR-38: the scrubber follows the page+fraction anchor, not raw scroll. */
   const [scrub, setScrub] = useState<ScrubPosition>({ page: 1, fraction: 0 })
@@ -209,6 +216,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
     chapterName?: string
     sourceId?: string
     chapterNumber?: number | null
+    /** FR-RDR-15: carried by Details so the end card can name the next chapter. */
+    chapters?: ReadonlyArray<{ id: number; number: number; name: string }>
   } | null
   /** FR-RDR-49: progress is keyed by source + title, so the reader needs the source too. */
   const routeSourceId = routeState?.sourceId ?? ''
@@ -218,6 +227,18 @@ export function Reader({ fixture }: ReaderProps = {}) {
     const value = Number(raw)
     return Number.isSafeInteger(value) && value > 0 ? value : null
   }, [searchParams])
+
+  /** FR-RDR-15: the next chapter by number, null when Details did not carry the list. */
+  const nextChapter = useMemo(() => {
+    const list = routeState?.chapters
+    const current = routeState?.chapterNumber
+    if (!list || current === null || current === undefined) return null
+    return (
+      list
+        .filter((entry) => entry.number > current)
+        .sort((a, b) => a.number - b.number)[0] ?? null
+    )
+  }, [routeState])
 
   // React's "adjusting state when a prop changes" pattern, done during render rather than in an
   // effect: opening another chapter (or the first mount, when `zoomChapter` is still null) puts
@@ -373,6 +394,45 @@ export function Reader({ fixture }: ReaderProps = {}) {
 
   const chaptersEnd = spans[spans.length - 1]?.end ?? BAR_PX
   const totalHeight = chapter ? chaptersEnd + PAGE_GAP_PX + FOOTER_PX : 0
+
+  /**
+   * FR-RDR-34: a page counts as ready once its own `<img>` has fired `load`. Visible pages only —
+   * a preloaded page two screens down must not hold the scroll.
+   */
+  const pageReady =
+    chapter === null ||
+    plan.visible.length === 0 ||
+    plan.visible.every((page) => loadedUrls.has(chapter.pages[page - 1]?.url ?? ''))
+
+  const persistAutoScrollSpeed = useCallback(
+    (speedStep: number) => {
+      void setReader({ autoScrollSpeed: speedStep })
+    },
+    [setReader]
+  )
+
+  const auto = useAutoScroll({
+    scrollerRef,
+    enabled: readerMode === 'webtoon' && loadState === 'ready' && chapter !== null,
+    pageReady,
+    initialSpeedStep: autoScrollSpeed,
+    onSpeedChange: persistAutoScrollSpeed
+  })
+
+  // Starting auto-scroll hides the scrubber; a pointer near the bottom edge brings it back
+  // without pausing (FR-RDR-49). `moving` is the source of truth, so stopping restores it.
+  useEffect(() => {
+    if (!auto.moving) {
+      /* eslint-disable-next-line react-hooks/set-state-in-effect -- hide it when the scroll starts */
+      setScrubberRevealed(false)
+      return
+    }
+    const onMove = (event: PointerEvent): void => {
+      setScrubberRevealed(event.clientY >= window.innerHeight - 96)
+    }
+    window.addEventListener('pointermove', onMove)
+    return () => window.removeEventListener('pointermove', onMove)
+  }, [auto.moving])
 
   const computeWindow = useCallback(() => {
     const el = scrollerRef.current
@@ -556,6 +616,13 @@ export function Reader({ fixture }: ReaderProps = {}) {
     const width = image.naturalWidth
     const height = image.naturalHeight
     if (!(width > 0) || !(height > 0)) return
+    setLoadedUrls((prev) => {
+      const src = image.getAttribute('src')
+      if (!src || prev.has(src)) return prev
+      const next = new Set(prev)
+      next.add(src)
+      return next
+    })
     const el = scrollerRef.current
     if (el) pendingAnchorRef.current = captureScrollAnchor(spansRef.current, el.scrollTop)
     setChapter((prev) => {
@@ -723,6 +790,26 @@ export function Reader({ fixture }: ReaderProps = {}) {
               style={{ top: chaptersEnd + PAGE_GAP_PX }}
             >
               <p className="text-sm text-text-muted">End of chapter</p>
+              {nextChapter !== null ? (
+                <button
+                  type="button"
+                  data-testid="reader-next-chapter"
+                  onClick={() => {
+                    navigate(`/read/${mangaId}?chapter=${nextChapter.id}`, {
+                      state: {
+                        mangaTitle: chapter.mangaTitle,
+                        chapterName: nextChapter.name,
+                        sourceId: routeSourceId,
+                        chapterNumber: nextChapter.number,
+                        chapters: routeState?.chapters
+                      }
+                    })
+                  }}
+                  className="chip border border-accent bg-accent/10 px-4 py-1.5 text-sm font-medium text-text hover:bg-accent/20"
+                >
+                  Next: Ch {nextChapter.number}
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => navigate(-1)}
@@ -826,11 +913,26 @@ export function Reader({ fixture }: ReaderProps = {}) {
       </header>
 
       {/*
+        FR-RDR-49: auto-scroll has no chrome of its own yet (the drawer slider is step D3), but a
+        running scroll must say so — otherwise Space looks like it did nothing.
+      */}
+      {auto.running ? (
+        <div
+          className="pointer-events-none absolute bottom-8 left-4 z-20 rounded-pill border border-border bg-surface-raised/90 px-3 py-1 font-mono text-xs tabular-nums text-text-muted shadow-lg"
+          data-testid="reader-autoscroll-status"
+        >
+          {auto.moving
+            ? `Auto-scroll · ${Math.round(auto.speedPxPerSecond)} px/s · Space to pause`
+            : 'Paused · Space to resume'}
+        </div>
+      ) : null}
+
+      {/*
         FR-RDR-38: 3 px idle, 8 px on hover/drag; the fill and the bubble come from the page
         offset mapping, so the thumb sits where the reader actually is. Auto-hide is the default,
         which for v1 means the thin idle line.
       */}
-      {loadState === 'ready' && spans.length > 1 ? (
+      {loadState === 'ready' && spans.length > 1 && (!auto.moving || scrubberRevealed) ? (
         <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-1.5" data-testid="reader-scrubber-host">
           <div
             ref={scrubTrackRef}
@@ -843,6 +945,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
             data-testid="reader-scrubber"
             onPointerDown={(event) => {
               event.currentTarget.setPointerCapture(event.pointerId)
+              auto.pause('drag')
               setScrubbing(true)
               scrubTo(event.clientX)
             }}

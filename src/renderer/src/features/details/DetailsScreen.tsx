@@ -240,7 +240,13 @@ export function DetailsScreen() {
         mangaTitle: manga.title,
         chapterName: chapter.name,
         sourceId,
-        chapterNumber: chapter.chapterNumber
+        chapterNumber: chapter.chapterNumber,
+        // FR-RDR-15: the end-of-chapter card names the next chapter without another fetch.
+        chapters: chapters.map((entry) => ({
+          id: entry.id,
+          number: entry.chapterNumber,
+          name: entry.name
+        }))
       }
     })
   }
