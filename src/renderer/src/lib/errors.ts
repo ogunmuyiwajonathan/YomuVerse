@@ -29,7 +29,7 @@ export interface FriendlyFailure {
 const ENGINE = /engine (is )?(not ready|not running|not reachable|stopped)|engine_unavailable|ECONNREFUSED|cannot reach the engine|connect ECONNREFUSED/i
 const OFFLINE = /ENOTFOUND|EAI_AGAIN|getaddrinfo|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|network is unreachable|no internet|fetch failed|ECONNRESET|socket hang up/i
 const TIMEOUT = /timed out|timeout|AbortError|aborted/i
-const NOT_FOUND = /not found|404/i
+const NOT_FOUND = /not found|404|no longer (?:available|listed)|isn’t available|isn't available/i
 /** `settings.json` lists repos but the engine would not accept any of them (SYS-11). */
 const REPOS = /repos_unreachable/i
 /**
@@ -81,7 +81,7 @@ export function describeFailure(cause: unknown): FriendlyFailure {
   if (REPOS.test(text)) {
     return {
       kind: 'offline',
-      title: 'Your extension repos couldn’t be loaded',
+      title: 'Your saved sources couldn’t be loaded',
       message: 'They are still saved. Check your internet connection, then try again.',
       retry: true
     }
@@ -96,8 +96,8 @@ export function describeFailure(cause: unknown): FriendlyFailure {
   if (/ECONNREFUSED|ECONNRESET|EPIPE/i.test(text) && LOOPBACK.test(text)) {
     return {
       kind: 'engine',
-      title: 'The library engine isn’t ready',
-      message: 'It may still be starting. Retry in a moment.',
+      title: 'YomuVerse is still starting up',
+      message: 'This usually takes a few seconds. Try again.',
       retry: true
     }
   }
@@ -105,8 +105,8 @@ export function describeFailure(cause: unknown): FriendlyFailure {
   if (UPSTREAM_HTTP.test(text)) {
     return {
       kind: 'source',
-      title: 'That source site is having trouble',
-      message: 'The site answered with an error. It is usually temporary - retry in a minute.',
+      title: 'The site is having trouble',
+      message: 'It answered with an error. Try again in a minute.',
       retry: true
     }
   }
@@ -123,9 +123,8 @@ export function describeFailure(cause: unknown): FriendlyFailure {
   if (GRAPHQL.test(text)) {
     return {
       kind: 'bug',
-      title: 'The engine didn’t understand that request',
-      message:
-        'This is a bug in YomuVerse, not something you did. Retry, and report it if it persists.',
+      title: 'Something went wrong on our side',
+      message: 'It’s not something you did. Try again.',
       retry: true
     }
   }
@@ -133,8 +132,8 @@ export function describeFailure(cause: unknown): FriendlyFailure {
   if (ENGINE.test(text)) {
     return {
       kind: 'engine',
-      title: 'The library engine isn’t ready',
-      message: 'It may still be starting. Retry in a moment.',
+      title: 'YomuVerse is still starting up',
+      message: 'This usually takes a few seconds. Try again.',
       retry: true
     }
   }
@@ -151,8 +150,8 @@ export function describeFailure(cause: unknown): FriendlyFailure {
   if (TIMEOUT.test(text)) {
     return {
       kind: 'timeout',
-      title: 'That took too long',
-      message: 'The engine may be busy with a big repo. Try again.',
+      title: 'This is taking longer than usual',
+      message: 'The site didn’t answer in time. Check your connection and try again.',
       retry: true
     }
   }
@@ -160,8 +159,8 @@ export function describeFailure(cause: unknown): FriendlyFailure {
   if (NOT_FOUND.test(text)) {
     return {
       kind: 'not_found',
-      title: 'That isn’t available any more',
-      message: 'The engine no longer lists it.',
+      title: 'This title isn’t available anymore',
+      message: 'The site doesn’t list it now. Try another title or source.',
       retry: false
     }
   }
@@ -169,7 +168,7 @@ export function describeFailure(cause: unknown): FriendlyFailure {
   return {
     kind: 'unknown',
     title: 'Something went wrong',
-    message: 'The action didn’t finish. Try again.',
+    message: 'Please try again.',
     retry: true
   }
 }

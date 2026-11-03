@@ -425,12 +425,12 @@ export function BrowseScreen() {
               timeoutMs={waitBudget}
               onRetry={() => void retryPage()}
               timeoutTitle={
-                engineReady ? 'The catalogue didn’t load' : 'The engine is still starting'
+                engineReady ? 'This is taking longer than usual' : 'YomuVerse is still starting up'
               }
               timeoutMessage={
                 engineReady
-                  ? 'The engine is listing your sources but has not answered yet. Retry to ask again.'
-                  : 'A cold start takes a while on this machine. Retry if it looks stuck.'
+                  ? 'The site didn’t answer in time. Check your connection and try again.'
+                  : 'This usually takes a few seconds. Try again.'
               }
             >
               {null}
@@ -447,7 +447,6 @@ export function BrowseScreen() {
         <TopBar title="Browse" />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
           <ErrorState
-            title="Could not load the catalogue"
             cause={errorObj}
             onRetry={() => void retryPage()}
           />
@@ -462,8 +461,7 @@ export function BrowseScreen() {
         <TopBar title="Browse" />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
           <ErrorState
-            title="The catalogue is not available"
-            cause={view?.ok === false ? view.error.message : 'The engine is not reachable.'}
+            cause={view?.ok === false ? view.error.message : 'engine_unavailable'}
             onRetry={() => void sources.refetch()}
           />
         </div>
@@ -856,19 +854,21 @@ export function BrowseScreen() {
             timeoutMs={waitBudget}
             onRetry={() => void retryPage()}
             timeoutTitle={
-              engineReady ? 'This source didn’t answer' : 'The engine is still starting'
+              engineReady
+                ? 'This is taking longer than usual'
+                : 'YomuVerse is still starting up'
             }
             timeoutMessage={
               engineReady
-                ? 'The source may be slow or offline. Retry to ask again.'
-                : 'A cold start takes a while on this machine. Retry if it looks stuck.'
+                ? 'The site didn’t answer in time. Check your connection and try again.'
+                : 'This usually takes a few seconds. Try again.'
             }
           >
           {pageData?.ok === false ? (
             pageData.error.kind === 'source_unavailable' ? (
               <ErrorState
-                title="This source is no longer installed"
-                message="Pick another source above, or reinstall its extension."
+                title="This source is gone"
+                message="Its extension was removed. Reinstall it from Extensions, or pick another source."
                 actionLabel="Open Extensions"
                 actionTo="/extensions"
               />

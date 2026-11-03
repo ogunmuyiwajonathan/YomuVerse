@@ -37,7 +37,7 @@ export function TimeoutBoundary({
   onRetry,
   timeoutMs = SCREEN_LOAD_TIMEOUT_MS,
   timeoutTitle = 'This is taking longer than usual',
-  timeoutMessage = 'The engine has not answered yet. Retry, and it will ask again.',
+  timeoutMessage = 'YomuVerse hasn’t finished loading this screen. Try again.',
   children
 }: TimeoutBoundaryProps) {
   const { slow, reset } = useSlowLoad(waiting, timeoutMs)

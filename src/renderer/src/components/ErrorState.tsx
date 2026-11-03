@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { Info, TriangleAlert } from 'lucide-react'
 
 import offlineArt from '@/assets/offline.webp'
 import offlineArt2x from '@/assets/offline@2x.webp'
@@ -13,6 +14,12 @@ interface ErrorStateProps {
    * sentence — an IPC string like "Error invoking remote method ..." never reaches the owner.
    */
   cause?: unknown
+  /**
+   * A decorative illustration above the heading. Same wrapper and sizing rules as the offline
+   * artwork; a screen that has its own picture (the reader's missing chapter) passes one here
+   * instead of growing a second error layout.
+   */
+  artwork?: ErrorArtwork
   /** Hides the Retry button for errors a retry cannot fix. */
   onRetry?: () => void
   retryLabel?: string
@@ -26,7 +33,24 @@ interface ErrorStateProps {
    */
   secondaryActionLabel?: string
   secondaryActionTo?: string
+  /**
+   * The same secondary button, for callers whose exit is an action rather than a route (the
+   * reader goes back in history, it does not know the Details URL).
+   */
+  onSecondary?: () => void
 }
+
+export interface ErrorArtwork {
+  readonly src: string
+  readonly srcSet?: string
+  readonly sizes?: string
+  readonly width: number
+  readonly height: number
+  readonly className?: string
+}
+
+/** One sizing rule for every error illustration, so two screens cannot drift apart. */
+const ARTWORK_CLASS = 'mb-6 w-full max-w-[360px] object-contain select-none'
 
 /** The last word of the heading gets the brand gradient, as in the offline artwork. */
 const ACCENT_WORD = 'Connection'
@@ -48,12 +72,14 @@ export function ErrorState({
   title,
   message,
   cause,
+  artwork,
   onRetry,
   retryLabel = 'Retry',
   actionLabel,
   actionTo,
   secondaryActionLabel,
-  secondaryActionTo
+  secondaryActionTo,
+  onSecondary
 }: ErrorStateProps) {
   const friendly = cause === undefined ? null : describeFailure(cause)
   const heading = title ?? friendly?.title ?? 'Something went wrong'
@@ -61,6 +87,19 @@ export function ErrorState({
   const offline = friendly?.kind === 'offline'
   const accented = offline && heading.endsWith(ACCENT_WORD)
   const lead = accented ? heading.slice(0, heading.length - ACCENT_WORD.length) : heading
+
+  const art: ErrorArtwork | null =
+    artwork ??
+    (offline
+      ? {
+          src: offlineArt,
+          srcSet: `${offlineArt} 480w, ${offlineArt2x} 960w`,
+          sizes: '(min-width: 640px) 460px, 300px',
+          width: 480,
+          height: 270,
+          className: 'offline-art mb-2 w-full max-w-[300px] select-none sm:max-w-[460px]'
+        }
+      : null)
 
   return (
     <div
@@ -71,24 +110,32 @@ export function ErrorState({
         offline ? 'py-8' : 'py-16'
       }`}
     >
-      {offline ? (
+      {art ? (
         <img
-          src={offlineArt}
-          srcSet={`${offlineArt} 480w, ${offlineArt2x} 960w`}
-          sizes="(min-width: 640px) 460px, 300px"
+          src={art.src}
+          srcSet={art.srcSet}
+          sizes={art.sizes}
           alt=""
           aria-hidden="true"
           draggable={false}
-          width={480}
-          height={270}
-          className="offline-art mb-2 w-full max-w-[300px] select-none sm:max-w-[460px]"
+          width={art.width}
+          height={art.height}
+          className={art.className ?? ARTWORK_CLASS}
         />
       ) : (
         <div
           aria-hidden="true"
-          className="grid size-16 place-items-center rounded-pill bg-surface-raised text-2xl text-danger"
+          className={`grid size-16 place-items-center rounded-pill ${
+            friendly?.kind === 'bug'
+              ? 'bg-danger/10 text-danger'
+              : 'bg-surface-raised text-text-muted'
+          }`}
         >
-          ⚠
+          {friendly?.kind === 'bug' ? (
+            <TriangleAlert className="size-7" />
+          ) : (
+            <Info className="size-7" />
+          )}
         </div>
       )}
       <h2 className={offline ? 'text-xl font-semibold' : 'text-base font-semibold'}>
@@ -129,6 +176,14 @@ export function ErrorState({
           >
             {secondaryActionLabel}
           </Link>
+        ) : secondaryActionLabel && onSecondary ? (
+          <button
+            type="button"
+            onClick={onSecondary}
+            className="hit-target inline-flex cursor-pointer items-center rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text"
+          >
+            {secondaryActionLabel}
+          </button>
         ) : null}
       </div>
     </div>
