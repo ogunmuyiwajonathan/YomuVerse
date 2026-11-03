@@ -64,6 +64,11 @@ interface SettingsState {
   reader: ReaderSettings
   /** Per-chapter resume points and the last chapter read per manga. */
   reading: ReadingState
+  /**
+   * FR-RDR-49 rule 5: while incognito is on, the read button never prints a chapter number. The
+   * flag lives in `settings.json`; the UI toggle arrives with the rest of the privacy work.
+   */
+  incognito: boolean
   load: () => Promise<void>
   setSidebarCollapsed: (collapsed: boolean) => Promise<void>
   setAutoCollapsed: (auto: boolean) => void
@@ -72,8 +77,8 @@ interface SettingsState {
   /** Writes a page position; callers debounce this. */
   saveReading: (input: SaveProgressInput) => Promise<void>
   /** The last page was reached: keep the row marked read, stop resuming into it. */
-  finishReading: (mangaId: number, chapterId: number) => Promise<void>
-  clearReading: (mangaId: number, chapterId: number) => Promise<void>
+  finishReading: (sourceId: string, mangaId: number, chapterId: number) => Promise<void>
+  clearReading: (sourceId: string, mangaId: number, chapterId: number) => Promise<void>
   /** Re-reads progress from disk; used when a screen becomes visible again. */
   refreshReading: () => Promise<void>
   /**
@@ -99,6 +104,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
   viewPrefs: {},
   reader: DEFAULT_SETTINGS.reader,
   reading: EMPTY_READING,
+  incognito: false,
 
   load: async () => {
     try {
@@ -111,6 +117,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
         adultConfirmedAt: stored.adultConfirmedAt ?? null,
         viewPrefs: stored.ui?.viewPrefs ?? {},
         reader: stored.reader,
+        incognito: stored.incognito === true,
         // A save that happened while the read was in flight must not be rewound.
         reading: mergeReading(get().reading, stored.reading)
       })
@@ -121,7 +128,8 @@ export const useSettings = create<SettingsState>((set, get) => ({
         loaded: true,
         showAdultContent: false,
         adultConfirmedAt: null,
-        viewPrefs: {}
+        viewPrefs: {},
+        incognito: false
       })
     }
   },
@@ -175,15 +183,15 @@ export const useSettings = create<SettingsState>((set, get) => ({
     await persist({ reading: next })
   },
 
-  finishReading: async (mangaId, chapterId) => {
-    const next = finishProgress(get().reading, mangaId, chapterId)
+  finishReading: async (sourceId, mangaId, chapterId) => {
+    const next = finishProgress(get().reading, sourceId, mangaId, chapterId)
     if (next === get().reading) return
     set({ reading: next })
     await persist({ reading: next })
   },
 
-  clearReading: async (mangaId, chapterId) => {
-    const next = clearProgress(get().reading, mangaId, chapterId)
+  clearReading: async (sourceId, mangaId, chapterId) => {
+    const next = clearProgress(get().reading, sourceId, mangaId, chapterId)
     if (next === get().reading) return
     set({ reading: next })
     await persist({ reading: next })

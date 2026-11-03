@@ -7,6 +7,7 @@ import {
   clearProgress,
   finishProgress,
   isChapterFinished,
+  lastKey,
   lastReadFor,
   mergeReading,
   restoreProgress,
@@ -15,10 +16,17 @@ import {
 } from './reading'
 
 const AT = '2026-11-03T10:00:00.000Z'
+const SRC = 'source'
 
-function save(page: number, total = 20, chapterId = 2, mangaId = 1): ReturnType<typeof saveProgress> {
+function save(
+  page: number,
+  total = 20,
+  chapterId = 2,
+  mangaId = 1,
+  sourceId = SRC
+): ReturnType<typeof saveProgress> {
   return saveProgress(EMPTY_READING, {
-    sourceId: 'source',
+    sourceId,
     mangaId,
     chapterId,
     chapterNumber: chapterId,
@@ -32,25 +40,69 @@ describe('saveProgress', () => {
   it('records the page, clamps it into range and remembers the last chapter', () => {
     const state = save(7)
 
-    expect(state.chapters[chapterKey(1, 2)]).toMatchObject({
+    expect(state.chapters[chapterKey(SRC, 1, 2)]).toMatchObject({
+      sourceId: SRC,
       pageIndex: 7,
       totalPages: 20,
       finished: false,
       updatedAt: AT
     })
-    expect(lastReadFor(state, 1)).toEqual({ chapterId: 2, chapterNumber: 2 })
+    expect(lastReadFor(state, SRC, 1)).toEqual({
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2
+    })
   })
 
   it('clamps a page below 1 and above the last page', () => {
-    expect(save(0).chapters[chapterKey(1, 2)]?.pageIndex).toBe(1)
-    expect(save(99).chapters[chapterKey(1, 2)]?.pageIndex).toBe(20)
+    expect(save(0).chapters[chapterKey(SRC, 1, 2)]?.pageIndex).toBe(1)
+    expect(save(99).chapters[chapterKey(SRC, 1, 2)]?.pageIndex).toBe(20)
+  })
+
+  it('keys by source + manga + chapter, so two sources never collide', () => {
+    const first = save(4, 20, 7, 1, 'source-a')
+    const both = saveProgress(first, {
+      sourceId: 'source-b',
+      mangaId: 1,
+      chapterId: 7,
+      chapterNumber: 7,
+      pageIndex: 15,
+      totalPages: 20,
+      updatedAt: AT
+    })
+
+    expect(Object.keys(both.chapters).sort()).toEqual([
+      chapterKey('source-a', 1, 7),
+      chapterKey('source-b', 1, 7)
+    ])
+    expect(restoreProgress(both, 'source-a', 1, 7)?.pageIndex).toBe(4)
+    expect(restoreProgress(both, 'source-b', 1, 7)?.pageIndex).toBe(15)
+  })
+
+  it('keeps the most recently opened pointer and refuses to rewind past a newer chapter', () => {
+    const newer = save(3, 20, 5, 1)
+    const older = saveProgress(newer, {
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2,
+      pageIndex: 9,
+      totalPages: 20,
+      updatedAt: AT
+    })
+
+    // Ch 2 keeps its own progress entry…
+    expect(restoreProgress(older, SRC, 1, 2)?.pageIndex).toBe(9)
+    // …but the "most recent" pointer still follows Ch 5.
+    expect(lastReadFor(older, SRC, 1)?.chapterId).toBe(5)
   })
 
   it('keeps at most MAX_CHAPTERS entries, finished ones first to go', () => {
     let state = EMPTY_READING
     for (let id = 1; id <= MAX_CHAPTERS + 5; id += 1) {
       state = saveProgress(state, {
-        sourceId: 'source',
+        sourceId: SRC,
         mangaId: 1,
         chapterId: id,
         chapterNumber: id,
@@ -62,41 +114,41 @@ describe('saveProgress', () => {
 
     expect(Object.keys(state.chapters)).toHaveLength(MAX_CHAPTERS)
     // The oldest ids went first.
-    expect(state.chapters[chapterKey(1, 1)]).toBeUndefined()
-    expect(state.chapters[chapterKey(1, MAX_CHAPTERS + 5)]).toBeDefined()
+    expect(state.chapters[chapterKey(SRC, 1, 1)]).toBeUndefined()
+    expect(state.chapters[chapterKey(SRC, 1, MAX_CHAPTERS + 5)]).toBeDefined()
   })
 })
 
 describe('finishProgress, restoreProgress, clearProgress', () => {
   it('marks the chapter finished at its last page and refuses to resume it', () => {
-    const finished = finishProgress(save(9), 1, 2)
+    const finished = finishProgress(save(9), SRC, 1, 2)
 
-    expect(isChapterFinished(finished, 1, 2)).toBe(true)
-    expect(finished.chapters[chapterKey(1, 2)]?.pageIndex).toBe(20)
-    expect(restoreProgress(finished, 1, 2)).toBeNull()
+    expect(isChapterFinished(finished, SRC, 1, 2)).toBe(true)
+    expect(finished.chapters[chapterKey(SRC, 1, 2)]?.pageIndex).toBe(20)
+    expect(restoreProgress(finished, SRC, 1, 2)).toBeNull()
   })
 
   it('does not resume a chapter that is already on its last page', () => {
-    expect(restoreProgress(save(20), 1, 2)).toBeNull()
+    expect(restoreProgress(save(20), SRC, 1, 2)).toBeNull()
   })
 
   it('does not resume an unknown chapter', () => {
-    expect(restoreProgress(EMPTY_READING, 1, 2)).toBeNull()
+    expect(restoreProgress(EMPTY_READING, SRC, 1, 2)).toBeNull()
   })
 
   it('forgets the entry on clear and leaves other chapters alone', () => {
     const state = { ...save(5), chapters: { ...save(5).chapters, ...save(3, 20, 4).chapters } }
-    const cleared = clearProgress(state, 1, 2)
+    const cleared = clearProgress(state, SRC, 1, 2)
 
-    expect(cleared.chapters[chapterKey(1, 2)]).toBeUndefined()
-    expect(cleared.chapters[chapterKey(1, 4)]).toBeDefined()
+    expect(cleared.chapters[chapterKey(SRC, 1, 2)]).toBeUndefined()
+    expect(cleared.chapters[chapterKey(SRC, 1, 4)]).toBeDefined()
   })
 })
 
 describe('mergeReading', () => {
   it('keeps whichever copy of a chapter was written later', () => {
     const older = saveProgress(EMPTY_READING, {
-      sourceId: 'source',
+      sourceId: SRC,
       mangaId: 1,
       chapterId: 2,
       chapterNumber: 2,
@@ -105,7 +157,7 @@ describe('mergeReading', () => {
       updatedAt: '2026-11-03T09:00:00.000Z'
     })
     const newer = saveProgress(EMPTY_READING, {
-      sourceId: 'source',
+      sourceId: SRC,
       mangaId: 1,
       chapterId: 2,
       chapterNumber: 2,
@@ -114,18 +166,22 @@ describe('mergeReading', () => {
       updatedAt: '2026-11-03T11:00:00.000Z'
     })
 
-    expect(mergeReading(newer, older).chapters[chapterKey(1, 2)]?.pageIndex).toBe(8)
-    expect(mergeReading(older, newer).chapters[chapterKey(1, 2)]?.pageIndex).toBe(8)
+    expect(mergeReading(newer, older).chapters[chapterKey(SRC, 1, 2)]?.pageIndex).toBe(8)
+    expect(mergeReading(older, newer).chapters[chapterKey(SRC, 1, 2)]?.pageIndex).toBe(8)
   })
 
   it('keeps the in-memory last-read pointer when the disk copy is older', () => {
     const memory = save(6)
     const disk = {
       chapters: {},
-      lastByManga: { '1': { chapterId: 1, chapterNumber: 1 } }
+      lastByManga: {
+        [lastKey(SRC, 1)]: { sourceId: SRC, mangaId: 1, chapterId: 1, chapterNumber: 1 }
+      }
     }
 
-    expect(mergeReading(memory, disk).lastByManga['1']).toEqual({
+    expect(mergeReading(memory, disk).lastByManga[lastKey(SRC, 1)]).toEqual({
+      sourceId: SRC,
+      mangaId: 1,
       chapterId: 2,
       chapterNumber: 2
     })
@@ -142,8 +198,8 @@ describe('validateReading', () => {
   it('drops unusable chapter rows and keeps the good ones', () => {
     const state = validateReading({
       chapters: {
-        '1:2': {
-          sourceId: 'source',
+        'old-key': {
+          sourceId: SRC,
           mangaId: 1,
           chapterId: 2,
           pageIndex: 4,
@@ -152,7 +208,7 @@ describe('validateReading', () => {
         },
         broken: { mangaId: 1 },
         '1:9': {
-          sourceId: 'source',
+          sourceId: SRC,
           mangaId: 1,
           chapterId: 9,
           pageIndex: 2,
@@ -161,14 +217,28 @@ describe('validateReading', () => {
         }
       },
       lastByManga: {
-        '1': { chapterId: 2, chapterNumber: 2 },
-        '2': { chapterId: 'x' }
+        [lastKey(SRC, 1)]: { sourceId: SRC, mangaId: 1, chapterId: 2, chapterNumber: 2 },
+        '2': { chapterId: 2, chapterNumber: 2 },
+        '3': { chapterId: 'x' }
       }
     })
 
-    expect(Object.keys(state.chapters)).toEqual([chapterKey(1, 2)])
-    expect(state.chapters[chapterKey(1, 2)]?.pageIndex).toBe(4)
-    expect(state.lastByManga['1']).toEqual({ chapterId: 2, chapterNumber: 2 })
-    expect(state.lastByManga['2']).toBeUndefined()
+    expect(Object.keys(state.chapters)).toEqual([chapterKey(SRC, 1, 2)])
+    expect(state.chapters[chapterKey(SRC, 1, 2)]?.pageIndex).toBe(4)
+    expect(state.lastByManga[lastKey(SRC, 1)]).toEqual({
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2
+    })
+    // A row without a manga id still migrates from its numeric legacy key…
+    expect(state.lastByManga[lastKey('', 2)]).toEqual({
+      sourceId: '',
+      mangaId: 2,
+      chapterId: 2,
+      chapterNumber: 2
+    })
+    // …and a row with no usable id is dropped without taking the others with it.
+    expect(Object.keys(state.lastByManga)).toHaveLength(2)
   })
 })

@@ -177,6 +177,8 @@ export function Reader() {
     sourceId?: string
     chapterNumber?: number | null
   } | null
+  /** FR-RDR-49: progress is keyed by source + title, so the reader needs the source too. */
+  const routeSourceId = routeState?.sourceId ?? ''
   const engineChapterId = useMemo(() => {
     const raw = searchParams.get('chapter')
     if (raw === null || !/^\d+$/.test(raw)) return null
@@ -257,7 +259,7 @@ export function Reader() {
       progressRef.current = {
         chapterId: engineChapterId,
         totalPages: next.pages.length,
-        sourceId: routeState?.sourceId ?? '',
+        sourceId: routeSourceId,
         chapterNumber: routeState?.chapterNumber ?? null
       }
       setChapter(next)
@@ -269,7 +271,7 @@ export function Reader() {
       chapterRef.current?.revoke?.()
       chapterRef.current = null
     }
-  }, [engineChapterId, reloadKey, routeState])
+  }, [engineChapterId, reloadKey, routeState, routeSourceId])
 
   // The viewport drives both fit modes and the window; resizes keep the reading position.
   useEffect(() => {
@@ -372,14 +374,18 @@ export function Reader() {
     // A deep link can mount before `settings.json` finished loading; try again next render.
     if (!useSettings.getState().loaded) return
     restoredForRef.current = engineChapterId
-    const saved = restoreProgress(useSettings.getState().reading, mangaId, engineChapterId)
+    const saved = restoreProgress(
+      useSettings.getState().reading,
+      routeSourceId,
+      mangaId,
+      engineChapterId
+    )
     if (saved === null) return
     const span = spans[Math.min(saved.pageIndex, spans.length) - 1]
     if (!span) return
     el.scrollTop = span.start
     computeWindow()
-  }, [loadState, chapter, engineChapterId, spans, mangaId, computeWindow])
-
+  }, [loadState, chapter, engineChapterId, spans, mangaId, routeSourceId, computeWindow])
   const saveCurrentPage = useCallback(() => {
     const target = progressRef.current
     if (target === null) return
@@ -411,7 +417,7 @@ export function Reader() {
       // Reaching the last page finishes the chapter: keep the row marked read, stop resuming.
       if (savedFiredRef.current !== `${target.chapterId}:done`) {
         savedFiredRef.current = `${target.chapterId}:done`
-        void finishReading(mangaId, target.chapterId)
+        void finishReading(target.sourceId, mangaId, target.chapterId)
       }
       return
     }

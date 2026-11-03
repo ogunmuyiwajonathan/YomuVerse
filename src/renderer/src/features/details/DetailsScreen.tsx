@@ -27,7 +27,7 @@ import { AltTitlesBlock } from './AltTitlesBlock'
 import { CoverGlow } from './CoverGlow'
 import { DescriptionBlock } from './DescriptionBlock'
 import { DetailsSkeleton } from './DetailsSkeleton'
-import { readAction } from './readAction'
+import { readButtonState } from '@shared/readButton'
 
 /** "30 Oct 2026" — the meta line reads as a sentence, not a table. */
 const UPDATED_FORMAT = new Intl.DateTimeFormat('en-GB', {
@@ -45,6 +45,7 @@ export function DetailsScreen() {
   const mangaId = Number(id)
   const showAdultContent = useSettings((state) => state.showAdultContent)
   const reading = useSettings((state) => state.reading)
+  const incognito = useSettings((state) => state.incognito)
   const refreshReading = useSettings((state) => state.refreshReading)
   const [chapterSort, setChapterSort] = useViewPref('detailsChapterSort')
   const [, setBrowseSource] = useViewPref('browseSource')
@@ -226,17 +227,19 @@ export function DetailsScreen() {
   const orderedChapters = sortChapters(chapters, chapterSort)
 
   /**
-   * FR-RDR-24/25: the title-level button follows the saved position — Read / Continue Ch N /
-   * Continue Ch N+1 / Read again. Reading order is oldest-first, deliberately independent of the
+   * FR-RDR-24/25 + FR-RDR-49: the title-level button follows the saved position — Read /
+   * Continue Ch N / Continue Ch N+1 / Read again — through the same shared state the Library
+   * continue row and Recent use. Reading order is oldest-first, deliberately independent of the
    * list's sort toggle.
    */
-  const action = readAction(chapters, reading, mangaId)
+  const sourceId = manga.source?.id ?? ''
+  const action = readButtonState(chapters, reading, sourceId, mangaId, incognito)
   function openChapter(chapter: DiscoveryChapter): void {
     navigate(`/read/${mangaId}?chapter=${chapter.id}`, {
       state: {
         mangaTitle: manga.title,
         chapterName: chapter.name,
-        sourceId: manga.source?.id ?? '',
+        sourceId,
         chapterNumber: chapter.chapterNumber
       }
     })
@@ -504,8 +507,9 @@ export function DetailsScreen() {
 
               <ul className="mt-1 space-y-1">
                 {orderedChapters.map((chapter) => {
-                  const progress = restoreProgress(reading, mangaId, chapter.id)
-                  const read = chapter.isRead || isChapterFinished(reading, mangaId, chapter.id)
+                  const progress = restoreProgress(reading, sourceId, mangaId, chapter.id)
+                  const read =
+                    chapter.isRead || isChapterFinished(reading, sourceId, mangaId, chapter.id)
                   return (
                   <li
                     key={chapter.id}

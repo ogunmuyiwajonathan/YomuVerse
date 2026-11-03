@@ -6,9 +6,10 @@
  * Pure data and pure transitions only. The renderer store adds the IPC write; this module is
  * what the tests can reason about without a window.
  *
- * One entry per chapter, keyed by `mangaId:chapterId` so a source can be reinstalled without
- * losing the position. A chapter is "in progress" while `finished` is false; reaching the last
- * page marks it finished and clears the resume position, so reopening it starts at the top.
+ * One entry per chapter, keyed by `source:manga:chapter` (FR-RDR-49) so the same title listed by
+ * two sources keeps two reads and a reinstalled source cannot inherit an old position. A chapter
+ * is "in progress" while `finished` is false; reaching the last page marks it finished and clears
+ * the resume position, so reopening it starts at the top.
  */
 
 export interface ChapterProgress {
@@ -25,6 +26,9 @@ export interface ChapterProgress {
 
 /** What Details needs to say "Continue Ch 12.5" without opening the chapter list. */
 export interface LastReadChapter {
+  /** The source the chapter came from; empty on legacy rows written before source keying. */
+  readonly sourceId: string
+  readonly mangaId: number
   readonly chapterId: number
   /** The number exactly as the source gave it; null when the source has no numbering. */
   readonly chapterNumber: number | null
@@ -43,8 +47,17 @@ export const EMPTY_READING: ReadingState = { chapters: {}, lastByManga: {} }
  */
 export const MAX_CHAPTERS = 300
 
-export function chapterKey(mangaId: number, chapterId: number): string {
-  return `${mangaId}:${chapterId}`
+/**
+ * Progress is keyed by **source + manga + chapter** (FR-RDR-49): the same title listed by a
+ * second source is a different read, and a reinstalled source cannot inherit an old position.
+ */
+export function chapterKey(sourceId: string, mangaId: number, chapterId: number): string {
+  return `${sourceId}:${mangaId}:${chapterId}`
+}
+
+/** The "most recently opened chapter" pointer for one title on one source. */
+export function lastKey(sourceId: string, mangaId: number): string {
+  return `${sourceId}:${mangaId}`
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -98,18 +111,32 @@ export function saveProgress(state: ReadingState, input: SaveProgressInput): Rea
 
   const chapters = prune({
     ...state.chapters,
-    [chapterKey(input.mangaId, input.chapterId)]: entry
+    [chapterKey(input.sourceId, input.mangaId, input.chapterId)]: entry
   })
+
+  // Rule 7: opening an older chapter marks that chapter read separately, but it must not rewind
+  // the "most recently opened" pointer past newer progress.
+  const pointerKey = lastKey(input.sourceId, input.mangaId)
+  const previous = state.lastByManga[pointerKey]
+  const keepPointer =
+    previous !== undefined &&
+    previous.chapterNumber !== null &&
+    input.chapterNumber !== null &&
+    input.chapterNumber < previous.chapterNumber
 
   return {
     chapters,
-    lastByManga: {
-      ...state.lastByManga,
-      [String(input.mangaId)]: {
-        chapterId: input.chapterId,
-        chapterNumber: input.chapterNumber
-      }
-    }
+    lastByManga: keepPointer
+      ? state.lastByManga
+      : {
+          ...state.lastByManga,
+          [pointerKey]: {
+            sourceId: input.sourceId,
+            mangaId: input.mangaId,
+            chapterId: input.chapterId,
+            chapterNumber: input.chapterNumber
+          }
+        }
   }
 }
 
@@ -119,11 +146,12 @@ export function saveProgress(state: ReadingState, input: SaveProgressInput): Rea
  */
 export function finishProgress(
   state: ReadingState,
+  sourceId: string,
   mangaId: number,
   chapterId: number,
   updatedAt: string = new Date().toISOString()
 ): ReadingState {
-  const key = chapterKey(mangaId, chapterId)
+  const key = chapterKey(sourceId, mangaId, chapterId)
   const current = state.chapters[key]
   if (current === undefined) return state
   if (current.finished) return state
@@ -145,10 +173,11 @@ export function finishProgress(
 /** "Start over": forget the position and let Details treat the chapter as unread. */
 export function clearProgress(
   state: ReadingState,
+  sourceId: string,
   mangaId: number,
   chapterId: number
 ): ReadingState {
-  const key = chapterKey(mangaId, chapterId)
+  const key = chapterKey(sourceId, mangaId, chapterId)
   if (state.chapters[key] === undefined) return state
   const chapters = { ...state.chapters }
   delete chapters[key]
@@ -158,10 +187,11 @@ export function clearProgress(
 /** The resume position, or null when the chapter is finished, absent or invalid. */
 export function restoreProgress(
   state: ReadingState,
+  sourceId: string,
   mangaId: number,
   chapterId: number
 ): ChapterProgress | null {
-  const entry = state.chapters[chapterKey(mangaId, chapterId)]
+  const entry = state.chapters[chapterKey(sourceId, mangaId, chapterId)]
   if (entry === undefined || entry.finished) return null
   if (entry.pageIndex >= entry.totalPages) return null
   return entry
@@ -170,14 +200,19 @@ export function restoreProgress(
 /** Whether this chapter was read to the end here (the source may also report its own flag). */
 export function isChapterFinished(
   state: ReadingState,
+  sourceId: string,
   mangaId: number,
   chapterId: number
 ): boolean {
-  return state.chapters[chapterKey(mangaId, chapterId)]?.finished === true
+  return state.chapters[chapterKey(sourceId, mangaId, chapterId)]?.finished === true
 }
 
-export function lastReadFor(state: ReadingState, mangaId: number): LastReadChapter | null {
-  return state.lastByManga[String(mangaId)] ?? null
+export function lastReadFor(
+  state: ReadingState,
+  sourceId: string,
+  mangaId: number
+): LastReadChapter | null {
+  return state.lastByManga[lastKey(sourceId, mangaId)] ?? null
 }
 
 /**
@@ -219,8 +254,9 @@ export function validateReading(input: unknown): ReadingState {
     if (!isPositiveInt(pageIndex) || !isPositiveInt(totalPages)) continue
     if (typeof updatedAt !== 'string' || Number.isNaN(Date.parse(updatedAt))) continue
 
-    chapters[chapterKey(mangaId, chapterId)] = {
-      sourceId: typeof raw['sourceId'] === 'string' ? raw['sourceId'] : '',
+    const sourceId = typeof raw['sourceId'] === 'string' ? raw['sourceId'] : ''
+    chapters[chapterKey(sourceId, mangaId, chapterId)] = {
+      sourceId,
       mangaId,
       chapterId,
       pageIndex: Math.min(pageIndex, totalPages),
@@ -238,7 +274,19 @@ export function validateReading(input: unknown): ReadingState {
     const chapterId = raw['chapterId']
     if (!isPositiveInt(chapterId)) continue
     const chapterNumber = raw['chapterNumber']
-    lastByManga[key] = {
+    const sourceId = typeof raw['sourceId'] === 'string' ? raw['sourceId'] : ''
+    // Rows written before source keying used the bare manga id as their key.
+    const legacyMangaId = /^(\d+)(?::\d+)?$/.exec(key)?.[1]
+    const mangaId =
+      typeof raw['mangaId'] === 'number' && Number.isSafeInteger(raw['mangaId'])
+        ? raw['mangaId']
+        : legacyMangaId !== undefined
+          ? Number(legacyMangaId)
+          : 0
+    if (mangaId <= 0) continue
+    lastByManga[lastKey(sourceId, mangaId)] = {
+      sourceId,
+      mangaId,
       chapterId,
       chapterNumber:
         typeof chapterNumber === 'number' && Number.isFinite(chapterNumber)
