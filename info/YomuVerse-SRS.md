@@ -166,6 +166,8 @@ Flat, collapsible sidebar. **No "More" page.**
 | FR-NAV-10 | **Resizable sidebar (Stage 7).** A drag handle on the sidebar's right edge resizes it continuously between the collapsed width (64 px) and a maximum. The maximum MUST NOT approach full-window: a reasonable nav-sidebar cap of roughly 400–480 px, and never more than ~35–40 % of the window width; pick and document the final default during implementation. Width persists in `settings.json` alongside the existing collapsed state. Double-clicking the handle resets to the default width (264 px — the built `16.5rem` rail per D-41; FR-NAV-02's "about 240 px" is stale and is reconciled to 264 px when this lands) | P1 |
 | FR-NAV-11 | **Narrow-window overlay sidebar (Stage 7).** Below a defined window-width threshold, opening the sidebar renders it as a **floating overlay on top of page content** with a blurred/dimmed backdrop, instead of pushing content over. Clicking the backdrop or pressing **Esc** closes the overlay. The threshold MUST be coordinated with the auto-collapse threshold in FR-NAV-04 — reuse it or define a separate one, and document the choice. Note the built shell currently auto-collapses below **1000 px** (D-42) while FR-NAV-04 says 1200 px, so implementation must settle on one value and record it. This mode composes with FR-NAV-10: a resized-narrow or naturally narrow window goes to overlay rather than squeezing a pushed-over rail into the remaining space | P1 |
 | FR-NAV-12 | **Lower the minimum window size for genuine half-screen use (Stage 7).** The 1100 x 700 minimum in FR-NAV-04/NFR-11 blocks roughly half of a 1920 x 1080 screen at 150 % display scaling (~640 x 540 logical px). Before lowering the limit, verify the full layout (collapsed/overlay sidebar, main content, every screen built so far) actually works and looks correct at the new size — do not change the number blindly. Target: a minimum that allows comfortable half-screen side-by-side use at 100 % and 150 % scaling at least; pick the actual value from testing and document it with the reason. **Below the new minimum the sidebar MUST be in overlay mode (FR-NAV-11), never pushed-over mode**, and that interaction is part of the verification. Supersedes the 1100 x 700 minimum in FR-NAV-04 and NFR-11 once landed | P1 |
+| FR-NAV-13 | **Window memory.** The window's size, position and maximized state are saved and restored on launch, validated against the current work area so a window can never be restored off-screen (D-36). A display change that makes the saved geometry impossible falls back to the clamped default | P2 |
+| FR-NAV-14 | **Splash screen.** While the engine starts (about 12 s cold, D-19) the app shows the logo and a progress line instead of an empty shell; it disappears the moment the setup gate or shell is ready | P2 |
 
 **FR-NAV-10, FR-NAV-11 and FR-NAV-12 are one design and ship together** (Stage 7): resize + overlay + a lower minimum produce the narrow/half-screen window experience, and testing one in isolation does not validate the combined behaviour.
 
@@ -222,6 +224,7 @@ Browse is **per source**, not a unified feed.
 | FR-BRW-06 | Global search across all installed sources, results grouped per source, loaded concurrently with a concurrency cap (default 3) | P2 |
 | FR-BRW-07 | A central request queue with retry, backoff, and a descriptive User-Agent for direct HTTP calls the app makes itself | P1 |
 | FR-BRW-08 | **Source availability guard.** Before *any* engine call that takes a `sourceId` (browse, popular/latest, search, filters, manga fetch), the data layer MUST confirm the source is present in the engine's loaded-`sources` list. If it is missing, or if the engine returns a bare `NullPointerException` (FR-EXT-11), the app MUST show **"Source unavailable — install the extension"** with a link to Extensions, and MUST NOT surface a crash or a raw NPE. This is the single highest-frequency error a user will hit, because uninstalling an extension silently invalidates its source ids | P0 |
+| FR-BRW-09 | **"In library" badge on Browse cards.** Browse marks titles already in the library with a small badge, resolved by one `manga_key` lookup per page rather than a query per card | P2 |
 
 ### 4.6 Manga details and chapters (FR-DET)
 
@@ -236,6 +239,8 @@ Browse is **per source**, not a unified feed.
 | FR-DET-07 | Source selector on the page when the same manga exists in several sources (migrate/switch source) | P2 |
 | FR-DET-08 | **Community** section (likes, comments) rendered only when `FEATURE_COMMUNITY` is on (section 4.17) | P1 |
 | FR-DET-09 | No ratings, view counts, author biographies, character lists, or "More like this" in v1 | P0 |
+| FR-DET-10 | **Add to library from Details.** A heart/button with a category picker and a confirmation toast carrying **Undo** (FR-UI-06). Adding is reversible, so it uses the toast rather than a dialog | P2 |
+| FR-DET-11 | **Chapter list tools.** Filter (All / Unread / Downloaded), jump to a chapter number, and "Mark previous as read" in a row's context menu; read rows stay dimmed and the in-progress row shows its page. The `content-visibility` virtualisation and the 347 / 1,500-row measurements MUST stay valid and are re-measured after the change. The Downloaded filter stays inert until Stage 5 supplies downloads | P2 |
 
 ### 4.7 Reader (FR-RDR)
 The reader is the signature feature.
@@ -292,6 +297,20 @@ The reader is the signature feature.
 | FR-RDR-32 | Optional "Data saver" mode requests lower-quality images where the source supports it (**VERIFY** feasibility through extensions) | P2 |
 | FR-RDR-33 | Switching mode or direction mid-chapter preserves the reading position. New row, owner-approved wording | P1 |
 | FR-RDR-34 | Stall-aware auto-scroll: if the next page is not loaded, auto-scroll pauses and resumes automatically when it loads, with a small "waiting for page" indicator. New row, owner-approved wording | P1 |
+| FR-RDR-35 | **Per-title view mode memory.** The view mode is stored per manga in `reader_prefs`, keyed by `manga_key` (SRS 5.3 `mode` column). A title with nothing saved uses the global default (or the FR-RDR-41 smart default). The drawer shows "Saved for this title" and a "Reset to default" action. Fit and zoom stay global for v1. This is the first real write to `reader_prefs`, so the V-11 `manga_key` → engine-id resolution carried to Stage 4 is a dependency: the row can be written before it lands, but cannot be honoured across a reinstall until it does | P1 |
+| FR-RDR-36 | **Reader settings persistence.** Fit (Width / Height / 1:1), zoom %, view mode, direction, autoplay interval, brightness, controls behaviour and the scrubber setting persist through the existing settings store (the same `settings.json` mechanism as FR-UI-04/D-61; never `localStorage`). The block is written whole, with zoom debounced; invalid or missing values fall back to their defaults individually. They load when the Reader mounts, so leaving and re-entering, or restarting the app, keeps them. Global for v1 | P1 |
+| FR-RDR-37 | **Top-bar and scrubber visibility.** Top bar setting **Top bar: Always visible / Auto-hide**, default **Always visible in a normal window** (global). Entering fullscreen or focus mode (F / H) applies Auto-hide for that session, even when the saved setting is Always visible, and restores the saved setting on exit. Auto-hide hides the bar's controls after ~2 s without mouse movement and immediately when scrolling starts; they return on a pointer near the top/bottom edge, a middle click on the page, or a shortcut that needs them. Stopping a scroll does not bring them back. They stay visible while the drawer is open, while dragging the scrubber, or while the pointer is over a control. Hiding never changes layout. The scrubber has its own setting (FR-RDR-38, default Auto-hide) and is not affected by the top-bar default. **D-43/D-54/D-56 constraint:** Windows draws the native caption buttons in a 64 px strip, so in a normal window that strip stays painted and only the controls hide; the whole bar hides only in fullscreen/focus mode (FR-RDR-26) | P1 |
+| FR-RDR-38 | **Page scrubber behaviour.** Bottom-edge overlay (`position: fixed`, no layout impact): 3 px idle, ~8 px with a handle when the pointer is within ~24 px of the bottom edge or while dragging, fading after ~2 s. A drag shows an "N / total" bubble; click jumps; Left/Right step one page when focused; `role="slider"` with `aria-valuenow`/`aria-valuemax`; fills right-to-left in RTL. It maps through the existing page offsets and `fit.ts` page+fraction anchor, never raw `scrollTop`; paged modes snap to whole pages. During a drag, scroll updates per rAF but the decoded-image window is planned only on pause/end. A drag counts as interaction for autoplay. Setting: Off / Auto-hide / Always visible (default Auto-hide); Off removes it and its listeners | P1 |
+| FR-RDR-39 | **Keep screen awake.** While the Reader is open, an Electron `powerSaveBlocker` prevents display sleep, started on mount and stopped on unmount through one IPC channel (renderer stays sandboxed). Default on; no per-title state | P1 |
+| FR-RDR-40 | **Resize anchoring.** A window resize preserves the page and the fraction scrolled into it through the same `fit.ts` page+fraction anchor used for fit and zoom changes (FR-RDR-04/33), not only on explicit layout changes | P1 |
+| FR-RDR-41 | **Smart default view mode (labelled heuristic).** A title with no saved mode (FR-RDR-35) defaults to Vertical strip when its genres include Manhwa, Manhua or Webtoon, and to Paged right-to-left otherwise. The user's saved choice always wins; "Reset to default" returns to this smart default, not a fixed mode. The global default applies only when genres are unknown. The drawer labels it as a best-effort heuristic | P1 |
+| FR-RDR-42 | **Click zones (paged modes only).** Left/right thirds turn the page; the middle third toggles controls (FR-RDR-37). Zones flip in RTL and are labelled by action, never by side. Setting **Click zones: On/Off**, default On, persisted globally. Inactive in strip modes, where a middle click only toggles controls. Must not fire while dragging the scrubber (FR-RDR-38) or panning (FR-RDR-44) | P1 |
+| FR-RDR-43 | **Max page width.** A drawer slider caps the page column at 40–100 % of the window width (default 100 %), centred, with background either side. It applies on top of fit: Fit Width means fit to `min(window, max width)`. Persisted globally; changing it keeps the page and fraction through the `fit.ts` anchor | P1 |
+| FR-RDR-44 | **Drag-to-pan and double-click zoom.** When zoomed past fit, dragging pans the page; double-click toggles between fit and 200 %, preserving position | P2 |
+| FR-RDR-45 | **Bookmark ticks on the scrubber.** FR-RDR-27's `B` bookmark appears as a tick on the scrubber at that page; clicking a tick jumps to it. Depends on the V-11 `manga_key` resolution carried to Stage 4 | P2 |
+| FR-RDR-46 | **Colour filters.** Grayscale, invert and warm night tint alongside brightness (FR-RDR-06a/06b); CSS filters on the page layer only, never the bar or drawer; persisted globally | P2 |
+| FR-RDR-47 | **Right-click menu on a page.** Save page as image, copy image, open chapter in the browser. Saving goes through main/IPC; the renderer stays sandboxed | P2 |
+| FR-RDR-48 | **Chapter and page loading states.** (1) **Chapter open:** the top bar shows the real chapter name; the centre shows the logo mark with a soft pulse and "Opening chapter…", appearing only after ~300 ms so a fast load does not flash. After ~15 s it switches to "This is taking longer than usual" with Retry through the existing TimeoutBoundary pattern; a hard failure uses the chapter-not-found artwork screen. The subtitle never shows ids or "Loading". (2) **Per page:** a placeholder tile at the expected page size (the first loaded page's ratio, else the default portrait ratio) with a faint shimmer and the page number; the image fades in over ~150 ms; a failed page becomes the FR-RDR-31 "Retry this page" tile. Height is reserved up front and the reading position is preserved through the `fit.ts` page+fraction anchor when real dimensions arrive, so there is no layout jump. (3) **Next-chapter preload is silent**; the "Next: Ch N" card shows a spinner only if clicked before its pages are ready. (4) Shimmer is CSS-only using the existing Skeleton token (D-38: no injected `<style>`), with no per-frame element creation or removal (D-49); reduced motion makes the shimmer and pulse static once FR-SET-09 lands | P1 |
 
 ### 4.8 Library, favourites, categories, recent (FR-LIB)
 
@@ -308,6 +327,9 @@ The reader is the signature feature.
 | FR-LIB-09 | Library-wide actions: mark all read, download unread, remove from library with confirm | P1 |
 | FR-LIB-10 | Empty library state with a link to Extensions/Browse | P0 |
 | FR-LIB-11 | **Missing-extension state.** A library item whose source extension is no longer installed MUST show a **"Missing extension"** badge on its cover, and opening it MUST show **"Source unavailable — install the extension"** with a direct link to Extensions (FR-BRW-08). Unread and progress data is retained and reappears if the extension is reinstalled — the item is never silently dropped from the library | P0 |
+| FR-LIB-12 | **"Continue reading" row.** The library opens with the last 3–5 titles as cards carrying a **"Continue Ch N"** button driven by the same resume data as FR-RDR-24/25; a title with no progress falls back to its first chapter. Depends on Stage 3 resume progress | P2 |
+| FR-LIB-13 | **Library controls.** A grid-size slider, sort by title / last read / unread count / date added, filters for unread / completed / downloaded, and an unread badge on each card. Sort and filters persist through the FR-UI-04 registry; the slider too when it is a layout choice | P2 |
+| FR-LIB-14 | **Category management.** Categories can be reordered by dragging and each tab shows its item count | P2 |
 
 ### 4.9 Updates (FR-UPD)
 
@@ -321,6 +343,7 @@ The reader is the signature feature.
 | FR-UPD-06 | Per-manga toggle: auto-download new chapters | P1 |
 | FR-UPD-07 | Settings: **Start minimized to tray** and **Launch at Windows startup**; closing the window MAY minimize to tray (setting). **When closing to tray the engine keeps running** — that is the point of the tray: the scheduled library check (FR-UPD-01) and any in-flight download (FR-DL-01) must continue while the window is hidden. Only Quit terminates the engine (SYS-04) | P1 |
 | FR-UPD-08 | Extension update checks run on the same schedule and feed FR-EXT-06 | P1 |
+| FR-UPD-09 | **Updates grouped by day.** The update feed groups entries under Today / Yesterday / Earlier, and **"Mark all as read"** clears the whole group (or the whole list) without a confirmation dialog — it is reversible through the Undo toast (FR-UI-06) | P2 |
 
 ### 4.10 Downloads and local files (FR-DL)
 
@@ -343,6 +366,7 @@ The reader is the signature feature.
 | FR-STAT-03 | Top 5 manga by chapters read; recent activity feed; current and longest reading streak | P1 |
 | FR-STAT-04 | Data comes from `events` and `reading_time`; nothing is collected while Incognito is on | P1 |
 | FR-STAT-05 | Reading time counts only while the reader window is focused and the user is interacting or auto-scroll is running (idle after 2 minutes stops the clock) | P1 |
+| FR-STAT-06 | **Statistics with personality.** A reading streak, a 12-week heatmap, most-read genres and total time read, all computed from the Stage 4 `events` / `reading_time` rows (FR-STAT-04/05). Numbers must reconcile with those tables; an empty history shows the shared empty state (FR-UI-05), not zeros pretending to be data | P2 |
 
 ### 4.12 Command palette (FR-CMD)
 
@@ -350,6 +374,7 @@ The reader is the signature feature.
 |---|---|---|
 | FR-CMD-01 | **Ctrl+K** opens a palette searching: library manga, screens (every sidebar item), and actions (toggle sidebar, check for updates, open data folder, toggle Incognito) | P1 |
 | FR-CMD-02 | Keyboard-only operation: arrows, Enter, Esc | P1 |
+| FR-CMD-03 | **Ctrl+K runs actions, not only navigation.** The palette also executes app actions ("Open Settings", "Toggle sidebar", "Start auto-scroll" once it ships) through the same registry the reader shortcut sheet uses, with the destructive ones absent | P2 |
 
 ### 4.13 Data and storage (FR-DATA)
 
@@ -364,6 +389,7 @@ The reader is the signature feature.
 | FR-DATA-07 | **Restore** from a backup file with a confirmation dialog and a pre-restore automatic backup. On restore, `data-location.json` MUST be **regenerated from the location the user chooses for the restored data**, not copied from the archive — a restored backup must be able to land on a different machine and a different path | P1 |
 | FR-DATA-08 | Auto-backup: Off / Daily / Weekly, keep last N (default 5), backup folder selectable (default under Data folder) | P1 |
 | FR-DATA-09 | Backup history list with date, size, Restore and Delete | P1 |
+| FR-DATA-13 | **Scheduled backups keep the last three.** The automatic daily/weekly backup (FR-DATA-08) retains the last **3** copies regardless of the manual-history setting, and Data and storage shows the date of the newest one and when the next is due | P2 |
 | FR-DATA-10 | "Clean up orphaned files" tool removes files no longer referenced (dry-run summary first) | P2 |
 | FR-DATA-11 | Database schema migrations run on startup using a `schema_version` table; a failed migration aborts startup with a clear message and keeps a pre-migration copy | P0 |
 | FR-DATA-12 | Uninstalling MUST NOT delete the Data or Downloads folders by default (`deleteAppDataOnUninstall: false`) | P0 |
@@ -380,6 +406,8 @@ Settings has its own inner menu (not part of the sidebar): Appearance, Reader, K
 | FR-SET-05 | **Content**: Show 18+ content, blur 18+ covers, Incognito default | P0 |
 | FR-SET-06 | **Advanced**: engine status (FR-ENG-01), debug mode, GPU acceleration toggle (restart required), **embedded engine browser (KCEF) — off by default, opt-in, restart required (SYS-13)**, update channel (Stable), "Re-run setup", "Reset to defaults", "Clear app data" (danger zone with typed confirmation) | P1 |
 | FR-SET-07 | Settings search box | P2 |
+| FR-SET-08 | **Whole-app UI scale.** A UI scale (80–150 %) that enlarges the shell and every screen through rem sizing, **not** Chromium page zoom — D-54 pins page zoom at 1× so the native caption strip stays aligned. Distinct from FR-SET-01's font size | P2 |
+| FR-SET-09 | **Reduce motion.** One switch that disables non-essential motion: reader shimmer/pulse, scrubber fades and zoom easing, page transitions. Honours the OS preference by default and overrides it only when set | P2 |
 
 ### 4.15 18+ content (FR-NSFW)
 
@@ -439,6 +467,10 @@ Settings has its own inner menu (not part of the sidebar): Appearance, Reader, K
 | FR-UI-02 | Destructive actions (delete downloads, clear data, remove from library, restore backup) require confirmation | P0 |
 | FR-UI-03 | Toast notifications for non-blocking results (backup created, extension installed) | P0 |
 | FR-UI-04 | **A screen's layout choice is a setting, not component state.** The Extensions list/grid choice, its sort order, the selected Extensions tab (Extensions / Repos) and Browse's selected source survive leaving the screen **and** restarting the app. They live in `settings.json` under `ui.viewPrefs`, keyed by a typed registry, and are never written to `localStorage`/`sessionStorage` (NFR-08). Transient input resets instead: a typed search, filter values, the page number and the "Show more" count. An unknown or out-of-range stored value falls back to its default without discarding the other keys. Rationale and the shallow-merge rule: D-61 | P1 |
+| FR-UI-05 | **Designed empty states.** Library, Updates, Recent, Downloads, Categories and Statistics each render an intentional empty state through one shared `EmptyState` component — a short message, one action button, and (where art exists) the same decorative artwork pattern as the offline error state. Never a blank panel, never a raw "No data" line | P1 |
+| FR-UI-06 | **Undo is the default for reversible actions.** Adding to the library, removing from the library, bulk marking and similar reversible actions confirm with a toast carrying **Undo**, not a modal dialog. A confirmation dialog is reserved for actions that lose data permanently (deleting downloads, clearing data, removing a source) | P1 |
+| FR-UI-07 | **Shortcut cheat sheet on `?`.** One overlay generated from the shortcut registry (never a hand-written list), grouped by screen, opened by `?` outside a text field and closed by `?`/Esc. The Reader uses the same component for its own list. Unrebindable OS shortcuts are shown muted | P2 |
+| FR-UI-08 | **First-run tips.** Two or three dismissible hints (library, reader controls, Ctrl+K) shown once per install and never again; dismissible individually, stored in `settings.json` | P2 |
 
 ---
 

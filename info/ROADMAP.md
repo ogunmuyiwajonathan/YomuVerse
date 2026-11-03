@@ -409,6 +409,8 @@ Verify with the eight "Done when" checks for Stage 2.
 
 **Stage 3 note (from owner-approved wording):** build `useAutoScroll` axis-aware from the start. Vertical and paged first; horizontal mode is a P1 add after the Stage 3 checks pass. The Stage 0 scroll spike only tests vertical, so horizontal performance is measured in Stage 3.
 
+**Planned additions (specified 2026-11-03, built during Stage 3):** FR-RDR-35 to 48 — per-title view mode memory (35); reader settings persistence through the existing settings store (36); resume position per chapter plus the four-state Details Read button (see FR-RDR-24/25 and FR-DET-03); controls visibility, default **Top bar: Always visible** with session auto-hide in fullscreen/focus (37); page scrubber (38); keep screen awake (39); resize anchoring (40); smart default mode from genres, labelled heuristic (41); paged click zones (42); max page width (43); chapter and per-page loading states with reserved heights and the 300 ms / 15 s budget (48). The same block carries the SOON items: drag-to-pan and double-click zoom (44), scrubbing bookmark ticks (45), colour filters (46), page right-click menu (47). Build order, drawer layout and acceptance boxes live in `STAGES.md`.
+
 **Prompt**
 ```
 STAGE 3 — Reader.
@@ -435,6 +437,8 @@ Verify with the six "Done when" checks for Stage 3. Report measured fps and memo
 **Goal:** Keep what you read. This completes the MVP.
 
 **SRS IDs:** FR-LIB-01 to 10; FR-CMD-01, 02; FR-RDR-27, 30; DAT-02; event recording (SRS 5.4); FR-DET-03 (category picker); FR-NAV-05 (Updates badge wiring prepared).
+
+**Planned additions (specified 2026-11-03, built in this stage):** FR-LIB-12 (Continue reading row, last 3–5 titles), FR-LIB-13 (library controls: grid-size slider, sort, filters, per-card unread badge), FR-LIB-14 (category drag-reorder + count per tab), FR-BRW-09 ("In library" badge on Browse cards via one lookup per page), FR-DET-10 (add to library from Details with category picker and Undo toast), FR-DET-11 (chapter-list tools: All/Unread/Downloaded, jump to number, mark previous read, dimmed rows, re-measured 347/1500-row list), FR-CMD-03 (Ctrl+K also runs actions), FR-UI-05 (designed empty states, shared with Stage 5), FR-UI-06 (Undo toast is the default for reversible actions). The Details Read button and progress refresh come from Stage 3's per-chapter progress (FR-RDR-24/25, FR-DET-03).
 
 **Deliverables**
 - Library grid with unread badges, optional progress bar, density setting, heart on covers, context menu.
@@ -520,6 +524,8 @@ Verify with the five "Done when" checks for Stage 5.
 
 **SRS IDs:** FR-UPD-01 to 08; FR-SYS-01, 02, 03; FR-EXT-06; FR-NAV-05 (badges live).
 
+**Planned addition (specified 2026-11-03, built in this stage):** FR-UPD-09 — Updates groups entries by **Today / Yesterday / Earlier** and offers "Mark all as read".
+
 **Deliverables**
 - Scheduled library refresh via the engine (6 h / 12 h / 24 h / manual, default 12 h), skip-completed option.
 - Updates screen grouped by date with Check now.
@@ -560,6 +566,8 @@ Verify with the five "Done when" checks for Stage 6. Use a short test interval t
 **Goal:** Statistics, backups, themes, rebindable shortcuts, About, and the remaining settings.
 
 **SRS IDs:** FR-STAT-01 to 05; FR-DATA-02, 03, 06 to 09 (10 optional); FR-SET-01, 03, 04, 06; FR-ABOUT-01 to 04; FR-NAV-04, **10, 11, 12**, 09; FR-SYS-05; FR-ENG-01; NFR-03, 10, 11.
+
+**Planned additions (specified 2026-11-03, built in this stage):** FR-NAV-13 (window size/position/maximized memory, clamped to the work area), FR-NAV-14 (splash with logo and progress line while the engine starts), FR-SET-08 (whole-app UI scale, not page zoom — D-54), FR-SET-09 (reduce motion, also makes reader shimmer/pulse static), FR-STAT-06 (statistics with personality: streak, 12-week heatmap, top genres, total time), FR-UI-05 (designed empty states, shared with Stages 4–6), FR-UI-07 (app-wide `?` shortcut cheat sheet, same component as the reader's), FR-UI-08 (first-run tips) and FR-DATA-13 (scheduled backups keep the last three, with the date shown on Data and storage).
 
 **Deliverables**
 - Statistics screen (cards, status donut, top genres, reading-time chart with 7/30/90 range, top 5 manga, recent activity, streaks).
