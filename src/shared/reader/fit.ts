@@ -8,10 +8,10 @@
 
 export type FitMode = 'width' | 'height' | 'original'
 
-/** 1 = the fit itself; the zoom factor multiplies it. */
-export const ZOOM_STEPS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 2.5, 3, 4] as const
+/** 1 = the fit itself; the zoom factor multiplies it. 2 (200 %) is the ceiling. */
+export const ZOOM_STEPS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2] as const
 export const MIN_ZOOM = 0.5
-export const MAX_ZOOM = 4
+export const MAX_ZOOM = 2
 export const DEFAULT_FIT: FitMode = 'width'
 export const DEFAULT_ZOOM = 1
 

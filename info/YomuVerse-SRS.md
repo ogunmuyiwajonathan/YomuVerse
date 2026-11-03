@@ -252,7 +252,7 @@ The reader is the signature feature.
 | FR-RDR-01 | **Webtoon (vertical) mode**: continuous scroll of all pages in the chapter, with pages stacked without gaps (configurable gap, default 0) | P0 |
 | FR-RDR-02 | **Paged mode**: single page at a time; direction **LTR** or **RTL**; click zones and arrow keys | P0 |
 | FR-RDR-03 | Double-page spread for landscape windows | P2 |
-| FR-RDR-04 | Fit modes: fit width, fit height, original size; zoom in/out (Ctrl + / -, Ctrl+0 resets to fit width), pinch/wheel zoom with Ctrl | P0 |
+| FR-RDR-04 | Fit modes: fit width, fit height, original size; zoom in/out **50 to 200 %** (1 = the fit itself, 200 % is the ceiling; Ctrl + / -, Ctrl+0 resets to fit width), pinch/wheel zoom with Ctrl | P0 |
 | FR-RDR-05 | Background color options (dark, grey, sepia, white, custom) | P1 |
 | FR-RDR-06a | Page brightness (dim 20 to 100% via an overlay) and a warm night tint, with sliders in the reader's gear panel and rebindable shortcuts (suggest Alt+Up / Alt+Down). Split out of the old FR-RDR-06 per owner wording | P1 |
 | FR-RDR-06b | Invert colors and brighten-above-100%. Stays pending a performance measurement | P2 |
@@ -307,7 +307,7 @@ The reader is the signature feature.
 | FR-RDR-41 | **Smart default view mode (labelled heuristic).** A title with no saved mode (FR-RDR-35) defaults to Vertical strip when its genres include Manhwa, Manhua or Webtoon, and to Paged right-to-left otherwise. The user's saved choice always wins; "Reset to default" returns to this smart default, not a fixed mode. The global default applies only when genres are unknown. The drawer labels it as a best-effort heuristic | P1 |
 | FR-RDR-42 | **Click zones (paged modes only).** Left/right thirds turn the page; the middle third toggles controls (FR-RDR-37). Zones flip in RTL and are labelled by action, never by side. Setting **Click zones: On/Off**, default On, persisted globally. Inactive in strip modes, where a middle click only toggles controls. Must not fire while dragging the scrubber (FR-RDR-38) or panning (FR-RDR-44) | P1 |
 | FR-RDR-43 | **Max page width.** A drawer slider caps the page column at 40–100 % of the window width (default 100 %), centred, with background either side. It applies on top of fit: Fit Width means fit to `min(window, max width)`. Persisted globally; changing it keeps the page and fraction through the `fit.ts` anchor | P1 |
-| FR-RDR-44 | **Drag-to-pan and double-click zoom.** When zoomed past fit, dragging pans the page; double-click toggles between fit and 200 %, preserving position | P2 |
+| FR-RDR-44 | **Drag-to-pan and double-click zoom.** When zoomed past fit, dragging pans the page; double-click toggles between fit and 200 %, which is now the maximum zoom, preserving position | P2 |
 | FR-RDR-45 | **Bookmark ticks on the scrubber.** FR-RDR-27's `B` bookmark appears as a tick on the scrubber at that page; clicking a tick jumps to it. Depends on the V-11 `manga_key` resolution carried to Stage 4 | P2 |
 | FR-RDR-46 | **Colour filters.** Grayscale, invert and warm night tint alongside brightness (FR-RDR-06a/06b); CSS filters on the page layer only, never the bar or drawer; persisted globally | P2 |
 | FR-RDR-47 | **Right-click menu on a page.** Save page as image, copy image, open chapter in the browser. Saving goes through main/IPC; the renderer stays sandboxed | P2 |

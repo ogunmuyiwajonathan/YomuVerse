@@ -10,6 +10,7 @@ import { reportFailure } from '@/lib/errors'
 import {
   DEFAULT_FIT,
   DEFAULT_ZOOM,
+  MAX_ZOOM,
   captureScrollAnchor,
   clampZoom,
   displaySize,
@@ -166,7 +167,7 @@ export function Reader() {
   /**
    * FR-RDR-04: fit is a remembered layout choice (FR-RDR-36), written through the same
    * `settings:set` path the rest of the app uses. Zoom is **per-session** — it starts at 100 % on
-   * every mount and every chapter change and is never written back, so a stale 400 % from an old
+   * every mount and every chapter change and is never written back, so a stale zoom from an old
    * session cannot make the next chapter look broken.
    */
   const [fit, setFit] = useState<FitMode>(() => useSettings.getState().reader.fit ?? DEFAULT_FIT)
@@ -579,7 +580,7 @@ export function Reader() {
   }, [changeLayout])
 
   // Ctrl+wheel zooms the page, at most one step per 150 ms — a pinch emits a burst of events and
-  // without the throttle a single gesture ratchets 100 % → 400 %. Native listener because React's
+  // without the throttle a single gesture ratchets 100 % → 200 %. Native listener because React's
   // wheel handler is passive and cannot preventDefault, and because the shell pins its own zoom
   // (D-54).
   useEffect(() => {
@@ -785,7 +786,8 @@ export function Reader() {
             type="button"
             aria-label="Zoom in"
             onClick={() => zoomBy(1)}
-            className={TOOL_STEPPER}
+            disabled={zoom >= MAX_ZOOM}
+            className={`${TOOL_STEPPER} disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-border disabled:hover:bg-surface-raised/60 disabled:hover:text-text-muted disabled:active:scale-100`}
           >
             +
           </button>
