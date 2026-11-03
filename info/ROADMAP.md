@@ -424,7 +424,7 @@ Implement SRS IDs: FR-RDR-01,02,04,05,10..16,17,18..21,22,23..26,28,29,31; FR-SE
 4. Floating control bar: play/pause, mode toggle (Vertical / Horizontal / Paged), direction toggle (LTR / RTL), speed slider with label, previous/next chapter; all settings adjust live without leaving the reader; pinnable; fades after 2 s without mouse movement; never covers the scrubber. Switching mode or direction mid-chapter preserves the reading position (FR-RDR-33).
 5. Page scrubber with current/total and drag to jump; [ and ] chapter navigation; Ctrl+G go-to-chapter dialog.
 6. Preload next N pages (default 3) and the start of the next chapter.
-7. Write progress to the engine (mark chapter read at last page or 95% scrolled; store last page); resume on reopen. Leave a clean hook where Stage 4 will record events and honor Incognito.
+7. Write progress to the engine (mark chapter read at the last page only; store last page); resume on reopen. Leave a clean hook where Stage 4 will record events and honor Incognito.
 8. F/F11 fullscreen, H focus mode, Esc exits fullscreen/focus then goes back; quick controls panel (direction, layout, fit, zoom, background, auto-scroll options).
 9. Failed page = inline placeholder with Retry.
 10. Reader settings page under /settings/reader bound to settings.json (SRS 5.5 reader keys).
