@@ -3,6 +3,7 @@ import { Info, TriangleAlert } from 'lucide-react'
 
 import offlineArt from '@/assets/offline.webp'
 import offlineArt2x from '@/assets/offline@2x.webp'
+import { errorArtFor, type ErrorArtwork } from './errorArt'
 import { describeFailure } from '@/lib/errors'
 
 interface ErrorStateProps {
@@ -38,15 +39,6 @@ interface ErrorStateProps {
    * reader goes back in history, it does not know the Details URL).
    */
   onSecondary?: () => void
-}
-
-export interface ErrorArtwork {
-  readonly src: string
-  readonly srcSet?: string
-  readonly sizes?: string
-  readonly width: number
-  readonly height: number
-  readonly className?: string
 }
 
 /** One sizing rule for every error illustration, so two screens cannot drift apart. */
@@ -99,7 +91,9 @@ export function ErrorState({
           height: 270,
           className: 'offline-art mb-2 w-full max-w-[300px] select-none sm:max-w-[460px]'
         }
-      : null)
+      : friendly === null
+        ? null
+        : errorArtFor(friendly.kind))
 
   return (
     <div
