@@ -38,7 +38,8 @@ import {
 import { useSettings } from '@/store/settings'
 
 import { createFixtureChapter } from './fixtures'
-import { speedFromSliderInput } from './speedControl'
+import { ReaderSettingsPanel } from './ReaderSettingsPanel'
+import { speedFromSliderInput, speedPercent } from './speedControl'
 import { useAutoScroll } from './useAutoScroll'
 
 /**
@@ -215,6 +216,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const [scrubberRevealed, setScrubberRevealed] = useState(false)
   /** FR-RDR-11: the speed popover is a reader-bar control, not a route. */
   const [speedOpen, setSpeedOpen] = useState(false)
+  /** The gear panel: how to start, keys, and the settings that are built. */
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const speedMenuRef = useRef<HTMLDivElement>(null)
   const [pageLabel, setPageLabel] = useState('1')
   /** FR-RDR-38: the scrubber follows the page+fraction anchor, not raw scroll. */
@@ -449,6 +452,9 @@ export function Reader({ fixture }: ReaderProps = {}) {
     initialSpeedStep: autoScrollSpeed,
     onSpeedChange: persistAutoScrollSpeed
   })
+
+  /** FR-RDR-11: the bar and the gear panel show speed as a percent of the Fast cap. */
+  const speedPercentValue = speedPercent(auto.speedPxPerSecond, READER_SPEED_PRESETS.fast)
 
   // Starting auto-scroll hides the scrubber; a pointer near the bottom edge brings it back
   // without pausing (FR-RDR-49). `moving` is the source of truth, so stopping restores it.
@@ -734,6 +740,11 @@ export function Reader({ fixture }: ReaderProps = {}) {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         event.preventDefault()
+        // The gear panel is on top: Esc closes it before it can leave the reader.
+        if (settingsOpen) {
+          setSettingsOpen(false)
+          return
+        }
         navigate(-1)
         return
       }
@@ -751,7 +762,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [navigate, zoomBy, resetView])
+  }, [navigate, zoomBy, resetView, settingsOpen])
 
   const pageCount = chapter?.pages.length ?? 0
   const zoomLabel = `${Math.round(zoom * 100)}%`
@@ -958,7 +969,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
               onClick={() => setSpeedOpen((open) => !open)}
               className={`${TOOL_BUTTON} px-2.5 py-1 text-xs ${speedOpen ? TOOL_SELECTED : TOOL_IDLE}`}
             >
-              Speed {auto.speedStep}
+              Speed {speedPercentValue}%
             </button>
             {speedOpen && (
               <div
@@ -970,7 +981,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
                 <div className="flex items-baseline justify-between text-xs text-text-muted">
                   <span>Auto-scroll speed</span>
                   <span className="font-mono tabular-nums" data-testid="reader-speed-value">
-                    {Math.round(auto.speedPxPerSecond)} px/s
+                    {speedPercentValue}%
                   </span>
                 </div>
                 <input
@@ -980,20 +991,37 @@ export function Reader({ fixture }: ReaderProps = {}) {
                   step={1}
                   value={auto.speedStep}
                   aria-label="Auto-scroll speed, 1 to 10"
-                  aria-valuetext={`${auto.speedStep} of ${READER_SPEED_STEPS}, ${Math.round(auto.speedPxPerSecond)} pixels per second`}
+                  aria-valuetext={`${auto.speedStep} of ${READER_SPEED_STEPS}, ${speedPercentValue} percent`}
                   data-testid="reader-speed-slider"
                   onChange={(event) => auto.setSpeed(speedFromSliderInput(event.target.value, auto.speedStep))}
                   className="mt-2 w-full accent-accent"
                 />
                 <p className="mt-1 text-[11px] text-text-subtle">
-                  1 is slowest; 10 tops out at{' '}
+                  1 is slowest; 100% is the Fast preset cap (
                   {Math.round(speedStepToPxPerSecond(READER_SPEED_STEPS, READER_SPEED_PRESETS.fast))}{' '}
-                  px/s (Fast).
+                  px/s).
                 </p>
               </div>
             )}
           </div>
         )}
+
+        {/* The gear opens the reader panel: how to start, keys, and the built settings. */}
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={settingsOpen}
+          aria-label="Reader settings"
+          title="Reader settings"
+          data-testid="reader-settings-button"
+          onClick={() => {
+            setSpeedOpen(false)
+            setSettingsOpen(true)
+          }}
+          className={`app-no-drag ${TOOL_ICON_BUTTON}`}
+        >
+          ⚙
+        </button>
 
         {/*
           Centred on the bar itself, not on the space the side groups leave — it must not drift
@@ -1020,7 +1048,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
           data-testid="reader-autoscroll-status"
         >
           {auto.moving
-            ? `Auto-scroll · ${Math.round(auto.speedPxPerSecond)} px/s · Space to pause`
+            ? `Auto-scroll · ${speedPercentValue}% · Space to pause`
             : 'Paused · Space to resume'}
         </div>
       ) : null}
@@ -1078,6 +1106,19 @@ export function Reader({ fixture }: ReaderProps = {}) {
             ) : null}
           </div>
         </div>
+      ) : null}
+
+      {settingsOpen ? (
+        <ReaderSettingsPanel
+          mode={readerMode}
+          speedStep={auto.speedStep}
+          speedPercent={speedPercentValue}
+          speedMaxPxPerSecond={READER_SPEED_PRESETS.fast}
+          onSpeedChange={auto.setSpeed}
+          autoRunning={auto.running}
+          onToggleAutoScroll={auto.toggle}
+          onClose={() => setSettingsOpen(false)}
+        />
       ) : null}
     </div>
   )
