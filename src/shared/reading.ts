@@ -1,0 +1,251 @@
+/**
+ * Reading progress, shared by the reader (which writes it), Details (which labels the Read
+ * button and the chapter rows) and `settings.json` (where v1 keeps it, like every other
+ * preference — SRS 2.5 / NFR-08, never localStorage).
+ *
+ * Pure data and pure transitions only. The renderer store adds the IPC write; this module is
+ * what the tests can reason about without a window.
+ *
+ * One entry per chapter, keyed by `mangaId:chapterId` so a source can be reinstalled without
+ * losing the position. A chapter is "in progress" while `finished` is false; reaching the last
+ * page marks it finished and clears the resume position, so reopening it starts at the top.
+ */
+
+export interface ChapterProgress {
+  /** The source that served the chapter. Informational: the key does not depend on it. */
+  readonly sourceId: string
+  readonly mangaId: number
+  readonly chapterId: number
+  /** 1-based page the reader was on. */
+  readonly pageIndex: number
+  readonly totalPages: number
+  readonly updatedAt: string
+  readonly finished: boolean
+}
+
+/** What Details needs to say "Continue Ch 12.5" without opening the chapter list. */
+export interface LastReadChapter {
+  readonly chapterId: number
+  /** The number exactly as the source gave it; null when the source has no numbering. */
+  readonly chapterNumber: number | null
+}
+
+export interface ReadingState {
+  readonly chapters: Record<string, ChapterProgress>
+  readonly lastByManga: Record<string, LastReadChapter>
+}
+
+export const EMPTY_READING: ReadingState = { chapters: {}, lastByManga: {} }
+
+/**
+ * settings.json is rewritten on every save, so the history is bounded. 300 chapters is several
+ * long series' worth of resume points; the oldest finished entries are dropped first.
+ */
+export const MAX_CHAPTERS = 300
+
+export function chapterKey(mangaId: number, chapterId: number): string {
+  return `${mangaId}:${chapterId}`
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isPositiveInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+}
+
+/** Keeps the map bounded: unfinished entries survive longest, then the most recently read. */
+function prune(chapters: Record<string, ChapterProgress>): Record<string, ChapterProgress> {
+  const entries = Object.entries(chapters)
+  if (entries.length <= MAX_CHAPTERS) return chapters
+
+  entries.sort(([, a], [, b]) => {
+    if (a.finished !== b.finished) return a.finished ? -1 : 1
+    return Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
+  })
+
+  return Object.fromEntries(entries.slice(0, MAX_CHAPTERS))
+}
+
+export interface SaveProgressInput {
+  readonly sourceId: string
+  readonly mangaId: number
+  readonly chapterId: number
+  readonly chapterNumber: number | null
+  readonly pageIndex: number
+  readonly totalPages: number
+  /** Injectable for tests; defaults to now. */
+  readonly updatedAt?: string
+}
+
+/**
+ * Records where the reader is. Saving also remembers the chapter as the manga's last read one,
+ * which is what the Details button follows.
+ */
+export function saveProgress(state: ReadingState, input: SaveProgressInput): ReadingState {
+  const totalPages = Math.max(1, Math.trunc(input.totalPages))
+  const pageIndex = Math.min(totalPages, Math.max(1, Math.trunc(input.pageIndex)))
+  const entry: ChapterProgress = {
+    sourceId: input.sourceId,
+    mangaId: input.mangaId,
+    chapterId: input.chapterId,
+    pageIndex,
+    totalPages,
+    updatedAt: input.updatedAt ?? new Date().toISOString(),
+    finished: false
+  }
+
+  const chapters = prune({
+    ...state.chapters,
+    [chapterKey(input.mangaId, input.chapterId)]: entry
+  })
+
+  return {
+    chapters,
+    lastByManga: {
+      ...state.lastByManga,
+      [String(input.mangaId)]: {
+        chapterId: input.chapterId,
+        chapterNumber: input.chapterNumber
+      }
+    }
+  }
+}
+
+/**
+ * The reader reached the last page. The entry stays (Details dims the row) but `finished` is
+ * true, so `restoreProgress` refuses to resume it.
+ */
+export function finishProgress(
+  state: ReadingState,
+  mangaId: number,
+  chapterId: number,
+  updatedAt: string = new Date().toISOString()
+): ReadingState {
+  const key = chapterKey(mangaId, chapterId)
+  const current = state.chapters[key]
+  if (current === undefined) return state
+  if (current.finished) return state
+
+  return {
+    ...state,
+    chapters: {
+      ...state.chapters,
+      [key]: {
+        ...current,
+        pageIndex: current.totalPages,
+        finished: true,
+        updatedAt
+      }
+    }
+  }
+}
+
+/** "Start over": forget the position and let Details treat the chapter as unread. */
+export function clearProgress(
+  state: ReadingState,
+  mangaId: number,
+  chapterId: number
+): ReadingState {
+  const key = chapterKey(mangaId, chapterId)
+  if (state.chapters[key] === undefined) return state
+  const chapters = { ...state.chapters }
+  delete chapters[key]
+  return { ...state, chapters }
+}
+
+/** The resume position, or null when the chapter is finished, absent or invalid. */
+export function restoreProgress(
+  state: ReadingState,
+  mangaId: number,
+  chapterId: number
+): ChapterProgress | null {
+  const entry = state.chapters[chapterKey(mangaId, chapterId)]
+  if (entry === undefined || entry.finished) return null
+  if (entry.pageIndex >= entry.totalPages) return null
+  return entry
+}
+
+/** Whether this chapter was read to the end here (the source may also report its own flag). */
+export function isChapterFinished(
+  state: ReadingState,
+  mangaId: number,
+  chapterId: number
+): boolean {
+  return state.chapters[chapterKey(mangaId, chapterId)]?.finished === true
+}
+
+export function lastReadFor(state: ReadingState, mangaId: number): LastReadChapter | null {
+  return state.lastByManga[String(mangaId)] ?? null
+}
+
+/**
+ * Combines what this session already knows with a fresh read of the file. A progress entry keeps
+ * whichever copy was written later, so a refresh started while the reader is saving cannot rewind
+ * the page. Last-read pointers are memory-first for the same reason.
+ */
+export function mergeReading(memory: ReadingState, disk: ReadingState): ReadingState {
+  const chapters = { ...disk.chapters }
+
+  for (const [key, entry] of Object.entries(memory.chapters)) {
+    const other = chapters[key]
+    if (other === undefined || Date.parse(entry.updatedAt) >= Date.parse(other.updatedAt)) {
+      chapters[key] = entry
+    }
+  }
+
+  return {
+    chapters: prune(chapters),
+    lastByManga: { ...disk.lastByManga, ...memory.lastByManga }
+  }
+}
+
+/** Folds whatever `settings.json` held into something the UI can trust. Bad rows are dropped. */
+export function validateReading(input: unknown): ReadingState {
+  if (!isRecord(input)) return EMPTY_READING
+
+  const chapters: Record<string, ChapterProgress> = {}
+  const rawChapters = isRecord(input['chapters']) ? input['chapters'] : {}
+
+  for (const raw of Object.values(rawChapters)) {
+    if (!isRecord(raw)) continue
+    const mangaId = raw['mangaId']
+    const chapterId = raw['chapterId']
+    const pageIndex = raw['pageIndex']
+    const totalPages = raw['totalPages']
+    const updatedAt = raw['updatedAt']
+    if (!isPositiveInt(mangaId) || !isPositiveInt(chapterId)) continue
+    if (!isPositiveInt(pageIndex) || !isPositiveInt(totalPages)) continue
+    if (typeof updatedAt !== 'string' || Number.isNaN(Date.parse(updatedAt))) continue
+
+    chapters[chapterKey(mangaId, chapterId)] = {
+      sourceId: typeof raw['sourceId'] === 'string' ? raw['sourceId'] : '',
+      mangaId,
+      chapterId,
+      pageIndex: Math.min(pageIndex, totalPages),
+      totalPages,
+      updatedAt,
+      finished: raw['finished'] === true
+    }
+  }
+
+  const lastByManga: Record<string, LastReadChapter> = {}
+  const rawLast = isRecord(input['lastByManga']) ? input['lastByManga'] : {}
+
+  for (const [key, raw] of Object.entries(rawLast)) {
+    if (!isRecord(raw)) continue
+    const chapterId = raw['chapterId']
+    if (!isPositiveInt(chapterId)) continue
+    const chapterNumber = raw['chapterNumber']
+    lastByManga[key] = {
+      chapterId,
+      chapterNumber:
+        typeof chapterNumber === 'number' && Number.isFinite(chapterNumber)
+          ? chapterNumber
+          : null
+    }
+  }
+
+  return { chapters: prune(chapters), lastByManga }
+}

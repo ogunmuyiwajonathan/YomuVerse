@@ -1,7 +1,37 @@
 import { create } from 'zustand'
 
+import {
+  DEFAULT_SETTINGS,
+  type ReaderSettings,
+  type Settings
+} from '@shared/settings'
+import {
+  EMPTY_READING,
+  clearProgress,
+  finishProgress,
+  mergeReading,
+  saveProgress,
+  type ReadingState,
+  type SaveProgressInput
+} from '@shared/reading'
 import { isValidViewPref, type ViewPrefKey, type ViewPrefValues } from '@shared/uiPrefs'
 import { reportFailure } from '@/lib/errors'
+
+/**
+ * `settings:set` merges at the top level only and reads the file before writing, so two
+ * overlapping writes can lose one another. Every write waits for the previous one; the reader
+ * saves on a debounce, which makes overlap likely rather than theoretical.
+ */
+let writeChain: Promise<unknown> = Promise.resolve()
+
+function persist(patch: Partial<Settings>): Promise<void> {
+  const write = writeChain.then(() => window.api.settingsSet(patch))
+  writeChain = write.catch(() => undefined)
+  return write.then(
+    () => undefined,
+    (cause) => reportFailure('settings:write', cause)
+  )
+}
 
 interface SettingsState {
   /** null until the first settings:get round-trip completes. */
@@ -27,10 +57,25 @@ interface SettingsState {
    * written back through `settings:set` on every change (a change is a click, not a keystroke).
    */
   viewPrefs: Record<string, string>
+  /**
+   * Stage 3: the reader's own settings (fit, zoom, and the rest of the schema). Loaded with the
+   * rest of `settings.json`; the reader writes a full copy on every change.
+   */
+  reader: ReaderSettings
+  /** Per-chapter resume points and the last chapter read per manga. */
+  reading: ReadingState
   load: () => Promise<void>
   setSidebarCollapsed: (collapsed: boolean) => Promise<void>
   setAutoCollapsed: (auto: boolean) => void
   setViewPref: <K extends ViewPrefKey>(key: K, value: ViewPrefValues[K]) => Promise<void>
+  setReader: (patch: Partial<ReaderSettings>) => Promise<void>
+  /** Writes a page position; callers debounce this. */
+  saveReading: (input: SaveProgressInput) => Promise<void>
+  /** The last page was reached: keep the row marked read, stop resuming into it. */
+  finishReading: (mangaId: number, chapterId: number) => Promise<void>
+  clearReading: (mangaId: number, chapterId: number) => Promise<void>
+  /** Re-reads progress from disk; used when a screen becomes visible again. */
+  refreshReading: () => Promise<void>
   /**
    * FR-NSFW-05/07: the one adult switch. Turning it on records the confirmation, turning it off is
    * the one-click re-lock and leaves the confirmation date alone (the wizard's off path does the
@@ -52,6 +97,8 @@ export const useSettings = create<SettingsState>((set, get) => ({
   adultConfirmedAt: null,
   autoCollapsed: false,
   viewPrefs: {},
+  reader: DEFAULT_SETTINGS.reader,
+  reading: EMPTY_READING,
 
   load: async () => {
     try {
@@ -62,7 +109,10 @@ export const useSettings = create<SettingsState>((set, get) => ({
         loaded: true,
         showAdultContent: stored.showAdultContent === true,
         adultConfirmedAt: stored.adultConfirmedAt ?? null,
-        viewPrefs: stored.ui?.viewPrefs ?? {}
+        viewPrefs: stored.ui?.viewPrefs ?? {},
+        reader: stored.reader,
+        // A save that happened while the read was in flight must not be rewound.
+        reading: mergeReading(get().reading, stored.reading)
       })
     } catch {
       // A failed read must not block the shell; fall back to expanded and adult-safe.
@@ -110,6 +160,43 @@ export const useSettings = create<SettingsState>((set, get) => ({
 
   setAutoCollapsed: (auto) => {
     if (get().autoCollapsed !== auto) set({ autoCollapsed: auto })
+  },
+
+  setReader: async (patch) => {
+    const next = { ...get().reader, ...patch }
+    // Paint first: the fit button must answer on the click, not when the file is written.
+    set({ reader: next })
+    await persist({ reader: next })
+  },
+
+  saveReading: async (input) => {
+    const next = saveProgress(get().reading, input)
+    set({ reading: next })
+    await persist({ reading: next })
+  },
+
+  finishReading: async (mangaId, chapterId) => {
+    const next = finishProgress(get().reading, mangaId, chapterId)
+    if (next === get().reading) return
+    set({ reading: next })
+    await persist({ reading: next })
+  },
+
+  clearReading: async (mangaId, chapterId) => {
+    const next = clearProgress(get().reading, mangaId, chapterId)
+    if (next === get().reading) return
+    set({ reading: next })
+    await persist({ reading: next })
+  },
+
+  refreshReading: async () => {
+    try {
+      const stored = await window.api.settingsGet()
+      set({ reading: mergeReading(get().reading, stored.reading) })
+    } catch (cause) {
+      // The in-memory copy is still correct for this session; only the refresh failed.
+      reportFailure('settings:refreshReading', cause)
+    }
   },
 
   setShowAdultContent: async (on) => {

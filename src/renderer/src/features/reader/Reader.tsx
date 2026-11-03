@@ -1,19 +1,27 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import type { SyntheticEvent } from 'react'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
+import chapterNotFoundArt from '@/assets/errors/chapter-not-found.webp'
+import { ErrorState } from '@/components/ErrorState'
 import { TOP_BAR_PX } from '@shared/config'
+import { restoreProgress } from '@shared/reading'
+import { reportFailure } from '@/lib/errors'
 import {
   DEFAULT_FIT,
   DEFAULT_ZOOM,
   captureScrollAnchor,
+  clampZoom,
   displaySize,
   nextZoom,
   scrollForAnchor,
-  type FitMode
+  type FitMode,
+  type PageSize
 } from '@shared/reader/fit'
 import { planPageWindow, type PageSpan, type PageWindowPlan } from '@shared/reader/pageWindow'
+import { useSettings } from '@/store/settings'
 
-import { createFixtureChapter, type FixtureChapter } from './fixtures'
+import { createFixtureChapter } from './fixtures'
 
 /**
  * The reader (Stage 3).
@@ -21,6 +29,10 @@ import { createFixtureChapter, type FixtureChapter } from './fixtures'
  * Manual scrolling only for now: auto-scroll is on hold by owner decision (D-53), so there is
  * no play/pause or speed control here yet — the tested engine modules (speed curve, delta-time,
  * pause lifecycle) are committed but deliberately not wired.
+ *
+ * FR-RDR-01/02: a chapter opened from Details carries `?chapter=<engine id>`; main resolves the
+ * engine's relative page paths to loopback URLs (`readerChapterPages`). A path without a chapter
+ * id still shows the fixture pages, which is the developer/browser-preview fallback.
  *
  * What *is* live is the part the scroll spike proved necessary (FR-RDR-23, D-49): pages are
  * positioned by computed offsets and only a small window around the viewport keeps a decoded
@@ -50,6 +62,13 @@ const FOOTER_PX = 140
 const PRELOAD_PAGES = 3
 const PAGE_COUNT = 24
 
+/**
+ * Real pages do not announce their pixel size until the image decodes, and a chapter can hold
+ * 100+ pages. Every page therefore starts at a 2:3 guess and is corrected the moment its own
+ * `<img>` loads; the anchor restore keeps the reader on the same spot while heights change.
+ */
+const GUESS_PAGE: PageSize = { width: 1000, height: 1500 }
+
 const EMPTY_PLAN: PageWindowPlan = { visible: [], keep: [], preload: [], release: [] }
 
 const FIT_OPTIONS: ReadonlyArray<{ value: FitMode; label: string; title: string }> = [
@@ -57,6 +76,21 @@ const FIT_OPTIONS: ReadonlyArray<{ value: FitMode; label: string; title: string 
   { value: 'height', label: 'Height', title: 'Fit height' },
   { value: 'original', label: '1:1', title: 'Original size' }
 ]
+
+/** One page of either a real chapter or the fixture chapter. */
+interface ReaderPage extends PageSize {
+  readonly url: string
+}
+
+interface ReaderChapter {
+  readonly mangaTitle: string
+  readonly chapterLabel: string
+  readonly pages: readonly ReaderPage[]
+  /** `engine` pages are served by the loopback engine; `fixture` pages exist only in the app. */
+  readonly source: 'engine' | 'fixture'
+  /** Fixtures own blob URLs; real pages own nothing. */
+  readonly revoke?: () => void
+}
 
 /**
  * One chrome recipe for every control in the reader bar (D-56).
@@ -80,38 +114,162 @@ const TOOL_ICON_BUTTON =
 const TOOL_STEPPER =
   'flex size-7 items-center justify-center rounded-md border border-border bg-surface-raised/60 text-sm text-text-muted transition duration-100 ease-out hover:border-accent/60 hover:bg-hover-tint hover:text-text active:scale-95 active:bg-active-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
+type LoadState = 'loading' | 'ready' | 'error'
+
 export function Reader() {
-  const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const location = useLocation()
+  const { id } = useParams()
+  const [searchParams] = useSearchParams()
+  const mangaId = Number(id)
 
   const scrollerRef = useRef<HTMLDivElement | null>(null)
-  const chapterRef = useRef<FixtureChapter | null>(null)
+  const chapterRef = useRef<ReaderChapter | null>(null)
   const rafRef = useRef(0)
   const decodedRef = useRef<readonly number[]>([])
   const planKeyRef = useRef('')
   const spansRef = useRef<PageSpan[]>([])
   const pendingAnchorRef = useRef<ReturnType<typeof captureScrollAnchor> | null>(null)
+  const openedRef = useRef(false)
+  const restoredForRef = useRef<number | null>(null)
+  /** The page the reader is actually on, readable from unmount/close handlers. */
+  const pageRef = useRef(1)
+  /**
+   * What to write if the reader disappears. Kept apart from `chapterRef` because that ref is
+   * cleared by the load effect's own cleanup, which runs before this one on unmount.
+   */
+  const progressRef = useRef<{
+    chapterId: number
+    totalPages: number
+    sourceId: string
+    chapterNumber: number | null
+  } | null>(null)
+  const zoomSaveRef = useRef<number | null>(null)
+  const pendingZoomRef = useRef<number | null>(null)
+  const savedFiredRef = useRef('')
 
-  const [chapter, setChapter] = useState<FixtureChapter | null>(null)
+  const [chapter, setChapter] = useState<ReaderChapter | null>(null)
+  const [loadState, setLoadState] = useState<LoadState>('loading')
+  const [reloadKey, setReloadKey] = useState(0)
   const [viewport, setViewport] = useState({ width: 0, height: 0 })
-  const [fit, setFit] = useState<FitMode>(DEFAULT_FIT)
-  const [zoom, setZoom] = useState(DEFAULT_ZOOM)
+  /**
+   * FR-RDR-04 + FR-UI-04: the fit and zoom are choices, not component state. They start from the
+   * reader settings loaded at launch, and every change is written back through the same
+   * `settings:set` path the rest of the app uses — zoom on a 300 ms debounce, because a wheel
+   * gesture is a burst of changes.
+   */
+  const [fit, setFit] = useState<FitMode>(() => useSettings.getState().reader.fit ?? DEFAULT_FIT)
+  const [zoom, setZoom] = useState(() => useSettings.getState().reader.zoom ?? DEFAULT_ZOOM)
+  const setReader = useSettings((state) => state.setReader)
+  const saveReading = useSettings((state) => state.saveReading)
+  const finishReading = useSettings((state) => state.finishReading)
   const [plan, setPlan] = useState<PageWindowPlan>(EMPTY_PLAN)
   const [pageLabel, setPageLabel] = useState('1')
 
-  // Fixture pages are generated after the first paint, so the shell appears immediately.
+  /**
+   * The chapter name is carried in router state by Details, so it survives the navigation but not
+   * a reload. The URL keeps only the numeric id; a reload falls back to "Chapter <id>" instead of
+   * asking the engine for a whole title just to render one line.
+   */
+  const routeState = location.state as {
+    mangaTitle?: string
+    chapterName?: string
+    sourceId?: string
+    chapterNumber?: number | null
+  } | null
+  const engineChapterId = useMemo(() => {
+    const raw = searchParams.get('chapter')
+    if (raw === null || !/^\d+$/.test(raw)) return null
+    const value = Number(raw)
+    return Number.isSafeInteger(value) && value > 0 ? value : null
+  }, [searchParams])
+
+  // Load the requested chapter, or the fixtures when no chapter id was given (browser preview and
+  // the bare `/read/:id` route). One effect owns both paths so the cleanup always releases blobs.
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    let cancelled = false
+    openedRef.current = false
+    restoredForRef.current = null
+    savedFiredRef.current = ''
+    progressRef.current = null
+    decodedRef.current = []
+    planKeyRef.current = ''
+    spansRef.current = []
+    pendingAnchorRef.current = null
+    // A new chapter is a new document: dropping the previous chapter is the point, not a cascade.
+    // The resets are unconditional and happen once per request key, so the rule's warning about
+    // repeated renders does not apply here.
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setPlan(EMPTY_PLAN)
+    setPageLabel('1')
+    setChapter(null)
+    setLoadState('loading')
+    /* eslint-enable react-hooks/set-state-in-effect */
+
+    const showFixtures = (): void => {
+      if (cancelled) return
       const created = createFixtureChapter(PAGE_COUNT)
-      chapterRef.current = created
-      setChapter(created)
-    }, 0)
+      const next: ReaderChapter = {
+        mangaTitle: created.mangaTitle,
+        chapterLabel: created.chapterLabel,
+        pages: created.pages,
+        source: 'fixture',
+        revoke: created.revoke
+      }
+      chapterRef.current = next
+      setChapter(next)
+      setLoadState('ready')
+    }
+
+    const api = window.api
+    // Browser preview has no bridge; showing fixtures beats a blank screen there.
+    if (engineChapterId === null || !api?.readerChapterPages) {
+      const timer = window.setTimeout(showFixtures, 0)
+      return () => {
+        cancelled = true
+        window.clearTimeout(timer)
+        chapterRef.current?.revoke?.()
+        chapterRef.current = null
+      }
+    }
+
+    void (async () => {
+      const result = await api.readerChapterPages(engineChapterId)
+      if (cancelled) return
+      if (!result.ok) {
+        // The raw engine sentence goes to the log; the screen only gets the chapter sentence.
+        reportFailure('reader:chapterPages', result.error.message)
+        setLoadState('error')
+        return
+      }
+      if (result.data.pages.length === 0) {
+        reportFailure('reader:chapterPages', 'the site returned no pages')
+        setLoadState('error')
+        return
+      }
+      const next: ReaderChapter = {
+        mangaTitle: routeState?.mangaTitle ?? 'Chapter',
+        chapterLabel: routeState?.chapterName ?? `Chapter ${engineChapterId}`,
+        pages: result.data.pages.map((url) => ({ url, ...GUESS_PAGE })),
+        source: 'engine'
+      }
+      chapterRef.current = next
+      progressRef.current = {
+        chapterId: engineChapterId,
+        totalPages: next.pages.length,
+        sourceId: routeState?.sourceId ?? '',
+        chapterNumber: routeState?.chapterNumber ?? null
+      }
+      setChapter(next)
+      setLoadState('ready')
+    })()
+
     return () => {
-      window.clearTimeout(timer)
-      chapterRef.current?.revoke()
+      cancelled = true
+      chapterRef.current?.revoke?.()
       chapterRef.current = null
     }
-  }, [])
+  }, [engineChapterId, reloadKey, routeState])
 
   // The viewport drives both fit modes and the window; resizes keep the reading position.
   useEffect(() => {
@@ -133,29 +291,37 @@ export function Reader() {
     return () => observer.disconnect()
   }, [])
 
-  const pageSize = useMemo(() => {
-    const first = chapter?.pages[0]
-    return first ? { width: first.width, height: first.height } : null
-  }, [chapter])
-
-  const display = useMemo(() => {
-    if (!pageSize || viewport.width <= 0) return { width: 0, height: 0 }
-    return displaySize({ fit, zoom, page: pageSize, viewport })
-  }, [pageSize, viewport, fit, zoom])
+  const display = useMemo<readonly PageSize[]>(() => {
+    if (!chapter || viewport.width <= 0) return []
+    return chapter.pages.map((page) =>
+      displaySize({ fit, zoom, page: { width: page.width, height: page.height }, viewport })
+    )
+  }, [chapter, viewport, fit, zoom])
 
   const spans = useMemo<PageSpan[]>(() => {
-    if (!chapter || display.height <= 0) return []
-    return chapter.pages.map((_, index) => {
-      const start = BAR_PX + index * (display.height + PAGE_GAP_PX)
-      return { index: index + 1, start, end: start + display.height }
-    })
-  }, [chapter, display.height])
+    if (display.length === 0) return []
+    const result: PageSpan[] = []
+    let top = BAR_PX
+    for (let index = 0; index < display.length; index++) {
+      const size = display[index]
+      if (!size) continue
+      result.push({ index: index + 1, start: top, end: top + size.height })
+      top += size.height + PAGE_GAP_PX
+    }
+    return result
+  }, [display])
 
   useLayoutEffect(() => {
     spansRef.current = spans
   }, [spans])
 
-  const totalHeight = chapter ? BAR_PX + chapter.pages.length * (display.height + PAGE_GAP_PX) + FOOTER_PX : 0
+  const contentWidth = useMemo(() => {
+    if (display.length === 0) return viewport.width
+    return Math.max(viewport.width, ...display.map((size) => size.width))
+  }, [display, viewport.width])
+
+  const chaptersEnd = spans[spans.length - 1]?.end ?? BAR_PX
+  const totalHeight = chapter ? chaptersEnd + PAGE_GAP_PX + FOOTER_PX : 0
 
   const computeWindow = useCallback(() => {
     const el = scrollerRef.current
@@ -180,10 +346,9 @@ export function Reader() {
     computeWindow()
   }, [computeWindow])
 
-  // Open at the top, once. Chrome can restore a stale scroll offset for a scroll container it
-  // has seen before (observed on reload), and a reader that opens mid-chapter is a bug.
-  // Saved-position resume is FR-RDR-25 and needs the Stage 2 page schema — it replaces this.
-  const openedRef = useRef(false)
+  // Open at the top, once per chapter. Chrome can restore a stale scroll offset for a scroll
+  // container it has seen before (observed on reload). A saved position (FR-RDR-25) overrides
+  // this below, once the pages have a layout.
   useEffect(() => {
     const el = scrollerRef.current
     if (!el || !chapter || openedRef.current) return
@@ -192,7 +357,80 @@ export function Reader() {
     computeWindow()
   }, [chapter, computeWindow])
 
-  // A layout change (fit, zoom, resize) keeps the reader on the same spot in the same page.
+  /**
+   * FR-RDR-25: resume at the saved page, but only after the pages have laid out — scrolling
+   * before `spans` exist would land at an offset the reader immediately corrects. The first
+   * pass uses the 2:3 guess; each decoded page then corrects its height while the anchor
+   * effect holds the position.
+   */
+  useEffect(() => {
+    if (loadState !== 'ready' || chapter === null || engineChapterId === null) return
+    if (restoredForRef.current === engineChapterId) return
+    if (spans.length === 0) return
+    const el = scrollerRef.current
+    if (!el) return
+    // A deep link can mount before `settings.json` finished loading; try again next render.
+    if (!useSettings.getState().loaded) return
+    restoredForRef.current = engineChapterId
+    const saved = restoreProgress(useSettings.getState().reading, mangaId, engineChapterId)
+    if (saved === null) return
+    const span = spans[Math.min(saved.pageIndex, spans.length) - 1]
+    if (!span) return
+    el.scrollTop = span.start
+    computeWindow()
+  }, [loadState, chapter, engineChapterId, spans, mangaId, computeWindow])
+
+  const saveCurrentPage = useCallback(() => {
+    const target = progressRef.current
+    if (target === null) return
+    if (!Number.isFinite(mangaId) || mangaId <= 0) return
+    const page = pageRef.current
+    if (page < 1 || page > target.totalPages) return
+    const key = `${target.chapterId}:${page}`
+    if (savedFiredRef.current === key) return
+    savedFiredRef.current = key
+    void saveReading({
+      sourceId: target.sourceId,
+      mangaId,
+      chapterId: target.chapterId,
+      chapterNumber: target.chapterNumber,
+      pageIndex: page,
+      totalPages: target.totalPages
+    })
+  }, [mangaId, saveReading])
+
+  // Save on page change, on a 500 ms debounce: a fast scroll through ten pages is one write,
+  // not ten rewrites of `settings.json`.
+  useEffect(() => {
+    const page = Number(pageLabel)
+    if (!Number.isInteger(page) || page < 1) return
+    pageRef.current = page
+    const target = progressRef.current
+    if (target === null || loadState !== 'ready') return
+    if (page >= target.totalPages) {
+      // Reaching the last page finishes the chapter: keep the row marked read, stop resuming.
+      if (savedFiredRef.current !== `${target.chapterId}:done`) {
+        savedFiredRef.current = `${target.chapterId}:done`
+        void finishReading(mangaId, target.chapterId)
+      }
+      return
+    }
+    const timer = window.setTimeout(saveCurrentPage, 500)
+    return () => window.clearTimeout(timer)
+  }, [pageLabel, loadState, mangaId, finishReading, saveCurrentPage])
+
+  // Back, Esc and unmount all pass through here; a window close fires beforeunload.
+  useEffect(() => {
+    const flush = (): void => saveCurrentPage()
+    window.addEventListener('beforeunload', flush)
+    return () => {
+      window.removeEventListener('beforeunload', flush)
+      flush()
+    }
+  }, [saveCurrentPage])
+
+  // A layout change (fit, zoom, resize, page measurement) keeps the reader on the same spot in
+  // the same page.
   useLayoutEffect(() => {
     const anchor = pendingAnchorRef.current
     if (!anchor) return
@@ -221,14 +459,67 @@ export function Reader() {
     })
   }, [computeWindow])
 
-  const changeLayout = useCallback((next: { fit?: FitMode; zoom?: number }) => {
+  /**
+   * A real page reports its true pixel size only after it decodes. Correcting the entry while
+   * keeping the current page+fraction is what stops later pages from shoving the reader.
+   */
+  const handlePageLoad = useCallback((index: number, event: SyntheticEvent<HTMLImageElement>) => {
+    const image = event.currentTarget
+    const width = image.naturalWidth
+    const height = image.naturalHeight
+    if (!(width > 0) || !(height > 0)) return
     const el = scrollerRef.current
-    if (el && spansRef.current.length > 0) {
-      pendingAnchorRef.current = captureScrollAnchor(spansRef.current, el.scrollTop)
-    }
-    if (next.fit !== undefined) setFit(next.fit)
-    if (next.zoom !== undefined) setZoom(next.zoom)
+    if (el) pendingAnchorRef.current = captureScrollAnchor(spansRef.current, el.scrollTop)
+    setChapter((prev) => {
+      if (!prev) return prev
+      const page = prev.pages[index]
+      if (!page || (page.width === width && page.height === height)) return prev
+      const pages = prev.pages.slice()
+      pages[index] = { url: page.url, width, height }
+      return { ...prev, pages }
+    })
   }, [])
+
+  const flushZoom = useCallback(() => {
+    if (zoomSaveRef.current !== null) {
+      window.clearTimeout(zoomSaveRef.current)
+      zoomSaveRef.current = null
+    }
+    const pending = pendingZoomRef.current
+    if (pending !== null) {
+      pendingZoomRef.current = null
+      void setReader({ zoom: pending })
+    }
+  }, [setReader])
+
+  // Leaving the reader must not drop a zoom that is still inside its debounce window.
+  useEffect(() => flushZoom, [flushZoom])
+
+  const changeLayout = useCallback(
+    (next: { fit?: FitMode; zoom?: number }) => {
+      const el = scrollerRef.current
+      if (el && spansRef.current.length > 0) {
+        pendingAnchorRef.current = captureScrollAnchor(spansRef.current, el.scrollTop)
+      }
+      if (next.fit !== undefined) {
+        setFit(next.fit)
+        void setReader({ fit: next.fit })
+      }
+      if (next.zoom !== undefined) {
+        const value = clampZoom(next.zoom)
+        setZoom(value)
+        pendingZoomRef.current = value
+        if (zoomSaveRef.current !== null) window.clearTimeout(zoomSaveRef.current)
+        zoomSaveRef.current = window.setTimeout(() => {
+          zoomSaveRef.current = null
+          const pending = pendingZoomRef.current
+          pendingZoomRef.current = null
+          if (pending !== null) void setReader({ zoom: pending })
+        }, 300)
+      }
+    },
+    [setReader]
+  )
 
   const zoomBy = useCallback(
     (direction: 1 | -1) => {
@@ -283,29 +574,54 @@ export function Reader() {
   const pageCount = chapter?.pages.length ?? 0
   const zoomLabel = `${Math.round(zoom * 100)}%`
 
+  /**
+   * The header never shows a request id. Before the chapter resolves it can only say that it is
+   * loading; on failure it shows the name Details carried in, or nothing at all.
+   */
+  const subtitle =
+    chapter !== null
+      ? `${chapter.chapterLabel}${
+          chapter.source === 'engine' ? ` · ${pageCount} pages` : ' · fixture pages'
+        }`
+      : loadState === 'error'
+        ? (routeState?.chapterName ?? null)
+        : 'Loading chapter…'
+
   return (
-    <div
-      className="relative h-full w-full overflow-hidden bg-bg"
-      data-fit={fit}
-      data-zoom={zoom}
-    >
+    <div className="relative h-full w-full overflow-hidden bg-bg" data-fit={fit} data-zoom={zoom}>
       <div
         ref={scrollerRef}
         onScroll={handleScroll}
         className="h-full overflow-auto"
         data-testid="reader-scroller"
       >
-        {chapter ? (
-          <div className="relative mx-auto" style={{ width: display.width, height: totalHeight }}>
+        {loadState === 'error' ? (
+          <div
+            className="flex h-full items-center justify-center"
+            data-testid="reader-error"
+          >
+            <ErrorState
+              title="We couldn’t open this chapter"
+              message="The site didn’t send the pages. Try again, or pick another chapter."
+              artwork={{ src: chapterNotFoundArt, width: 900, height: 600 }}
+              onRetry={() => setReloadKey((current) => current + 1)}
+              secondaryActionLabel="Back to details"
+              onSecondary={() => navigate(-1)}
+            />
+          </div>
+        ) : chapter ? (
+          <div className="relative mx-auto" style={{ width: contentWidth, height: totalHeight }}>
             {chapter.pages.map((page, index) => {
               const number = index + 1
-              const top = BAR_PX + index * (display.height + PAGE_GAP_PX)
+              const size = display[index]
+              const span = spans[index]
+              if (!size || !span) return null
               const mounted = plan.keep.includes(number)
               return (
                 <div
                   key={page.url}
-                  className="absolute left-0 overflow-hidden bg-[#0b0d14]"
-                  style={{ top, width: display.width, height: display.height }}
+                  className="absolute left-1/2 -translate-x-1/2 overflow-hidden bg-[#0b0d14]"
+                  style={{ top: span.start, width: size.width, height: size.height }}
                   data-page={number}
                   data-mounted={mounted ? 'true' : 'false'}
                 >
@@ -318,6 +634,7 @@ export function Reader() {
                       className="h-full w-full object-cover"
                       draggable={false}
                       decoding="async"
+                      onLoad={(event) => handlePageLoad(index, event)}
                     />
                   ) : null}
                   <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/55 px-2 py-0.5 font-mono text-[11px] text-white/70">
@@ -329,7 +646,7 @@ export function Reader() {
 
             <div
               className="absolute inset-x-0 flex flex-col items-center gap-3 py-10"
-              style={{ top: BAR_PX + pageCount * (display.height + PAGE_GAP_PX) }}
+              style={{ top: chaptersEnd + PAGE_GAP_PX }}
             >
               <p className="text-sm text-text-muted">End of chapter</p>
               <button
@@ -343,7 +660,9 @@ export function Reader() {
           </div>
         ) : (
           <div className="flex h-full items-center justify-center">
-            <p className="text-sm text-text-subtle">Preparing fixture pages…</p>
+            <p className="text-sm text-text-subtle">
+              {loadState === 'loading' ? 'Loading chapter…' : 'Preparing fixture pages…'}
+            </p>
           </div>
         )}
       </div>
@@ -361,10 +680,12 @@ export function Reader() {
           ←
         </button>
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-text">{chapter?.mangaTitle ?? 'Reader'}</p>
-          <p className="truncate text-xs text-text-subtle">
-            {chapter?.chapterLabel ?? 'Loading'} · fixture pages · id {id ?? '—'}
+          <p className="truncate text-sm font-semibold text-text">
+            {chapter?.mangaTitle ?? routeState?.mangaTitle ?? 'Reader'}
           </p>
+          {subtitle !== null && (
+            <p className="truncate text-xs text-text-subtle">{subtitle}</p>
+          )}
         </div>
 
         <div className="app-no-drag ml-auto flex items-center gap-1" role="group" aria-label="Fit mode">

@@ -11,12 +11,15 @@
  */
 
 import { validateViewPrefs } from './uiPrefs'
+import { EMPTY_READING, validateReading, type ReadingState } from './reading'
 
 export interface ReaderSettings {
   /** FR-RDR-07 / FR-RDR-30: `horizontal` is a first-class mode, not a paged variant. */
   mode: 'webtoon' | 'horizontal' | 'paged'
   direction: 'ltr' | 'rtl'
   fit: 'width' | 'height' | 'original'
+  /** FR-RDR-04: the zoom factor the reader opened at last time, clamped to its steps. */
+  zoom: number
   background: 'dark' | 'light'
   preloadPages: number
   autoScrollSpeed: number
@@ -47,6 +50,8 @@ export interface Settings {
   /** FR-DATA-01: chosen Downloads folder; null means `<Data folder>/downloads`. */
   downloadsDir: string | null
   reader: ReaderSettings
+  /** Per-chapter resume points and the manga's last read chapter (Stage 3). */
+  reading: ReadingState
   updates: { intervalHours: number; skipCompleted: boolean; notify: boolean }
   tray: { startMinimized: boolean; closeToTray: boolean; launchAtLogin: boolean }
   downloads: { maxConcurrent: number; autoDownloadNext: boolean; keepAfterRead: boolean; compress: boolean }
@@ -75,6 +80,7 @@ export const DEFAULT_SETTINGS: Settings = {
     mode: 'webtoon',
     direction: 'ltr',
     fit: 'width',
+    zoom: 1,
     background: 'dark',
     preloadPages: 3,
     autoScrollSpeed: 4,
@@ -82,6 +88,7 @@ export const DEFAULT_SETTINGS: Settings = {
     endOfChapter: 'prompt',
     pageTurnSeconds: 8
   },
+  reading: EMPTY_READING,
   updates: { intervalHours: 12, skipCompleted: true, notify: true },
   tray: { startMinimized: false, closeToTray: false, launchAtLogin: false },
   downloads: { maxConcurrent: 2, autoDownloadNext: false, keepAfterRead: true, compress: false },
@@ -121,6 +128,8 @@ function validateReader(value: unknown): ReaderSettings {
     mode: pickOneOf(value['mode'], ['webtoon', 'horizontal', 'paged'] as const, d.mode),
     direction: pickOneOf(value['direction'], ['ltr', 'rtl'] as const, d.direction),
     fit: pickOneOf(value['fit'], ['width', 'height', 'original'] as const, d.fit),
+    // A hand-edited zoom outside the stepper's range would make the reader unreadable.
+    zoom: Math.min(4, Math.max(0.5, pickNumber(value['zoom'], d.zoom))),
     background: pickOneOf(value['background'], ['dark', 'light'] as const, d.background),
     preloadPages: pickNumber(value['preloadPages'], d.preloadPages),
     autoScrollSpeed: pickNumber(value['autoScrollSpeed'], d.autoScrollSpeed),
@@ -162,6 +171,7 @@ export function validateSettings(parsed: unknown): Settings {
         ? downloadsDir
         : d.downloadsDir,
     reader: validateReader(parsed['reader']),
+    reading: validateReading(parsed['reading']),
     updates: {
       intervalHours: pickNumber(updates['intervalHours'], d.updates.intervalHours),
       skipCompleted: pickBoolean(updates['skipCompleted'], d.updates.skipCompleted),
