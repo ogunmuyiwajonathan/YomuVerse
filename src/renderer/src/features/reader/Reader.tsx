@@ -714,7 +714,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
   }, [changeLayout])
 
   // Ctrl+wheel zooms the page, at most one step per 150 ms — a pinch emits a burst of events and
-  // without the throttle a single gesture ratchets 100 % → 200 %. Native listener because React's
+  // without the throttle a single gesture ratchets 100 % → 50 %. Native listener because React's
   // wheel handler is passive and cannot preventDefault, and because the shell pins its own zoom
   // (D-54).
   useEffect(() => {

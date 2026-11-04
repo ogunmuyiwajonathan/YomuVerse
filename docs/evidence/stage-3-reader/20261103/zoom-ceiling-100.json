@@ -1,0 +1,23 @@
+{
+  "date": "2026-11-03",
+  "build": "npm run build (out/), Electron 44, CDP-driven, 1920x1080 @ 150%, reader.mode = webtoon, fit = original",
+  "route": "#/dev/reader-fixture (real Reader, 150 fixture pages)",
+  "zoomCeiling": {
+    "maxZoom": 1,
+    "steps": [0.5, 0.67, 0.8, 1],
+    "default": 1,
+    "start": { "label": "100%", "dataZoom": "1", "zoomInDisabled": true },
+    "plusClickAtCeiling": { "label": "100%", "dataZoom": "1", "zoomInDisabled": true },
+    "ctrlPlusAtCeiling": { "label": "100%", "dataZoom": "1" },
+    "ctrlWheelUpAtCeiling": { "label": "100%", "dataZoom": "1", "steps": 3 },
+    "stepDown": [
+      { "label": "80%", "dataZoom": "0.8" },
+      { "label": "67%", "dataZoom": "0.67" }
+    ],
+    "stepBackUp": [
+      { "label": "80%", "dataZoom": "0.8" },
+      { "label": "100%", "dataZoom": "1", "zoomInDisabled": true }
+    ],
+    "resetByZoomLabel": { "label": "100%", "dataZoom": "1", "zoomInDisabled": true }
+  }
+}

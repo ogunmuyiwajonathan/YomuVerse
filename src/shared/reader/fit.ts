@@ -8,10 +8,13 @@
 
 export type FitMode = 'width' | 'height' | 'original'
 
-/** 1 = the fit itself; the zoom factor multiplies it. 2 (200 %) is the ceiling. */
-export const ZOOM_STEPS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2] as const
+/**
+ * 1 = the fit itself; the zoom factor multiplies it. 1 (100 %) is the ceiling — the owner capped
+ * zoom at 100 % on 2026-11-03 so a page can be made smaller but never larger than its fit.
+ */
+export const ZOOM_STEPS = [0.5, 0.67, 0.8, 1] as const
 export const MIN_ZOOM = 0.5
-export const MAX_ZOOM = 2
+export const MAX_ZOOM = 1
 /** The reader opens at 1:1 (owner decision, 2026-11-03), unless the saved profile says otherwise. */
 export const DEFAULT_FIT: FitMode = 'original'
 export const DEFAULT_ZOOM = 1
