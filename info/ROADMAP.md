@@ -567,9 +567,9 @@ Verify with the five "Done when" checks for Stage 6. Use a short test interval t
 
 **Goal:** Statistics, backups, themes, rebindable shortcuts, About, and the remaining settings.
 
-**SRS IDs:** FR-STAT-01 to 05; FR-DATA-02, 03, 06 to 09 (10 optional); FR-SET-01, 03, 04, 06; FR-ABOUT-01 to 04; FR-NAV-04, **10, 11, 12**, 09; FR-SYS-05; FR-ENG-01; NFR-03, 10, 11.
+**SRS IDs:** FR-STAT-01 to 05; FR-DATA-02, 03, 06 to 09 (10 optional); FR-SET-01, 03, 04, 06; FR-ABOUT-01 to 04; FR-NAV-04, **10, 11, 12**, 09; FR-UI-08 (superseded), FR-UI-09, FR-RDR-50; FR-SYS-05; FR-ENG-01; NFR-03, 10, 11.
 
-**Planned additions (specified 2026-11-03, built in this stage):** FR-NAV-13 (window size/position/maximized memory, clamped to the work area), FR-NAV-14 (splash with logo and progress line while the engine starts), FR-SET-08 (whole-app UI scale, not page zoom — D-54), FR-SET-09 (reduce motion, also makes reader shimmer/pulse static), FR-STAT-06 (statistics with personality: streak, 12-week heatmap, top genres, total time), FR-UI-05 (designed empty states, shared with Stages 4–6), FR-UI-07 (app-wide `?` shortcut cheat sheet, same component as the reader's), FR-UI-08 (first-run tips) and FR-DATA-13 (scheduled backups keep the last three, with the date shown on Data and storage).
+**Planned additions (specified 2026-11-03, built in this stage):** FR-NAV-13 (window size/position/maximized memory, clamped to the work area), FR-NAV-14 (splash with logo and progress line while the engine starts), FR-SET-08 (whole-app UI scale, not page zoom — D-54), FR-SET-09 (reduce motion, also makes reader shimmer/pulse static), FR-STAT-06 (statistics with personality: streak, 12-week heatmap, top genres, total time), FR-UI-05 (designed empty states, shared with Stages 4–6), FR-UI-07 (app-wide `?` shortcut cheat sheet, same component as the reader's), FR-UI-09 and FR-RDR-50 (two live first-run tours, built last; FR-UI-08 is superseded) and FR-DATA-13 (scheduled backups keep the last three, with the date shown on Data and storage).
 
 **Deliverables**
 - Statistics screen (cards, status donut, top genres, reading-time chart with 7/30/90 range, top 5 manga, recent activity, streaks).
@@ -579,6 +579,7 @@ Verify with the five "Done when" checks for Stage 6. Use a short test interval t
 - Window state memory, minimum window size, auto-collapse under 1200 px, titleBarOverlay controls.
 - **Sidebar width + narrow-window behaviour (FR-NAV-10, 11, 12):** drag-to-resize with a persisted width and double-click reset; overlay sidebar on narrow windows; a lowered minimum window size chosen from real layout testing.
 - Accessibility pass: contrast, focus rings, hit targets, reduced motion.
+- **Two first-run tours (FR-UI-09, FR-RDR-50), built LAST in this stage:** one generic live overlay over the real controls; the app tour is offered once after the wizard (Extensions in at most 5 steps, then the grouped sidebar in 4) and the reader tour runs once on the first ready chapter (at most 5 steps). No screenshots, no separate animation; targets are `data-tour` anchors; seen flags in `settings.tours` written whole (D-61); replay from Settings/About and the reader drawer; a collapsed or overlay sidebar is expanded transiently without saving it (D-42); both are disabled when `YOMUVERSE_E2E=1`.
 
 > **Note — FR-NAV-10, 11 and 12 are one design and MUST be implemented together, not independently.** Resizable sidebar + overlay mode + a lower minimum window size are the three parts of one coherent narrow/half-screen window experience; testing any one in isolation will not validate the combined behaviour (a resized-narrow window has to trigger overlay, and overlay at the new minimum has to stay usable).
 
@@ -591,11 +592,12 @@ Verify with the five "Done when" checks for Stage 6. Use a short test interval t
 5. Statistics numbers match the underlying events for a hand-checked sample.
 6. All screens pass a keyboard-only walkthrough.
 7. Sidebar resize + overlay + lowered minimum work as one unit: the width persists across a restart and double-click resets it; a narrow or resized-narrow window switches the sidebar to overlay (backdrop click and Esc close it, focus stays trapped while open); the new minimum is verified at 100 % and 150 % scaling with overlay active below it.
+8. Both first-run tours meet their acceptance boxes in `info/STAGES.md`: each appears once, Skip and Done both mark it seen, replay works, a missing-target step is skipped, no tour appears on an error screen or the engine gate, the caption buttons stay clickable, and the Stage 7.5 E2E run is unaffected.
 
 **Prompt**
 ```
 STAGE 7 — Polish and data safety.
-Implement SRS IDs: FR-STAT-01..05; FR-DATA-02,03,06..09; FR-SET-01,03,04,06; FR-ABOUT-01..04; FR-NAV-04,09,10,11,12; FR-SYS-05; FR-ENG-01; NFR-03,10,11.
+Implement SRS IDs: FR-STAT-01..05; FR-DATA-02,03,06..09; FR-SET-01,03,04,06; FR-ABOUT-01..04; FR-NAV-04,09,10,11,12; FR-UI-08 (superseded), FR-UI-09, FR-RDR-50; FR-SYS-05; FR-ENG-01; NFR-03,10,11.
 
 1. Statistics (/statistics) per FR-STAT from events/reading_time and engine data; range selector 7/30/90 days; nothing recorded in Incognito.
 2. Backup/restore on /storage per FR-DATA-06..09: zip with engine backup + yomuverse.db + settings.json; downloads and caches excluded and labeled so; auto-backup Off/Daily/Weekly with keep-last-N and folder; history list with Restore/Delete; automatic safety backup before any restore; restore is transactional with rollback. **data-location.json is NOT in the archive and is regenerated from the destination the user picks on restore (FR-DATA-06, FR-DATA-07).**
@@ -605,8 +607,9 @@ Implement SRS IDs: FR-STAT-01..05; FR-DATA-02,03,06..09; FR-SET-01,03,04,06; FR-
 6. About (/about): **logo-full.png** full lockup, versions (app, engine, runtime), Check for updates (wired in Stage 8), Open data folder, View logs, Copy diagnostics (no personal data), credits and licenses list generated at build time, disclaimer text from FR-ABOUT-04.
 7. Window and sidebar — implement FR-NAV-10, 11, 12 **together**: remember size/position/maximized; drag-to-resize sidebar (64 px min, ~400-480 px cap and never >~40 % of window width, width persisted in settings.json, double-click resets to 264 px); below the chosen width threshold the sidebar floats over a blurred/dimmed backdrop instead of pushing content, closed by backdrop click or Esc; test the whole layout, then choose and document the new minimum window size (no longer 1100x700) at 100 % and 150 % scaling, with overlay mode guaranteed below it; titleBarStyle hidden with titleBarOverlay.
 8. Accessibility: contrast >= 4.5:1, visible focus rings, hit targets >= 32 px, prefers-reduced-motion respected. Light theme for every screen.
+9. Two first-run tours (FR-UI-09, FR-RDR-50) **LAST**, after item 7 and before Stage 7.5: one generic live overlay over real `data-tour` targets; an offer card after the wizard; Extensions in at most 5 steps then the grouped sidebar in 4; a reader tour on the first ready chapter in at most 5 steps; `settings.tours` written whole (D-61); Skip counts as seen; replay in Settings/About/drawer; transient sidebar expand never saved (D-42); `YOMUVERSE_E2E=1` disables both.
 
-Verify with the six "Done when" checks for Stage 7.
+Verify with the Stage 7 "Done when" checks.
 ```
 
 ---
