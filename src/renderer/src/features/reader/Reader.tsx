@@ -207,6 +207,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const autoScrollSpeed = useSettings((state) => state.reader.autoScrollSpeed)
   /** FR-RDR-06a: dim the pages without touching the chrome. */
   const brightness = useSettings((state) => state.reader.brightness)
+  /** FR-RDR-39: hold the display awake while this screen is open. Global, default on. */
+  const keepAwake = useSettings((state) => state.reader.keepAwake)
   /**
    * The engine outlives the window but boots after it. A chapter deep link used to fetch while
    * the engine was still starting and landed on the chapter error screen with no retry.
@@ -713,6 +715,17 @@ export function Reader({ fixture }: ReaderProps = {}) {
     changeLayout({ fit: DEFAULT_FIT, zoom: DEFAULT_ZOOM })
   }, [changeLayout])
 
+  /**
+   * FR-RDR-39: the blocker lives for exactly one mounted reader. The effect re-runs when the gear
+   * toggle changes, so off releases immediately; the cleanup covers leaving the screen.
+   */
+  useEffect(() => {
+    void window.api.setKeepAwake(keepAwake).catch(() => undefined)
+    return () => {
+      void window.api.setKeepAwake(false).catch(() => undefined)
+    }
+  }, [keepAwake])
+
   // Ctrl+wheel zooms the page, at most one step per 150 ms — a pinch emits a burst of events and
   // without the throttle a single gesture ratchets 100 % → 50 %. Native listener because React's
   // wheel handler is passive and cannot preventDefault, and because the shell pins its own zoom
@@ -1136,6 +1149,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
           onToggleAutoScroll={auto.toggle}
           brightness={brightness}
           onBrightnessChange={(value) => void setReader({ brightness: value })}
+          keepAwake={keepAwake}
+          onKeepAwakeChange={(value) => void setReader({ keepAwake: value })}
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}

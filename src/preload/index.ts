@@ -24,6 +24,8 @@ const api: AppApi = {
   settingsGet: () => ipcRenderer.invoke('settings:get') as Promise<Settings>,
   settingsSet: (patch: Partial<Settings>) =>
     ipcRenderer.invoke('settings:set', patch) as Promise<Settings>,
+  setKeepAwake: (enabled: boolean) =>
+    ipcRenderer.invoke('power:keepAwake', enabled) as Promise<boolean>,
   testEcho: (message: string) => ipcRenderer.invoke('test:echo', message) as Promise<string>,
   engineStatus: () => ipcRenderer.invoke('engine:status') as Promise<EngineStatusView>,
   engineLogs: () => ipcRenderer.invoke('engine:logs') as Promise<string[]>,

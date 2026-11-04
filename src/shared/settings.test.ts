@@ -38,6 +38,12 @@ describe('validateSettings — reader mode', () => {
     expect(validateSettings({ reader: { brightness: 'dim' } }).reader.brightness).toBe(100)
   })
 
+  it('keeps the screen awake by default and accepts an explicit off', () => {
+    expect(validateSettings(null).reader.keepAwake).toBe(true)
+    expect(validateSettings({ reader: { keepAwake: false } }).reader.keepAwake).toBe(false)
+    expect(validateSettings({ reader: { keepAwake: 'yes' } }).reader.keepAwake).toBe(true)
+  })
+
   it('drops unknown keys and repairs individual bad values', () => {
     const out = validateSettings({ sidebarCollapsed: 'yes', nonsense: 1, reader: { preloadPages: '5' } })
     expect(out).not.toHaveProperty('nonsense')

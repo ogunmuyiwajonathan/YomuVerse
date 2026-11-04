@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain } from 'electron'
+import { app, dialog, ipcMain, powerSaveBlocker } from 'electron'
 import { join } from 'node:path'
 import { APP_NAME, ENGINE_DATA_DIR } from '@shared/config'
 import type { PickedFolder } from '@shared/api'
@@ -22,6 +22,7 @@ import { createDiscoveryService, type DiscoveryService } from '@main/discovery/s
 import { createCoverCache, type CoverCache } from '@main/images/covers'
 import { resizeCoverToJpeg } from '@main/images/resize'
 import { createExtensionsService, type ExtensionsService } from '@main/extensions/service'
+import { createKeepAwake } from '@main/power/keepAwake'
 
 /**
  * Every channel is registered here and validated there (SYS-07).
@@ -154,6 +155,23 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     if ('downloadsDir' in patch) storageMeter = null
     return saved
   })
+
+  // --- Reader display (FR-RDR-39) ----------------------------------------------------------
+
+  /*
+   * One channel, one boolean: the renderer never gets to name a blocker type or an id. The blocker
+   * is released when the reader unmounts (renderer), and again on `window-all-closed` / `will-quit`
+   * because a destroyed renderer cannot run its own cleanup.
+   */
+  const keepAwake = createKeepAwake(powerSaveBlocker)
+  ipcMain.handle('power:keepAwake', (_event, enabled: unknown): boolean => {
+    if (typeof enabled !== 'boolean') {
+      throw new Error('power:keepAwake expects a boolean')
+    }
+    return keepAwake.set(enabled)
+  })
+  app.on('window-all-closed', () => keepAwake.release())
+  app.on('will-quit', () => keepAwake.release())
 
   // --- First launch (FR-SETUP) -------------------------------------------------------------
 

@@ -27,6 +27,11 @@ export interface AppApi {
   settingsGet(): Promise<Settings>
   /** Merge a patch into `settings.json` atomically; resolves with the saved settings. */
   settingsSet(patch: Partial<Settings>): Promise<Settings>
+  /**
+   * FR-RDR-39: hold the display awake while the reader is open and release it when it closes.
+   * Resolves with whether the blocker is now active. The renderer never sees the Electron API.
+   */
+  setKeepAwake(enabled: boolean): Promise<boolean>
   /** Round-trip channel proving the bridge works (SYS-07). */
   testEcho(message: string): Promise<string>
   /**

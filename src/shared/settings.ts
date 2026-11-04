@@ -24,6 +24,8 @@ export interface ReaderSettings {
   background: 'dark' | 'light'
   /** FR-RDR-06a: 30..100, 100 = no dim; a black scrim over the pages only. */
   brightness: number
+  /** FR-RDR-39: hold the display awake while the Reader is open. Default on. */
+  keepAwake: boolean
   preloadPages: number
   autoScrollSpeed: number
   pauseOnBlur: boolean
@@ -86,6 +88,7 @@ export const DEFAULT_SETTINGS: Settings = {
     zoom: 1,
     background: 'dark',
     brightness: 100,
+    keepAwake: true,
     preloadPages: 3,
     autoScrollSpeed: 4,
     pauseOnBlur: true,
@@ -137,6 +140,8 @@ function validateReader(value: unknown): ReaderSettings {
     background: pickOneOf(value['background'], ['dark', 'light'] as const, d.background),
     // FR-RDR-06a: below 30 % the page stops being readable, above 100 it would be a brightener.
     brightness: clampBrightness(pickNumber(value['brightness'], d.brightness)),
+    // FR-RDR-39: default on; only an explicit false turns it off.
+    keepAwake: pickBoolean(value['keepAwake'], d.keepAwake),
     preloadPages: pickNumber(value['preloadPages'], d.preloadPages),
     autoScrollSpeed: pickNumber(value['autoScrollSpeed'], d.autoScrollSpeed),
     pauseOnBlur: pickBoolean(value['pauseOnBlur'], d.pauseOnBlur),

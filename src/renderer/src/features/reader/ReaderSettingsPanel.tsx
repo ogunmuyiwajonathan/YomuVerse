@@ -8,6 +8,7 @@ import {
   Gauge,
   Keyboard,
   Lightbulb,
+  Monitor,
   Pause,
   Play,
   Rows3,
@@ -36,6 +37,9 @@ export interface ReaderSettingsPanelProps {
   /** FR-RDR-06a: 30..100, persisted globally. */
   readonly brightness: number
   readonly onBrightnessChange: (value: number) => void
+  /** FR-RDR-39: the display-sleep blocker is held while this is on. */
+  readonly keepAwake: boolean
+  readonly onKeepAwakeChange: (value: boolean) => void
   readonly onClose: () => void
 }
 
@@ -71,6 +75,8 @@ export function ReaderSettingsPanel({
   onToggleAutoScroll,
   brightness,
   onBrightnessChange,
+  keepAwake,
+  onKeepAwakeChange,
   onClose
 }: ReaderSettingsPanelProps) {
   const [tipsOpen, setTipsOpen] = useState(false)
@@ -245,6 +251,34 @@ export function ReaderSettingsPanel({
             <p className="text-[11px] text-text-subtle">
               Dims the pages only — the bar and scrubber stay readable. 100% is full brightness.
             </p>
+          </div>
+          <div className={`${ROW} justify-between`}>
+            <span className="flex min-w-0 items-start gap-2.5">
+              <Monitor className={`${ICON} mt-0.5`} />
+              <span className="min-w-0">
+                <span className="block text-xs text-text">Keep screen awake</span>
+                <span className="block text-[11px] text-text-subtle">
+                  Stops the display from sleeping while the reader is open.
+                </span>
+              </span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={keepAwake}
+              aria-label="Keep screen awake"
+              data-testid="reader-settings-keep-awake"
+              onClick={() => onKeepAwakeChange(!keepAwake)}
+              className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors ${
+                keepAwake ? 'border-accent bg-accent/70' : 'border-border bg-surface'
+              }`}
+            >
+              <span
+                className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${
+                  keepAwake ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
           </div>
         </section>
 
