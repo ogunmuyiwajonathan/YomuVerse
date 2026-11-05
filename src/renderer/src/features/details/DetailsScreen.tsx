@@ -403,7 +403,10 @@ export function DetailsScreen() {
                 <div className="mt-3 flex flex-wrap gap-1.5" data-testid="details-genres">
                   {manga.genre.length > 0 ? (
                     manga.genre.map((genre) => (
-                      <span key={genre} className="chip px-2 py-0.5 text-[11px] text-text-muted">
+                      <span
+                        key={genre}
+                        className="chip px-2 py-0.5 text-[11px] text-text-muted/85 transition-colors hover:text-text"
+                      >
                         {genre}
                       </span>
                     ))
