@@ -1,111 +1,105 @@
-import { useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 
-import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { TopBar } from '@/components/TopBar'
-import { useSettings } from '@/store/settings'
+
+import { AdvancedSettingsBoard } from './AdvancedSettingsBoard'
+import { ContentSettingsBoard } from './ContentSettingsBoard'
+import { NotInBuildBoard } from './NotInBuildBoard'
+import { ReaderSettingsBoard } from './ReaderSettingsBoard'
+import {
+  SETTINGS_SECTIONS,
+  sectionFromPath,
+  settingsSectionPath,
+  type SettingsSectionId
+} from './sections'
+
+function Board({ section }: { readonly section: SettingsSectionId }) {
+  switch (section) {
+    case 'reader':
+      return <ReaderSettingsBoard />
+    case 'content':
+      return <ContentSettingsBoard />
+    case 'advanced':
+      return <AdvancedSettingsBoard />
+    case 'appearance':
+      return (
+        <NotInBuildBoard
+          title="Appearance"
+          description="Theme, accent colour and text size for the whole app."
+          planned="The app ships one dark palette, and every screen is drawn against it. Light, System, a custom accent and a font-size scale are listed in FR-SET-01 and arrive with the theme refactor; until then there is nothing here that would change what you see."
+        />
+      )
+    case 'shortcuts':
+      return (
+        <NotInBuildBoard
+          title="Shortcuts"
+          description="The keys that move around the app."
+          planned="Ctrl+1…6, Ctrl+, , Ctrl+K and Ctrl+B already work and are documented in the SRS (§9). Rebinding them, spotting conflicts and resetting to defaults (FR-SET-03) need a shortcut editor the key handler can read; today the bindings are a fixed table in lib/shortcuts.ts."
+        />
+      )
+    case 'downloads':
+      return (
+        <NotInBuildBoard
+          title="Downloads"
+          description="How chapters are stored for offline reading."
+          planned="Downloads have no queue in this build, so concurrency, auto-download, keeping files and compression (FR-SET-04) would have nothing to act on. The Download folder lives in Data and storage, where it can already be changed."
+        />
+      )
+  }
+}
 
 /**
- * FR-SET-01 (Content section only, for now) and FR-NSFW-05/07.
+ * FR-SET-01…06, one board per SRS section, at `/settings/<board>`.
  *
- * Stage 2 needs exactly one thing here: the place the 18+ gate points at. The Details screen tells
- * a locked title to turn "Show adult content" on in Setup or Settings, so Settings has to offer it.
- * The rest of the sections belong to Stage 7 and are listed as such rather than shipped as dead
- * switches.
+ * The nav lists all six boards even where a board has no controls yet: the shape of Settings is
+ * part of knowing the app, and an honest "not in this build" card is better than a hidden section
+ * or a switch nothing reads. `/settings` opens Reader because it is the board that is fully wired.
  *
- * The lock is deliberately asymmetric: turning the setting ON asks for confirmation, turning it OFF
- * is one click with no dialog. A confirmation on the way out would make re-locking harder than
- * unlocking, which is the wrong way round for the person who needs it.
+ * `sectionFromPath` also absorbs typos and old bookmarks, so no URL can render an empty pane.
  */
 export function SettingsScreen() {
-  const showAdultContent = useSettings((state) => state.showAdultContent)
-  const adultConfirmedAt = useSettings((state) => state.adultConfirmedAt)
-  const setShowAdultContent = useSettings((state) => state.setShowAdultContent)
-  const [confirming, setConfirming] = useState(false)
-
-  const confirmedDate = adultConfirmedAt ? new Date(adultConfirmedAt) : null
-  const confirmedLabel =
-    confirmedDate && !Number.isNaN(confirmedDate.getTime())
-      ? confirmedDate.toLocaleDateString()
-      : null
+  const { pathname } = useLocation()
+  const active = sectionFromPath(pathname)
 
   return (
-    <>
+    <div className="flex h-full flex-col">
       <TopBar title="Settings" />
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-4xl px-6 py-6">
-          <p className="text-sm text-text-muted">
-            Preferences that apply to the whole app. Reading, downloads and appearance arrive in a
-            later stage.
-          </p>
+      <div className="flex min-h-0 flex-1">
+        <nav
+          aria-label="Settings sections"
+          data-testid="settings-nav"
+          className="w-44 shrink-0 overflow-y-auto border-r border-border px-3 py-5 sm:w-52"
+        >
+          <ul className="space-y-1">
+            {SETTINGS_SECTIONS.map((section) => {
+              const current = section.id === active
+              return (
+                <li key={section.id}>
+                  <Link
+                    to={settingsSectionPath(section.id)}
+                    aria-current={current ? 'page' : undefined}
+                    data-testid={`settings-nav-${section.id}`}
+                    className={`block rounded-card px-3 py-2 text-sm transition-colors ${
+                      current
+                        ? 'bg-active-tint font-medium text-text'
+                        : 'text-text-muted hover:bg-surface-raised hover:text-text'
+                    }`}
+                  >
+                    {section.label}
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </nav>
 
-          <section className="mt-5 space-y-3" aria-label="Content">
-            <h2 className="text-xs font-semibold tracking-wide text-text-subtle uppercase">Content</h2>
-
-            <div className="rounded-card bg-surface-raised p-4" data-testid="settings-adult-section">
-              <label className="flex cursor-pointer items-start gap-3">
-                <input
-                  data-testid="settings-adult-toggle"
-                  type="checkbox"
-                  checked={showAdultContent}
-                  onChange={(event) => {
-                    if (event.target.checked) {
-                      setConfirming(true)
-                      return
-                    }
-                    void setShowAdultContent(false)
-                  }}
-                  className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
-                />
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium">Show 18+ content</span>
-                  <span className="mt-1 block text-xs text-text-muted">
-                    Off by default. Turning it on asks you to confirm that you are an adult. Turning
-                    it off hides adult extensions, sources and titles again straight away.
-                  </span>
-                  {confirmedLabel ? (
-                    <span
-                      data-testid="settings-adult-confirmed-at"
-                      className="mt-2 block text-xs text-text-subtle"
-                    >
-                      Adult content last confirmed on {confirmedLabel}.
-                    </span>
-                  ) : null}
-                </span>
-              </label>
-
-              {showAdultContent ? (
-                <p data-testid="settings-adult-on" className="mt-3 text-xs text-warning">
-                  18+ content is visible in Extensions, Browse and Details.
-                </p>
-              ) : null}
-            </div>
-          </section>
-
-          <section className="mt-8 space-y-2" aria-label="Coming later">
-            <h2 className="text-xs font-semibold tracking-wide text-text-subtle uppercase">
-              Not in this build
-            </h2>
-            <p className="text-xs text-text-muted">
-              Appearance, reading, downloads, updates and shortcuts are Stage 7. They are listed in
-              the stage tracker, not shown here as switches that would do nothing.
-            </p>
-          </section>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-3xl px-6 py-6" data-testid="settings-board">
+            <Board section={active} />
+          </div>
         </div>
       </div>
-
-      <ConfirmDialog
-        open={confirming}
-        title="Show 18+ content?"
-        description="Adult extensions, sources and titles become visible until you turn this off. YomuVerse records the date you confirmed so the setting can be audited later."
-        confirmLabel="I am 18 or older"
-        cancelLabel="Cancel"
-        onCancel={() => setConfirming(false)}
-        onConfirm={() => {
-          setConfirming(false)
-          void setShowAdultContent(true)
-        }}
-      />
-    </>
+    </div>
   )
 }
