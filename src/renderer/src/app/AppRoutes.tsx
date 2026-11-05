@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './AppLayout'
-import { PagePlaceholder } from '@/components/PagePlaceholder'
+import { AboutScreen } from '@/features/about/AboutScreen'
 import { DevComponents } from '@/features/dev/DevComponents'
 import { ReaderFixture } from '@/features/dev/ReaderFixture'
 import { ScrollSpike } from '@/features/dev/ScrollSpike'
@@ -55,9 +55,9 @@ export function AppRoutes({ version }: { version: string }) {
         <Route path="/categories" element={<CategoriesScreen />} />
         <Route path="/statistics" element={<StatisticsScreen />} />
         <Route path="/storage" element={<StorageScreen />} />
-        {/* Stage 2 ships only the Content section here; the rest of Settings is Stage 7. */}
+        {/* Stage 2 shipped only the Content section; Settings now has the six boards. */}
         <Route path="/settings/*" element={<SettingsScreen />} />
-        <Route path="/about" element={<PagePlaceholder title="About" route="/about" stage="Stage 7" />} />
+        <Route path="/about" element={<AboutScreen version={version} />} />
 
         {/* Hidden developer route: every shared component on one page (FR-UI-01). */}
         <Route path="/dev/components" element={<DevComponents />} />
