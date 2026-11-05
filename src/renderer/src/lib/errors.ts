@@ -37,6 +37,8 @@ const REPOS = /repos_unreachable/i
  * network change fixes, so it gets its own sentence instead of the generic fallback: the raw
  * text ("engine GraphQL error: Validation error (FieldsConflict)…") is for the log only.
  */
+const UPSTREAM_HOST_ONLY = /^(?:Error:\s*)?engine GraphQL error:\s*[a-z0-9-]+(?:\.[a-z0-9-]+)+\s*$/i
+
 const GRAPHQL =
   /engine graphql error|graphql error|validation error|FieldsConflict|FieldUndefined|FieldNotFound|syntax error|Cannot query field/i
 
@@ -56,7 +58,7 @@ const LOOPBACK = /(?:127\.0\.0\.1|localhost|\[::1\]):\d+/i
  *   engine GraphQL error: java.io.IOException: Connection refused: getsockopt
  */
 const UPSTREAM_TRANSPORT =
-  /java\.net\.|java\.io\.(?:IOException|UncheckedIOException)|SocksSocketImpl|getsockopt|UnknownHostException|SocketException|ConnectException|NoRouteToHostException|SSLHandshakeException|SSLException|Connection refused|Connection reset|Network is unreachable|Read timed out|connect timed out|Failed to connect|Could not resolve host|Name or service not known|ENETUNREACH|EHOSTUNREACH/i
+  /java\.net\.|java\.io\.(?:IOException|UncheckedIOException)|SocksSocketImpl|getsockopt|UnknownHostException|SocketException|ConnectException|NoRouteToHostException|SSLHandshakeException|SSLException|Connection refused|Connection reset|Network is unreachable|Read timed out|connect timed out|Failed to connect|Could not resolve host|Name or service not known|No such host is known|nodename nor servname|Temporary failure in name resolution|ENETUNREACH|EHOSTUNREACH|ENETDOWN|ERR_NAME_NOT_RESOLVED|Network is down/i
 
 /**
  * The source site answered, but with an error of its own. The internet is fine, so this must not
@@ -73,6 +75,25 @@ function textOf(cause: unknown): string {
   return String(cause ?? '')
 }
 
+/**
+ * Windows is the authority on "there is no connection". When it says so, no message pattern may
+ * overrule it: the engine wraps an offline source fetch in the same `engine GraphQL error:` prefix
+ * it uses for its own bugs, which used to make Details say "Something went wrong on our side"
+ * while Browse correctly said "No Internet Connection" (owner scope 2026-11-04).
+ *
+ * `navigator` is absent under the Node test runner; treat that as online.
+ */
+function browserIsOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false
+}
+
+const OFFLINE_FAILURE: FriendlyFailure = {
+  kind: 'offline',
+  title: 'No Internet Connection',
+  message: 'It looks like you’re offline. Check your internet connection and try again.',
+  retry: true
+}
+
 export function describeFailure(cause: unknown): FriendlyFailure {
   const text = textOf(cause)
 
@@ -86,6 +107,11 @@ export function describeFailure(cause: unknown): FriendlyFailure {
       retry: true
     }
   }
+
+  // Offline wins over every wording rule, including the GraphQL wrapper and a timeout: while the
+  // machine has no connection, a failure that left the app is never "our bug" and never the
+  // site's fault.
+  if (browserIsOffline()) return OFFLINE_FAILURE
 
   /**
    * Where did it fail? This is decided before any wording rule, because the engine puts the same
@@ -112,10 +138,31 @@ export function describeFailure(cause: unknown): FriendlyFailure {
   }
 
   if (UPSTREAM_TRANSPORT.test(text)) {
+    return OFFLINE_FAILURE
+  }
+
+  /**
+   * The engine's GraphQL layer drops the exception class from a DNS failure and leaves only the
+   * host it could not resolve: `engine GraphQL error: asurascans.com`. Captured live on Details
+   * with Wi-Fi off, 2026-11-05. A message that is nothing but a host cannot be a YomuVerse bug.
+   */
+  if (UPSTREAM_HOST_ONLY.test(text)) {
+    return OFFLINE_FAILURE
+  }
+
+  if (OFFLINE.test(text)) {
+    return OFFLINE_FAILURE
+  }
+
+  /**
+   * A timeout is decided before the GraphQL wrapper: the engine's own fetch timing out arrives as
+   * `engine GraphQL error: … timeout`, and that used to be read as a YomuVerse bug.
+   */
+  if (TIMEOUT.test(text)) {
     return {
-      kind: 'offline',
-      title: 'No Internet Connection',
-      message: 'It looks like you’re offline. Check your internet connection and try again.',
+      kind: 'timeout',
+      title: 'This is taking longer than usual',
+      message: 'The site didn’t answer in time. Check your connection and try again.',
       retry: true
     }
   }
@@ -138,24 +185,6 @@ export function describeFailure(cause: unknown): FriendlyFailure {
     }
   }
 
-  if (OFFLINE.test(text)) {
-    return {
-      kind: 'offline',
-      title: 'No Internet Connection',
-      message: 'It looks like you’re offline. Check your internet connection and try again.',
-      retry: true
-    }
-  }
-
-  if (TIMEOUT.test(text)) {
-    return {
-      kind: 'timeout',
-      title: 'This is taking longer than usual',
-      message: 'The site didn’t answer in time. Check your connection and try again.',
-      retry: true
-    }
-  }
-
   if (NOT_FOUND.test(text)) {
     return {
       kind: 'not_found',
@@ -165,10 +194,11 @@ export function describeFailure(cause: unknown): FriendlyFailure {
     }
   }
 
+  // Online and unrecognised: that is on us, not the owner (owner scope 2026-11-04).
   return {
-    kind: 'unknown',
-    title: 'Something went wrong',
-    message: 'Please try again.',
+    kind: 'bug',
+    title: 'Something went wrong on our side',
+    message: 'It’s not something you did. Try again.',
     retry: true
   }
 }

@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { Info, TriangleAlert } from 'lucide-react'
 
@@ -77,6 +78,14 @@ export function ErrorState({
   const heading = title ?? friendly?.title ?? 'Something went wrong'
   const body = friendly?.message ?? message ?? 'The action didn’t finish. Try again.'
   const offline = friendly?.kind === 'offline'
+
+  // FR-UI-01: an offline panel is not a dead end. When the connection returns, clear it by
+  // retrying the same action once; the Retry button stays for a manual attempt.
+  useEffect(() => {
+    if (friendly?.kind !== 'offline' || onRetry === undefined) return
+    window.addEventListener('online', onRetry)
+    return () => window.removeEventListener('online', onRetry)
+  }, [friendly?.kind, onRetry])
   const accented = offline && heading.endsWith(ACCENT_WORD)
   const lead = accented ? heading.slice(0, heading.length - ACCENT_WORD.length) : heading
 

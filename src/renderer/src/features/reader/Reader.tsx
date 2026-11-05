@@ -6,7 +6,7 @@ import chapterNotFoundArt from '@/assets/errors/chapter-not-found.webp'
 import { ErrorState } from '@/components/ErrorState'
 import { TOP_BAR_PX } from '@shared/config'
 import { restoreProgress } from '@shared/reading'
-import { reportFailure } from '@/lib/errors'
+import { describeFailure, reportFailure } from '@/lib/errors'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import {
   DEFAULT_FIT,
@@ -187,6 +187,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
 
   const [chapter, setChapter] = useState<ReaderChapter | null>(null)
   const [loadState, setLoadState] = useState<LoadState>('loading')
+  /** The raw failure, so the shared classifier can say "offline" here too (2026-11-04). */
+  const [loadCause, setLoadCause] = useState<unknown>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [viewport, setViewport] = useState({ width: 0, height: 0 })
   const viewportRef = useRef({ width: 0, height: 0 })
@@ -300,6 +302,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
     setPlan(EMPTY_PLAN)
     setPageLabel('1')
     setChapter(null)
+    setLoadCause(null)
     setLoadState('loading')
     /* eslint-enable react-hooks/set-state-in-effect */
 
@@ -340,13 +343,16 @@ export function Reader({ fixture }: ReaderProps = {}) {
       const result = await api.readerChapterPages(engineChapterId)
       if (cancelled) return
       if (!result.ok) {
-        // The raw engine sentence goes to the log; the screen only gets the chapter sentence.
+        // The raw engine sentence goes to the log; the classifier decides whether this is the
+        // site, the network, or us.
         reportFailure('reader:chapterPages', result.error.message)
+        setLoadCause(result.error.message)
         setLoadState('error')
         return
       }
       if (result.data.pages.length === 0) {
         reportFailure('reader:chapterPages', 'the site returned no pages')
+        setLoadCause('the site returned no pages')
         setLoadState('error')
         return
       }
@@ -810,6 +816,13 @@ export function Reader({ fixture }: ReaderProps = {}) {
         ? (routeState?.chapterName ?? null)
         : 'Loading chapter…'
 
+  /**
+   * The shared classifier decides whether this chapter failure is the network or the site. An
+   * offline load gets the same panel and artwork as every other screen; anything else keeps the
+   * chapter-not-found picture.
+   */
+  const chapterFailure = loadCause === null ? null : describeFailure(loadCause)
+
   return (
     <div className="relative h-full w-full overflow-hidden bg-bg" data-fit={fit} data-zoom={zoom}>
       <div
@@ -823,14 +836,25 @@ export function Reader({ fixture }: ReaderProps = {}) {
             className="flex h-full items-center justify-center"
             data-testid="reader-error"
           >
-            <ErrorState
-              title="We couldn’t open this chapter"
-              message="The site didn’t send the pages. Try again, or pick another chapter."
-              artwork={{ src: chapterNotFoundArt, width: 900, height: 600 }}
-              onRetry={() => setReloadKey((current) => current + 1)}
-              secondaryActionLabel="Back to details"
-              onSecondary={() => navigate(-1)}
-            />
+            {/* Offline is the one failure the reader shares with every other screen; the site
+                failing still gets the chapter picture and the chapter sentence (2026-11-04). */}
+            {chapterFailure?.kind === 'offline' ? (
+              <ErrorState
+                cause={loadCause}
+                onRetry={() => setReloadKey((current) => current + 1)}
+                secondaryActionLabel="Back to details"
+                onSecondary={() => navigate(-1)}
+              />
+            ) : (
+              <ErrorState
+                title="We couldn’t open this chapter"
+                message="The site didn’t send the pages. Try again, or pick another chapter."
+                artwork={{ src: chapterNotFoundArt, width: 900, height: 600 }}
+                onRetry={() => setReloadKey((current) => current + 1)}
+                secondaryActionLabel="Back to details"
+                onSecondary={() => navigate(-1)}
+              />
+            )}
           </div>
         ) : chapter ? (
           <div className="relative mx-auto" style={{ width: contentWidth, height: totalHeight }}>

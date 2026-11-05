@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { describeFailure, type FailureKind } from './errors'
 
@@ -40,13 +40,13 @@ describe('describeFailure', () => {
     expect(failure.title).toBe('No Internet Connection')
   })
 
-  it('falls back to a generic retryable sentence for anything it cannot classify', () => {
+  it('falls back to "our side" for anything it cannot classify while online', () => {
     const failure = describeFailure('weird failure')
 
-    expect(failure.kind).toBe('unknown')
+    expect(failure.kind).toBe('bug')
     expect(failure.retry).toBe(true)
-    expect(failure.title).toBe('Something went wrong')
-    expect(failure.message).toBe('Please try again.')
+    expect(failure.title).toBe('Something went wrong on our side')
+    expect(failure.message).toBe('It’s not something you did. Try again.')
   })
 
   it('never repeats an engine GraphQL rejection to the owner', () => {
@@ -164,9 +164,9 @@ describe('describeFailure', () => {
     },
     {
       cause: 'weird failure',
-      kind: 'unknown',
-      title: 'Something went wrong',
-      message: 'Please try again.'
+      kind: 'bug',
+      title: 'Something went wrong on our side',
+      message: 'It’s not something you did. Try again.'
     }
   ]
 
@@ -188,5 +188,84 @@ describe('describeFailure', () => {
       expect(sentence).not.toMatch(/\bengine\b|graphql|repo\b|java\.|getsockopt|ECONN|ENOTFOUND/i)
       expect(sentence).not.toMatch(/extension (?:list|failed|error)/i)
     }
+  })
+
+  /**
+   * Owner scope 2026-11-04: the same offline condition must produce the same screen everywhere.
+   * Browse already said "No Internet Connection"; Details read the same engine failure as a bug
+   * because it only matched the GraphQL wrapper.
+   */
+  describe('offline classification', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    const DETAILS_FAILURE =
+      'engine GraphQL error: Exception while fetching data (/fetchMangaAndChapters) : java.lang.NullPointerException'
+
+    it('takes navigator offline over an error it cannot otherwise recognise', () => {
+      vi.stubGlobal('navigator', { onLine: false })
+
+      const failure = describeFailure('weird failure')
+
+      expect(failure.kind).toBe('offline')
+      expect(failure.title).toBe('No Internet Connection')
+      expect(failure.message).toContain('offline')
+    })
+
+    it('gives the Details fetch shape the offline screen when the machine is offline', () => {
+      vi.stubGlobal('navigator', { onLine: false })
+
+      const failure = describeFailure(DETAILS_FAILURE)
+
+      expect(failure.kind).toBe('offline')
+      expect(failure.title).toBe('No Internet Connection')
+    })
+
+    it('does not call the same Details failure offline while the machine is online', () => {
+      vi.stubGlobal('navigator', { onLine: true })
+
+      const failure = describeFailure(DETAILS_FAILURE)
+
+      expect(failure.kind).toBe('bug')
+      expect(failure.title).toBe('Something went wrong on our side')
+    })
+
+    it('lets offline beat a timeout', () => {
+      vi.stubGlobal('navigator', { onLine: false })
+
+      const failure = describeFailure('Request timed out')
+
+      expect(failure.kind).toBe('offline')
+      expect(failure.title).toBe('No Internet Connection')
+    })
+
+    it('still reports a bare timeout as a timeout while online', () => {
+      vi.stubGlobal('navigator', { onLine: true })
+
+      const failure = describeFailure('Request timed out')
+
+      expect(failure.kind).toBe('timeout')
+    })
+
+    it('reads the captured Details transport shape as offline on its own', () => {
+      // Captured live on 2026-11-04 with Wi-Fi disconnected.
+      vi.stubGlobal('navigator', { onLine: true })
+
+      const failure = describeFailure('engine GraphQL error: Network is unreachable: getsockopt')
+
+      expect(failure.kind).toBe('offline')
+    })
+
+    it('reads the captured unresolved host as offline on its own', () => {
+      // Captured live on 2026-11-05 from the Details screen with Wi-Fi disconnected. The engine
+      // strips the exception class and leaves only the host it could not resolve.
+      vi.stubGlobal('navigator', { onLine: true })
+
+      const failure = describeFailure('engine GraphQL error: asurascans.com')
+
+      expect(failure.kind).toBe('offline')
+      expect(failure.title).toBe('No Internet Connection')
+    })
   })
 })
