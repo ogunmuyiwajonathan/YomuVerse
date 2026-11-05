@@ -4,6 +4,7 @@ import {
   DEFAULT_VIEW,
   actionForSide,
   isStripMode,
+  navigationFor,
   optionForView,
   pageAfter,
   smartDefaultView,
@@ -64,5 +65,24 @@ describe('direction-aware controls', () => {
     expect(pageAfter(1, 19, 'prev')).toBe(1)
     expect(pageAfter(1, 19, 'next')).toBe(2)
     expect(pageAfter(19, 19, 'next')).toBe(19)
+  })
+
+  it('labels the visible arrows by action in every view', () => {
+    expect(navigationFor(viewForOption('paged-ltr'))).toEqual({
+      left: 'previous',
+      right: 'next'
+    })
+    expect(navigationFor(viewForOption('paged-rtl'))).toEqual({
+      left: 'next',
+      right: 'previous'
+    })
+    expect(navigationFor(viewForOption('strip'))).toEqual({
+      left: 'previous',
+      right: 'next'
+    })
+    expect(navigationFor(viewForOption('strip-gaps'))).toEqual({
+      left: 'previous',
+      right: 'next'
+    })
   })
 })

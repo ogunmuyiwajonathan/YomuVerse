@@ -67,6 +67,19 @@ export function actionForSide(side: 'left' | 'right', direction: ReaderDirection
   return side === 'right' ? 'next' : 'prev'
 }
 
+/**
+ * FR-RDR-37: the two visible arrows are labelled by action, not by side. A strip always reads
+ * downward, so its left arrow is Previous; paged RTL flips the pair with the reading direction.
+ */
+export function navigationFor(view: ReaderView): {
+  left: 'previous' | 'next'
+  right: 'previous' | 'next'
+} {
+  if (isStripMode(view)) return { left: 'previous', right: 'next' }
+  const left = actionForSide('left', view.direction) === 'next' ? 'next' : 'previous'
+  return { left, right: left === 'next' ? 'previous' : 'next' }
+}
+
 /** Next or previous page, clamped to 1..total. */
 export function pageAfter(current: number, total: number, action: 'next' | 'prev'): number {
   const next = action === 'next' ? current + 1 : current - 1

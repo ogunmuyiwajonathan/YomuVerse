@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { SyntheticEvent } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 
 import chapterNotFoundArt from '@/assets/errors/chapter-not-found.webp'
 import { ErrorState } from '@/components/ErrorState'
@@ -21,7 +22,12 @@ import {
   type PageSize
 } from '@shared/reader/fit'
 import { dimOpacity } from '@shared/reader/brightness'
-import { type ReaderView } from '@shared/reader/modes'
+import { type ReaderView, navigationFor, pageAfter } from '@shared/reader/modes'
+import {
+  chapterLabel,
+  chapterTargets,
+  type ChapterRef
+} from '@shared/reader/chapterNav'
 import { planPageWindow, type PageSpan, type PageWindowPlan } from '@shared/reader/pageWindow'
 import {
   positionForSlider,
@@ -209,11 +215,14 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const readerDirection = useSettings((state) => state.reader.direction)
   const stripGaps = useSettings((state) => state.reader.stripGaps)
   const maxPageWidth = useSettings((state) => state.reader.maxPageWidth)
-  const view: ReaderView = {
-    mode: readerMode === 'paged' ? 'paged' : 'webtoon',
-    direction: readerDirection,
-    stripGaps
-  }
+  const view: ReaderView = useMemo(
+    () => ({
+      mode: readerMode === 'paged' ? 'paged' : 'webtoon',
+      direction: readerDirection,
+      stripGaps
+    }),
+    [readerMode, readerDirection, stripGaps]
+  )
   const paged = view.mode === 'paged'
   const autoScrollSpeed = useSettings((state) => state.reader.autoScrollSpeed)
   /** FR-RDR-06a: dim the pages without touching the chrome. */
@@ -253,8 +262,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
     chapterName?: string
     sourceId?: string
     chapterNumber?: number | null
-    /** FR-RDR-15: carried by Details so the end card can name the next chapter. */
-    chapters?: ReadonlyArray<{ id: number; number: number; name: string }>
+    /** FR-RDR-15 / FR-RDR-37: carried by Details so both arrows can name their chapter. */
+    chapters?: ReadonlyArray<ChapterRef>
   } | null
   /** FR-RDR-49: progress is keyed by source + title, so the reader needs the source too. */
   const routeSourceId = routeState?.sourceId ?? ''
@@ -265,17 +274,50 @@ export function Reader({ fixture }: ReaderProps = {}) {
     return Number.isSafeInteger(value) && value > 0 ? value : null
   }, [searchParams])
 
-  /** FR-RDR-15: the next chapter by number, null when Details did not carry the list. */
-  const nextChapter = useMemo(() => {
-    const list = routeState?.chapters
-    const current = routeState?.chapterNumber
-    if (!list || current === null || current === undefined) return null
-    return (
-      list
-        .filter((entry) => entry.number > current)
-        .sort((a, b) => a.number - b.number)[0] ?? null
-    )
-  }, [routeState])
+  /**
+   * FR-RDR-37: the slim chapter list Details carries, or the same Details query when the reader
+   * was opened from somewhere else. Failures leave both arrows disabled with an explanation.
+   */
+  const routeChapters = routeState?.chapters ?? null
+  const [fetchedChapters, setFetchedChapters] = useState<readonly ChapterRef[] | null>(null)
+  const [chaptersUnavailable, setChaptersUnavailable] = useState(false)
+  const api = typeof window === 'undefined' ? undefined : window.api
+  useEffect(() => {
+    if (routeChapters !== null && routeChapters.length > 0) return
+    if (!api || !engineReady || !Number.isSafeInteger(mangaId) || mangaId <= 0) return
+    let cancelled = false
+    void api
+      .discoveryDetails(mangaId)
+      .then((result) => {
+        if (cancelled) return
+        if (result.ok) {
+          setFetchedChapters(
+            result.data.chapters.map((entry) => ({
+              id: entry.id,
+              number: entry.chapterNumber,
+              name: entry.name
+            }))
+          )
+        } else {
+          setChaptersUnavailable(true)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setChaptersUnavailable(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [api, routeChapters, engineReady, mangaId])
+  const chapterList: readonly ChapterRef[] = useMemo(
+    () =>
+      routeChapters !== null && routeChapters.length > 0 ? routeChapters : (fetchedChapters ?? []),
+    [routeChapters, fetchedChapters]
+  )
+  const targets = useMemo(
+    () => chapterTargets(chapterList, engineChapterId),
+    [chapterList, engineChapterId]
+  )
 
   // React's "adjusting state when a prop changes" pattern, done during render rather than in an
   // effect: opening another chapter (or the first mount, when `zoomChapter` is still null) puts
@@ -800,6 +842,57 @@ export function Reader({ fixture }: ReaderProps = {}) {
     [changeLayout, zoom]
   )
 
+  /**
+   * FR-RDR-37: one code path for the arrows and the arrow keys. Paged modes flip exactly one
+   * page; strips move one viewport with a 10 % overlap, which keeps a line of context on screen.
+   */
+  const navigatePage = useCallback(
+    (action: 'previous' | 'next') => {
+      auto.pause('key')
+      const el = scrollerRef.current
+      if (!el) return
+      if (paged) {
+        const current = Number(pageLabel) || 1
+        const target = pageAfter(current, spans.length, action === 'next' ? 'next' : 'prev')
+        if (target === current) return
+        el.scrollTop = (target - 1) * pageAreaHeight
+        computeWindow()
+        return
+      }
+      const reduced =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const distance = Math.max(1, Math.round(el.clientHeight * 0.9))
+      el.scrollBy({
+        top: action === 'next' ? distance : -distance,
+        behavior: reduced ? 'auto' : 'smooth'
+      })
+    },
+    [auto, paged, pageLabel, spans.length, pageAreaHeight, computeWindow]
+  )
+
+  /**
+   * FR-RDR-37: the one chapter transition. The end card and both arrows call this, so route
+   * state, progress and the URL cannot drift apart. Zoom is per-session and restarts at 100 %.
+   */
+  const openChapter = useCallback(
+    (target: ChapterRef) => {
+      auto.pause('key')
+      saveCurrentPage()
+      setZoom(DEFAULT_ZOOM)
+      navigate(`/read/${mangaId}?chapter=${target.id}`, {
+        state: {
+          mangaTitle: chapterRef.current?.mangaTitle ?? routeState?.mangaTitle,
+          chapterName: target.name,
+          sourceId: routeSourceId,
+          chapterNumber: target.number,
+          chapters: chapterList
+        }
+      })
+    },
+    [auto, saveCurrentPage, navigate, mangaId, routeSourceId, routeState, chapterList]
+  )
+
   /** FR-RDR-04: Ctrl+0 resets to fit width, not to the previous fit. */
   const resetView = useCallback(() => {
     changeLayout({ fit: DEFAULT_FIT, zoom: DEFAULT_ZOOM })
@@ -854,6 +947,25 @@ export function Reader({ fixture }: ReaderProps = {}) {
         navigate(-1)
         return
       }
+      if (
+        !settingsOpen &&
+        (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+        !(event.ctrlKey || event.metaKey || event.altKey)
+      ) {
+        const nav = navigationFor(view)
+        event.preventDefault()
+        navigatePage(event.key === 'ArrowLeft' ? nav.left : nav.right)
+        return
+      }
+      // FR-RDR-37: "[" / "]" move between chapters. The global map uses Ctrl only, so no clash.
+      if (!settingsOpen && (event.key === '[' || event.key === ']')) {
+        const target = event.key === '[' ? targets.previous : targets.next
+        if (target !== null) {
+          event.preventDefault()
+          openChapter(target)
+        }
+        return
+      }
       if (!(event.ctrlKey || event.metaKey)) return
       if (event.key === '=' || event.key === '+') {
         event.preventDefault()
@@ -868,10 +980,20 @@ export function Reader({ fixture }: ReaderProps = {}) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [navigate, zoomBy, resetView, settingsOpen])
+  }, [navigate, zoomBy, resetView, settingsOpen, view, navigatePage, targets, openChapter])
 
   const pageCount = chapter?.pages.length ?? 0
   const zoomLabel = `${Math.round(zoom * 100)}%`
+  const navigation = navigationFor(view)
+  /** FR-RDR-37: disabled follows the ACTION, so RTL paged swaps the pair with the labels. */
+  const leftDisabled = targets[navigation.left] === null
+  const rightDisabled = targets[navigation.right] === null
+  const chapterTitle = (action: 'previous' | 'next'): string => {
+    const base = action === 'previous' ? 'Previous chapter' : 'Next chapter'
+    if (chaptersUnavailable) return base
+    const target = targets[action]
+    return target === null ? base : `${base}: ${chapterLabel(target)}`
+  }
 
   /**
    * The header never shows a request id. Before the chapter resolves it can only say that it is
@@ -966,24 +1088,28 @@ export function Reader({ fixture }: ReaderProps = {}) {
               style={{ top: chaptersEnd + PAGE_GAP_PX }}
             >
               <p className="text-sm text-text-muted">End of chapter</p>
-              {nextChapter !== null ? (
+              {targets.next !== null ? (
                 <button
                   type="button"
                   data-testid="reader-next-chapter"
                   onClick={() => {
-                    navigate(`/read/${mangaId}?chapter=${nextChapter.id}`, {
-                      state: {
-                        mangaTitle: chapter.mangaTitle,
-                        chapterName: nextChapter.name,
-                        sourceId: routeSourceId,
-                        chapterNumber: nextChapter.number,
-                        chapters: routeState?.chapters
-                      }
-                    })
+                    if (targets.next !== null) openChapter(targets.next)
                   }}
                   className="chip border border-accent bg-accent/10 px-4 py-1.5 text-sm font-medium text-text hover:bg-accent/20"
                 >
-                  Next: Ch {nextChapter.number}
+                  Next: {chapterLabel(targets.next)}
+                </button>
+              ) : null}
+              {targets.previous !== null ? (
+                <button
+                  type="button"
+                  data-testid="reader-previous-chapter"
+                  onClick={() => {
+                    if (targets.previous !== null) openChapter(targets.previous)
+                  }}
+                  className="chip border border-border px-4 py-1.5 text-sm text-text hover:border-accent"
+                >
+                  Previous: {chapterLabel(targets.previous)}
                 </button>
               ) : null}
               <button
@@ -1162,18 +1288,51 @@ export function Reader({ fixture }: ReaderProps = {}) {
         </button>
 
         {/*
-          Centred on the bar itself, not on the space the side groups leave — it must not drift
-          when the title truncates or the fit group's active tab changes width. It stays bound to
-          the live scroll position (`pageLabel`), and is out of the drag hit-test so the bar can
-          still be used to move the window.
+          Retained from the original counter: centred on the bar itself, so it cannot drift when
+          the title truncates. FR-RDR-37 adds the two arrows as one group, labelled by action.
         */}
-        <span
-          className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 font-mono text-xs tabular-nums text-text-muted"
-          data-testid="reader-page"
-          aria-live="off"
+        <div
+          className="app-no-drag absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1"
+          data-testid="reader-page-group"
         >
-          {pageLabel} / {pageCount || '—'}
-        </span>
+          <button
+            type="button"
+            aria-label={chapterTitle(navigation.left)}
+            title={chaptersUnavailable ? 'Chapter list unavailable' : chapterTitle(navigation.left)}
+            aria-disabled={leftDisabled}
+            disabled={leftDisabled}
+            data-testid="reader-page-left"
+            onClick={() => {
+              const target = targets[navigation.left]
+              if (target !== null) openChapter(target)
+            }}
+            className={`${TOOL_STEPPER} disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-border disabled:hover:bg-surface-raised/60 disabled:hover:text-text-muted disabled:active:scale-100`}
+          >
+            <ChevronLeft className="size-4" />
+          </button>
+          <span
+            className="flex h-7 min-w-14 items-center justify-center rounded-md border border-border/60 px-2 font-mono text-xs tabular-nums text-text-muted"
+            data-testid="reader-page"
+            aria-live="off"
+          >
+            {pageLabel} / {pageCount || '—'}
+          </span>
+          <button
+            type="button"
+            aria-label={chapterTitle(navigation.right)}
+            title={chaptersUnavailable ? 'Chapter list unavailable' : chapterTitle(navigation.right)}
+            aria-disabled={rightDisabled}
+            disabled={rightDisabled}
+            data-testid="reader-page-right"
+            onClick={() => {
+              const target = targets[navigation.right]
+              if (target !== null) openChapter(target)
+            }}
+            className={`${TOOL_STEPPER} disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-border disabled:hover:bg-surface-raised/60 disabled:hover:text-text-muted disabled:active:scale-100`}
+          >
+            <ChevronRight className="size-4" />
+          </button>
+        </div>
       </header>
 
       {/*
