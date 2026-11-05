@@ -85,11 +85,11 @@ export function ErrorState({
     (offline
       ? {
           src: offlineArt,
-          srcSet: `${offlineArt} 480w, ${offlineArt2x} 960w`,
-          sizes: '(min-width: 640px) 460px, 300px',
-          width: 480,
-          height: 270,
-          className: 'offline-art mb-2 w-full max-w-[300px] select-none sm:max-w-[460px]'
+          srcSet: `${offlineArt} 920w, ${offlineArt2x} 1536w`,
+          sizes: '(min-width: 640px) 420px, 320px',
+          width: 920,
+          height: 613,
+          className: 'mb-6 w-full max-w-[420px] object-contain select-none'
         }
       : friendly === null
         ? null
