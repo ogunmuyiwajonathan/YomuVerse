@@ -1,0 +1,38 @@
+{
+  "date": "2026-11-04",
+  "build": "npm run build (out/), Electron 44, CDP 9345, focused window, 1920x1080 @ 150%",
+  "checks": [
+    {
+      "id": "launch-engine-console",
+      "status": "pass",
+      "detail": "App launched; engine badge ready; 0 console errors."
+    },
+    {
+      "id": "extensions-browse-details",
+      "status": "pass",
+      "detail": "Extensions: 60 rows, 1457 available, 3 installed. Browse: 20 rows (first: Overgeared). Details: 696 chapters; Read label 'Continue Ch 0'."
+    },
+    {
+      "id": "reader-zoom-autoscroll-speed",
+      "status": "pass",
+      "detail": "Reader: 19 pages, 1:1. Zoom stopped at 100% (+ disabled), 80% after down, 100% after up. Space auto-scroll moved 800 -> 2799.33 px in 2.5 s and paused on Space. Speed popover: 4% -> 16%, then 10 -> 100%; bar showed 'Speed 100%'."
+    },
+    {
+      "id": "continue-label",
+      "status": "pass",
+      "detail": "Left the chapter and returned; the Read button showed 'Continue Ch 0'."
+    },
+    {
+      "id": "empty-screens",
+      "status": "fail",
+      "detail": "Library, Updates, Recent, Downloads, Categories and Statistics still render PagePlaceholder with 0 buttons. Session 2's six screens are unwired in AppRoutes.tsx and were not touched in this run."
+    },
+    {
+      "id": "offline-retry",
+      "status": "blocked",
+      "detail": "Renderer-only CDP offline emulation did not produce the Browse offline screen; Browse returned 20 rows when back online without a Retry click. discoverySources/discoveryBrowse go through preload -> main -> engine, so the engine's outbound network must be cut (admin-level control) to exercise this path."
+    }
+  ],
+  "screenshot": "browse.png",
+  "notes": "First auto-scroll attempt did not move because document.hidden was true in the unfocused test window; focusing the window made it pass. Empty screens and the offline path are not code faults in this session's files."
+}
