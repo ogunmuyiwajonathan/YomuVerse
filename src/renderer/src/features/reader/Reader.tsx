@@ -21,6 +21,7 @@ import {
   type PageSize
 } from '@shared/reader/fit'
 import { dimOpacity } from '@shared/reader/brightness'
+import { type ReaderView } from '@shared/reader/modes'
 import { planPageWindow, type PageSpan, type PageWindowPlan } from '@shared/reader/pageWindow'
 import {
   positionForSlider,
@@ -205,6 +206,15 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const finishReading = useSettings((state) => state.finishReading)
   /** FR-RDR-49: auto-scroll lives in the vertical strip only and its speed is global. */
   const readerMode = useSettings((state) => state.reader.mode)
+  const readerDirection = useSettings((state) => state.reader.direction)
+  const stripGaps = useSettings((state) => state.reader.stripGaps)
+  const maxPageWidth = useSettings((state) => state.reader.maxPageWidth)
+  const view: ReaderView = {
+    mode: readerMode === 'paged' ? 'paged' : 'webtoon',
+    direction: readerDirection,
+    stripGaps
+  }
+  const paged = view.mode === 'paged'
   const autoScrollSpeed = useSettings((state) => state.reader.autoScrollSpeed)
   /** FR-RDR-06a: dim the pages without touching the chrome. */
   const brightness = useSettings((state) => state.reader.brightness)
@@ -424,23 +434,58 @@ export function Reader({ fixture }: ReaderProps = {}) {
 
   const display = useMemo<readonly PageSize[]>(() => {
     if (!chapter || viewport.width <= 0) return []
-    return chapter.pages.map((page) =>
-      displaySize({ fit, zoom, page: { width: page.width, height: page.height }, viewport })
-    )
-  }, [chapter, viewport, fit, zoom])
+    const cap = Math.max(1, Math.round((viewport.width * maxPageWidth) / 100))
+    return chapter.pages.map((page) => {
+      if (paged) {
+        // Paged reading shows one whole page: contain it in the strip below the bar, then zoom.
+        const areaHeight = Math.max(1, viewport.height - BAR_PX)
+        const scale =
+          Math.min(cap / Math.max(1, page.width), areaHeight / Math.max(1, page.height)) *
+          clampZoom(zoom)
+        return {
+          width: Math.max(1, Math.round(page.width * scale)),
+          height: Math.max(1, Math.round(page.height * scale))
+        }
+      }
+      const fitted = displaySize({
+        fit,
+        zoom,
+        page: { width: page.width, height: page.height },
+        viewport: { width: cap, height: viewport.height }
+      })
+      if (fitted.width <= cap) return fitted
+      const scale = cap / fitted.width
+      return {
+        width: cap,
+        height: Math.max(1, Math.round(fitted.height * scale))
+      }
+    })
+  }, [chapter, viewport, fit, zoom, maxPageWidth, paged])
+
+  const pageAreaHeight = Math.max(1, viewport.height - BAR_PX)
+  const gapPx = stripGaps && !paged ? 24 : 0
 
   const spans = useMemo<PageSpan[]>(() => {
     if (display.length === 0) return []
     const result: PageSpan[] = []
+    if (paged) {
+      // One page per viewport slot. The slot is the snap target, so the page+fraction anchor
+      // still identifies the reader's place when the layout changes.
+      for (let index = 0; index < display.length; index++) {
+        const start = BAR_PX + index * pageAreaHeight
+        result.push({ index: index + 1, start, end: start + pageAreaHeight })
+      }
+      return result
+    }
     let top = BAR_PX
     for (let index = 0; index < display.length; index++) {
       const size = display[index]
       if (!size) continue
       result.push({ index: index + 1, start: top, end: top + size.height })
-      top += size.height + PAGE_GAP_PX
+      top += size.height + gapPx
     }
     return result
-  }, [display])
+  }, [display, paged, pageAreaHeight, gapPx])
 
   useLayoutEffect(() => {
     spansRef.current = spans
@@ -451,8 +496,14 @@ export function Reader({ fixture }: ReaderProps = {}) {
     return Math.max(viewport.width, ...display.map((size) => size.width))
   }, [display, viewport.width])
 
-  const chaptersEnd = spans[spans.length - 1]?.end ?? BAR_PX
-  const totalHeight = chapter ? chaptersEnd + PAGE_GAP_PX + FOOTER_PX : 0
+  const chaptersEnd = paged
+    ? BAR_PX + display.length * pageAreaHeight
+    : (spans[spans.length - 1]?.end ?? BAR_PX)
+  const totalHeight = chapter
+    ? paged
+      ? BAR_PX + (display.length + 1) * pageAreaHeight
+      : chaptersEnd + PAGE_GAP_PX + FOOTER_PX
+    : 0
 
   /**
    * FR-RDR-34: a page counts as ready once its own `<img>` has fired `load`. Visible pages only —
@@ -509,6 +560,9 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const computeWindow = useCallback(() => {
     const el = scrollerRef.current
     if (!el || spans.length === 0) return
+    const active = paged
+      ? Math.min(spans.length, Math.max(1, Math.floor(el.scrollTop / pageAreaHeight) + 1))
+      : null
     const next = planPageWindow(
       spans,
       el.scrollTop,
@@ -517,14 +571,15 @@ export function Reader({ fixture }: ReaderProps = {}) {
       decodedRef.current
     )
     decodedRef.current = next.keep
-    setScrub(positionFromScroll(spans, el.scrollTop))
+    setScrub(paged ? { page: active ?? 1, fraction: 0 } : positionFromScroll(spans, el.scrollTop))
     const key = `${next.visible.join(',')}|${next.keep.join(',')}`
     if (key !== planKeyRef.current) {
       planKeyRef.current = key
       setPlan(next)
-      setPageLabel(String(next.visible[0] ?? 1))
+      if (!paged) setPageLabel(String(next.visible[0] ?? 1))
     }
-  }, [spans, preloadPages])
+    if (paged) setPageLabel(String(active ?? 1))
+  }, [spans, preloadPages, paged, pageAreaHeight])
 
   useEffect(() => {
     computeWindow()
@@ -565,9 +620,19 @@ export function Reader({ fixture }: ReaderProps = {}) {
     if (saved === null) return
     const span = spans[Math.min(saved.pageIndex, spans.length) - 1]
     if (!span) return
-    el.scrollTop = span.start
+    el.scrollTop = paged ? (span.index - 1) * pageAreaHeight : span.start
     computeWindow()
-  }, [loadState, chapter, engineChapterId, spans, mangaId, routeSourceId, computeWindow])
+  }, [
+    loadState,
+    chapter,
+    engineChapterId,
+    spans,
+    mangaId,
+    routeSourceId,
+    computeWindow,
+    paged,
+    pageAreaHeight
+  ])
   const saveCurrentPage = useCallback(() => {
     const target = progressRef.current
     if (target === null) return
@@ -627,9 +692,13 @@ export function Reader({ fixture }: ReaderProps = {}) {
     pendingAnchorRef.current = null
     // Page 1 at fraction 0 means the reader was above the first page (in the top padding);
     // restore the document top rather than the page edge, so the header never eats it.
-    el.scrollTop = anchor.page === 1 && anchor.fraction === 0 ? 0 : scrollForAnchor(spans, anchor)
+    el.scrollTop = paged
+      ? (Math.max(1, anchor.page) - 1) * pageAreaHeight
+      : anchor.page === 1 && anchor.fraction === 0
+        ? 0
+        : scrollForAnchor(spans, anchor)
     computeWindow()
-  }, [spans, computeWindow])
+  }, [spans, computeWindow, paged, pageAreaHeight])
 
   useEffect(() => {
     if (rafRef.current === 0) return
@@ -722,6 +791,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
     },
     [setReader]
   )
+
 
   const zoomBy = useCallback(
     (direction: 1 | -1) => {

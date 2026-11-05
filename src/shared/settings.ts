@@ -15,10 +15,21 @@ import { EMPTY_READING, validateReading, type ReadingState } from './reading'
 import { clampBrightness } from './reader/brightness'
 import { clampPreloadPages } from './reader/pageWindow'
 
+/** FR-RDR-35: a saved per-title choice. Only the mode fields are per title; fit stays global. */
+export interface ReaderTitleView {
+  mode: 'webtoon' | 'paged'
+  direction: 'ltr' | 'rtl'
+  stripGaps: boolean
+}
+
 export interface ReaderSettings {
   /** FR-RDR-07 / FR-RDR-30: `horizontal` is a first-class mode, not a paged variant. */
   mode: 'webtoon' | 'horizontal' | 'paged'
   direction: 'ltr' | 'rtl'
+  /** FR-RDR-07: the two strip modes differ by the gap between pages. */
+  stripGaps: boolean
+  /** FR-RDR-35: saved view per `sourceId:mangaId`, so another title keeps the global default. */
+  perTitle: Record<string, ReaderTitleView>
   fit: 'width' | 'height' | 'original'
   /** FR-RDR-04: the zoom factor the reader opened at last time, clamped to its steps. */
   zoom: number
@@ -32,6 +43,14 @@ export interface ReaderSettings {
   pauseOnBlur: boolean
   endOfChapter: 'prompt' | 'continue' | 'stop'
   pageTurnSeconds: number
+  /** FR-RDR-43: 40..100 % of the window width; the page column is centred inside it. */
+  maxPageWidth: number
+  /** FR-RDR-42: paged-mode thirds turn pages; the middle toggles controls. */
+  clickZones: boolean
+  /** FR-RDR-37: Always visible in a normal window; Auto-hide applies in fullscreen/focus. */
+  topBar: 'always' | 'auto'
+  /** FR-RDR-38: Off removes the scrubber and its listeners. */
+  scrubber: 'off' | 'auto' | 'always'
 }
 
 export interface Settings {
@@ -85,6 +104,8 @@ export const DEFAULT_SETTINGS: Settings = {
   reader: {
     mode: 'webtoon',
     direction: 'ltr',
+    stripGaps: false,
+    perTitle: {},
     fit: 'original',
     zoom: 1,
     background: 'dark',
@@ -94,7 +115,11 @@ export const DEFAULT_SETTINGS: Settings = {
     autoScrollSpeed: 4,
     pauseOnBlur: true,
     endOfChapter: 'prompt',
-    pageTurnSeconds: 8
+    pageTurnSeconds: 8,
+    maxPageWidth: 100,
+    clickZones: true,
+    topBar: 'always',
+    scrubber: 'auto'
   },
   reading: EMPTY_READING,
   updates: { intervalHours: 12, skipCompleted: true, notify: true },
@@ -129,12 +154,28 @@ function pickStringArray(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === 'string')
 }
 
+function validatePerTitle(value: unknown): Record<string, ReaderTitleView> {
+  if (!isRecord(value)) return {}
+  const out: Record<string, ReaderTitleView> = {}
+  for (const [key, entry] of Object.entries(value)) {
+    if (!isRecord(entry)) continue
+    out[key] = {
+      mode: pickOneOf(entry['mode'], ['webtoon', 'paged'] as const, 'paged'),
+      direction: pickOneOf(entry['direction'], ['ltr', 'rtl'] as const, 'rtl'),
+      stripGaps: entry['stripGaps'] === true
+    }
+  }
+  return out
+}
+
 function validateReader(value: unknown): ReaderSettings {
   const d = DEFAULT_SETTINGS.reader
   if (!isRecord(value)) return { ...d }
   return {
     mode: pickOneOf(value['mode'], ['webtoon', 'horizontal', 'paged'] as const, d.mode),
     direction: pickOneOf(value['direction'], ['ltr', 'rtl'] as const, d.direction),
+    stripGaps: pickBoolean(value['stripGaps'], d.stripGaps),
+    perTitle: validatePerTitle(value['perTitle']),
     fit: pickOneOf(value['fit'], ['width', 'height', 'original'] as const, d.fit),
     // A hand-edited zoom outside the stepper's range would make the reader unreadable.
     zoom: Math.min(4, Math.max(0.5, pickNumber(value['zoom'], d.zoom))),
@@ -147,7 +188,11 @@ function validateReader(value: unknown): ReaderSettings {
     autoScrollSpeed: pickNumber(value['autoScrollSpeed'], d.autoScrollSpeed),
     pauseOnBlur: pickBoolean(value['pauseOnBlur'], d.pauseOnBlur),
     endOfChapter: pickOneOf(value['endOfChapter'], ['prompt', 'continue', 'stop'] as const, d.endOfChapter),
-    pageTurnSeconds: pickNumber(value['pageTurnSeconds'], d.pageTurnSeconds)
+    pageTurnSeconds: pickNumber(value['pageTurnSeconds'], d.pageTurnSeconds),
+    maxPageWidth: Math.min(100, Math.max(40, pickNumber(value['maxPageWidth'], d.maxPageWidth))),
+    clickZones: pickBoolean(value['clickZones'], d.clickZones),
+    topBar: pickOneOf(value['topBar'], ['always', 'auto'] as const, d.topBar),
+    scrubber: pickOneOf(value['scrubber'], ['off', 'auto', 'always'] as const, d.scrubber)
   }
 }
 
