@@ -78,8 +78,6 @@ const BAR_PX = TOP_BAR_PX
 /** `pr-40` in the shell is 10rem = 160 px; the reader reserves the same on its right. */
 const CAPTION_RESERVE_CLASS = 'pr-40'
 const FOOTER_PX = 140
-/** FR-RDR-23 bounds the ahead window at 1..6; the settings field lands with Stage 2 data. */
-const PRELOAD_PAGES = 3
 const PAGE_COUNT = 24
 
 /**
@@ -191,6 +189,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const [loadState, setLoadState] = useState<LoadState>('loading')
   const [reloadKey, setReloadKey] = useState(0)
   const [viewport, setViewport] = useState({ width: 0, height: 0 })
+  const viewportRef = useRef({ width: 0, height: 0 })
   /**
    * FR-RDR-04: fit is a remembered layout choice (FR-RDR-36), written through the same
    * `settings:set` path the rest of the app uses. Zoom is **per-session** — it starts at 100 % on
@@ -207,6 +206,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const autoScrollSpeed = useSettings((state) => state.reader.autoScrollSpeed)
   /** FR-RDR-06a: dim the pages without touching the chrome. */
   const brightness = useSettings((state) => state.reader.brightness)
+  /** FR-RDR-23: pages decoded ahead of the viewport, 1..6. */
+  const preloadPages = useSettings((state) => state.reader.preloadPages)
   /** FR-RDR-39: hold the display awake while this screen is open. Global, default on. */
   const keepAwake = useSettings((state) => state.reader.keepAwake)
   /**
@@ -382,24 +383,37 @@ export function Reader({ fixture }: ReaderProps = {}) {
     wasEngineReady.current = engineReady
   }, [engineReady, loadState])
 
-  // The viewport drives both fit modes and the window; resizes keep the reading position.
+  // The viewport drives both fit modes and the window. Resizes are throttled to one frame, and
+  // the fit.ts page+fraction anchor is captured before the new widths are applied, so a resize
+  // keeps the reading position on the same page and fraction, not only fit/zoom changes.
   useEffect(() => {
     const el = scrollerRef.current
     if (!el) return
-    const measure = (): void => {
+    let frame = 0
+    const apply = (): void => {
       const next = { width: el.clientWidth, height: el.clientHeight }
-      setViewport((prev) => {
-        if (prev.width === next.width && prev.height === next.height) return prev
-        if (prev.width > 0 && spansRef.current.length > 0) {
-          pendingAnchorRef.current = captureScrollAnchor(spansRef.current, el.scrollTop)
-        }
-        return next
+      const prev = viewportRef.current
+      if (prev.width === next.width && prev.height === next.height) return
+      if (prev.width > 0 && spansRef.current.length > 0) {
+        pendingAnchorRef.current = captureScrollAnchor(spansRef.current, el.scrollTop)
+      }
+      viewportRef.current = next
+      setViewport(next)
+    }
+    const measure = (): void => {
+      if (frame !== 0) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        apply()
       })
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(el)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      if (frame !== 0) cancelAnimationFrame(frame)
+    }
   }, [])
 
   const display = useMemo<readonly PageSize[]>(() => {
@@ -493,7 +507,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
       spans,
       el.scrollTop,
       el.scrollTop + el.clientHeight,
-      { preloadPages: PRELOAD_PAGES },
+      { preloadPages },
       decodedRef.current
     )
     decodedRef.current = next.keep
@@ -504,7 +518,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
       setPlan(next)
       setPageLabel(String(next.visible[0] ?? 1))
     }
-  }, [spans])
+  }, [spans, preloadPages])
 
   useEffect(() => {
     computeWindow()
@@ -1149,6 +1163,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
           onToggleAutoScroll={auto.toggle}
           brightness={brightness}
           onBrightnessChange={(value) => void setReader({ brightness: value })}
+          preloadPages={preloadPages}
+          onPreloadPagesChange={(value) => void setReader({ preloadPages: value })}
           keepAwake={keepAwake}
           onKeepAwakeChange={(value) => void setReader({ keepAwake: value })}
           onClose={() => setSettingsOpen(false)}

@@ -1,0 +1,44 @@
+{
+  "date": "2026-11-03",
+  "build": "npm run build (out/), Electron 44, CDP 9343, reference laptop 1920x1080 @ 150%",
+  "route": "#/dev/reader-fixture (real Reader, 150 fixture pages)",
+  "reader": { "mode": "webtoon", "fit": "original" },
+  "preload": {
+    "range": { "min": 1, "max": 6, "default": 3 },
+    "positionPx": 6000,
+    "mountedImages": { "1": 3, "3": 5, "6": 8 },
+    "programmatic": {
+      "from": 3,
+      "to6": { "value": 6, "mounted": 8, "images": 8 },
+      "to1": { "value": 1, "mounted": 3, "images": 3 },
+      "backTo3": { "value": 3, "mounted": 5, "images": 5 }
+    },
+    "bound": "visible + 1 behind + ahead; at 6 ahead the ceiling is 1 + 1 + 6 = 8, never exceeded",
+    "stored": 3,
+    "stepperAt3": { "downDisabled": false, "upDisabled": false }
+  },
+  "resize": {
+    "anchor": { "page": 3, "fraction": 0.109, "top": 6000 },
+    "sizes": [
+      {
+        "window": "1200x800",
+        "top": 6000,
+        "page": 3,
+        "fraction": 0.109,
+        "mounted": 5,
+        "images": 5
+      },
+      {
+        "window": "1600x1000",
+        "top": 6000,
+        "page": 3,
+        "fraction": 0.109,
+        "mounted": 5,
+        "images": 5
+      }
+    ],
+    "samePage": true,
+    "fractionDelta": 0,
+    "handler": "requestAnimationFrame-throttled; captureScrollAnchor / scrollForAnchor"
+  }
+}

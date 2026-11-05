@@ -44,6 +44,13 @@ describe('validateSettings — reader mode', () => {
     expect(validateSettings({ reader: { keepAwake: 'yes' } }).reader.keepAwake).toBe(true)
   })
 
+  it('defaults pages ahead to 3 and holds it inside 1..6', () => {
+    expect(validateSettings(null).reader.preloadPages).toBe(3)
+    expect(validateSettings({ reader: { preloadPages: 0 } }).reader.preloadPages).toBe(1)
+    expect(validateSettings({ reader: { preloadPages: 99 } }).reader.preloadPages).toBe(6)
+    expect(validateSettings({ reader: { preloadPages: 4.6 } }).reader.preloadPages).toBe(5)
+  })
+
   it('drops unknown keys and repairs individual bad values', () => {
     const out = validateSettings({ sidebarCollapsed: 'yes', nonsense: 1, reader: { preloadPages: '5' } })
     expect(out).not.toHaveProperty('nonsense')

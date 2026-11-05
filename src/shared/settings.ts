@@ -13,6 +13,7 @@
 import { validateViewPrefs } from './uiPrefs'
 import { EMPTY_READING, validateReading, type ReadingState } from './reading'
 import { clampBrightness } from './reader/brightness'
+import { clampPreloadPages } from './reader/pageWindow'
 
 export interface ReaderSettings {
   /** FR-RDR-07 / FR-RDR-30: `horizontal` is a first-class mode, not a paged variant. */
@@ -142,7 +143,7 @@ function validateReader(value: unknown): ReaderSettings {
     brightness: clampBrightness(pickNumber(value['brightness'], d.brightness)),
     // FR-RDR-39: default on; only an explicit false turns it off.
     keepAwake: pickBoolean(value['keepAwake'], d.keepAwake),
-    preloadPages: pickNumber(value['preloadPages'], d.preloadPages),
+    preloadPages: clampPreloadPages(pickNumber(value['preloadPages'], d.preloadPages)),
     autoScrollSpeed: pickNumber(value['autoScrollSpeed'], d.autoScrollSpeed),
     pauseOnBlur: pickBoolean(value['pauseOnBlur'], d.pauseOnBlur),
     endOfChapter: pickOneOf(value['endOfChapter'], ['prompt', 'continue', 'stop'] as const, d.endOfChapter),

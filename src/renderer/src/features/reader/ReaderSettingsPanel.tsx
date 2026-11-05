@@ -7,10 +7,13 @@ import {
   ChevronsDown,
   Gauge,
   Keyboard,
+  Layers,
   Lightbulb,
+  Minus,
   Monitor,
   Pause,
   Play,
+  Plus,
   Rows3,
   Sun,
   X
@@ -21,6 +24,7 @@ import {
   READER_BRIGHTNESS_MIN,
   clampBrightness
 } from '@shared/reader/brightness'
+import { MAX_PRELOAD_PAGES, MIN_PRELOAD_PAGES } from '@shared/reader/pageWindow'
 import { READER_SPEED_STEPS } from '@shared/reader/speed'
 
 import { speedFromSliderInput } from './speedControl'
@@ -37,6 +41,9 @@ export interface ReaderSettingsPanelProps {
   /** FR-RDR-06a: 30..100, persisted globally. */
   readonly brightness: number
   readonly onBrightnessChange: (value: number) => void
+  /** FR-RDR-23: pages decoded ahead of the viewport, 1..6. */
+  readonly preloadPages: number
+  readonly onPreloadPagesChange: (value: number) => void
   /** FR-RDR-39: the display-sleep blocker is held while this is on. */
   readonly keepAwake: boolean
   readonly onKeepAwakeChange: (value: boolean) => void
@@ -75,6 +82,8 @@ export function ReaderSettingsPanel({
   onToggleAutoScroll,
   brightness,
   onBrightnessChange,
+  preloadPages,
+  onPreloadPagesChange,
   keepAwake,
   onKeepAwakeChange,
   onClose
@@ -251,6 +260,53 @@ export function ReaderSettingsPanel({
             <p className="text-[11px] text-text-subtle">
               Dims the pages only — the bar and scrubber stay readable. 100% is full brightness.
             </p>
+          </div>
+          <div className={`${ROW} justify-between`}>
+            <span className="flex min-w-0 items-start gap-2.5">
+              <Layers className={`${ICON} mt-0.5`} />
+              <span className="min-w-0">
+                <span className="block text-xs text-text">Pages ahead</span>
+                <span className="block text-[11px] text-text-subtle">
+                  Keep the next pages decoded so scrolling stays smooth (1–6).
+                </span>
+              </span>
+            </span>
+            <div
+              className="flex shrink-0 items-center gap-1"
+              data-testid="reader-settings-preload"
+            >
+              <button
+                type="button"
+                aria-label="Fewer pages ahead"
+                data-testid="reader-settings-preload-down"
+                disabled={preloadPages <= MIN_PRELOAD_PAGES}
+                onClick={() =>
+                  onPreloadPagesChange(Math.max(MIN_PRELOAD_PAGES, preloadPages - 1))
+                }
+                className="flex size-7 items-center justify-center rounded-md border border-border text-text-muted transition-colors hover:bg-hover-tint hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Minus className="size-3.5" />
+              </button>
+              <span
+                className="w-6 text-center font-mono text-xs tabular-nums"
+                aria-live="polite"
+                data-testid="reader-settings-preload-value"
+              >
+                {preloadPages}
+              </span>
+              <button
+                type="button"
+                aria-label="More pages ahead"
+                data-testid="reader-settings-preload-up"
+                disabled={preloadPages >= MAX_PRELOAD_PAGES}
+                onClick={() =>
+                  onPreloadPagesChange(Math.min(MAX_PRELOAD_PAGES, preloadPages + 1))
+                }
+                className="flex size-7 items-center justify-center rounded-md border border-border text-text-muted transition-colors hover:bg-hover-tint hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Plus className="size-3.5" />
+              </button>
+            </div>
           </div>
           <div className={`${ROW} justify-between`}>
             <span className="flex min-w-0 items-start gap-2.5">

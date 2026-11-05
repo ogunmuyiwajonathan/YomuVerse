@@ -44,7 +44,11 @@ export const DEFAULT_PRELOAD_PAGES = 3
 /** One page behind the viewport keeps an upward scroll from flickering. */
 export const DEFAULT_KEEP_BEHIND_PAGES = 1
 
-function clampPreload(value: number | undefined): number {
+/**
+ * The single clamp for the stored setting and for the plan. A hand-edited file, a stale value
+ * from an older build and a slider at its edge all resolve to 1..6, or to 3 for nonsense.
+ */
+export function clampPreloadPages(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value)) return DEFAULT_PRELOAD_PAGES
   return Math.min(MAX_PRELOAD_PAGES, Math.max(MIN_PRELOAD_PAGES, Math.round(value)))
 }
@@ -90,7 +94,7 @@ export function planPageWindow(
 
   const start = Math.min(viewportStart, viewportEnd)
   const end = Math.max(viewportStart, viewportEnd)
-  const preloadPages = clampPreload(current.preloadPages)
+  const preloadPages = clampPreloadPages(current.preloadPages)
   const keepBehind = clampBehind(current.keepBehindPages)
 
   // `spans` is expected in reading order; a linear pass is enough for a chapter of ~150 pages.

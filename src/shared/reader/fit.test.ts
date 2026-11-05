@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEPS, clampZoom, nextZoom } from './fit'
+import {
+  MAX_ZOOM,
+  MIN_ZOOM,
+  ZOOM_STEPS,
+  captureScrollAnchor,
+  clampZoom,
+  nextZoom,
+  scrollForAnchor,
+  type AnchorSpan
+} from './fit'
 
 describe('zoom ceiling (FR-RDR-04)', () => {
   it('tops out at 100 %, so a page is never larger than its fit', () => {
@@ -32,5 +41,29 @@ describe('zoom ceiling (FR-RDR-04)', () => {
     let walked: number = MAX_ZOOM
     for (let i = 0; i < ZOOM_STEPS.length; i += 1) walked = nextZoom(walked, -1)
     expect(walked).toBe(0.5)
+  })
+})
+
+describe('resize anchoring (FR-RDR-23)', () => {
+  const wide: AnchorSpan[] = [
+    { index: 1, start: 0, end: 1000 },
+    { index: 2, start: 1000, end: 2000 },
+    { index: 3, start: 2000, end: 3000 }
+  ]
+  const narrow: AnchorSpan[] = [
+    { index: 1, start: 0, end: 1500 },
+    { index: 2, start: 1500, end: 3000 },
+    { index: 3, start: 3000, end: 4500 }
+  ]
+
+  it('keeps the page and fraction when the window gets narrower', () => {
+    const anchor = captureScrollAnchor(wide, 1500)
+    expect(anchor).toEqual({ page: 2, fraction: 0.5 })
+    expect(scrollForAnchor(narrow, anchor)).toBe(2250)
+  })
+
+  it('clamps a stale fraction instead of overshooting the page', () => {
+    expect(scrollForAnchor(narrow, { page: 2, fraction: 4 })).toBe(3000)
+    expect(scrollForAnchor(narrow, { page: 9, fraction: 0.5 })).toBe(0)
   })
 })

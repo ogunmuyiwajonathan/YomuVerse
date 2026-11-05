@@ -4,6 +4,7 @@ import {
   DEFAULT_PRELOAD_PAGES,
   MAX_PRELOAD_PAGES,
   MIN_PRELOAD_PAGES,
+  clampPreloadPages,
   planPageWindow,
   type PageSpan
 } from '@shared/reader/pageWindow'
@@ -14,6 +15,15 @@ const PAGES: PageSpan[] = Array.from({ length: 10 }, (_, i) => ({
   start: i * 1000,
   end: (i + 1) * 1000
 }))
+
+describe('preload clamp (FR-RDR-23)', () => {
+  it('clamps a stale value instead of throwing', () => {
+    expect(clampPreloadPages(0)).toBe(MIN_PRELOAD_PAGES)
+    expect(clampPreloadPages(7)).toBe(MAX_PRELOAD_PAGES)
+    expect(clampPreloadPages(Number.NaN)).toBe(DEFAULT_PRELOAD_PAGES)
+    expect(clampPreloadPages(undefined)).toBe(DEFAULT_PRELOAD_PAGES)
+  })
+})
 
 describe('decoded-image window (FR-RDR-23, D-49)', () => {
   it('keeps the visible page, one behind and three ahead by default', () => {
