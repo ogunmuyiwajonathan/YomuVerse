@@ -663,16 +663,17 @@ Verify with the five "Done when" checks for Stage 8 plus item 6 above (local .ja
 
 **Goal:** Optional online features without breaking local-first.
 
-**SRS IDs:** FR-COM-04, 05; FR-NSFW-06; sync via the existing data layer (SYS-10); sign-in and Trending (new requirements to be written).
+**SRS IDs:** FR-COM-04…11 (community); FR-NSFW-06; sync and Trending still need their own SRS sections.
 
-**Scope**
-- Sign-in (optional; the app always works signed-out).
-- Trending and "best picks" from aggregated user events (opt-in only).
-- Real likes and comments with moderation (report, admin delete, rate limits), 18+ comment gating.
-- Sync layer slotted behind the data layer; the UI does not change.
-- Likely backend: Supabase.
+**Scope (cut into three steps on 2026-11-05)**
 
-**Before starting Stage 9:** write new SRS sections and a privacy policy (opt-in analytics, what is stored, how to delete it), then re-cut this stage into smaller ones.
+- **9a — Community UI on the mock.** Title and chapter threads keyed by `sourceId:mangaId[:chapterId]`, sorting, one-level replies, spoiler-closed bodies, composer with a kept draft, report, block/mute and the signed-out read-only state. No backend, no accounts. This is the first step and the only one that can start now.
+- **9b — Discussions backend.** Real threads behind the same `CommunityApi`, anonymous device identity for reads, rate limits, report queue, 18+ gating, and the privacy policy that says what is stored and for how long.
+- **9c — Accounts, moderation and privacy.** Optional sign-in, account export and deletion, moderator tools, published policy pages.
+
+Reading never requires an account, and no community call may block Details, the reader or the offline app. **Explicitly out of this cut:** reading sync, Trending and opt-in analytics — they are not community features and need their own SRS sections.
+
+**Before starting 9b:** write and publish the privacy policy (what is stored, retention, export, deletion), then the backend contract. Do not begin from the old outline.
 
 ---
 
@@ -695,3 +696,4 @@ Verify with the five "Done when" checks for Stage 8 plus item 6 above (local .ja
 | 0.6 | 2026-10-19 | **Stage labels renumbered to match the tracker (docs only).** The engine spike — previously labelled Stage 1a — is now **Pre (Step A)**, matching `info/STAGES.md`. Stage 1 is split as **1a = Engine** (sidecar, loopback, auth, repo reconcile) and **1b = Storage** (SQLite, settings, data-location pointer, GraphQL client, logging). The combined engine-and-storage section keeps both halves under one heading because its deliverables, its eleven "Done when" checks and its prompt interleave them. Touched: the stage table, the Pre and 1a/1b section headings, both prompt headers, the dependency note, and the 0.2 row's D-06 reference; the 0.3 row's "Stage 1a closed" was reworded so it reads as the spike, not the engine stage |
 | 0.7 | 2026-11-05 | **Continuous chapters planned after submission (FR-RDR-51, D-66) — docs only, no code.** Stage 3's v1 behaviour is unchanged: FR-RDR-15's manual "Next: Ch N" card, no countdown, no automatic switch. After submission, FR-RDR-51 appends chapter N+1 to the same reading surface behind a labelled divider, keeps the chapter label/counter/scrubber on the chapter in view, bounds the decoded-image window to that chapter, marks each chapter read at its own last page, gives N+1 its own resume record, orders through FR-RDR-49 and offers a global On/Off drawer toggle. It reuses the existing page fetch and next-chapter preload; six unchecked acceptance boxes Q1–Q6 live in `STAGES.md`. No build step is added to Stage 3. The roadmap change log had no rows for the 2026-11-03/04 planned additions — recorded as a gap, not backfilled |
 | 0.8 | 2026-11-05 | **Corrected the 2026-11-03 auto-scroll note (docs only).** D-53's hold is lifted for item P only and its re-entry condition was met on 2026-11-03 by the fixture window-policy run over the real Reader (a real 100+ page chapter re-run stays welcome and box P keeps that wording); Turbo 1200 stays held. The note previously said the lift was "not marked lifted yet". No code |
+| 0.9 | 2026-11-06 | **Stage 9 re-cut into 9a/9b/9c (docs only).** 9a community UI on the mock (`CommunityApi`, seeded data): title/chapter threads keyed `sourceId:mangaId[:chapterId]`, sorting, one-level replies, spoiler-closed bodies, composer with kept draft, report, block/mute, signed-out read-only state — the only step that can start now. 9b discussions backend behind the same interface: anonymous device identity for reads, rate limits, report queue, 18+ gating, privacy policy first. 9c optional sign-in, account export/deletion, moderator tools, policy pages. FR-COM-06…11 govern; reading never requires an account and no community call may block Details, the reader or the offline app. Reading sync, Trending and opt-in analytics are out of this cut |

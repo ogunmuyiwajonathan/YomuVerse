@@ -31,7 +31,7 @@ Tick a box only on **evidence**: a command output, a screenshot, a number. Paste
 | 6 | Updates | v1 | ⬜ Not started | Stage 4 |
 | 7 | Polish, backup/restore, data-folder move | v1 | ⬜ Not started | Stage 4 |
 | 8 | Ship | v1 | ⬜ Not started | 5, 6, 7 |
-| 9 | Backend | Later | 🔒 Not specced | New SRS sections + privacy policy |
+| 9 | Backend | Later | 🔒 Split into 9a UI / 9b discussions / 9c accounts+moderation (FR-COM-06…11) | Privacy policy + backend contract before 9b |
 
 **Status key:** ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 
@@ -765,9 +765,46 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 
 **Goal:** Optional online features without breaking local-first.
 
-**Status:** Not started, and **not yet specified.**
+**Status:** Not started. Split into **9a / 9b / 9c** on 2026-11-05; 9b and 9c stay locked behind the privacy policy and the backend contract. Stage 9 is the only stage that leaves the device, so nothing here may gate reading: the library, reader, downloads and settings work signed-out and offline, and every community panel fails to one short "needs a connection" line (FR-COM-11).
 
-Before starting: write the new SRS sections and a privacy policy (opt-in analytics, what is stored, how to delete it), then re-cut this stage into smaller ones. Do not begin from the current outline.
+### 9a — Community UI on the mock (build this first)
+
+**Goal:** The whole discussion surface, finished and reviewable with no backend, no accounts and no schema.
+
+**Deliverables**
+- `CommunityApi` already exists for the demo; 9a keeps it and adds the missing calls: threads for a title and for a chapter, paged comments, replies, likes, reports.
+- Title thread on Details and a chapter thread entry point in the reader drawer; both keyed by `sourceId:mangaId[:chapterId]` (FR-COM-06), never by title text.
+- Comment list with Top / Newest, one-level replies (FR-COM-09), a spoiler tag that renders closed with Reveal (FR-COM-07), and the signed-out read-only state (FR-COM-08).
+- Composer with a draft kept across navigation, a spoiler toggle, and a failed-send Retry.
+- Report action and the block/mute list, stored locally in 9a.
+
+**Done when:** the full thread flow runs on the mock in the built app (read, sort, reply, like, report, reveal a spoiler), signing out still shows the threads, no community request blocks Details or the reader, and the flag-off build renders none of it (FR-COM-03).
+
+### 9b — Discussions backend
+
+**Goal:** Replace the mock with a real service behind the same interface (FR-COM-04).
+
+**Deliverables**
+- The privacy policy first: what a post stores, what a device identity stores, retention, export and deletion.
+- Server-side threads keyed as above, paged reads, anonymous device identity for reads, account identity for writes.
+- Rate limits, a report queue with moderator delete, block/mute enforced server-side, 18+ thread gating where the source is NSFW.
+- The `CommunityApi` client, with the mock kept for tests and the flag-off build.
+
+**Done when:** two installs see each other's comments, a reported comment reaches the queue and can be removed, rate limits reject a burst, and the mock is no longer reachable from a production build.
+
+### 9c — Accounts, moderation and privacy
+
+**Goal:** Optional identity and the obligations that come with it.
+
+**Deliverables**
+- Sign-in, sign-out and account deletion that removes the user's comments, likes and reports within 30 days (FR-COM-10).
+- Self-service export of the user's own posts.
+- Moderator tools: queue, hide, delete, ban; an audit line per action.
+- Published policy pages reachable from About, with the retention windows the backend actually enforces.
+
+**Done when:** an account can be created, exported and deleted end to end; a moderator can clear the queue; and the published policy matches what the code does, checked against the export.
+
+**Explicitly not in Stage 9:** reading sync, Trending and opt-in analytics. They were in the old outline; they need their own SRS sections and are not part of the community cut.
 
 ---
 
@@ -880,17 +917,17 @@ Every screen with a top bar must render `TopBar` (which renders `WindowBar`, own
 
 | Screen | Route | Shared primitive | Last OS-screenshot verified |
 |---|---|---|---|
-| Library | /library | custom — `PagePlaceholder`, no real shell header yet | — unverified |
-| Updates | /updates | custom — `PagePlaceholder` | — unverified |
-| Recent | /recent | custom — `PagePlaceholder` | — unverified |
+| Library | /library | `TopBar` → `WindowBar` | — unverified (built, not OS-captured) |
+| Updates | /updates | `TopBar` → `WindowBar` | — unverified (built, not OS-captured) |
+| Recent | /recent | `TopBar` → `WindowBar` | 2026-11-05 (`recent-os.png`) |
 | Browse | /browse | `TopBar` → `WindowBar` | — unverified (built, not OS-captured) |
-| Downloads | /downloads | custom — `PagePlaceholder` | — unverified |
+| Downloads | /downloads | `TopBar` → `WindowBar` | — unverified (built, not OS-captured) |
 | Extensions | /extensions | `TopBar` → `WindowBar` | — unverified (built, not OS-captured) |
-| Categories | /categories | custom — `PagePlaceholder` | — unverified |
-| Statistics | /statistics | custom — `PagePlaceholder` | — unverified |
+| Categories | /categories | `TopBar` → `WindowBar` | — unverified (built, not OS-captured) |
+| Statistics | /statistics | `TopBar` → `WindowBar` | 2026-11-05 (`statistics-os.png`) |
 | Data and storage | /storage | `TopBar` → `WindowBar` | 2026-10-22 (`screen-storage.png`) |
-| Settings | /settings | custom — `PagePlaceholder` | — unverified |
-| About | /about | custom — `PagePlaceholder` | — unverified |
+| Settings | /settings | `TopBar` → `WindowBar` | 2026-11-05 (`settings-reader-os.png`) |
+| About | /about | `TopBar` → `WindowBar` | 2026-11-05 (`about-os.png`) |
 | Setup — Welcome | wizard step 1 | SetupWizard bar (solid `bg-surface`, shares `SURFACE_HEX` with caption strip — D-43/D-60) | — unverified (step-1 capture is the older cropped shot) |
 | Setup — Engine | wizard step 2 | SetupWizard bar (solid `bg-surface`) | 2026-10-22 (`step-2-engine.png`) |
 | Setup — Repos | wizard step 3 | SetupWizard bar (solid `bg-surface`) | 2026-10-22 (`step-3-repos.png`) |
@@ -955,3 +992,4 @@ Every screen with a top bar must render `TopBar` (which renders `WindowBar`, own
 | 0.44 | 2026-11-05 | **Reader previous/next chapter arrows and end-card links (FR-RDR-37), `642fb34`.** The top bar's page arrows are now **chapter** arrows: `chapterNav.ts` orders chapters by number (decimals such as 12.5; unnumbered titles fall back to source order), `chapterTargets` skips gaps, and `chapterLabel` renders "Ch 12.5" or the title, never an internal id. Both arrows are labelled by action ("Previous chapter" / "Next chapter: Ch N"), disabled at the ends instead of hidden, and stay in one absolutely centred 120x28 group. Paged RTL swaps them through `navigationFor`; the end-of-chapter card keeps the same targets. Reader route state carries `ChapterRef[]` and a direct URL fetches details itself. Built-app evidence: Ch 0 first (left disabled), Ch 1 shows both neighbours, Ch 18 (last of 19) right disabled, RTL swapped, centre delta 0. Tests 458 passed / 1 skipped — `docs/evidence/stage-3-reader/20261105/` |
 | 0.45 | 2026-11-05 | **Bookkeeping for `e53b0e7` and `642fb34` — docs only, no code.** Backfilled the two missing change-log rows (0.43 paged geometry + view-mode helpers, 0.44 chapter arrows + end-card links) from the commits and their built-app evidence, refreshed the Stage 3 status line (it still said the next task was fit/zoom and that auto-scroll was on hold), and corrected the ROADMAP's 2026-11-03 auto-scroll note. No requirement text, no build step and no code changed |
 | 0.46 | 2026-11-05 | **Housekeeping tick: `Info\` → `info\` — docs only.** The pre-work box was already annotated "done (`85099dc`)" but still unticked; it is now ticked, with the commit subject and the tracked paths under `info/` as the evidence. No code, no requirement text |
+| 0.47 | 2026-11-06 | **Stage 7 Settings / About / Recent / Statistics built and evidenced — `d14eac6`, `f2a87ea`, `e37c2a1`, `d63ef9e`.** Settings gained its six SRS boards at `/settings/:section` (bare and unknown paths resolve to Reader; Reader and Content write live settings; Advanced shows engine status, version, port and self-test with Open logs and a ConfirmDialog-gated Restart that QA never clicked; Appearance, Shortcuts and Downloads render honest "Not in this build" cards). About shows app/Electron/engine versions with View logs and Copy diagnostics and the does-not-host disclaimer. Recent lists `reading.lastByManga` joined to chapters — newest first, cap 30, rows hydrating through `['details', mangaId]` — and Statistics summarises local progress (finished / in-progress / titles / 7-day activity / last read). Built-app QA on CDP 9349 incl. a Reader-board write round-trip restored to the user's original values; evidence `docs/evidence/stage-7-settings/20261105/` (5 CDP + 4 OS shots, caption #0B1533 = header). Also in this commit: Stage 9 is cut into 9a/9b/9c with new **FR-COM-06…11** (SRS 0.9, ROADMAP 0.9), the screen-inventory rows are corrected (every screen renders `TopBar`; four OS-verified), and two dashboard references land under `info/References/`. Tests 499 passed / 1 skipped |
