@@ -483,48 +483,51 @@ Verify with the seven "Done when" checks for Stage 4, then run through SRS 12.1 
 
 ## Stage 4.5 — Discover (Browse's online catalogue tab)
 
-**Goal:** Show what is worth reading (AniList's catalogue: genres, trending, popularity, scores, covers) and hand the reading to the user's own installed sources — opt-in, main-process, honest labels.
+**Goal:** Show what is worth reading (AniList's catalogue: genres, origins, trending, popularity, scores, covers) and hand the reading to the user's own installed sources — opt-in, main-process, honest labels.
 
-**SRS IDs:** FR-DSC-01..15 (SRS §4.20); reuses FR-BRW-01..05 (Sources tab untouched), FR-NSFW-05, FR-UI-01/05, FR-RDR-49 (`readButtonState`), FR-EXT; decisions D-17, D-28, D-38, D-61, D-62, D-67.
+**SRS IDs:** FR-DSC-01..20 (SRS §4.20); reuses FR-BRW-01..05 (Sources tab untouched), FR-NSFW-05, FR-UI-01/05, FR-RDR-49 (`readButtonState`, Phase 2), FR-EXT; decisions D-17, D-28, D-38, D-61, D-62, D-67, D-68.
 
-**Placement:** Fractional 4.5, added the way Stage 7.5 was added (D-62) — no stage renumbered — because the "Where to read it" panel's "In library" badge and "Continue Ch N" reuse Stage 4's library and saved progress; it gates neither the MVP nor Stage 5.
+**Placement:** Fractional 4.5, added the way Stage 7.5 was added (D-62) — no stage renumbered — because the Phase-2 "In library" badge and "Continue Ch N" reuse Stage 4's library and saved progress; it gates neither the MVP nor Stage 5.
 
 **Deliverables**
 - `Discover | Sources` tab inside Browse; Sources default; last tab remembered (`ui.viewPrefs`); opt-in card + Settings → Content switch; no AniList request before opt-in.
-- Main-process AniList provider behind a typed `DiscoveryProvider` interface; covers through the existing main-process cover cache as `data:` URLs; hours-long result cache; CSP unchanged.
-- Sections: featured cover carousel + rating chip; genre chip row with arrow; Trending / Popular / Top rated (honest labels, "via AniList" + "Powered by AniList" credit); "Latest from your sources" filled per source (slow source never blocks; no genre filtering; no-sources → Extensions button).
-- "Where to read it" panel: Checking / Found ("Read on {source}", "Continue Ch N" from the shared read-button state, "In library" badge) / Not in your sources yet / Search manually; confirmed manual match stored locally as `{ anilistId, sourceId, sourceMangaKey, confirmedAt }`.
+- Main-process AniList provider behind typed `DiscoveryProvider` / `SourceMatcher` interfaces; covers through the existing main-process cover cache as `data:` URLs; hours-long result cache; CSP unchanged.
+- Search box (debounced ~400 ms, minimum 3 characters) and origin chips All / Japan / Korea / China from AniList's country-of-origin field; genre chip row with arrow (All + genres, tags as finer filter).
+- Sections: featured cover carousel + rating chip; Trending / Popular / Top rated (honest labels, "via AniList" + "Powered by AniList" credit).
+- Info panel: cover, title + alternate titles, rating, format/status/origin, genres, synopsis with Read more, Official links (omitted when absent) and one main button **"Find in my sources"** → Browse → Sources Search prefilled on the last-used source, picker available.
+- No-sources onboarding: three plain steps (Extensions → Repos → Add repo → install), no site names, licensed-titles note; public build preinstalls nothing.
 - Shared failure states (no machinery words), 18+ honouring the existing Content switch, privacy wording sweep when the real provider ships.
-- Demo on the dev-only route `/dev/discover-fixture` inside the real Browse frame, labelled "Demo data".
+- Demo on the dev-only route `/dev/discover-fixture` inside the real Browse frame, labelled "Demo data", with a labelled "Preview of a later version" Phase-2 panel.
 
 **Done when**
 1. Sources tab is byte-for-byte today's screen; switching tabs remembers the choice across restart with Sources as the default before opt-in.
 2. No AniList request happens before opt-in (verified in the network log); the switch lives on the existing Content board.
 3. CSP diff on `src/main/csp.ts` is empty and `src/main/csp.test.ts` stays green.
 4. Labels and credit read exactly Trending/Popular/Top rated + "via AniList"/"Powered by AniList"; no score is invented or re-scaled.
-5. "Latest from your sources" fills per source and survives one deliberately slow source; genre chips never filter it.
-6. The panel renders all four states; "Continue Ch N" matches Details/Library/Recent verbatim (shared `readButtonState`).
+5. Search is debounced and origin/genre chips filter the AniList rows.
+6. A card opens the info panel with alternate titles, Read more and Official links (or none when absent); "Find in my sources" lands on Sources Search with the title prefilled, and no sources shows the three-step onboarding with no site names.
 7. Offline and AniList-down render with shared artwork and a working Retry; the rest of the app is unaffected.
-8. **MATCH-RATE CHECK:** ~20 well-known titles checked against the owner's installed sources; correct "Read on…" count recorded with a target set after the first run.
-9. Built-app screenshots at 100 % and 150 % of every state under `docs/evidence/stage-4.5-discover/<date>/`.
+8. Built-app screenshots at 100 % and 150 % of every state under `docs/evidence/stage-4.5-discover/<date>/`.
 
-**Explicitly LATER:** MangaDex latest-updates row (after terms read); backend `DiscoveryProvider` (shared cache, "Popular on YomuVerse", crowd-confirmed matches) — requires Stage 9's SRS sections + privacy policy first and falls back to the direct AniList provider when unreachable; "Downloaded" in the panel (Stage 5); contributing confirmed matches off-device.
+**Explicitly LATER (Phase 2, specced not built):** "Where to read it" source-checking panel (Checking / Found with Read on {source} + Continue Ch N + In library / Not found / Add a source to check more) and "Search manually" with a local portable match record; "Latest from your sources" row; MangaDex latest-updates row (after terms read); backend `DiscoveryProvider` (shared cache, "Popular on YomuVerse", crowd-confirmed matches) — requires Stage 9's SRS sections + privacy policy first and falls back to the direct AniList provider; "Downloaded" in the panel (Stage 5); contributing confirmed matches off-device; MATCH-RATE CHECK (~20 titles).
 
 **Prompt**
 ```
 STAGE 4.5 — Discover (Browse's online catalogue tab).
-Implement SRS IDs: FR-DSC-01..15 (SRS section 4.20).
+Implement SRS IDs: FR-DSC-01..20 (SRS section 4.20).
 
 1. Add a `Discover | Sources` tab to Browse's TopBar. Sources stays the default and must be untouched; remember the last tab through one new ui.viewPrefs registry key (D-61). FEATURE_DISCOVER flag default OFF, following FEATURE_COMMUNITY.
 2. Opt-in: one-time card on the Discover tab + a switch on the existing Settings → Content board. Zero AniList requests before opt-in.
-3. Main-process AniList provider behind a typed DiscoveryProvider interface; new IPC in the existing discovery:* result shape; covers via the existing main-process cover cache as data: URLs; hours-long TTL; renderer CSP unchanged.
-4. Build the fixture provider and the whole UI first, on the dev-only route /dev/discover-fixture inside the real Browse frame, labelled "Demo data".
-5. Sections: featured carousel + rating chip; genre chips with arrow (All + genres, tags as finer filter); Trending / Popular / Top rated with "via AniList" + "Powered by AniList" credit; "Latest from your sources" filled per source progressively (slow source never blocks; genre chips do not filter it; no sources → Extensions button).
-6. Card click → "Where to read it" panel: Checking / Found ("Read on {source}" → Details, "Continue Ch N" from shared readButtonState, "In library" badge) / Not in your sources yet (Extensions + honest note) / Search manually (confirm → store { anilistId, sourceId, sourceMangaKey, confirmedAt } locally, nothing sent).
-7. Failures through describeFailure with shared artwork and Retry; no machinery words on screen. 18+ reuses the existing Content switch; AniList's flag applies only to Discover.
-8. Record AniList's terms and rate limit in SRS 4.20 before enabling the real provider; run the MATCH-RATE CHECK (~20 titles) and record the number.
+3. Main-process AniList provider behind typed DiscoveryProvider and SourceMatcher interfaces; new IPC in the existing discovery:* result shape; covers via the existing main-process cover cache as data: URLs; hours-long TTL; renderer CSP unchanged.
+4. Build the fixture providers and the whole UI first, on the dev-only route /dev/discover-fixture inside the real Browse frame, labelled "Demo data". Invented titles ("Sample Title 1"…) and generated placeholder covers only — no real manga art.
+5. Content: debounced search (~400 ms, minimum 3 characters); origin chips All / Japan / Korea / China; genre chips with arrow (All + genres, tags as finer filter); featured carousel + rating chip; Trending / Popular / Top rated with "via AniList" + "Powered by AniList" credit.
+6. Card click → info panel: cover, title + alternate titles, rating, format/status/origin, genres, synopsis with Read more, Official links (omit when absent), ONE button "Find in my sources" → Browse → Sources Search prefilled on the last-used source, picker available. No automatic cross-source search in v1.
+7. No sources installed → three plain steps (Extensions → Repos → Add repo → install) with no site names, plus the licensed-titles note. Public build preinstalls nothing; install/remove refreshes source-dependent UI.
+8. Offline and AniList-down through describeFailure with shared artwork and Retry; no machinery words on screen. 18+ reuses the existing Content switch; AniList's flag applies only to Discover.
+9. Demo route also shows a labelled "Preview of a later version" info panel with the Phase-2 source-check states (Checking / Found / Continue Ch N / Not found / Add a source to check more), design only.
+10. Record AniList's terms and rate limit in SRS 4.20 before enabling the real provider. Do NOT build the real provider, make any AniList/MangaDex request, or change the CSP.
 
-Verify with the nine "Done when" checks above; evidence under docs/evidence/stage-4.5-discover/<date>/.
+Verify with the eight "Done when" checks above; evidence under docs/evidence/stage-4.5-discover/<date>/.
 ```
 
 ---
@@ -746,3 +749,4 @@ Reading never requires an account, and no community call may block Details, the 
 | 0.8 | 2026-11-05 | **Corrected the 2026-11-03 auto-scroll note (docs only).** D-53's hold is lifted for item P only and its re-entry condition was met on 2026-11-03 by the fixture window-policy run over the real Reader (a real 100+ page chapter re-run stays welcome and box P keeps that wording); Turbo 1200 stays held. The note previously said the lift was "not marked lifted yet". No code |
 | 0.9 | 2026-11-06 | **Stage 9 re-cut into 9a/9b/9c (docs only).** 9a community UI on the mock (`CommunityApi`, seeded data): title/chapter threads keyed `sourceId:mangaId[:chapterId]`, sorting, one-level replies, spoiler-closed bodies, composer with kept draft, report, block/mute, signed-out read-only state — the only step that can start now. 9b discussions backend behind the same interface: anonymous device identity for reads, rate limits, report queue, 18+ gating, privacy policy first. 9c optional sign-in, account export/deletion, moderator tools, policy pages. FR-COM-06…11 govern; reading never requires an account and no community call may block Details, the reader or the offline app. Reading sync, Trending and opt-in analytics are out of this cut |
 | 0.10 | 2026-11-06 | **Stage 4.5 — Discover specified (FR-DSC-01..15, D-67) — docs only, no code.** Fractional stage after Stage 4 (panel reuses Stage 4 library/progress; no renumbering, D-62 precedent). Browse gains an opt-in `Discover | Sources` tab over AniList's public read-only catalogue: main-process requests, CSP unchanged, covers through the existing cache, honest Trending/Popular/Top rated labels with "via AniList" credit, featured carousel + genre chips, "Latest from your sources" per-source progressive fill, "Where to read it" panel (Checking/Found/Continue Ch N/Not in your sources yet/Search manually) with a local portable match record, 18+ on the existing Content switch, shared failure states, typed `DiscoveryProvider` + fixture demo on `/dev/discover-fixture`. LATER: MangaDex row, backend provider (Stage 9 gate + fallback), Downloaded state. Privacy wording sweep listed for when the real provider ships |
+| 0.11 | 2026-11-06 | **Stage 4.5 Discover v1 scope revised (FR-DSC-16..20, D-68) — docs only, no code.** v1: info panel on card click (alternate titles, rating, format/status/origin, genres, synopsis + Read more, Official links) with one **"Find in my sources"** button landing on Sources Search prefilled; debounced search (~400 ms, min 3 chars); origin chips All/Japan/Korea/China; genre/tag chips; trending/popular/top rated; no-sources onboarding with three plain steps and no site names. Phase 2 (specced, not built): "Where to read it" panel, "Search manually" with a local portable match record, "Latest from your sources", MATCH-RATE CHECK. Demo carries `SourceMatcher` + a labelled "Preview of a later version" panel. Backend provider, MangaDex row and Downloaded state stay LATER |
