@@ -1,19 +1,19 @@
 import type { DiscoverFilters, DiscoverTitle } from './types'
 
 /**
- * The Discover filter rules (FR-DSC-18) — pure, so the demo and the real provider agree without
+ * The Discover filter rules (FR-DSC-05, FR-DSC-11) — pure, so the demo and the real provider agree without
  * either owning the behaviour.
  *
  * The adult rule is the one that must never drift: Discover trusts AniList's `isAdult` flag, and
  * with the existing Content switch off an adult title is *not requested and not rendered*
- * (FR-DSC-21). D-17/FR-NSFW-03 stay exactly as they are for engine data — this flag lives only
+ * (FR-DSC-11). D-17/FR-NSFW-03 stay exactly as they are for engine data — this flag lives only
  * here.
  */
 
-/** AniList title search needs at least three characters (FR-DSC-16). */
+/** AniList title search needs at least three characters (FR-DSC-21). */
 export const SEARCH_MIN_LENGTH = 3
 
-/** Never a request per keystroke; the search settles for this long first (FR-DSC-16). */
+/** Never a request per keystroke; the search settles for this long first (FR-DSC-21). */
 export const SEARCH_DEBOUNCE_MS = 400
 
 export function normalizeTerm(input: string): string {

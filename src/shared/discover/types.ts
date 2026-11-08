@@ -1,5 +1,5 @@
 /**
- * The Discover contract (FR-DSC-01..20) — pure data, no network, no DOM.
+ * The Discover contract (FR-DSC-01..21) — pure data, no network, no DOM.
  *
  * The screen is built against these interfaces, never against AniList directly, so the fixture
  * provider on `/dev/discover-fixture` and the real main-process provider that lands later are
@@ -13,7 +13,7 @@
  *   data shape later.
  */
 
-/** AniList's country of origin, reduced to the four chips the app offers (FR-DSC-18). */
+/** AniList's country of origin, reduced to the four chips the app offers (FR-DSC-05). */
 export type DiscoverOrigin = 'JP' | 'KR' | 'CN' | 'OTHER'
 
 export const ORIGIN_LABELS: Record<DiscoverOrigin, string> = {
@@ -55,7 +55,7 @@ export interface DiscoverTitle {
   readonly genres: readonly string[]
   readonly tags: readonly string[]
   readonly synopsis: string
-  /** AniList's `isAdult`. Applies to Discover only; D-17/FR-NSFW-03 are untouched (FR-DSC-21). */
+  /** AniList's `isAdult`. Applies to Discover only; D-17/FR-NSFW-03 are untouched (FR-DSC-11). */
   readonly adult: boolean
   readonly links: readonly DiscoverLink[]
 }

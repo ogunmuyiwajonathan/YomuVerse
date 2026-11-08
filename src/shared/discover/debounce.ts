@@ -1,5 +1,5 @@
 /**
- * A tiny trailing debounce with a `cancel` (FR-DSC-16). It exists as its own module so the
+ * A tiny trailing debounce with a `cancel` (FR-DSC-21). It exists as its own module so the
  * search box's timing can be tested without a browser, a React tree or AniList.
  *
  * `run` restarts the timer on every call; only the last one reaches `fn` after `ms`. `cancel`
