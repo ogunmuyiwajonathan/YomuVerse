@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DEFAULT_VIEW,
+  type ReaderView,
   actionForSide,
+  clickZoneFor,
   isStripMode,
   navigationFor,
   optionForView,
   pageAfter,
+  perTitleKey,
+  resolveTitleView,
   smartDefaultView,
   viewForOption
 } from './modes'
@@ -53,7 +57,74 @@ describe('smart default from genres (FR-RDR-41)', () => {
   })
 })
 
+describe('per-title view (FR-RDR-35 / FR-RDR-41)', () => {
+  const global = viewForOption('paged-ltr')
+
+  it('keys a title by source id and manga id, empty source included', () => {
+    expect(perTitleKey('', 739)).toBe(':739')
+    expect(perTitleKey('mangadex', 739)).toBe('mangadex:739')
+  })
+
+  it('keeps the saved per-title choice over the genre default', () => {
+    expect(resolveTitleView(viewForOption('strip'), ['Manhwa'], global)).toEqual({
+      view: viewForOption('strip'),
+      source: 'saved'
+    })
+    expect(resolveTitleView(viewForOption('paged-ltr'), ['Manga'], global).source).toBe('saved')
+  })
+
+  it('applies the genre default when the title has no saved choice', () => {
+    expect(resolveTitleView(undefined, ['Manhwa'], global)).toEqual({
+      view: viewForOption('strip'),
+      source: 'smart'
+    })
+    expect(resolveTitleView(null, ['Action'], global)).toEqual({
+      view: viewForOption('paged-rtl'),
+      source: 'smart'
+    })
+  })
+
+  it('falls back to the global view when the genres are unknown', () => {
+    expect(resolveTitleView(undefined, null, global)).toEqual({ view: global, source: 'global' })
+    expect(resolveTitleView(undefined, [], global).source).toBe('global')
+  })
+
+  it('does not resurrect the saved choice after reset (the old no-op bug)', () => {
+    const perTitle: Record<string, ReaderView> = {
+      'mangadex:739': viewForOption('paged-ltr')
+    }
+    const genres = ['Manhwa']
+    expect(resolveTitleView(perTitle['mangadex:739'], genres, global).source).toBe('saved')
+
+    delete perTitle['mangadex:739']
+    expect(resolveTitleView(perTitle['mangadex:739'], genres, global)).toEqual({
+      view: viewForOption('strip'),
+      source: 'smart'
+    })
+  })
+
+  it('keeps one title’s saved choice out of the global default', () => {
+    const saved = viewForOption('strip')
+    expect(resolveTitleView(saved, ['Action'], global).source).toBe('saved')
+    // A different, untagged title still gets the global default.
+    expect(resolveTitleView(undefined, null, global).view).toBe(global)
+    // A different, tagged title gets its own genre default.
+    expect(resolveTitleView(undefined, ['Action'], global).source).toBe('smart')
+  })
+})
+
 describe('direction-aware controls', () => {
+  it('splits the page into thirds for click zones (FR-RDR-42)', () => {
+    expect(clickZoneFor(0)).toBe('left')
+    expect(clickZoneFor(0.2)).toBe('left')
+    expect(clickZoneFor(1 / 3)).toBe('middle')
+    expect(clickZoneFor(0.5)).toBe('middle')
+    expect(clickZoneFor(2 / 3)).toBe('middle')
+    expect(clickZoneFor(0.8)).toBe('right')
+    expect(clickZoneFor(1)).toBe('right')
+    expect(clickZoneFor(Number.NaN)).toBe('middle')
+  })
+
   it('turns forward on the right in LTR and on the left in RTL', () => {
     expect(actionForSide('right', 'ltr')).toBe('next')
     expect(actionForSide('left', 'ltr')).toBe('prev')

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { SyntheticEvent } from 'react'
+import type { MouseEvent as ReactMouseEvent, SyntheticEvent } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { Bookmark, BookOpen, ChevronDown, ChevronLeft, ChevronRight, Download, Maximize2, Minimize2 } from 'lucide-react'
 
 import chapterNotFoundArt from '@/assets/errors/chapter-not-found.webp'
 import { ErrorState } from '@/components/ErrorState'
@@ -17,18 +17,49 @@ import {
   clampZoom,
   displaySize,
   nextZoom,
+  pagedSize,
   scrollForAnchor,
+  stripColumnWidth,
+  stripPageSize,
   type FitMode,
   type PageSize
 } from '@shared/reader/fit'
 import { dimOpacity } from '@shared/reader/brightness'
-import { type ReaderView, navigationFor, pageAfter } from '@shared/reader/modes'
+import {
+  actionForSide,
+  type ReaderView,
+  type ViewOption,
+  clickZoneFor,
+  navigationFor,
+  pageAfter,
+  perTitleKey,
+  resolveTitleView,
+  viewForOption
+} from '@shared/reader/modes'
+import type { ReaderTitleView } from '@shared/settings'
 import {
   chapterLabel,
   chapterTargets,
   type ChapterRef
 } from '@shared/reader/chapterNav'
-import { planPageWindow, type PageSpan, type PageWindowPlan } from '@shared/reader/pageWindow'
+import {
+  DEFAULT_PRELOAD_PAGES,
+  planPageWindow,
+  type PageSpan,
+  type PageWindowPlan
+} from '@shared/reader/pageWindow'
+import {
+  EMPTY_PAGE_LOAD,
+  PAGE_RETRY_DELAY_MS,
+  nextStallDeadline,
+  pageFailureMessage,
+  pageLoadAutoRetry,
+  pageLoadMark,
+  pageLoadRetry,
+  pageLoadSrc,
+  stalledPage,
+  type PageLoadMap
+} from '@shared/reader/pageLoad'
 import {
   positionForSlider,
   positionFromScroll,
@@ -38,24 +69,21 @@ import {
   type ScrubPosition
 } from '@shared/reader/scrubber'
 import { sessionZoom, wheelZoomStep } from '@shared/reader/zoom'
-import {
-  READER_SPEED_PRESETS,
-  READER_SPEED_STEPS,
-  speedStepToPxPerSecond
-} from '@shared/reader/speed'
+import { READER_SPEED_PRESETS, shiftSpeedStep } from '@shared/reader/speed'
+import { readerSurfaceColor } from '@shared/reader/surface'
 import { useSettings } from '@/store/settings'
 
 import { createFixtureChapter } from './fixtures'
 import { ReaderSettingsPanel } from './ReaderSettingsPanel'
-import { speedFromSliderInput, speedPercent } from './speedControl'
+import { speedPercent } from './speedControl'
 import { useAutoScroll } from './useAutoScroll'
 
 /**
  * The reader (Stage 3).
  *
- * Manual scrolling only for now: auto-scroll is on hold by owner decision (D-53), so there is
- * no play/pause or speed control here yet — the tested engine modules (speed curve, delta-time,
- * pause lifecycle) are committed but deliberately not wired.
+ * FR-RDR-49: auto-scroll is live in the vertical strip only (px/s, capped at the Fast preset).
+ * The paged modes are manual by owner decision (D-64): no auto-scroll, no timed page turn, and
+ * no speed control there — Space does nothing while paged.
  *
  * FR-RDR-01/02: a chapter opened from Details carries `?chapter=<engine id>`; main resolves the
  * engine's relative page paths to loopback URLs (`readerChapterPages`). A path without a chapter
@@ -88,6 +116,18 @@ const FOOTER_PX = 140
 const PAGE_COUNT = 24
 
 /**
+ * FR-RDR-48: a fast chapter open must not flash a loader, so the centre stays blank for the first
+ * 300 ms; after 15 s the copy admits it is slow and offers Retry instead of a spinner forever.
+ */
+const CHAPTER_OPEN_DELAY_MS = 300
+const CHAPTER_OPEN_SLOW_MS = 15_000
+/**
+ * A paged middle click toggles the drawer, but a middle double-click enters full screen. The
+ * drawer toggle waits this long so the second click cancels it — short enough to feel immediate.
+ */
+const MIDDLE_CLICK_DELAY_MS = 250
+
+/**
  * Real pages do not announce their pixel size until the image decodes, and a chapter can hold
  * 100+ pages. Every page therefore starts at a 2:3 guess and is corrected the moment its own
  * `<img>` loads; the anchor restore keeps the reader on the same spot while heights change.
@@ -96,11 +136,28 @@ const GUESS_PAGE: PageSize = { width: 1000, height: 1500 }
 
 const EMPTY_PLAN: PageWindowPlan = { visible: [], keep: [], preload: [], release: [] }
 
-const FIT_OPTIONS: ReadonlyArray<{ value: FitMode; label: string; title: string }> = [
-  { value: 'width', label: 'Width', title: 'Fit width (Ctrl+0)' },
-  { value: 'height', label: 'Height', title: 'Fit height' },
-  { value: 'original', label: '1:1', title: 'Original size' }
+const FIT_OPTIONS: ReadonlyArray<{
+  value: FitMode
+  label: string
+  title: string
+  hint: string
+}> = [
+  { value: 'width', label: 'Width', title: 'Fit width (Ctrl+0)', hint: 'Fills the window left to right' },
+  { value: 'height', label: 'Height', title: 'Fit height', hint: 'The whole page height at once' },
+  { value: 'original', label: '1:1', title: 'Original size', hint: 'One image pixel per screen pixel' }
 ]
+
+/**
+ * The page whose slot contains a scroll offset. Paged slots are no longer a fixed height when
+ * zoomed past 100 % (a slot grows to the page it holds), so the old `scrollTop / pageAreaHeight`
+ * division cannot identify the page any more. The spans already carry the answer for both modes.
+ */
+function pageAtScroll(spans: readonly PageSpan[], scrollTop: number): number {
+  for (const span of spans) {
+    if (scrollTop < span.end) return span.index
+  }
+  return spans.length === 0 ? 1 : spans[spans.length - 1]!.index
+}
 
 /** One page of either a real chapter or the fixture chapter. */
 interface ReaderPage extends PageSize {
@@ -165,6 +222,40 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const [searchParams] = useSearchParams()
   const mangaId = Number(id)
 
+  /**
+   * The chapter name is carried in router state by Details, so it survives the navigation but not
+   * a reload. The URL keeps only the numeric id; a reload falls back to "Chapter <id>" instead of
+   * asking the engine for a whole title just to render one line.
+   */
+  const routeState = location.state as {
+    mangaTitle?: string
+    chapterName?: string
+    sourceId?: string
+    chapterNumber?: number | null
+    /** FR-RDR-41: Details carries the genres so the first view can match the title. */
+    genres?: readonly string[]
+    /** FR-RDR-15 / FR-RDR-37: carried by Details so both arrows can name their chapter. */
+    chapters?: ReadonlyArray<ChapterRef>
+  } | null
+  /** FR-RDR-49: progress is keyed by source + title, so the reader needs the source too. */
+  const routeSourceId = routeState?.sourceId ?? ''
+
+  /**
+   * FR-RDR-41: genres for a deep link or a reload, tagged with the manga they belong to so a
+   * navigation to another title never reads the previous title's answer. Read here rather than
+   * next to the fetch because the effective view needs them during render.
+   */
+  const [fetchedGenres, setFetchedGenres] = useState<{
+    mangaId: number
+    genres: readonly string[]
+  } | null>(null)
+  const routeGenres = routeState?.genres ?? null
+  const mangaGenres =
+    routeGenres ?? (fetchedGenres?.mangaId === mangaId ? fetchedGenres.genres : null)
+  /** FR-RDR-35: the view the reader last chose for this title, if any. */
+  const perTitle = useSettings((state) => state.reader.perTitle)
+  const titleKey = perTitleKey(routeSourceId, mangaId)
+
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const chapterRef = useRef<ReaderChapter | null>(null)
   const rafRef = useRef(0)
@@ -174,6 +265,15 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const pendingAnchorRef = useRef<ReturnType<typeof captureScrollAnchor> | null>(null)
   const openedRef = useRef(false)
   const restoredForRef = useRef<number | null>(null)
+  /** Pending paged middle-click drawer toggle; cancelled by a double-click. */
+  const middleClickTimerRef = useRef<number | null>(null)
+  const clearMiddleClickTimer = useCallback((): void => {
+    if (middleClickTimerRef.current !== null) {
+      window.clearTimeout(middleClickTimerRef.current)
+      middleClickTimerRef.current = null
+    }
+  }, [])
+  useEffect(() => clearMiddleClickTimer, [clearMiddleClickTimer])
   /** The page the reader is actually on, readable from unmount/close handlers. */
   const pageRef = useRef(1)
   /**
@@ -197,6 +297,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
   /** The raw failure, so the shared classifier can say "offline" here too (2026-11-04). */
   const [loadCause, setLoadCause] = useState<unknown>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  /** FR-RDR-48: `hidden` for the first 300 ms, then `opening`, then `slow` at 15 s. */
+  const [openStage, setOpenStage] = useState<'hidden' | 'opening' | 'slow'>('hidden')
   const [viewport, setViewport] = useState({ width: 0, height: 0 })
   const viewportRef = useRef({ width: 0, height: 0 })
   /**
@@ -214,8 +316,14 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const readerMode = useSettings((state) => state.reader.mode)
   const readerDirection = useSettings((state) => state.reader.direction)
   const stripGaps = useSettings((state) => state.reader.stripGaps)
+  /** FR-RDR-42: paged thirds turn pages; the middle third toggles the drawer. Default on. */
+  const clickZones = useSettings((state) => state.reader.clickZones)
   const maxPageWidth = useSettings((state) => state.reader.maxPageWidth)
-  const view: ReaderView = useMemo(
+  /**
+   * FR-RDR-07: the app-wide default, the view Settings → Reader writes. A title's own saved
+   * choice, or its genre default, is layered over this below.
+   */
+  const globalView: ReaderView = useMemo(
     () => ({
       mode: readerMode === 'paged' ? 'paged' : 'webtoon',
       direction: readerDirection,
@@ -223,12 +331,25 @@ export function Reader({ fixture }: ReaderProps = {}) {
     }),
     [readerMode, readerDirection, stripGaps]
   )
+  /**
+   * FR-RDR-35 / FR-RDR-41: the view in play is derived, never stored back into the globals —
+   * 1. this title's saved choice, 2. the genre default, 3. the app-wide view. Keeping it derived
+   * is what lets "Reset to default" fall through to (2) or (3) instead of resetting to the value
+   * the reader just wrote.
+   */
+  const view: ReaderView = useMemo(
+    () => resolveTitleView(perTitle[titleKey], mangaGenres, globalView).view,
+    [perTitle, titleKey, mangaGenres, globalView]
+  )
   const paged = view.mode === 'paged'
   const autoScrollSpeed = useSettings((state) => state.reader.autoScrollSpeed)
   /** FR-RDR-06a: dim the pages without touching the chrome. */
   const brightness = useSettings((state) => state.reader.brightness)
+  /** The surface behind the pages: themed default, a fixed preset, or a validated custom colour. */
+  const background = useSettings((state) => state.reader.background)
+  const backgroundCustom = useSettings((state) => state.reader.backgroundCustom)
+  const surfaceColor = readerSurfaceColor(background, backgroundCustom)
   /** FR-RDR-23: pages decoded ahead of the viewport, 1..6. */
-  const preloadPages = useSettings((state) => state.reader.preloadPages)
   /** FR-RDR-39: hold the display awake while this screen is open. Global, default on. */
   const keepAwake = useSettings((state) => state.reader.keepAwake)
   /**
@@ -240,33 +361,129 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const [plan, setPlan] = useState<PageWindowPlan>(EMPTY_PLAN)
   /** FR-RDR-34: URLs whose `<img>` has decoded, so a stall can pause and then resume. */
   const [loadedUrls, setLoadedUrls] = useState<ReadonlySet<string>>(() => new Set())
+  /**
+   * FR-RDR-31: one entry per page slot — ring while loading, Retry tile on failure. The whole
+   * map is namespaced by the chapter's first page URL, so a chapter change starts empty without
+   * an effect that writes state during render.
+   */
+  const [pageLoadState, setPageLoadState] = useState<{ key: string; map: PageLoadMap }>({
+    key: '',
+    map: EMPTY_PAGE_LOAD
+  })
+  /** The map in play for the chapter on screen; a different chapter reads as empty. */
+  const chapterKey = chapter?.pages[0]?.url ?? ''
+  const pageLoads = pageLoadState.key === chapterKey ? pageLoadState.map : EMPTY_PAGE_LOAD
+  const updatePageLoads = useCallback(
+    (mutate: (map: PageLoadMap) => PageLoadMap): void => {
+      setPageLoadState((prev) => {
+        const map = prev.key === chapterKey ? prev.map : EMPTY_PAGE_LOAD
+        const next = mutate(map)
+        if (next === map) return prev
+        return { key: chapterKey, map: next }
+      })
+    },
+    [chapterKey]
+  )
   const [scrubberRevealed, setScrubberRevealed] = useState(false)
-  /** FR-RDR-11: the speed popover is a reader-bar control, not a route. */
-  const [speedOpen, setSpeedOpen] = useState(false)
   /** The gear panel: how to start, keys, and the settings that are built. */
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const speedMenuRef = useRef<HTMLDivElement>(null)
+  /**
+   * FR-RDR-04: the bar shows the active fit and opens a small menu for the other two. The three
+   * choices stay visible in the drawer as well, so either surface can change the same setting.
+   */
+  const [fitOpen, setFitOpen] = useState(false)
+  const fitMenuRef = useRef<HTMLDivElement | null>(null)
+  /** `F` hides the bar and scrubber; the page uses the full window until `F` / Esc brings them back. */
+  const [focusMode, setFocusMode] = useState(false)
+  /**
+   * The Full screen button and `F` enter cinema mode: real window fullscreen plus the hidden bar.
+   * `fullscreenchange` is the single source of truth, so Esc (which the browser handles itself),
+   * the centred pill and leaving the route all restore the bar instead of trapping the reader.
+   */
+  const [fullscreen, setFullscreen] = useState(false)
+  /**
+   * The centred pill says "Show controls", so it must restore the normal window too — leaving
+   * the OS fullscreen on would keep the bar's button reading "Exit full screen" after the click.
+   */
+  const leaveFullscreen = useCallback((): void => {
+    if (document.fullscreenElement !== null) {
+      void document.exitFullscreen().catch(() => undefined)
+    }
+    setFullscreen(false)
+    setFocusMode(false)
+  }, [])
+  const toggleFullscreen = useCallback((): void => {
+    if (document.fullscreenElement !== null || fullscreen) {
+      leaveFullscreen()
+      return
+    }
+    // Hide the bar immediately, so the cinema layout still happens on machines (or runs) where
+    // the window refuses the OS fullscreen request — the key never does nothing.
+    setFocusMode(true)
+    void document.documentElement.requestFullscreen().catch(() => undefined)
+  }, [fullscreen, leaveFullscreen])
+  useEffect(() => {
+    const onChange = (): void => {
+      const active = document.fullscreenElement !== null
+      setFullscreen(active)
+      // Leaving fullscreen (Esc, the window controls, the pill) always brings the bar back.
+      if (!active) setFocusMode(false)
+    }
+    document.addEventListener('fullscreenchange', onChange)
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange)
+      if (document.fullscreenElement !== null) {
+        void document.exitFullscreen().catch(() => undefined)
+      }
+    }
+  }, [])
+  useEffect(() => {
+    const onChange = (): void => {
+      const active = document.fullscreenElement !== null
+      setFullscreen(active)
+      setFocusMode(active)
+    }
+    document.addEventListener('fullscreenchange', onChange)
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange)
+      if (document.fullscreenElement !== null) {
+        void document.exitFullscreen().catch(() => undefined)
+      }
+    }
+  }, [])
+  /**
+   * DEMO ONLY: Download and Bookmark are visible so the bar reads complete, but the real work
+   * lands with Session 1's Downloads and bookmarks stages. Until then a click explains itself;
+   * there is no fake success and nothing is written anywhere.
+   */
+  const [demoNotice, setDemoNotice] = useState<string | null>(null)
+  const demoNoticeTimer = useRef<number | null>(null)
+  const announceDemo = useCallback((feature: string) => {
+    setDemoNotice(`${feature} is coming in a later stage.`)
+    if (demoNoticeTimer.current !== null) window.clearTimeout(demoNoticeTimer.current)
+    demoNoticeTimer.current = window.setTimeout(() => setDemoNotice(null), 2400)
+  }, [])
+  useEffect(
+    () => () => {
+      if (demoNoticeTimer.current !== null) window.clearTimeout(demoNoticeTimer.current)
+    },
+    []
+  )
+  // FR-RDR-04: the bar's fit menu closes on the next click anywhere else, like the old popover.
+  useEffect(() => {
+    if (!fitOpen) return
+    const onPointerDown = (event: PointerEvent): void => {
+      if (!fitMenuRef.current?.contains(event.target as Node)) setFitOpen(false)
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    return () => window.removeEventListener('pointerdown', onPointerDown)
+  }, [fitOpen])
   const [pageLabel, setPageLabel] = useState('1')
   /** FR-RDR-38: the scrubber follows the page+fraction anchor, not raw scroll. */
   const [scrub, setScrub] = useState<ScrubPosition>({ page: 1, fraction: 0 })
   const [scrubbing, setScrubbing] = useState(false)
   const scrubTrackRef = useRef<HTMLDivElement | null>(null)
 
-  /**
-   * The chapter name is carried in router state by Details, so it survives the navigation but not
-   * a reload. The URL keeps only the numeric id; a reload falls back to "Chapter <id>" instead of
-   * asking the engine for a whole title just to render one line.
-   */
-  const routeState = location.state as {
-    mangaTitle?: string
-    chapterName?: string
-    sourceId?: string
-    chapterNumber?: number | null
-    /** FR-RDR-15 / FR-RDR-37: carried by Details so both arrows can name their chapter. */
-    chapters?: ReadonlyArray<ChapterRef>
-  } | null
-  /** FR-RDR-49: progress is keyed by source + title, so the reader needs the source too. */
-  const routeSourceId = routeState?.sourceId ?? ''
   const engineChapterId = useMemo(() => {
     const raw = searchParams.get('chapter')
     if (raw === null || !/^\d+$/.test(raw)) return null
@@ -283,7 +500,9 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const [chaptersUnavailable, setChaptersUnavailable] = useState(false)
   const api = typeof window === 'undefined' ? undefined : window.api
   useEffect(() => {
-    if (routeChapters !== null && routeChapters.length > 0) return
+    const needChapters = routeChapters === null || routeChapters.length === 0
+    // One Details query answers both questions; skip it when Details already carried both.
+    if (!needChapters && routeGenres !== null) return
     if (!api || !engineReady || !Number.isSafeInteger(mangaId) || mangaId <= 0) return
     let cancelled = false
     void api
@@ -291,6 +510,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
       .then((result) => {
         if (cancelled) return
         if (result.ok) {
+          setFetchedGenres({ mangaId, genres: result.data.manga.genre })
+          if (!needChapters) return
           setFetchedChapters(
             result.data.chapters.map((entry) => ({
               id: entry.id,
@@ -298,17 +519,17 @@ export function Reader({ fixture }: ReaderProps = {}) {
               name: entry.name
             }))
           )
-        } else {
+        } else if (needChapters) {
           setChaptersUnavailable(true)
         }
       })
       .catch(() => {
-        if (!cancelled) setChaptersUnavailable(true)
+        if (!cancelled && needChapters) setChaptersUnavailable(true)
       })
     return () => {
       cancelled = true
     }
-  }, [api, routeChapters, engineReady, mangaId])
+  }, [api, routeChapters, routeGenres, engineReady, mangaId])
   const chapterList: readonly ChapterRef[] = useMemo(
     () =>
       routeChapters !== null && routeChapters.length > 0 ? routeChapters : (fetchedChapters ?? []),
@@ -410,7 +631,9 @@ export function Reader({ fixture }: ReaderProps = {}) {
       }
       const next: ReaderChapter = {
         mangaTitle: routeState?.mangaTitle ?? 'Chapter',
-        chapterLabel: routeState?.chapterName ?? `Chapter ${engineChapterId}`,
+        chapterLabel:
+          routeState?.chapterName ??
+          (routeState?.chapterNumber != null ? `Ch ${routeState.chapterNumber}` : 'Chapter'),
         pages: result.data.pages.map((url) => ({ url, ...GUESS_PAGE })),
         source: 'engine'
       }
@@ -440,6 +663,25 @@ export function Reader({ fixture }: ReaderProps = {}) {
     }
     wasEngineReady.current = engineReady
   }, [engineReady, loadState])
+
+  /**
+   * FR-RDR-48: the chapter loader is a two-step clock, not a spinner that lies. Nothing shows for
+   * 300 ms (a fast open is not a loading state), then the mark and "Opening chapter…", and at 15 s
+   * the copy admits the wait and offers Retry. A retry restarts the clock through `reloadKey`.
+   */
+  useEffect(() => {
+    if (loadState !== 'loading') {
+      /* eslint-disable-next-line react-hooks/set-state-in-effect -- the chapter answered */
+      setOpenStage('hidden')
+      return
+    }
+    const opening = window.setTimeout(() => setOpenStage('opening'), CHAPTER_OPEN_DELAY_MS)
+    const slow = window.setTimeout(() => setOpenStage('slow'), CHAPTER_OPEN_SLOW_MS)
+    return () => {
+      window.clearTimeout(opening)
+      window.clearTimeout(slow)
+    }
+  }, [loadState, engineChapterId, reloadKey])
 
   // The viewport drives both fit modes and the window. Resizes are throttled to one frame, and
   // the fit.ts page+fraction anchor is captured before the new widths are applied, so a resize
@@ -474,52 +716,110 @@ export function Reader({ fixture }: ReaderProps = {}) {
     }
   }, [])
 
+  /**
+   * FR-RDR-04: 100 % is the fit itself. Fitting is capped to the page column first, then zoom is
+   * applied, so 200 % really doubles the drawn page instead of being clamped back to the column.
+   * When that overflows, the strip scroller can pan horizontally (the column is `width: max`).
+   */
+  const barPx = focusMode ? 0 : BAR_PX
+  const pageAreaHeight = Math.max(1, viewport.height - barPx)
+
   const display = useMemo<readonly PageSize[]>(() => {
     if (!chapter || viewport.width <= 0) return []
     const cap = Math.max(1, Math.round((viewport.width * maxPageWidth) / 100))
-    return chapter.pages.map((page) => {
+    const pages = chapter.pages
+    /**
+     * The strip shares one column across the chapter, and the fit decides that column: Width fills
+     * it, Height shows the reference page's whole height, 1:1 uses its own pixel width. The
+     * reference is the first page after the title, so the cover cannot decide how the chapter
+     * reads; page 1 itself keeps its chosen fit.
+     */
+    const reference = pages.length > 1 ? pages[1] : pages[0]
+    const column = reference
+      ? stripColumnWidth({
+          fit,
+          page: { width: reference.width, height: reference.height },
+          viewport: { width: cap, height: pageAreaHeight },
+          cap
+        })
+      : cap
+    return pages.map((page, index) => {
       if (paged) {
-        // Paged reading shows one whole page: contain it in the strip below the bar, then zoom.
-        const areaHeight = Math.max(1, viewport.height - BAR_PX)
-        const scale =
-          Math.min(cap / Math.max(1, page.width), areaHeight / Math.max(1, page.height)) *
-          clampZoom(zoom)
-        return {
-          width: Math.max(1, Math.round(page.width * scale)),
-          height: Math.max(1, Math.round(page.height * scale))
-        }
+        // One whole page per slot, sized by the same fit as the strip; above 100 % the page
+        // outgrows its slot, which the slot and the scroller grow to allow.
+        return pagedSize({
+          fit,
+          zoom,
+          page: { width: page.width, height: page.height },
+          viewport: { width: cap, height: pageAreaHeight }
+        })
       }
-      const fitted = displaySize({
+      /**
+       * Page 1 is the title page and keeps the chosen fit, so a cover is not stretched with the
+       * chapter. Every later page shares the column width, which is what keeps a narrow scan and
+       * a wide scan from reading as two different sizes.
+       */
+      if (index > 0) {
+        return stripPageSize({ width: page.width, height: page.height }, column, zoom)
+      }
+      const base = displaySize({
         fit,
-        zoom,
+        zoom: DEFAULT_ZOOM,
         page: { width: page.width, height: page.height },
-        viewport: { width: cap, height: viewport.height }
+        viewport: { width: cap, height: pageAreaHeight }
       })
-      if (fitted.width <= cap) return fitted
-      const scale = cap / fitted.width
+      const fitted =
+        base.width <= cap
+          ? base
+          : {
+              width: cap,
+              height: Math.max(1, Math.round(base.height * (cap / base.width)))
+            }
+      const factor = clampZoom(zoom)
       return {
-        width: cap,
-        height: Math.max(1, Math.round(fitted.height * scale))
+        width: Math.max(1, Math.round(fitted.width * factor)),
+        height: Math.max(1, Math.round(fitted.height * factor))
       }
     })
-  }, [chapter, viewport, fit, zoom, maxPageWidth, paged])
+  }, [
+    chapter,
+    viewport,
+    fit,
+    zoom,
+    maxPageWidth,
+    paged,
+    pageAreaHeight
+  ])
 
-  const pageAreaHeight = Math.max(1, viewport.height - BAR_PX)
+  /**
+   * Paged Width / 1:1 can draw a page taller than the slot area; that page needs the scroller to
+   * pan, otherwise its lower half is unreachable. Fit Height always contains the whole page.
+   */
+  const pagedPan =
+    paged &&
+    display.some(
+      (size) => size.height > pageAreaHeight + 1 || size.width > viewport.width + 1
+    )
+
   const gapPx = stripGaps && !paged ? 24 : 0
 
   const spans = useMemo<PageSpan[]>(() => {
     if (display.length === 0) return []
     const result: PageSpan[] = []
     if (paged) {
-      // One page per viewport slot. The slot is the snap target, so the page+fraction anchor
-      // still identifies the reader's place when the layout changes.
+      // One page per slot. At 100 % the slot is exactly one viewport, so the page-turn maths is
+      // unchanged; above 100 % the slot grows to the page so every pixel can be panned to.
+      let top = barPx
       for (let index = 0; index < display.length; index++) {
-        const start = BAR_PX + index * pageAreaHeight
-        result.push({ index: index + 1, start, end: start + pageAreaHeight })
+        const size = display[index]
+        if (!size) continue
+        const slot = Math.max(pageAreaHeight, size.height)
+        result.push({ index: index + 1, start: top, end: top + slot })
+        top += slot
       }
       return result
     }
-    let top = BAR_PX
+    let top = barPx
     for (let index = 0; index < display.length; index++) {
       const size = display[index]
       if (!size) continue
@@ -527,7 +827,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
       top += size.height + gapPx
     }
     return result
-  }, [display, paged, pageAreaHeight, gapPx])
+  }, [display, paged, pageAreaHeight, gapPx, barPx])
 
   useLayoutEffect(() => {
     spansRef.current = spans
@@ -538,12 +838,10 @@ export function Reader({ fixture }: ReaderProps = {}) {
     return Math.max(viewport.width, ...display.map((size) => size.width))
   }, [display, viewport.width])
 
-  const chaptersEnd = paged
-    ? BAR_PX + display.length * pageAreaHeight
-    : (spans[spans.length - 1]?.end ?? BAR_PX)
+  const chaptersEnd = spans[spans.length - 1]?.end ?? barPx
   const totalHeight = chapter
     ? paged
-      ? BAR_PX + (display.length + 1) * pageAreaHeight
+      ? chaptersEnd + pageAreaHeight
       : chaptersEnd + PAGE_GAP_PX + FOOTER_PX
     : 0
 
@@ -565,7 +863,10 @@ export function Reader({ fixture }: ReaderProps = {}) {
 
   const auto = useAutoScroll({
     scrollerRef,
-    enabled: readerMode === 'webtoon' && loadState === 'ready' && chapter !== null,
+    // D-64: auto-scroll is vertical-strip only; paged modes are manual (Space is left to the browser).
+    // The effective view, not the global setting: a title saved as paged stays manual even when
+    // the app-wide default is a strip.
+    enabled: view.mode === 'webtoon' && loadState === 'ready' && chapter !== null,
     pageReady,
     initialSpeedStep: autoScrollSpeed,
     onSpeedChange: persistAutoScrollSpeed
@@ -589,27 +890,17 @@ export function Reader({ fixture }: ReaderProps = {}) {
     return () => window.removeEventListener('pointermove', onMove)
   }, [auto.moving])
 
-  // FR-RDR-11: a click anywhere else closes the speed popover; the button itself toggles it.
-  useEffect(() => {
-    if (!speedOpen) return
-    const onPointerDown = (event: PointerEvent): void => {
-      if (!speedMenuRef.current?.contains(event.target as Node)) setSpeedOpen(false)
-    }
-    window.addEventListener('pointerdown', onPointerDown)
-    return () => window.removeEventListener('pointerdown', onPointerDown)
-  }, [speedOpen])
+  // FR-RDR-11: the speed slider lives in the gear drawer only; the bar keeps its chrome minimal.
 
   const computeWindow = useCallback(() => {
     const el = scrollerRef.current
     if (!el || spans.length === 0) return
-    const active = paged
-      ? Math.min(spans.length, Math.max(1, Math.floor(el.scrollTop / pageAreaHeight) + 1))
-      : null
+    const active = paged ? pageAtScroll(spans, el.scrollTop) : null
     const next = planPageWindow(
       spans,
       el.scrollTop,
       el.scrollTop + el.clientHeight,
-      { preloadPages },
+      { preloadPages: DEFAULT_PRELOAD_PAGES },
       decodedRef.current
     )
     decodedRef.current = next.keep
@@ -621,7 +912,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
       if (!paged) setPageLabel(String(next.visible[0] ?? 1))
     }
     if (paged) setPageLabel(String(active ?? 1))
-  }, [spans, preloadPages, paged, pageAreaHeight])
+  }, [spans, paged])
 
   useEffect(() => {
     computeWindow()
@@ -662,7 +953,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
     if (saved === null) return
     const span = spans[Math.min(saved.pageIndex, spans.length) - 1]
     if (!span) return
-    el.scrollTop = paged ? (span.index - 1) * pageAreaHeight : span.start
+    el.scrollTop = span.start
+    el.scrollLeft = 0
     computeWindow()
   }, [
     loadState,
@@ -671,9 +963,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
     spans,
     mangaId,
     routeSourceId,
-    computeWindow,
-    paged,
-    pageAreaHeight
+    computeWindow
   ])
   const saveCurrentPage = useCallback(() => {
     const target = progressRef.current
@@ -735,12 +1025,12 @@ export function Reader({ fixture }: ReaderProps = {}) {
     // Page 1 at fraction 0 means the reader was above the first page (in the top padding);
     // restore the document top rather than the page edge, so the header never eats it.
     el.scrollTop = paged
-      ? (Math.max(1, anchor.page) - 1) * pageAreaHeight
+      ? (spans[Math.max(1, anchor.page) - 1]?.start ?? 0)
       : anchor.page === 1 && anchor.fraction === 0
         ? 0
         : scrollForAnchor(spans, anchor)
     computeWindow()
-  }, [spans, computeWindow, paged, pageAreaHeight])
+  }, [spans, computeWindow, paged])
 
   useEffect(() => {
     if (rafRef.current === 0) return
@@ -794,29 +1084,58 @@ export function Reader({ fixture }: ReaderProps = {}) {
    * A real page reports its true pixel size only after it decodes. Correcting the entry while
    * keeping the current page+fraction is what stops later pages from shoving the reader.
    */
-  const handlePageLoad = useCallback((index: number, event: SyntheticEvent<HTMLImageElement>) => {
-    const image = event.currentTarget
-    const width = image.naturalWidth
-    const height = image.naturalHeight
-    if (!(width > 0) || !(height > 0)) return
-    setLoadedUrls((prev) => {
-      const src = image.getAttribute('src')
-      if (!src || prev.has(src)) return prev
-      const next = new Set(prev)
-      next.add(src)
-      return next
-    })
-    const el = scrollerRef.current
-    if (el) pendingAnchorRef.current = captureScrollAnchor(spansRef.current, el.scrollTop)
-    setChapter((prev) => {
-      if (!prev) return prev
-      const page = prev.pages[index]
-      if (!page || (page.width === width && page.height === height)) return prev
-      const pages = prev.pages.slice()
-      pages[index] = { url: page.url, width, height }
-      return { ...prev, pages }
-    })
-  }, [])
+  const handlePageLoad = useCallback(
+    (index: number, event: SyntheticEvent<HTMLImageElement>) => {
+      const image = event.currentTarget
+      /**
+       * FR-RDR-31: the slot answered, so the ring goes even if the natural size turns out
+       * unusable. The key is the chapter's own page URL (never the possibly cache-busted `src`),
+       * because `pageReady` matches on that same URL.
+       */
+      const url = chapterRef.current?.pages[index]?.url ?? image.getAttribute('src') ?? ''
+      updatePageLoads((map) => pageLoadMark(map, url, 'loaded', performance.now()))
+      const width = image.naturalWidth
+      const height = image.naturalHeight
+      if (!(width > 0) || !(height > 0)) return
+      setLoadedUrls((prev) => {
+        if (!url || prev.has(url)) return prev
+        const next = new Set(prev)
+        next.add(url)
+        return next
+      })
+      const el = scrollerRef.current
+      if (el) pendingAnchorRef.current = captureScrollAnchor(spansRef.current, el.scrollTop)
+      setChapter((prev) => {
+        if (!prev) return prev
+        const page = prev.pages[index]
+        if (!page || (page.width === width && page.height === height)) return prev
+        const pages = prev.pages.slice()
+        pages[index] = { url: page.url, width, height }
+        return { ...prev, pages }
+      })
+    },
+    [updatePageLoads]
+  )
+
+  /**
+   * FR-RDR-31: a page that never answers — the connection hangs without failing the request —
+   * is automatically retried once after 15 s. Only then does its Retry tile appear. One timer,
+   * armed for the earliest deadline still waiting; a page that already answered has no deadline,
+   * so a loaded page can never re-open.
+   */
+  useEffect(() => {
+    const due = nextStallDeadline(pageLoads, PAGE_RETRY_DELAY_MS)
+    if (due === null) return
+    const timer = window.setTimeout(() => {
+      updatePageLoads((map) => {
+        const now = performance.now()
+        const url = stalledPage(map, now)
+        if (url === null) return map
+        return pageLoadAutoRetry(map, url, now, 'stall') ?? pageLoadMark(map, url, 'failed', now)
+      })
+    }, Math.max(0, due - performance.now()))
+    return () => window.clearTimeout(timer)
+  }, [pageLoads, updatePageLoads])
 
   const changeLayout = useCallback(
     (next: { fit?: FitMode; zoom?: number }) => {
@@ -834,6 +1153,24 @@ export function Reader({ fixture }: ReaderProps = {}) {
     [setReader]
   )
 
+
+  /**
+   * FR-RDR-43: narrowing the column re-flows every span, so preserve the page + fraction exactly
+   * like a fit/zoom change — the span list is read through the same helper there.
+   */
+  const changeMaxPageWidth = useCallback(
+    (value: number) => {
+      const el = scrollerRef.current
+      if (el && spansRef.current.length > 0) {
+        const pagedPage = pageAtScroll(spansRef.current, el.scrollTop)
+        pendingAnchorRef.current = paged
+          ? { page: pagedPage, fraction: 0 }
+          : captureScrollAnchor(spansRef.current, el.scrollTop)
+      }
+      void setReader({ maxPageWidth: value })
+    },
+    [paged, setReader]
+  )
 
   const zoomBy = useCallback(
     (direction: 1 | -1) => {
@@ -855,7 +1192,11 @@ export function Reader({ fixture }: ReaderProps = {}) {
         const current = Number(pageLabel) || 1
         const target = pageAfter(current, spans.length, action === 'next' ? 'next' : 'prev')
         if (target === current) return
-        el.scrollTop = (target - 1) * pageAreaHeight
+        const targetSpan = spans[target - 1]
+        if (!targetSpan) return
+        el.scrollTop = targetSpan.start
+        // A zoomed page can be panned sideways; the next page starts at its left edge.
+        el.scrollLeft = 0
         computeWindow()
         return
       }
@@ -868,7 +1209,59 @@ export function Reader({ fixture }: ReaderProps = {}) {
         behavior: reduced ? 'auto' : 'smooth'
       })
     },
-    [auto, paged, pageLabel, spans.length, pageAreaHeight, computeWindow]
+    [auto, paged, pageLabel, spans, computeWindow]
+  )
+
+  /**
+   * FR-RDR-42: paged click zones — the left and right thirds turn the page by action (so RTL
+   * flips them), the middle third toggles the gear drawer, the only control surface that exists
+   * today. The handler sits on the scroller rather than on an overlay so a broken page's Retry
+   * button and the end-of-chapter card keep their own clicks (`button, a` are ignored).
+   */
+  const handlePageClick = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      if (!paged || !clickZones || loadState !== 'ready') return
+      const target = event.target as HTMLElement
+      if (target.closest('button, a, input, [data-zone-ignore]')) return
+      const el = scrollerRef.current
+      if (el === null) return
+      const rect = el.getBoundingClientRect()
+      if (rect.width <= 0) return
+      const zone = clickZoneFor((event.clientX - rect.left) / rect.width)
+      if (zone === 'middle') {
+        // Deferred so a middle double-click (full screen) does not flash the drawer open first.
+        clearMiddleClickTimer()
+        middleClickTimerRef.current = window.setTimeout(() => {
+          middleClickTimerRef.current = null
+          setSettingsOpen((open) => !open)
+        }, MIDDLE_CLICK_DELAY_MS)
+        return
+      }
+      navigatePage(actionForSide(zone, view.direction) === 'next' ? 'next' : 'previous')
+    },
+    [paged, clickZones, loadState, navigatePage, view.direction, clearMiddleClickTimer]
+  )
+
+  /**
+   * Double-clicking the middle third toggles cinema mode in both layouts: windowed enters full
+   * screen, full screen (or the focus fallback) leaves it and restores the bar. The paged middle
+   * click's deferred drawer toggle is cancelled here, so the drawer never flashes on the way in.
+   */
+  const handlePageDoubleClick = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement
+      if (target.closest('button, a, input, textarea, select, [data-zone-ignore]')) return
+      const el = scrollerRef.current
+      if (el === null) return
+      const rect = el.getBoundingClientRect()
+      if (rect.width <= 0) return
+      if (clickZoneFor((event.clientX - rect.left) / rect.width) !== 'middle') return
+      clearMiddleClickTimer()
+      event.preventDefault()
+      if (document.fullscreenElement !== null || fullscreen) leaveFullscreen()
+      else toggleFullscreen()
+    },
+    [clearMiddleClickTimer, fullscreen, leaveFullscreen, toggleFullscreen]
   )
 
   /**
@@ -886,17 +1279,74 @@ export function Reader({ fixture }: ReaderProps = {}) {
           chapterName: target.name,
           sourceId: routeSourceId,
           chapterNumber: target.number,
+          // FR-RDR-41: keep the genre default stable from chapter to chapter within a title.
+          genres: mangaGenres ?? undefined,
           chapters: chapterList
         }
       })
     },
-    [auto, saveCurrentPage, navigate, mangaId, routeSourceId, routeState, chapterList]
+    [auto, saveCurrentPage, navigate, mangaId, routeSourceId, routeState, chapterList, mangaGenres]
   )
 
-  /** FR-RDR-04: Ctrl+0 resets to fit width, not to the previous fit. */
+  /** FR-RDR-04: Ctrl+0 returns to a fresh view — fit width at 100 %, not the previous layout. */
   const resetView = useCallback(() => {
-    changeLayout({ fit: DEFAULT_FIT, zoom: DEFAULT_ZOOM })
+    changeLayout({ fit: 'width', zoom: DEFAULT_ZOOM })
   }, [changeLayout])
+
+  /**
+   * FR-RDR-33/35/36: every view change — a drawer pick or a reset — captures the page + fraction
+   * while the outgoing layout is still in the DOM, pauses a running strip scroll, and writes the
+   * per-title map. The app-wide view is never written from the reader: Settings owns the default,
+   * and a title's choice must not leak out to every other title.
+   */
+  const applyView = useCallback(
+    (next: ReaderView, perTitleNext: Record<string, ReaderTitleView>) => {
+      /**
+       * FR-RDR-33: a mode/gap switch is a layout change, not a scroll. Capture the page + fraction
+       * here, while the outgoing layout is still in the DOM and its scrollTop is valid; the anchor
+       * effect places the reader on the same spot once the incoming spans exist. Capturing in an
+       * effect cleanup is too late: the new layout has already clamped scrollTop to page 1.
+       */
+      const el = scrollerRef.current
+      if (el && spansRef.current.length > 0) {
+        /**
+         * Paged slots start at the bar offset and grow past one viewport when zoomed; the span
+         * list already answers which page contains the current offset. The strip keeps the
+         * geometric page + fraction, where the anchor effect uses both.
+         */
+        const pagedPage = pageAtScroll(spansRef.current, el.scrollTop)
+        pendingAnchorRef.current = paged
+          ? { page: pagedPage, fraction: 0 }
+          : captureScrollAnchor(spansRef.current, el.scrollTop)
+      }
+      if (next.mode === 'paged') auto.pause('key')
+      void setReader({ perTitle: perTitleNext })
+    },
+    [auto, setReader, paged]
+  )
+
+  /**
+   * FR-RDR-35: the choice belongs to this title only. A Manhwa opened later still starts in the
+   * strip even though this comic was switched to paged, and the app-wide default never moves.
+   */
+  const changeView = useCallback(
+    (option: ViewOption) => {
+      const next = viewForOption(option)
+      applyView(next, { ...perTitle, [titleKey]: next })
+    },
+    [applyView, perTitle, titleKey]
+  )
+
+  /**
+   * FR-RDR-41 / item G: "Reset to default" forgets this title's saved choice. The effective view
+   * then falls through to the genre default, else the app-wide view, derived on the next render —
+   * so the only write is the map without this title.
+   */
+  const resetTitleView = useCallback(() => {
+    const rest = { ...perTitle }
+    delete rest[titleKey]
+    applyView(resolveTitleView(null, mangaGenres, globalView).view, rest)
+  }, [applyView, globalView, mangaGenres, perTitle, titleKey])
 
   /**
    * FR-RDR-39: the blocker lives for exactly one mounted reader. The effect re-runs when the gear
@@ -939,27 +1389,71 @@ export function Reader({ fixture }: ReaderProps = {}) {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         event.preventDefault()
-        // The gear panel is on top: Esc closes it before it can leave the reader.
+        // Chrome layers close first: fit menu, then gear, then focus mode, then leave.
+        if (fitOpen) {
+          setFitOpen(false)
+          return
+        }
         if (settingsOpen) {
           setSettingsOpen(false)
+          return
+        }
+        if (focusMode) {
+          // Esc is also the browser's own fullscreen exit; be explicit so the bar comes back
+          // even when the keydown never reaches this handler.
+          leaveFullscreen()
           return
         }
         navigate(-1)
         return
       }
+      // FR-RDR-04: `F` enters cinema mode — real fullscreen with the bar and scrubber hidden.
       if (
+        (event.key === 'f' || event.key === 'F') &&
         !settingsOpen &&
-        (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
         !(event.ctrlKey || event.metaKey || event.altKey)
       ) {
-        const nav = navigationFor(view)
         event.preventDefault()
-        navigatePage(event.key === 'ArrowLeft' ? nav.left : nav.right)
+        toggleFullscreen()
         return
       }
-      // FR-RDR-37: "[" / "]" move between chapters. The global map uses Ctrl only, so no clash.
+      // Page keys follow the mode: paged flips ←/→ with the reading direction, while the
+      // vertical strip moves one viewport with ↑/↓ (FR-RDR-37).
+      if (
+        !settingsOpen &&
+        (event.key === 'ArrowLeft' ||
+          event.key === 'ArrowRight' ||
+          event.key === 'ArrowUp' ||
+          event.key === 'ArrowDown') &&
+        !(event.ctrlKey || event.metaKey || event.altKey)
+      ) {
+        if (paged) {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            const nav = navigationFor(view)
+            event.preventDefault()
+            navigatePage(event.key === 'ArrowLeft' ? nav.left : nav.right)
+          }
+          return
+        }
+        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+          event.preventDefault()
+          navigatePage(event.key === 'ArrowUp' ? 'previous' : 'next')
+        }
+        return
+      }
+      // `[` / `]` tune auto-scroll speed whether it is running or paused (strip only).
       if (!settingsOpen && (event.key === '[' || event.key === ']')) {
-        const target = event.key === '[' ? targets.previous : targets.next
+        event.preventDefault()
+        auto.setSpeed(shiftSpeedStep(auto.speedStep, event.key === ']' ? 1 : -1))
+        return
+      }
+      // `P` / `N` move between chapters; the global map uses Ctrl only, so no clash.
+      if (
+        !settingsOpen &&
+        (event.key === 'p' || event.key === 'P' || event.key === 'n' || event.key === 'N') &&
+        !(event.ctrlKey || event.metaKey || event.altKey)
+      ) {
+        const target = event.key === 'p' || event.key === 'P' ? targets.previous : targets.next
         if (target !== null) {
           event.preventDefault()
           openChapter(target)
@@ -980,7 +1474,22 @@ export function Reader({ fixture }: ReaderProps = {}) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [navigate, zoomBy, resetView, settingsOpen, view, navigatePage, targets, openChapter])
+  }, [
+    navigate,
+    zoomBy,
+    resetView,
+    settingsOpen,
+    view,
+    paged,
+    navigatePage,
+    targets,
+    openChapter,
+    fitOpen,
+    focusMode,
+    toggleFullscreen,
+    leaveFullscreen,
+    auto
+  ])
 
   const pageCount = chapter?.pages.length ?? 0
   const zoomLabel = `${Math.round(zoom * 100)}%`
@@ -996,17 +1505,14 @@ export function Reader({ fixture }: ReaderProps = {}) {
   }
 
   /**
-   * The header never shows a request id. Before the chapter resolves it can only say that it is
-   * loading; on failure it shows the name Details carried in, or nothing at all.
+   * FR-RDR-48: the header never shows a request id, and it never says "Loading" — the centre owns
+   * that. Before the chapter resolves it shows the name Details carried, or nothing at all.
    */
-  const subtitle =
-    chapter !== null
-      ? `${chapter.chapterLabel}${
-          chapter.source === 'engine' ? ` · ${pageCount} pages` : ' · fixture pages'
-        }`
-      : loadState === 'error'
-        ? (routeState?.chapterName ?? null)
-        : 'Loading chapter…'
+  const subtitle = chapter !== null
+    ? `${chapter.chapterLabel}${
+        chapter.source === 'engine' ? ` · ${pageCount} pages` : ' · fixture pages'
+      }`
+    : (routeState?.chapterName ?? null)
 
   /**
    * The shared classifier decides whether this chapter failure is the network or the site. An
@@ -1016,12 +1522,24 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const chapterFailure = loadCause === null ? null : describeFailure(loadCause)
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-bg" data-fit={fit} data-zoom={zoom}>
+    <div
+      className="relative h-full w-full overflow-hidden bg-bg"
+      style={surfaceColor === null ? undefined : { backgroundColor: surfaceColor }}
+      data-fit={fit}
+      data-zoom={zoom}
+      data-background={background}
+    >
       <div
         ref={scrollerRef}
         onScroll={handleScroll}
-        className="h-full overflow-auto"
+        onClick={handlePageClick}
+        onDoubleClick={handlePageDoubleClick}
+        className={
+          paged && !pagedPan ? 'h-full overflow-hidden' : 'h-full overflow-auto'
+        }
         data-testid="reader-scroller"
+        data-scroll={paged ? 'locked' : 'free'}
+        data-pan={pagedPan ? 'true' : undefined}
       >
         {loadState === 'error' ? (
           <div
@@ -1056,6 +1574,11 @@ export function Reader({ fixture }: ReaderProps = {}) {
               const span = spans[index]
               if (!size || !span) return null
               const mounted = plan.keep.includes(number)
+              const entry = pageLoads[page.url]
+              const status = entry?.status ?? (mounted ? 'loading' : null)
+              const failed = status === 'failed'
+              const waiting = mounted && !failed && status !== 'loaded'
+              const online = typeof navigator === 'undefined' || navigator.onLine !== false
               return (
                 <div
                   key={page.url}
@@ -1063,22 +1586,80 @@ export function Reader({ fixture }: ReaderProps = {}) {
                   style={{ top: span.start, width: size.width, height: size.height }}
                   data-page={number}
                   data-mounted={mounted ? 'true' : 'false'}
+                  data-load={status ?? 'idle'}
+                  aria-busy={waiting}
                 >
                   {mounted ? (
                     <img
-                      src={page.url}
+                      key={`${page.url}#${entry?.attempt ?? 0}`}
+                      src={pageLoadSrc(page.url, entry)}
                       width={page.width}
                       height={page.height}
                       alt={`Page ${number}`}
-                      className="h-full w-full object-cover"
+                      className={`h-full w-full object-cover transition-opacity duration-200 ${
+                        status === 'loaded' ? 'opacity-100' : 'opacity-0'
+                      }`}
                       draggable={false}
                       decoding="async"
                       onLoad={(event) => handlePageLoad(index, event)}
+                      onError={() =>
+                        updatePageLoads((map) => {
+                          // FR-RDR-31: one silent automatic retry per failed request; the tile
+                          // appears only when that retry fails as well.
+                          const now = performance.now()
+                          return (
+                            pageLoadAutoRetry(map, page.url, now, 'error') ??
+                            pageLoadMark(map, page.url, 'failed', now)
+                          )
+                        })
+                      }
                     />
                   ) : null}
                   <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/55 px-2 py-0.5 font-mono text-[11px] text-white/70">
                     {number}
                   </span>
+                  {/*
+                    FR-RDR-48: the ring sits in the slot, which already has the page's real size,
+                    so nothing moves when the image decodes. Reduced motion keeps the number and
+                    swaps the sweep for static text.
+                  */}
+                  {waiting ? (
+                    <div
+                      className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2"
+                      data-testid={`reader-page-loading-${number}`}
+                    >
+                      <span
+                        className="size-7 rounded-full border-2 border-white/25 border-t-white/80 animate-spin motion-reduce:hidden"
+                        aria-hidden="true"
+                      />
+                      <span className="hidden text-[11px] text-text-muted motion-reduce:block">
+                        Loading page {number}
+                      </span>
+                    </div>
+                  ) : null}
+                  {/*
+                    FR-RDR-31: only this slot is broken. The rest of the chapter keeps working and
+                    the retry remounts one image — nothing else is refetched or reset.
+                  */}
+                  {mounted && failed ? (
+                    <div
+                      className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 text-center"
+                      data-testid={`reader-page-retry-${number}`}
+                    >
+                      <p className="text-sm text-text-muted">{pageFailureMessage(number, online)}</p>
+                      <button
+                        type="button"
+                        data-testid={`reader-page-retry-button-${number}`}
+                        aria-label={`Retry page ${number}`}
+                        onClick={() =>
+                          updatePageLoads((map) => pageLoadRetry(map, page.url, performance.now()))
+                        }
+                        className="chip border border-border px-3 py-1.5 text-sm text-text hover:border-accent"
+                      >
+                        Retry page {number}
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               )
             })}
@@ -1086,6 +1667,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
             <div
               className="absolute inset-x-0 flex flex-col items-center gap-3 py-10"
               style={{ top: chaptersEnd + PAGE_GAP_PX }}
+              data-zone-ignore
             >
               <p className="text-sm text-text-muted">End of chapter</p>
               {targets.next !== null ? (
@@ -1122,14 +1704,42 @@ export function Reader({ fixture }: ReaderProps = {}) {
             </div>
           </div>
         ) : (
-          <div className="flex h-full items-center justify-center">
-            <p className="text-sm text-text-subtle">
-              {loadState === 'loading'
-                ? engineChapterId !== null && !engineReady
-                  ? 'YomuVerse is still starting up'
-                  : 'Loading chapter…'
-                : 'Preparing fixture pages…'}
-            </p>
+          <div
+            className="flex h-full flex-col items-center justify-center gap-3"
+            data-testid="reader-chapter-loading"
+            data-stage={engineChapterId !== null && !engineReady ? 'boot' : openStage}
+          >
+            {engineChapterId !== null && !engineReady ? (
+              <p className="text-sm text-text-subtle">YomuVerse is still starting up</p>
+            ) : openStage === 'opening' || openStage === 'slow' ? (
+              <>
+                {/*
+                  FR-RDR-48: the mark is the whole animation — one CSS pulse on one element, and a
+                  static mark under reduced motion. No skeleton, no injected style, no timer.
+                */}
+                <BookOpen
+                  className="size-8 text-accent motion-safe:animate-pulse"
+                  aria-hidden="true"
+                />
+                <p
+                  role="status"
+                  className="text-sm text-text-muted"
+                  data-testid="reader-chapter-loading-copy"
+                >
+                  {openStage === 'slow' ? 'This is taking longer than usual' : 'Opening chapter…'}
+                </p>
+                {openStage === 'slow' ? (
+                  <button
+                    type="button"
+                    data-testid="reader-chapter-retry"
+                    onClick={() => setReloadKey((current) => current + 1)}
+                    className="chip border border-border px-3 py-1.5 text-sm text-text hover:border-accent"
+                  >
+                    Retry
+                  </button>
+                ) : null}
+              </>
+            ) : null}
           </div>
         )}
       </div>
@@ -1148,6 +1758,48 @@ export function Reader({ fixture }: ReaderProps = {}) {
         />
       )}
 
+      {/*
+        FR-RDR-42: paged modes get two big edge chevrons over the page area — the mouse-only way
+        to turn a page. They mean the same thing as the click zones and the arrow keys: turn by
+        the page, labelled by side, so RTL flips the glyph. Strips never show them; the whole
+        chapter is one continuous scroll there.
+      */}
+      {paged && loadState === 'ready' && chapter !== null && pageCount > 1 ? (
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-0 top-16 z-[6] flex items-center justify-between px-3"
+          data-testid="reader-edge-chevrons"
+        >
+          {(['left', 'right'] as const).map((side) => {
+            const action = actionForSide(side, view.direction)
+            const current = Number(pageLabel) || 1
+            const atEdge = action === 'next' ? current >= pageCount : current <= 1
+            const label = action === 'next' ? 'Next page' : 'Previous page'
+            return (
+              <button
+                key={side}
+                type="button"
+                disabled={atEdge}
+                aria-disabled={atEdge}
+                aria-label={label}
+                title={label}
+                data-testid={`reader-edge-${side}`}
+                onClick={() => navigatePage(action === 'next' ? 'next' : 'previous')}
+                className={`pointer-events-auto flex size-12 items-center justify-center rounded-full border border-border/70 bg-surface-raised/85 text-text shadow-lg backdrop-blur transition hover:border-accent hover:text-text active:scale-95 ${
+                  atEdge ? 'cursor-not-allowed opacity-35 hover:border-border/70' : ''
+                }`}
+              >
+                {side === 'left' ? (
+                  <ChevronLeft className="size-7" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="size-7" aria-hidden="true" />
+                )}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
+
+      {!focusMode ? (
       <header
         className={`app-drag absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 border-b border-border bg-surface/90 pl-4 backdrop-blur ${CAPTION_RESERVE_CLASS}`}
         data-testid="reader-bar"
@@ -1169,22 +1821,82 @@ export function Reader({ fixture }: ReaderProps = {}) {
           )}
         </div>
 
-        <div className="app-no-drag ml-auto flex items-center gap-1" role="group" aria-label="Fit mode">
-          {FIT_OPTIONS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              title={option.title}
-              aria-pressed={fit === option.value}
-              data-testid={`reader-fit-${option.value}`}
-              onClick={() => changeLayout({ fit: option.value })}
-              className={`${TOOL_BUTTON} px-2.5 py-1 text-xs ${
-                fit === option.value ? TOOL_SELECTED : TOOL_IDLE
-              }`}
+        {/*
+          Cinema mode: the owner asked for a Full screen button in the empty gap between the
+          title and the centred page group. It is the same action as `F` — real window fullscreen
+          with the bar hidden — so the two can never disagree about what "full screen" means.
+        */}
+        <button
+          type="button"
+          aria-pressed={fullscreen}
+          aria-label={fullscreen ? 'Exit full screen (F)' : 'Full screen (F)'}
+          title={fullscreen ? 'Exit full screen (F)' : 'Full screen (F)'}
+          data-testid="reader-fullscreen"
+          onClick={toggleFullscreen}
+          className={`app-no-drag mx-auto flex shrink-0 items-center gap-1.5 rounded-pill border px-3 py-1.5 text-xs font-medium transition duration-100 ease-out active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+            fullscreen
+              ? 'border-transparent nav-active text-white hover:brightness-110'
+              : 'border-border bg-surface-raised/70 text-text-muted shadow-sm hover:border-accent hover:bg-hover-tint hover:text-text'
+          }`}
+        >
+          {fullscreen ? (
+            <Minimize2 className="size-3.5" aria-hidden="true" />
+          ) : (
+            <Maximize2 className="size-3.5" aria-hidden="true" />
+          )}
+          <span>{fullscreen ? 'Exit full screen' : 'Full screen'}</span>
+        </button>
+
+        <div
+          ref={fitMenuRef}
+          className="app-no-drag relative ml-auto"
+          role="group"
+          aria-label="Fit mode"
+        >
+          <button
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={fitOpen}
+            aria-label={`Page fit: ${FIT_OPTIONS.find((option) => option.value === fit)?.label ?? '1:1'}`}
+            title="Page fit"
+            data-testid="reader-fit-button"
+            onClick={() => setFitOpen((open) => !open)}
+            className={`${TOOL_BUTTON} flex items-center gap-1 px-2.5 py-1 text-xs ${
+              fitOpen ? TOOL_SELECTED : TOOL_IDLE
+            }`}
+          >
+            <span>{FIT_OPTIONS.find((option) => option.value === fit)?.label ?? '1:1'}</span>
+            <ChevronDown className="size-3" aria-hidden="true" />
+          </button>
+          {fitOpen ? (
+            <div
+              role="menu"
+              aria-label="Page fit"
+              data-testid="reader-fit-menu"
+              className="absolute right-0 top-9 z-30 w-60 rounded-card border border-border bg-surface-raised p-1 shadow-lg"
             >
-              {option.label}
-            </button>
-          ))}
+              {FIT_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={fit === option.value}
+                  title={option.title}
+                  data-testid={`reader-fit-${option.value}`}
+                  onClick={() => {
+                    changeLayout({ fit: option.value })
+                    setFitOpen(false)
+                  }}
+                  className={`flex w-full flex-col items-start gap-0.5 rounded-md px-2.5 py-1.5 text-left transition-colors hover:bg-hover-tint ${
+                    fit === option.value ? 'bg-active-tint text-text' : 'text-text-muted'
+                  }`}
+                >
+                  <span className="text-xs font-medium">{option.label}</span>
+                  <span className="text-[11px] text-text-subtle">{option.hint}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
 
         <div className="app-no-drag flex items-center gap-1" data-testid="reader-zoom-group">
@@ -1218,57 +1930,33 @@ export function Reader({ fixture }: ReaderProps = {}) {
         </div>
 
         {/*
-          FR-RDR-11: the speed slider (1–10) is a reader-bar popover, shown only in the vertical
-          strip mode where auto-scroll exists. Position 10 is capped at the Fast preset (800 px/s)
-          until Turbo is measured; the choice persists globally through the settings store.
+          DEMO ONLY — Session 1 stage handoff. These are the two actions a reader expects once
+          the Downloads stage and the bookmarks stage land. They are presentational today: a click
+          explains that the feature is coming and writes nothing. The test ids and `data-demo` flag
+          are the contract for the real handlers.
         */}
-        {readerMode === 'webtoon' && (
-          <div ref={speedMenuRef} className="app-no-drag relative">
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              aria-expanded={speedOpen}
-              data-testid="reader-speed-button"
-              title="Auto-scroll speed"
-              onClick={() => setSpeedOpen((open) => !open)}
-              className={`${TOOL_BUTTON} px-2.5 py-1 text-xs ${speedOpen ? TOOL_SELECTED : TOOL_IDLE}`}
-            >
-              Speed {speedPercentValue}%
-            </button>
-            {speedOpen && (
-              <div
-                role="dialog"
-                aria-label="Auto-scroll speed"
-                data-testid="reader-speed-panel"
-                className="absolute right-0 top-9 z-30 w-60 rounded-card border border-border bg-surface-raised p-3 shadow-lg"
-              >
-                <div className="flex items-baseline justify-between text-xs text-text-muted">
-                  <span>Auto-scroll speed</span>
-                  <span className="font-mono tabular-nums" data-testid="reader-speed-value">
-                    {speedPercentValue}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={READER_SPEED_STEPS}
-                  step={1}
-                  value={auto.speedStep}
-                  aria-label="Auto-scroll speed, 1 to 10"
-                  aria-valuetext={`${auto.speedStep} of ${READER_SPEED_STEPS}, ${speedPercentValue} percent`}
-                  data-testid="reader-speed-slider"
-                  onChange={(event) => auto.setSpeed(speedFromSliderInput(event.target.value, auto.speedStep))}
-                  className="mt-2 w-full accent-accent"
-                />
-                <p className="mt-1 text-[11px] text-text-subtle">
-                  1 is slowest; 100% is the Fast preset cap (
-                  {Math.round(speedStepToPxPerSecond(READER_SPEED_STEPS, READER_SPEED_PRESETS.fast))}{' '}
-                  px/s).
-                </p>
-              </div>
-            )}
-          </div>
-        )}
+        <button
+          type="button"
+          aria-label="Download chapter (coming soon)"
+          title="Download chapter — coming soon"
+          data-testid="reader-download"
+          data-demo="true"
+          onClick={() => announceDemo('Chapter download')}
+          className={`app-no-drag ${TOOL_ICON_BUTTON}`}
+        >
+          <Download className="size-[18px]" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-label="Bookmark page (coming soon)"
+          title="Bookmark page — coming soon"
+          data-testid="reader-bookmark"
+          data-demo="true"
+          onClick={() => announceDemo('Bookmarking')}
+          className={`app-no-drag ${TOOL_ICON_BUTTON}`}
+        >
+          <Bookmark className="size-[18px]" aria-hidden="true" />
+        </button>
 
         {/* The gear opens the reader panel: how to start, keys, and the built settings. */}
         <button
@@ -1278,10 +1966,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
           aria-label="Reader settings"
           title="Reader settings"
           data-testid="reader-settings-button"
-          onClick={() => {
-            setSpeedOpen(false)
-            setSettingsOpen(true)
-          }}
+          onClick={() => setSettingsOpen(true)}
           className={`app-no-drag ${TOOL_ICON_BUTTON}`}
         >
           ⚙
@@ -1334,6 +2019,46 @@ export function Reader({ fixture }: ReaderProps = {}) {
           </button>
         </div>
       </header>
+      ) : null}
+
+      {/* FR-RDR-04: with the bar hidden, a small affordance brings it back (F or Esc also do). */}
+      {focusMode ? (
+        <button
+          type="button"
+          data-testid="reader-focus-exit"
+          onClick={leaveFullscreen}
+          title="Show controls (F)"
+          className="absolute left-1/2 top-4 z-30 -translate-x-1/2 rounded-pill border border-border bg-surface-raised/90 px-3 py-1 text-xs text-text-muted shadow-lg backdrop-blur transition-colors hover:border-accent hover:text-text"
+        >
+          Show controls
+        </button>
+      ) : null}
+
+      {/* FR-RDR-04: the page's own zoom readout, always available even with the bar hidden. */}
+      {zoom !== DEFAULT_ZOOM ? (
+        <button
+          type="button"
+          data-testid="reader-zoom-badge"
+          title="Reset zoom to 100%"
+          aria-label={`Zoom ${zoomLabel}. Reset to 100%`}
+          onClick={() => changeLayout({ zoom: DEFAULT_ZOOM })}
+          className="absolute bottom-8 right-4 z-20 rounded-pill border border-border bg-surface-raised/90 px-2.5 py-1 font-mono text-xs tabular-nums text-text-muted shadow-lg backdrop-blur transition-colors hover:border-accent hover:text-text"
+        >
+          {zoomLabel}
+        </button>
+      ) : null}
+
+      {/* DEMO ONLY: transient feedback for the two not-yet-wired bar actions above. */}
+      {demoNotice !== null ? (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="reader-demo-toast"
+          className="absolute right-4 top-[4.5rem] z-30 rounded-md border border-border bg-surface-raised/95 px-3 py-1.5 text-xs text-text shadow-lg backdrop-blur"
+        >
+          {demoNotice}
+        </div>
+      ) : null}
 
       {/*
         FR-RDR-49: auto-scroll has no chrome of its own yet (the drawer slider is step D3), but a
@@ -1355,7 +2080,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
         offset mapping, so the thumb sits where the reader actually is. Auto-hide is the default,
         which for v1 means the thin idle line.
       */}
-      {loadState === 'ready' && spans.length > 1 && (!auto.moving || scrubberRevealed) ? (
+      {!focusMode && loadState === 'ready' && spans.length > 1 && (!auto.moving || scrubberRevealed) ? (
         <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-1.5" data-testid="reader-scrubber-host">
           <div
             ref={scrubTrackRef}
@@ -1407,7 +2132,12 @@ export function Reader({ fixture }: ReaderProps = {}) {
 
       {settingsOpen ? (
         <ReaderSettingsPanel
-          mode={readerMode}
+          view={view}
+          onViewChange={changeView}
+          savedForTitle={perTitle[titleKey] !== undefined}
+          onResetTitleView={resetTitleView}
+          fit={fit}
+          onFitChange={(next) => changeLayout({ fit: next })}
           speedStep={auto.speedStep}
           speedPercent={speedPercentValue}
           speedMaxPxPerSecond={READER_SPEED_PRESETS.fast}
@@ -1416,10 +2146,16 @@ export function Reader({ fixture }: ReaderProps = {}) {
           onToggleAutoScroll={auto.toggle}
           brightness={brightness}
           onBrightnessChange={(value) => void setReader({ brightness: value })}
-          preloadPages={preloadPages}
-          onPreloadPagesChange={(value) => void setReader({ preloadPages: value })}
+          background={background}
+          backgroundCustom={backgroundCustom}
+          onBackgroundChange={(value) => void setReader({ background: value })}
+          onBackgroundCustomChange={(value) => void setReader({ backgroundCustom: value })}
+          maxPageWidth={maxPageWidth}
+          onMaxPageWidthChange={changeMaxPageWidth}
           keepAwake={keepAwake}
           onKeepAwakeChange={(value) => void setReader({ keepAwake: value })}
+          clickZones={clickZones}
+          onClickZonesChange={(value) => void setReader({ clickZones: value })}
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}

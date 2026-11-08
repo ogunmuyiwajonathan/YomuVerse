@@ -18,6 +18,14 @@ import { SETTINGS_FILE } from '@main/data/settings'
 import { checkFolder, resolveDownloadsDir } from '@main/data/folders'
 import { createEngineRuntime, type EngineRuntime } from '@main/engine/runtime'
 import { engineJarPath } from '@main/engine/spawn'
+import { installConsoleGuard } from '@main/consoleGuard'
+
+/**
+ * SYS-09: install before the first status line. A closed terminal turns the next `console.log`
+ * into an EPIPE uncaught exception, which takes the main process down behind an error dialog even
+ * though the window and the engine are fine. See `consoleGuard.ts`.
+ */
+installConsoleGuard()
 
 // NOTE: do NOT declare __dirname here. electron-vite injects a CommonJS shim that already
 // defines it for the ESM main bundle, and redeclaring it is a fatal SyntaxError at startup

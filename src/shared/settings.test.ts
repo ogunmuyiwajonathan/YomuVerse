@@ -5,7 +5,7 @@
  * back to `webtoon`.
  */
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, validateSettings } from './settings.js'
+import { DEFAULT_SETTINGS, MAX_PAGE_WIDTH_MAX, clampMaxPageWidth, validateSettings } from './settings.js'
 
 describe('validateSettings — reader mode', () => {
   it('keeps every mode the SRS defines, including horizontal', () => {
@@ -44,17 +44,49 @@ describe('validateSettings — reader mode', () => {
     expect(validateSettings({ reader: { keepAwake: 'yes' } }).reader.keepAwake).toBe(true)
   })
 
-  it('defaults pages ahead to 3 and holds it inside 1..6', () => {
-    expect(validateSettings(null).reader.preloadPages).toBe(3)
-    expect(validateSettings({ reader: { preloadPages: 0 } }).reader.preloadPages).toBe(1)
-    expect(validateSettings({ reader: { preloadPages: 99 } }).reader.preloadPages).toBe(6)
-    expect(validateSettings({ reader: { preloadPages: 4.6 } }).reader.preloadPages).toBe(5)
+  it('drops the retired pages-ahead key instead of storing it', () => {
+    // The reader now always preloads DEFAULT_PRELOAD_PAGES; a file written by an older build
+    // must not smuggle the old steering wheel back into the validated settings.
+    const out = validateSettings({ reader: { preloadPages: 3 } })
+    expect(out.reader).not.toHaveProperty('preloadPages')
+  })
+
+  it('caps the page column at 40..100 % and repairs a stored outlier (FR-RDR-43)', () => {
+    expect(validateSettings(null).reader.maxPageWidth).toBe(100)
+    expect(validateSettings({ reader: { maxPageWidth: 10 } }).reader.maxPageWidth).toBe(40)
+    expect(validateSettings({ reader: { maxPageWidth: 250 } }).reader.maxPageWidth).toBe(100)
+    expect(validateSettings({ reader: { maxPageWidth: 72.6 } }).reader.maxPageWidth).toBe(73)
+    expect(clampMaxPageWidth(Number.NaN)).toBe(MAX_PAGE_WIDTH_MAX)
   })
 
   it('drops unknown keys and repairs individual bad values', () => {
-    const out = validateSettings({ sidebarCollapsed: 'yes', nonsense: 1, reader: { preloadPages: '5' } })
+    const out = validateSettings({ sidebarCollapsed: 'yes', nonsense: 1, reader: { brightness: 'bright' } })
     expect(out).not.toHaveProperty('nonsense')
     expect(out.sidebarCollapsed).toBe(DEFAULT_SETTINGS.sidebarCollapsed)
-    expect(out.reader.preloadPages).toBe(DEFAULT_SETTINGS.reader.preloadPages)
+    expect(out.reader.brightness).toBe(DEFAULT_SETTINGS.reader.brightness)
+  })
+
+  it('defaults the page surface to the themed background (FR-RDR-04 polish)', () => {
+    expect(validateSettings(null).reader.background).toBe('default')
+    expect(validateSettings(null).reader.backgroundCustom).toBe(DEFAULT_SETTINGS.reader.backgroundCustom)
+  })
+
+  it('keeps the four presets and migrates the old dark/light values', () => {
+    for (const background of ['default', 'black', 'light', 'sepia', 'custom'] as const) {
+      expect(validateSettings({ reader: { background } }).reader.background).toBe(background)
+    }
+    // `dark` was the old default and meant "use the themed surface"; `light` is still a preset.
+    expect(validateSettings({ reader: { background: 'dark' } }).reader.background).toBe('default')
+    expect(validateSettings({ reader: { background: 'light' } }).reader.background).toBe('light')
+    expect(validateSettings({ reader: { background: 'purple' } }).reader.background).toBe('default')
+  })
+
+  it('normalises a custom surface and refuses an unsafe one', () => {
+    expect(validateSettings({ reader: { backgroundCustom: '#11223380' } }).reader.backgroundCustom).toBe(
+      'rgba(17, 34, 51, 0.502)'
+    )
+    expect(validateSettings({ reader: { backgroundCustom: 'red; display: none' } }).reader.backgroundCustom).toBe(
+      DEFAULT_SETTINGS.reader.backgroundCustom
+    )
   })
 })

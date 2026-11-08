@@ -27,7 +27,7 @@ describe('validateSettings', () => {
       theme: 'neon',
       fontScale: Number.NaN,
       repos: ['https://a.example/i', 7, null],
-      reader: { mode: 'sideways', preloadPages: 3 },
+      reader: { mode: 'sideways', brightness: 80 },
       extraKey: true
     })
     expect(out.sidebarCollapsed).toBe(false)
@@ -35,7 +35,7 @@ describe('validateSettings', () => {
     expect(out.fontScale).toBe(1.0)
     expect(out.repos).toEqual(['https://a.example/i'])
     expect(out.reader.mode).toBe('webtoon')
-    expect(out.reader.preloadPages).toBe(3)
+    expect(out.reader.brightness).toBe(80)
     expect(out).not.toHaveProperty('extraKey')
   })
 

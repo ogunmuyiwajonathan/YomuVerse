@@ -61,6 +61,39 @@ export function smartDefaultView(genres: readonly string[] | null | undefined): 
   return strip ? viewForOption('strip') : viewForOption('paged-rtl')
 }
 
+/** FR-RDR-35: the per-title storage key. A deep link has no source id, so the empty string is valid. */
+export function perTitleKey(sourceId: string, mangaId: number): string {
+  return `${sourceId}:${mangaId}`
+}
+
+/**
+ * FR-RDR-35 / FR-RDR-41: which view a title opens with, in priority order —
+ * 1. the view the reader last chose for this title (`saved`);
+ * 2. the genre default (`smart`: strip for manhwa/manhua/webtoon, paged RTL otherwise);
+ * 3. the caller's global view when the genres are unknown (`global`).
+ */
+export function resolveTitleView(
+  saved: ReaderView | null | undefined,
+  genres: readonly string[] | null | undefined,
+  global: ReaderView
+): { view: ReaderView; source: 'saved' | 'smart' | 'global' } {
+  if (saved) return { view: saved, source: 'saved' }
+  const smart = smartDefaultView(genres)
+  if (smart) return { view: smart, source: 'smart' }
+  return { view: global, source: 'global' }
+}
+
+/**
+ * FR-RDR-42: the page area is three equal vertical thirds. Edges clamp, so a click outside the
+ * rect (a stale clientX during a layout change) still resolves to a side instead of `NaN`.
+ */
+export function clickZoneFor(fraction: number): 'left' | 'middle' | 'right' {
+  if (!Number.isFinite(fraction)) return 'middle'
+  if (fraction < 1 / 3) return 'left'
+  if (fraction > 2 / 3) return 'right'
+  return 'middle'
+}
+
 /** Reading direction of the "next" action for a click side. In RTL the left side goes forward. */
 export function actionForSide(side: 'left' | 'right', direction: ReaderDirection): 'next' | 'prev' {
   if (direction === 'rtl') return side === 'left' ? 'next' : 'prev'

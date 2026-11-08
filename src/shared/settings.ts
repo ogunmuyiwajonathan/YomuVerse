@@ -13,13 +13,27 @@
 import { validateViewPrefs } from './uiPrefs'
 import { EMPTY_READING, validateReading, type ReadingState } from './reading'
 import { clampBrightness } from './reader/brightness'
-import { clampPreloadPages } from './reader/pageWindow'
+import {
+  DEFAULT_CUSTOM_BACKGROUND,
+  READER_BACKGROUNDS,
+  parseReaderColor,
+  type ReaderBackground
+} from './reader/surface'
 
 /** FR-RDR-35: a saved per-title choice. Only the mode fields are per title; fit stays global. */
 export interface ReaderTitleView {
   mode: 'webtoon' | 'paged'
   direction: 'ltr' | 'rtl'
   stripGaps: boolean
+}
+
+/** FR-RDR-43: the page column is capped at 40–100 % of the window width. */
+export const MAX_PAGE_WIDTH_MIN = 40
+export const MAX_PAGE_WIDTH_MAX = 100
+
+export function clampMaxPageWidth(value: number): number {
+  if (!Number.isFinite(value)) return MAX_PAGE_WIDTH_MAX
+  return Math.min(MAX_PAGE_WIDTH_MAX, Math.max(MAX_PAGE_WIDTH_MIN, Math.round(value)))
 }
 
 export interface ReaderSettings {
@@ -33,12 +47,16 @@ export interface ReaderSettings {
   fit: 'width' | 'height' | 'original'
   /** FR-RDR-04: the zoom factor the reader opened at last time, clamped to its steps. */
   zoom: number
-  background: 'dark' | 'light'
+  /**
+   * The surface behind the pages. `default` follows the app theme (the blue/navy `bg-bg`);
+   * the rest are fixed, and `custom` is validated by `parseReaderColor` before it reaches CSS.
+   */
+  background: ReaderBackground
+  backgroundCustom: string
   /** FR-RDR-06a: 30..100, 100 = no dim; a black scrim over the pages only. */
   brightness: number
   /** FR-RDR-39: hold the display awake while the Reader is open. Default on. */
   keepAwake: boolean
-  preloadPages: number
   autoScrollSpeed: number
   pauseOnBlur: boolean
   endOfChapter: 'prompt' | 'continue' | 'stop'
@@ -108,10 +126,10 @@ export const DEFAULT_SETTINGS: Settings = {
     perTitle: {},
     fit: 'original',
     zoom: 1,
-    background: 'dark',
+    background: 'default',
+    backgroundCustom: DEFAULT_CUSTOM_BACKGROUND,
     brightness: 100,
     keepAwake: true,
-    preloadPages: 3,
     autoScrollSpeed: 4,
     pauseOnBlur: true,
     endOfChapter: 'prompt',
@@ -154,6 +172,16 @@ function pickStringArray(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === 'string')
 }
 
+/**
+ * Settings files written before the presets existed only knew `dark` (the themed default) and
+ * `light`. New files never write `dark`, so mapping it to `default` is safe and keeps the new
+ * Black preset distinct from the old value.
+ */
+function validateBackground(value: unknown): ReaderBackground {
+  if (value === 'dark') return 'default'
+  return pickOneOf(value, READER_BACKGROUNDS, 'default')
+}
+
 function validatePerTitle(value: unknown): Record<string, ReaderTitleView> {
   if (!isRecord(value)) return {}
   const out: Record<string, ReaderTitleView> = {}
@@ -179,17 +207,19 @@ function validateReader(value: unknown): ReaderSettings {
     fit: pickOneOf(value['fit'], ['width', 'height', 'original'] as const, d.fit),
     // A hand-edited zoom outside the stepper's range would make the reader unreadable.
     zoom: Math.min(4, Math.max(0.5, pickNumber(value['zoom'], d.zoom))),
-    background: pickOneOf(value['background'], ['dark', 'light'] as const, d.background),
+    background: validateBackground(value['background']),
+    backgroundCustom:
+      parseReaderColor(pickString(value['backgroundCustom'], d.backgroundCustom)) ??
+      d.backgroundCustom,
     // FR-RDR-06a: below 30 % the page stops being readable, above 100 it would be a brightener.
     brightness: clampBrightness(pickNumber(value['brightness'], d.brightness)),
     // FR-RDR-39: default on; only an explicit false turns it off.
     keepAwake: pickBoolean(value['keepAwake'], d.keepAwake),
-    preloadPages: clampPreloadPages(pickNumber(value['preloadPages'], d.preloadPages)),
     autoScrollSpeed: pickNumber(value['autoScrollSpeed'], d.autoScrollSpeed),
     pauseOnBlur: pickBoolean(value['pauseOnBlur'], d.pauseOnBlur),
     endOfChapter: pickOneOf(value['endOfChapter'], ['prompt', 'continue', 'stop'] as const, d.endOfChapter),
     pageTurnSeconds: pickNumber(value['pageTurnSeconds'], d.pageTurnSeconds),
-    maxPageWidth: Math.min(100, Math.max(40, pickNumber(value['maxPageWidth'], d.maxPageWidth))),
+    maxPageWidth: clampMaxPageWidth(pickNumber(value['maxPageWidth'], d.maxPageWidth)),
     clickZones: pickBoolean(value['clickZones'], d.clickZones),
     topBar: pickOneOf(value['topBar'], ['always', 'auto'] as const, d.topBar),
     scrubber: pickOneOf(value['scrubber'], ['off', 'auto', 'always'] as const, d.scrubber)

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  AlignJustify,
   ArrowLeft,
   ArrowRight,
   BookOpen,
@@ -7,13 +8,13 @@ import {
   ChevronsDown,
   Gauge,
   Keyboard,
-  Layers,
   Lightbulb,
-  Minus,
+  Maximize2,
   Monitor,
+  MousePointerClick,
+  Palette,
   Pause,
   Play,
-  Plus,
   Rows3,
   Sun,
   X
@@ -24,14 +25,43 @@ import {
   READER_BRIGHTNESS_MIN,
   clampBrightness
 } from '@shared/reader/brightness'
-import { MAX_PRELOAD_PAGES, MIN_PRELOAD_PAGES } from '@shared/reader/pageWindow'
+import {
+  VIEW_OPTIONS,
+  type ReaderView,
+  type ViewOption,
+  optionForView
+} from '@shared/reader/modes'
+import type { FitMode } from '@shared/reader/fit'
+import { READER_KEYS_COLLAPSED, readerKeys } from '@shared/reader/keys'
 import { READER_SPEED_STEPS } from '@shared/reader/speed'
+import {
+  READER_BACKGROUND_COLORS,
+  colorToHex6,
+  parseReaderColor,
+  readerColorAlpha,
+  readerSurfaceColor,
+  withReaderColorAlpha,
+  type ReaderBackground
+} from '@shared/reader/surface'
+import {
+  MAX_PAGE_WIDTH_MAX,
+  MAX_PAGE_WIDTH_MIN,
+  clampMaxPageWidth
+} from '@shared/settings'
 
 import { speedFromSliderInput } from './speedControl'
 
 export interface ReaderSettingsPanelProps {
-  /** Reader modes the panel explains; only the vertical strip is built today. */
-  readonly mode: 'webtoon' | 'horizontal' | 'paged'
+  /** FR-RDR-33: the four modes share one setting pair, so the panel edits `view` directly. */
+  readonly view: ReaderView
+  readonly onViewChange: (option: ViewOption) => void
+  /** FR-RDR-35: this title has its own saved view, so Reset has something to forget. */
+  readonly savedForTitle: boolean
+  /** FR-RDR-41: forget the title's view and apply the genre default. */
+  readonly onResetTitleView: () => void
+  /** FR-RDR-04: the same three fit choices the bar's menu offers. */
+  readonly fit: FitMode
+  readonly onFitChange: (fit: FitMode) => void
   readonly speedStep: number
   readonly speedPercent: number
   readonly speedMaxPxPerSecond: number
@@ -41,12 +71,20 @@ export interface ReaderSettingsPanelProps {
   /** FR-RDR-06a: 30..100, persisted globally. */
   readonly brightness: number
   readonly onBrightnessChange: (value: number) => void
-  /** FR-RDR-23: pages decoded ahead of the viewport, 1..6. */
-  readonly preloadPages: number
-  readonly onPreloadPagesChange: (value: number) => void
+  /** The surface behind the pages: themed default, three presets, or a validated custom colour. */
+  readonly background: ReaderBackground
+  readonly backgroundCustom: string
+  readonly onBackgroundChange: (value: ReaderBackground) => void
+  readonly onBackgroundCustomChange: (value: string) => void
+  /** FR-RDR-43: cap on the page column, 40..100 % of the window, default 100. */
+  readonly maxPageWidth: number
+  readonly onMaxPageWidthChange: (value: number) => void
   /** FR-RDR-39: the display-sleep blocker is held while this is on. */
   readonly keepAwake: boolean
   readonly onKeepAwakeChange: (value: boolean) => void
+  /** FR-RDR-42: paged thirds turn pages; the middle third toggles this panel. Default on. */
+  readonly clickZones: boolean
+  readonly onClickZonesChange: (value: boolean) => void
   readonly onClose: () => void
 }
 
@@ -54,13 +92,26 @@ const TIPS: ReadonlyArray<{ text: string }> = [
   { text: 'Add a repo under Extensions so there is something to read.' },
   { text: 'Open Browse, pick a manga, and press Read on its Details screen.' },
   { text: 'In the vertical strip, press the Space bar to start auto-scroll; press it again to pause.' },
-  { text: 'Use ↑ / ↓ to change the speed while it scrolls; the mouse wheel hands control back.' }
+  { text: 'Use [ and ] to change the speed while it scrolls; the mouse wheel hands control back.' }
 ]
 
-const KEYS: ReadonlyArray<{ keys: string; action: string }> = [
-  { keys: 'Space bar', action: 'Start or pause auto-scroll' },
-  { keys: '↑ / ↓', action: 'Slower / faster while scrolling' },
-  { keys: 'Esc', action: 'Close this panel, then leave the reader' }
+/** FR-RDR-04: fits change where 100 % sits; the zoom stepper then works from there up to 200 %. */
+const FIT_CHOICES: ReadonlyArray<{ value: FitMode; label: string; hint: string }> = [
+  { value: 'width', label: 'Width', hint: 'Fills the window left to right' },
+  { value: 'height', label: 'Height', hint: 'The whole page height at once' },
+  { value: 'original', label: '1:1', hint: 'One image pixel per screen pixel' }
+]
+
+/** Default carries no colour: the reader keeps its themed `bg-bg` surface. */
+const BACKGROUND_CHOICES: ReadonlyArray<{
+  value: Exclude<ReaderBackground, 'custom'>
+  label: string
+  color: string | null
+}> = [
+  { value: 'default', label: 'Default', color: null },
+  { value: 'black', label: 'Black', color: READER_BACKGROUND_COLORS.black },
+  { value: 'light', label: 'Light', color: READER_BACKGROUND_COLORS.light },
+  { value: 'sepia', label: 'Sepia', color: READER_BACKGROUND_COLORS.sepia }
 ]
 
 const ROW = 'flex items-center gap-2.5 rounded-lg px-2 py-2'
@@ -69,11 +120,16 @@ const HEADING = 'flex items-center gap-2 text-xs font-semibold uppercase trackin
 
 /**
  * The reader gear panel: how to start, the reader keys, and the settings that are built.
- * It deliberately does not offer paged modes yet — the Reader only renders the vertical
- * strip, so those tiles are labelled as the next step rather than shipped as dead controls.
+ * Reading mode is a real radio group over the four layouts; the Reader keeps the page+fraction
+ * anchor, so switching layout never jumps to a different place in the chapter.
  */
 export function ReaderSettingsPanel({
-  mode,
+  view,
+  onViewChange,
+  savedForTitle,
+  onResetTitleView,
+  fit,
+  onFitChange,
   speedStep,
   speedPercent,
   speedMaxPxPerSecond,
@@ -82,14 +138,51 @@ export function ReaderSettingsPanel({
   onToggleAutoScroll,
   brightness,
   onBrightnessChange,
-  preloadPages,
-  onPreloadPagesChange,
+  background,
+  backgroundCustom,
+  onBackgroundChange,
+  onBackgroundCustomChange,
+  maxPageWidth,
+  onMaxPageWidthChange,
   keepAwake,
   onKeepAwakeChange,
+  clickZones,
+  onClickZonesChange,
   onClose
 }: ReaderSettingsPanelProps) {
   const [tipsOpen, setTipsOpen] = useState(false)
-  const strip = mode === 'webtoon'
+  /** Reader keys start as a short list (the first three for this mode); the rest stay one click away. */
+  const [keysOpen, setKeysOpen] = useState(false)
+  /** Kept as a draft so a half-typed hex is not committed (or shown) until it parses. */
+  const [backgroundDraft, setBackgroundDraft] = useState(backgroundCustom)
+  const backgroundDraftValid = parseReaderColor(backgroundDraft) !== null
+  /** While the typed code is invalid, the square and alpha keep showing the last valid colour. */
+  const previewSource = backgroundDraftValid ? backgroundDraft : backgroundCustom
+  const backgroundAlpha = Math.round(readerColorAlpha(previewSource) * 100)
+  const backgroundHex = colorToHex6(previewSource) ?? '#000000'
+  const customColor = readerSurfaceColor('custom', backgroundCustom) ?? backgroundCustom
+
+  const commitBackground = (value: string): void => {
+    setBackgroundDraft(value)
+    const parsed = parseReaderColor(value)
+    if (parsed !== null) onBackgroundCustomChange(parsed)
+  }
+  const changeBackgroundAlpha = (percent: number): void => {
+    const next = withReaderColorAlpha(previewSource, percent / 100)
+    if (next === null) return
+    setBackgroundDraft(next)
+    onBackgroundCustomChange(next)
+  }
+  const pickBackground = (value: string): void => {
+    const next = withReaderColorAlpha(value, readerColorAlpha(previewSource))
+    if (next === null) return
+    setBackgroundDraft(next)
+    onBackgroundCustomChange(next)
+  }
+  const strip = view.mode === 'webtoon'
+  const activeOption = optionForView(view)
+  /** The list follows the mode: strip has Space and speed, paged flips with RTL. */
+  const keys = readerKeys(view)
 
   return (
     <div className="absolute inset-0 z-30" data-testid="reader-settings-layer">
@@ -156,12 +249,26 @@ export function ReaderSettingsPanel({
         ) : null}
 
         <section className="space-y-1 border-t border-border pt-2">
-          <h3 className={`${HEADING} px-2 pt-1`}>
-            <Keyboard className={ICON} />
-            Reader keys
-          </h3>
-          <dl className="space-y-0.5">
-            {KEYS.map((entry) => (
+          <button
+            type="button"
+            aria-expanded={keysOpen}
+            data-testid="reader-settings-keys-toggle"
+            onClick={() => setKeysOpen((open) => !open)}
+            className={`${ROW} justify-between border border-border/70 bg-surface/60 text-xs text-text hover:bg-hover-tint`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Keyboard className={`${ICON} text-accent`} />
+              Reader keys
+            </span>
+            <span className="flex items-center gap-2 text-[11px] text-text-subtle">
+              {keysOpen ? 'Show fewer' : `${READER_KEYS_COLLAPSED} of ${keys.length}`}
+              <ChevronDown
+                className={`size-3.5 transition-transform ${keysOpen ? 'rotate-180' : ''}`}
+              />
+            </span>
+          </button>
+          <dl className="space-y-0.5" data-testid="reader-settings-keys">
+            {(keysOpen ? keys : keys.slice(0, READER_KEYS_COLLAPSED)).map((entry) => (
               <div key={entry.keys} className={ROW}>
                 <kbd className="w-[74px] shrink-0 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-text">
                   {entry.keys}
@@ -170,6 +277,14 @@ export function ReaderSettingsPanel({
               </div>
             ))}
           </dl>
+          <button
+            type="button"
+            data-testid="reader-settings-keys-more"
+            onClick={() => setKeysOpen((open) => !open)}
+            className="w-full rounded-md px-2 py-1 text-left text-[11px] text-text-subtle hover:bg-hover-tint hover:text-text"
+          >
+            {keysOpen ? 'Show fewer shortcuts' : `View all ${keys.length} shortcuts`}
+          </button>
         </section>
 
         <section className="space-y-1 border-t border-border pt-2">
@@ -233,6 +348,41 @@ export function ReaderSettingsPanel({
             <Sun className={ICON} />
             Display
           </h3>
+          {/* FR-RDR-04: the same three fits as the bar menu; 100 % is whatever this fit means. */}
+          <div className={`${ROW} flex-col items-stretch gap-1.5`}>
+            <span className="flex items-center gap-2.5 text-xs text-text-muted">
+              <Maximize2 className={ICON} />
+              Page fit
+            </span>
+            <div
+              className="grid grid-cols-3 gap-1"
+              role="group"
+              aria-label="Page fit"
+              data-testid="reader-settings-fit"
+            >
+              {FIT_CHOICES.map((choice) => (
+                <button
+                  key={choice.value}
+                  type="button"
+                  aria-pressed={fit === choice.value}
+                  title={choice.hint}
+                  data-testid={`reader-settings-fit-${choice.value}`}
+                  onClick={() => onFitChange(choice.value)}
+                  className={`rounded-md border px-2 py-1.5 text-xs transition-colors ${
+                    fit === choice.value
+                      ? 'border-accent bg-accent/15 text-text'
+                      : 'border-border text-text-muted hover:border-accent/60 hover:bg-hover-tint hover:text-text'
+                  }`}
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-text-subtle">
+              {FIT_CHOICES.find((choice) => choice.value === fit)?.hint}. Zoom scales this fit
+              from 50 % to 200 %.
+            </p>
+          </div>
           <div className={`${ROW} flex-col items-stretch gap-1.5`}>
             <div className="flex items-center justify-between text-xs text-text-muted">
               <span className="flex items-center gap-2.5">
@@ -261,52 +411,151 @@ export function ReaderSettingsPanel({
               Dims the pages only — the bar and scrubber stay readable. 100% is full brightness.
             </p>
           </div>
-          <div className={`${ROW} justify-between`}>
-            <span className="flex min-w-0 items-start gap-2.5">
-              <Layers className={`${ICON} mt-0.5`} />
-              <span className="min-w-0">
-                <span className="block text-xs text-text">Pages ahead</span>
-                <span className="block text-[11px] text-text-subtle">
-                  Keep the next pages decoded so scrolling stays smooth (1–6).
-                </span>
-              </span>
+          {/* The surface behind the pages: themed default, three presets, or a custom colour. */}
+          <div className={`${ROW} flex-col items-stretch gap-2`}>
+            <span className="flex items-center gap-2.5 text-xs text-text-muted">
+              <Palette className={ICON} />
+              Background
             </span>
             <div
-              className="flex shrink-0 items-center gap-1"
-              data-testid="reader-settings-preload"
+              className="flex items-center gap-2"
+              role="radiogroup"
+              aria-label="Reader background"
+              data-testid="reader-settings-background"
             >
+              {BACKGROUND_CHOICES.map((choice) => {
+                const active = background === choice.value
+                return (
+                  <button
+                    key={choice.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    aria-label={choice.label}
+                    title={choice.label}
+                    data-testid={`reader-settings-bg-${choice.value}`}
+                    onClick={() => onBackgroundChange(choice.value)}
+                    className={`size-7 rounded-full border transition ${
+                      choice.color === null ? 'bg-bg' : ''
+                    } ${
+                      active
+                        ? 'border-accent ring-2 ring-accent ring-offset-2 ring-offset-surface-raised'
+                        : 'border-border hover:border-accent/60'
+                    }`}
+                    style={choice.color === null ? undefined : { backgroundColor: choice.color }}
+                  />
+                )
+              })}
               <button
                 type="button"
-                aria-label="Fewer pages ahead"
-                data-testid="reader-settings-preload-down"
-                disabled={preloadPages <= MIN_PRELOAD_PAGES}
-                onClick={() =>
-                  onPreloadPagesChange(Math.max(MIN_PRELOAD_PAGES, preloadPages - 1))
-                }
-                className="flex size-7 items-center justify-center rounded-md border border-border text-text-muted transition-colors hover:bg-hover-tint hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+                role="radio"
+                aria-checked={background === 'custom'}
+                aria-label="Custom background"
+                data-testid="reader-settings-bg-custom"
+                onClick={() => onBackgroundChange('custom')}
+                className={`ml-auto flex items-center gap-1.5 rounded-pill border px-2.5 py-1 text-[11px] transition ${
+                  background === 'custom'
+                    ? 'border-accent bg-accent/10 text-text'
+                    : 'border-border text-text-muted hover:border-accent/60 hover:bg-hover-tint hover:text-text'
+                }`}
               >
-                <Minus className="size-3.5" />
-              </button>
-              <span
-                className="w-6 text-center font-mono text-xs tabular-nums"
-                aria-live="polite"
-                data-testid="reader-settings-preload-value"
-              >
-                {preloadPages}
-              </span>
-              <button
-                type="button"
-                aria-label="More pages ahead"
-                data-testid="reader-settings-preload-up"
-                disabled={preloadPages >= MAX_PRELOAD_PAGES}
-                onClick={() =>
-                  onPreloadPagesChange(Math.min(MAX_PRELOAD_PAGES, preloadPages + 1))
-                }
-                className="flex size-7 items-center justify-center rounded-md border border-border text-text-muted transition-colors hover:bg-hover-tint hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <Plus className="size-3.5" />
+                <span
+                  className="size-3 rounded-full border border-border"
+                  style={{ backgroundColor: customColor }}
+                />
+                Custom
               </button>
             </div>
+            {background === 'custom' ? (
+              <div
+                className="space-y-2.5 rounded-lg border border-border/60 bg-surface/40 p-3"
+                data-testid="reader-settings-bg-editor"
+              >
+                <div className="space-y-1.5">
+                  <span className="block text-[11px] font-medium text-text-muted">Colour</span>
+                  <input
+                    type="color"
+                    value={backgroundHex}
+                    aria-label="Pick a background colour"
+                    title="Pick any colour"
+                    data-testid="reader-settings-bg-picker"
+                    onChange={(event) => pickBackground(event.target.value)}
+                    className="block size-16 cursor-pointer rounded-lg border-2 border-border bg-transparent p-1 transition hover:border-accent/60"
+                  />
+                </div>
+                <label className="block space-y-1">
+                  <span className="block text-[11px] text-text-subtle">Colour code</span>
+                  <input
+                    type="text"
+                    value={backgroundDraft}
+                    spellCheck={false}
+                    aria-label="Background colour value"
+                    aria-invalid={!backgroundDraftValid}
+                    data-testid="reader-settings-bg-value"
+                    onChange={(event) => commitBackground(event.target.value)}
+                    className={`w-full rounded-md border bg-surface px-2.5 py-1.5 font-mono text-xs text-text outline-none ${
+                      backgroundDraftValid
+                        ? 'border-border focus:border-accent'
+                        : 'border-danger'
+                    }`}
+                  />
+                </label>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-text-subtle">Alpha</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={backgroundAlpha}
+                    aria-label={`Background opacity, ${backgroundAlpha} percent`}
+                    data-testid="reader-settings-bg-alpha"
+                    onChange={(event) => changeBackgroundAlpha(Number(event.target.value))}
+                    className="min-w-0 flex-1 accent-accent"
+                  />
+                  <span className="w-8 text-right font-mono text-[11px] tabular-nums text-text-muted">
+                    {backgroundAlpha}%
+                  </span>
+                </div>
+                <p className="text-[11px] text-text-subtle">
+                  Hex or rgb()/rgba(); click the square to pick any colour.
+                </p>
+              </div>
+            ) : (
+              <p className="text-[11px] text-text-subtle">
+                Default follows the app background; the presets keep it fixed.
+              </p>
+            )}
+          </div>
+          {/* FR-RDR-43: a cap on the page column, applied on top of Fit width in both families. */}
+          <div className={`${ROW} flex-col items-stretch gap-1.5`}>
+            <div className="flex items-center justify-between text-xs text-text-muted">
+              <span className="flex items-center gap-2.5">
+                <Maximize2 className={ICON} />
+                Max page width
+              </span>
+              <span
+                className="font-mono tabular-nums"
+                data-testid="reader-settings-max-width-value"
+              >
+                {maxPageWidth}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={MAX_PAGE_WIDTH_MIN}
+              max={MAX_PAGE_WIDTH_MAX}
+              step={1}
+              value={maxPageWidth}
+              aria-label={`Max page width, ${MAX_PAGE_WIDTH_MIN} to ${MAX_PAGE_WIDTH_MAX} percent of the window`}
+              aria-valuetext={`${maxPageWidth} percent of the window`}
+              data-testid="reader-settings-max-width"
+              onChange={(event) => onMaxPageWidthChange(clampMaxPageWidth(Number(event.target.value)))}
+              className="w-full accent-accent"
+            />
+            <p className="text-[11px] text-text-subtle">
+              Caps the page column and centres it; Fit width fits to the cap, not the whole window.
+            </p>
           </div>
           <div className={`${ROW} justify-between`}>
             <span className="flex min-w-0 items-start gap-2.5">
@@ -344,39 +593,116 @@ export function ReaderSettingsPanel({
             Reading mode
           </h3>
           <p className="px-2 text-xs text-text-muted">
-            Vertical strip is the mode built in this version. Left to right and Right to left paged
-            reading arrive in the next reader step.
+            Choose how pages are laid out. Switching keeps your place in the chapter.
           </p>
-          <div className="flex gap-1.5 px-2">
-            <ModeTile icon={ArrowRight} label="Left to right" active={false} />
-            <ModeTile icon={ArrowLeft} label="Right to left" active={false} />
-            <ModeTile icon={Rows3} label="Vertical strip" active={strip} />
+          <div
+            role="radiogroup"
+            aria-label="Reading mode"
+            data-testid="reader-view-options"
+            className="grid grid-cols-2 gap-1.5 px-2"
+          >
+            {VIEW_OPTIONS.map((option) => {
+              const Icon = VIEW_ICONS[option.value]
+              const active = option.value === activeOption
+              return (
+                <label
+                  key={option.value}
+                  className={`flex cursor-pointer flex-col items-center gap-1 rounded-lg border px-2 py-2 text-center transition-colors focus-within:ring-2 focus-within:ring-accent/60 ${
+                    active
+                      ? 'border-accent bg-accent/10 text-text'
+                      : 'border-border text-text-subtle hover:bg-hover-tint'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="reader-view"
+                    value={option.value}
+                    checked={active}
+                    onChange={() => onViewChange(option.value)}
+                    data-testid={`reader-view-${option.value}`}
+                    className="sr-only"
+                  />
+                  <Icon className="size-4" aria-hidden="true" />
+                  <span className="block text-[11px] font-medium leading-tight text-text">
+                    {option.label}
+                  </span>
+                  <span className="block text-[10px] leading-tight text-text-subtle">
+                    {option.description}
+                  </span>
+                </label>
+              )
+            })}
           </div>
+          {/*
+            FR-RDR-35 / FR-RDR-41: the radio group always shows the effective view; this row says
+            where it came from. "Saved for this title" is the only state with something to undo —
+            Reset forgets the title and returns to the genre default, not to a fixed mode.
+          */}
+          <div
+            className={`${ROW} justify-between gap-2 px-2`}
+            data-testid="reader-view-source"
+          >
+            <span className="min-w-0 text-[11px] text-text-subtle">
+              {savedForTitle
+                ? 'Saved for this title.'
+                : 'Using the default for this kind of title (best-effort from its genres).'}
+            </span>
+            {savedForTitle ? (
+              <button
+                type="button"
+                onClick={onResetTitleView}
+                data-testid="reader-view-reset"
+                className="shrink-0 rounded-pill border border-border px-2.5 py-1 text-[11px] text-text hover:border-accent hover:bg-hover-tint"
+              >
+                Reset to default
+              </button>
+            ) : null}
+          </div>
+          {/* FR-RDR-42: the zones only exist in paged modes, so the switch only appears there. */}
+          {strip ? (
+            <p className={`${ROW} text-xs text-text-muted`}>
+              Click zones are for the paged modes; the strip is one continuous scroll.
+            </p>
+          ) : (
+            <div className={`${ROW} justify-between`}>
+              <span className="flex min-w-0 items-start gap-2.5">
+                <MousePointerClick className={`${ICON} mt-0.5`} />
+                <span className="min-w-0">
+                  <span className="block text-xs text-text">Click zones</span>
+                  <span className="block text-[11px] text-text-subtle">
+                    Left and right thirds turn the page; the middle opens this panel.
+                  </span>
+                </span>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={clickZones}
+                aria-label="Click zones"
+                data-testid="reader-settings-click-zones"
+                onClick={() => onClickZonesChange(!clickZones)}
+                className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors ${
+                  clickZones ? 'border-accent bg-accent/70' : 'border-border bg-surface'
+                }`}
+              >
+                <span
+                  className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${
+                    clickZones ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          )}
         </section>
       </section>
     </div>
   )
 }
 
-function ModeTile({
-  icon: Icon,
-  label,
-  active
-}: {
-  readonly icon: typeof ArrowRight
-  readonly label: string
-  readonly active: boolean
-}) {
-  return (
-    <div
-      className={`flex flex-1 flex-col items-center gap-1 rounded-lg border px-2 py-2 text-center text-[11px] ${
-        active
-          ? 'border-accent bg-accent/10 text-text'
-          : 'border-border text-text-subtle'
-      }`}
-    >
-      <Icon className="size-4" />
-      {label}
-    </div>
-  )
+/** One recognisable glyph per layout, all from the same icon set as the rest of the bar. */
+const VIEW_ICONS: Record<ViewOption, typeof ArrowRight> = {
+  'paged-ltr': ArrowRight,
+  'paged-rtl': ArrowLeft,
+  strip: Rows3,
+  'strip-gaps': AlignJustify
 }

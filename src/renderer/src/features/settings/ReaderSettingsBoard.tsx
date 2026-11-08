@@ -1,16 +1,21 @@
 import type { ReactNode } from 'react'
-
 import {
-  MAX_PRELOAD_PAGES,
-  MIN_PRELOAD_PAGES
-} from '@shared/reader/pageWindow'
+  AlignJustify,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Minus,
+  Plus,
+  Rows3
+} from 'lucide-react'
+
 import {
   READER_BRIGHTNESS_MAX,
   READER_BRIGHTNESS_MIN,
   clampBrightness
 } from '@shared/reader/brightness'
 import {
-  READER_SPEED_MAX_PX_PER_S,
+  READER_SPEED_PRESETS,
   READER_SPEED_STEPS,
   clampSpeedStep,
   speedStepToPxPerSecond
@@ -19,9 +24,11 @@ import {
   VIEW_OPTIONS,
   optionForView,
   viewForOption,
-  type ReaderView
+  type ReaderView,
+  type ViewOption
 } from '@shared/reader/modes'
 import type { FitMode } from '@shared/reader/fit'
+import { speedPercent } from '@/features/reader/speedControl'
 import { useSettings } from '@/store/settings'
 
 import { SettingsBoard } from './SettingsBoard'
@@ -31,6 +38,14 @@ const FIT_OPTIONS: ReadonlyArray<{ value: FitMode; label: string; hint: string }
   { value: 'height', label: 'Fit height', hint: 'The whole page height is visible at once.' },
   { value: 'original', label: '1:1', hint: 'The page at its own size, as the source served it.' }
 ]
+
+/** The same glyphs the reader drawer uses, so one look means one layout on both screens. */
+const VIEW_ICONS: Record<ViewOption, typeof ArrowRight> = {
+  'paged-ltr': ArrowRight,
+  'paged-rtl': ArrowLeft,
+  strip: Rows3,
+  'strip-gaps': AlignJustify
+}
 
 function Row({
   label,
@@ -58,9 +73,9 @@ function Row({
 /**
  * FR-SET-02: the same defaults the reader drawer edits, available without opening a chapter.
  *
- * Only settings a screen actually reads are offered. `background`, `pauseOnBlur`, `scrubber`,
- * `clickZones`, `topBar` and `pageTurnSeconds` still live in the schema but have no consumer in
- * this build; `zoom` is per session by design (FR-RDR-04), so it is not a preference.
+ * The drawer keeps the controls that are only obvious next to the pages — the surface colour and
+ * the paged click zones — and `zoom` is per chapter by design (FR-RDR-04), so none of those are
+ * repeated here. Preloading is an internal policy, not a preference.
  */
 export function ReaderSettingsBoard() {
   const reader = useSettings((state) => state.reader)
@@ -72,15 +87,23 @@ export function ReaderSettingsBoard() {
     stripGaps: reader.stripGaps
   }
   const selectedView = optionForView(view)
-  const speedPx = Math.round(speedStepToPxPerSecond(reader.autoScrollSpeed, READER_SPEED_MAX_PX_PER_S))
+  const stripMode = view.mode === 'webtoon'
+  /** The same percentage the reader bar shows: position 10 is the Fast cap, not a raw px/s number. */
+  const speedPercentValue = speedPercent(
+    speedStepToPxPerSecond(reader.autoScrollSpeed, READER_SPEED_PRESETS.fast),
+    READER_SPEED_PRESETS.fast
+  )
 
   return (
     <SettingsBoard
       title="Reader"
       description="The defaults a chapter opens with. The reader's own drawer changes the same settings while you read."
     >
-      <fieldset className="rounded-card bg-surface-raised p-4">
-        <legend className="px-1 text-sm font-medium">Reading mode</legend>
+      <div className="rounded-card bg-surface-raised p-4">
+        <span className="block text-sm font-medium">Reading mode</span>
+        <p className="mt-1 text-xs text-text-muted">
+          How pages are laid out when a chapter opens.
+        </p>
         <div
           role="radiogroup"
           aria-label="Default reading mode"
@@ -89,13 +112,14 @@ export function ReaderSettingsBoard() {
         >
           {VIEW_OPTIONS.map((option) => {
             const checked = option.value === selectedView
+            const Icon = VIEW_ICONS[option.value]
             return (
               <label
                 key={option.value}
-                className={`flex cursor-pointer items-start gap-3 rounded-card border p-3 transition-colors ${
+                className={`group relative flex cursor-pointer items-start gap-3 rounded-card border p-3.5 transition-colors focus-within:ring-2 focus-within:ring-accent/60 ${
                   checked
                     ? 'border-accent bg-active-tint'
-                    : 'border-border bg-surface hover:border-text-subtle'
+                    : 'border-border bg-surface hover:border-text-subtle hover:bg-hover-tint'
                 }`}
               >
                 <input
@@ -105,55 +129,55 @@ export function ReaderSettingsBoard() {
                   checked={checked}
                   onChange={() => void setReader(viewForOption(option.value))}
                   data-testid={`settings-reader-mode-${option.value}`}
-                  className="mt-0.5 size-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+                  className="sr-only"
                 />
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium">{option.label}</span>
-                  <span className="mt-0.5 block text-xs text-text-muted">{option.description}</span>
+                <span
+                  aria-hidden="true"
+                  className={`flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                    checked
+                      ? 'bg-accent/15 text-accent'
+                      : 'bg-surface-raised text-text-subtle group-hover:text-text'
+                  }`}
+                >
+                  <Icon className="size-4" />
                 </span>
+                <span className="min-w-0 pr-6">
+                  <span className="block text-sm font-medium">{option.label}</span>
+                  <span className="mt-0.5 block text-xs text-text-muted">
+                    {option.description}
+                  </span>
+                </span>
+                {checked ? (
+                  <Check className="absolute right-3 top-3 size-4 text-accent" aria-hidden="true" />
+                ) : null}
               </label>
             )
           })}
         </div>
-      </fieldset>
+      </div>
 
       <Row label="Page fit" hint={FIT_OPTIONS.find((option) => option.value === reader.fit)?.hint}>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Page fit">
-          {FIT_OPTIONS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={reader.fit === option.value}
-              onClick={() => void setReader({ fit: option.value })}
-              data-testid={`settings-reader-fit-${option.value}`}
-              className={`hit-target cursor-pointer rounded-pill border px-4 text-sm transition-colors ${
-                reader.fit === option.value
-                  ? 'border-accent bg-active-tint text-text'
-                  : 'border-border bg-surface text-text-muted hover:border-text-subtle hover:text-text'
-              }`}
-            >
-              {option.label}
-            </button>
-          ))}
+        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Page fit">
+          {FIT_OPTIONS.map((option) => {
+            const active = reader.fit === option.value
+            return (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => void setReader({ fit: option.value })}
+                data-testid={`settings-reader-fit-${option.value}`}
+                className={`hit-target cursor-pointer rounded-card border px-3 text-sm transition-colors ${
+                  active
+                    ? 'border-accent bg-active-tint text-text'
+                    : 'border-border bg-surface text-text-muted hover:border-text-subtle hover:text-text'
+                }`}
+              >
+                {option.label}
+              </button>
+            )
+          })}
         </div>
-      </Row>
-
-      <Row
-        label="Pages kept ahead"
-        value={`${reader.preloadPages} ${reader.preloadPages === 1 ? 'page' : 'pages'}`}
-        hint="How many pages past the one you are on stay loaded, so the next page is already there."
-      >
-        <input
-          type="range"
-          min={MIN_PRELOAD_PAGES}
-          max={MAX_PRELOAD_PAGES}
-          step={1}
-          value={reader.preloadPages}
-          onChange={(event) => void setReader({ preloadPages: Number(event.target.value) })}
-          aria-label="Pages kept ahead"
-          data-testid="settings-reader-preload"
-          className="w-full cursor-pointer accent-[var(--color-accent)]"
-        />
       </Row>
 
       <Row
@@ -169,48 +193,96 @@ export function ReaderSettingsBoard() {
           value={reader.brightness}
           onChange={(event) => void setReader({ brightness: clampBrightness(Number(event.target.value)) })}
           aria-label="Page brightness"
+          aria-valuetext={`${reader.brightness} percent`}
           data-testid="settings-reader-brightness"
           className="w-full cursor-pointer accent-[var(--color-accent)]"
         />
+        <div className="mt-1 flex justify-between font-mono text-[11px] tabular-nums text-text-subtle">
+          <span>{READER_BRIGHTNESS_MIN}%</span>
+          <span>{READER_BRIGHTNESS_MAX}%</span>
+        </div>
       </Row>
 
       <Row
         label="Auto-scroll speed"
-        value={`${reader.autoScrollSpeed} / ${READER_SPEED_STEPS} · ${speedPx} px/s`}
-        hint="The starting speed when auto-scroll begins. ↑ and ↓ change it while it runs."
+        value={`${speedPercentValue}%`}
+        hint={
+          stripMode
+            ? 'The starting speed in the vertical strip; 100% is the fastest. [ and ] change it while it scrolls.'
+            : 'Auto-scroll runs in the vertical strip only; the speed is kept for when you switch back.'
+        }
       >
-        <input
-          type="range"
-          min={1}
-          max={READER_SPEED_STEPS}
-          step={1}
-          value={reader.autoScrollSpeed}
-          onChange={(event) =>
-            void setReader({ autoScrollSpeed: clampSpeedStep(Number(event.target.value)) })
-          }
-          aria-label="Auto-scroll speed"
-          data-testid="settings-reader-speed"
-          className="w-full cursor-pointer accent-[var(--color-accent)]"
-        />
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            aria-label="Slower auto-scroll"
+            data-testid="settings-reader-speed-slower"
+            disabled={reader.autoScrollSpeed <= 1}
+            onClick={() =>
+              void setReader({ autoScrollSpeed: clampSpeedStep(reader.autoScrollSpeed - 1) })
+            }
+            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-text-muted transition-colors hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Minus className="size-3.5" />
+          </button>
+          <input
+            type="range"
+            min={1}
+            max={READER_SPEED_STEPS}
+            step={1}
+            value={reader.autoScrollSpeed}
+            onChange={(event) =>
+              void setReader({ autoScrollSpeed: clampSpeedStep(Number(event.target.value)) })
+            }
+            aria-label="Auto-scroll speed"
+            aria-valuetext={`${speedPercentValue} percent`}
+            data-testid="settings-reader-speed"
+            className="min-w-0 flex-1 cursor-pointer accent-[var(--color-accent)]"
+          />
+          <button
+            type="button"
+            aria-label="Faster auto-scroll"
+            data-testid="settings-reader-speed-faster"
+            disabled={reader.autoScrollSpeed >= READER_SPEED_STEPS}
+            onClick={() =>
+              void setReader({ autoScrollSpeed: clampSpeedStep(reader.autoScrollSpeed + 1) })
+            }
+            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-text-muted transition-colors hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Plus className="size-3.5" />
+          </button>
+        </div>
+        <div className="mt-1.5 flex items-baseline justify-between text-[11px] text-text-subtle">
+          <span>Slow</span>
+          <span>Fast</span>
+        </div>
       </Row>
 
-      <div className="rounded-card bg-surface-raised p-4">
-        <label className="flex cursor-pointer items-start gap-3">
-          <input
-            type="checkbox"
-            checked={reader.keepAwake}
-            onChange={(event) => void setReader({ keepAwake: event.target.checked })}
-            data-testid="settings-reader-keep-awake"
-            className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
-          />
-          <span className="min-w-0">
-            <span className="block text-sm font-medium">Keep the display awake while reading</span>
-            <span className="mt-1 block text-xs text-text-muted">
-              Stops Windows from turning the screen off during a long chapter. Only while the
-              reader is open.
-            </span>
+      <div className="flex items-start justify-between gap-4 rounded-card bg-surface-raised p-4">
+        <span className="min-w-0">
+          <span className="block text-sm font-medium">Keep the display awake while reading</span>
+          <span className="mt-1 block text-xs text-text-muted">
+            Stops Windows from turning the screen off during a long chapter. Only while the reader
+            is open.
           </span>
-        </label>
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={reader.keepAwake}
+          aria-label="Keep the display awake while reading"
+          data-testid="settings-reader-keep-awake"
+          onClick={() => void setReader({ keepAwake: !reader.keepAwake })}
+          className={`relative mt-0.5 h-6 w-11 shrink-0 cursor-pointer rounded-full border transition-colors ${
+            reader.keepAwake ? 'border-accent bg-accent/70' : 'border-border bg-surface'
+          }`}
+        >
+          <span
+            className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${
+              reader.keepAwake ? 'translate-x-5' : 'translate-x-0'
+            }`}
+          />
+        </button>
       </div>
 
       <p className="text-xs text-text-muted">

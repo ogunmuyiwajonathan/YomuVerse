@@ -17,7 +17,6 @@ import {
 import {
   READER_SPEED_PRESETS,
   clampSpeedStep,
-  shiftSpeedStep,
   speedStepToPxPerSecond
 } from '@shared/reader/speed'
 
@@ -269,15 +268,9 @@ export function useAutoScroll(options: UseAutoScrollOptions): AutoScrollApi {
         driver.toggle()
         return
       }
-      if (driver.state().running && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
-        // FR-RDR-13: while auto-scroll is active the arrows tune speed, they do not scroll.
-        event.preventDefault()
-        const next = shiftSpeedStep(driver.state().speedStep, event.key === 'ArrowUp' ? 1 : -1)
-        driver.setSpeed(next)
-        onSpeedChange?.(next)
-        return
-      }
-      if (NAVIGATION_KEYS.has(event.key) && driver.state().running) {
+      if (driver.state().running && NAVIGATION_KEYS.has(event.key)) {
+        // FR-RDR-14: a navigation key hands control back; the page keys themselves live in the
+        // Reader, which owns the actual page turn.
         driver.pause('key')
       }
     }
