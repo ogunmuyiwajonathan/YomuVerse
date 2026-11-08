@@ -17,6 +17,12 @@ export interface ChapterProgress {
   readonly sourceId: string
   readonly mangaId: number
   readonly chapterId: number
+  /**
+   * The number the source gave, when one was known at save time; null for legacy rows and
+   * unnumbered chapters. Stored so Recent's activity feed can name a chapter without the
+   * pointer lookup, and so a chapter keeps its name after it stops being the last-read one.
+   */
+  readonly chapterNumber: number | null
   /** 1-based page the reader was on. */
   readonly pageIndex: number
   readonly totalPages: number
@@ -120,6 +126,10 @@ export function saveProgress(state: ReadingState, input: SaveProgressInput): Rea
     sourceId: input.sourceId,
     mangaId: input.mangaId,
     chapterId: input.chapterId,
+    chapterNumber:
+      typeof input.chapterNumber === 'number' && Number.isFinite(input.chapterNumber)
+        ? input.chapterNumber
+        : null,
     pageIndex,
     totalPages,
     updatedAt: input.updatedAt ?? new Date().toISOString(),
@@ -281,10 +291,13 @@ export function validateReading(input: unknown): ReadingState {
     if (typeof updatedAt !== 'string' || Number.isNaN(Date.parse(updatedAt))) continue
 
     const sourceId = typeof raw['sourceId'] === 'string' ? raw['sourceId'] : ''
+    const rawNumber = raw['chapterNumber']
     chapters[chapterKey(sourceId, mangaId, chapterId)] = {
       sourceId,
       mangaId,
       chapterId,
+      chapterNumber:
+        typeof rawNumber === 'number' && Number.isFinite(rawNumber) ? rawNumber : null,
       pageIndex: Math.min(pageIndex, totalPages),
       totalPages,
       updatedAt,
