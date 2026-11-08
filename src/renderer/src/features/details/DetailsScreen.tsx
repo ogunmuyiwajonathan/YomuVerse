@@ -241,6 +241,8 @@ export function DetailsScreen() {
         chapterName: chapter.name,
         sourceId,
         chapterNumber: chapter.chapterNumber,
+        // FR-RDR-41: the reader picks its first view from the title's genres, so carry them.
+        genres: manga.genre,
         // FR-RDR-15: the end-of-chapter card names the next chapter without another fetch.
         chapters: chapters.map((entry) => ({
           id: entry.id,
