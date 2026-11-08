@@ -15,9 +15,9 @@ export interface Shortcut {
 
 export const GLOBAL_SHORTCUTS: readonly Shortcut[] = [
   { id: 'nav.library', label: 'Ctrl+1', ctrl: true, shift: false, alt: false, key: '1' },
-  { id: 'nav.updates', label: 'Ctrl+2', ctrl: true, shift: false, alt: false, key: '2' },
-  { id: 'nav.recent', label: 'Ctrl+3', ctrl: true, shift: false, alt: false, key: '3' },
-  { id: 'nav.browse', label: 'Ctrl+4', ctrl: true, shift: false, alt: false, key: '4' },
+  { id: 'nav.browse', label: 'Ctrl+2', ctrl: true, shift: false, alt: false, key: '2' },
+  { id: 'nav.updates', label: 'Ctrl+3', ctrl: true, shift: false, alt: false, key: '3' },
+  { id: 'nav.recent', label: 'Ctrl+4', ctrl: true, shift: false, alt: false, key: '4' },
   { id: 'nav.downloads', label: 'Ctrl+5', ctrl: true, shift: false, alt: false, key: '5' },
   { id: 'nav.extensions', label: 'Ctrl+6', ctrl: true, shift: false, alt: false, key: '6' },
   { id: 'nav.settings', label: 'Ctrl+,', ctrl: true, shift: false, alt: false, key: ',' },

@@ -31,9 +31,9 @@ export interface NavItem {
 export const NAV_GROUPS: readonly (readonly NavItem[])[] = [
   [
     { id: 'library', label: 'Library', path: '/library', icon: BookOpen, shortcut: 'Ctrl+1' },
-    { id: 'updates', label: 'Updates', path: '/updates', icon: RefreshCw, shortcut: 'Ctrl+2', badge: 0 },
-    { id: 'recent', label: 'Recent', path: '/recent', icon: Clock, shortcut: 'Ctrl+3' },
-    { id: 'browse', label: 'Browse', path: '/browse', icon: Compass, shortcut: 'Ctrl+4' }
+    { id: 'browse', label: 'Browse', path: '/browse', icon: Compass, shortcut: 'Ctrl+2' },
+    { id: 'updates', label: 'Updates', path: '/updates', icon: RefreshCw, shortcut: 'Ctrl+3', badge: 0 },
+    { id: 'recent', label: 'Recent', path: '/recent', icon: Clock, shortcut: 'Ctrl+4' }
   ],
   [
     { id: 'downloads', label: 'Downloads', path: '/downloads', icon: Download, shortcut: 'Ctrl+5', badge: 0 },

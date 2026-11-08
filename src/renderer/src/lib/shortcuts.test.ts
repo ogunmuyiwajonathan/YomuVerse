@@ -27,6 +27,16 @@ describe('global shortcut registry (SRS §9)', () => {
     expect(library && matchesShortcut(key({ ctrlKey: true, key: '1' }), library)).toBe(true)
   })
 
+  it('follows the sidebar order: Browse is Ctrl+2, Updates Ctrl+3, Recent Ctrl+4', () => {
+    const byId = (id: string) => GLOBAL_SHORTCUTS.find((s) => s.id === id)?.key
+    expect(byId('nav.library')).toBe('1')
+    expect(byId('nav.browse')).toBe('2')
+    expect(byId('nav.updates')).toBe('3')
+    expect(byId('nav.recent')).toBe('4')
+    expect(byId('nav.downloads')).toBe('5')
+    expect(byId('nav.extensions')).toBe('6')
+  })
+
   it('does not fire when a modifier is held that the binding does not declare', () => {
     expect(sidebar && matchesShortcut(key({ ctrlKey: true, shiftKey: true, key: 'b' }), sidebar)).toBe(
       false
