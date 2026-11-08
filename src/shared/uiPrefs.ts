@@ -53,6 +53,9 @@ export type ViewPrefValues = { [K in ChoiceKey]: (typeof VIEW_PREF_CHOICES)[K][n
 
 export type ViewPrefKey = keyof ViewPrefValues
 
+/** Browse's remembered tab (FR-DSC-01): `sources` is today's screen, `discover` the catalogue. */
+export type BrowseTab = ViewPrefValues['browseTab']
+
 /** Free text is bounded so a hand-edited file cannot grow without limit. */
 const FREE_TEXT_MAX = 200
 

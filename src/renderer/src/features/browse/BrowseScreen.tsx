@@ -13,7 +13,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { useNavigate } from 'react-router-dom'
 import { Filter, ArrowUp, ChevronLeft, ChevronRight, LayoutGrid, List, LoaderCircle } from 'lucide-react'
 
-import { ENGINE_BOOT_TIMEOUT_MS, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
+import { ENGINE_BOOT_TIMEOUT_MS, FEATURE_DISCOVER, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
 import type {
   BrowseKind,
   BrowseManga,
@@ -31,11 +31,14 @@ import { SelectMenu } from '@/components/SelectMenu'
 import { shouldShowBackToTop } from '@/lib/backToTop'
 import { TimeoutBoundary } from '@/components/TimeoutBoundary'
 import { TopBar } from '@/components/TopBar'
+import { DiscoverScreen } from '@/features/discover/DiscoverScreen'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import { sourceStillInstalled } from '@/lib/sourceStillInstalled'
 import { useViewPref } from '@/lib/useViewPref'
+import { useSettings } from '@/store/settings'
 import { readBrowseMemory, writeBrowseMemory } from './browseMemory'
 import { BrowseSkeleton } from './BrowseSkeleton'
+import { BrowseTabs } from './BrowseTabs'
 
 /** Filter values are primitives, strings or `{index, ascending}` objects, so a value compare is enough. */
 function sameFilterValues(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
@@ -56,6 +59,10 @@ export function BrowseScreen() {
   const sourceId = storedSourceId === '' ? null : storedSourceId
   const [kind, setKind] = useViewPref('browseKind')
   const [mode, setMode] = useViewPref('browseView')
+  // FR-DSC-01 / D-68: Discover | Sources. The registry remembers the last tab; `sources` is the
+  // default, so a profile that has never seen Discover lands on today's screen.
+  const [browseTab, setBrowseTab] = useViewPref('browseTab')
+  const showAdultContent = useSettings((state) => state.showAdultContent)
   // Where the reader was when they opened a title: page, search text and the filter form.
   const remembered = useMemo(() => readBrowseMemory(), [])
   /**
@@ -495,6 +502,25 @@ export function BrowseScreen() {
   const isSearch = kind === 'SEARCH'
   const canPrev = page > 1
 
+  if (FEATURE_DISCOVER && browseTab === 'discover') {
+    // The tab exists only while `FEATURE_DISCOVER` is on. No provider is wired behind it yet, so
+    // this deliberately shows the opt-in card rather than demo rows: a real route must never
+    // render fixture data (FR-DSC-12). "Turn on" returns to Sources until the real provider lands.
+    return (
+      <div className="flex h-full flex-col">
+        <TopBar title="Browse" />
+        <BrowseTabs value="discover" onChange={setBrowseTab} />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <DiscoverScreen
+            adult={showAdultContent}
+            scenario="opt-in"
+            onOptIn={() => setBrowseTab('sources')}
+          />
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="relative flex h-full flex-col">
       <TopBar title="Browse">
@@ -574,6 +600,8 @@ export function BrowseScreen() {
           {(paging === 'pages' ? pages.isFetching : auto.isFetching) ? 'Refreshing…' : 'Refresh'}
         </button>
       </TopBar>
+
+      {FEATURE_DISCOVER ? <BrowseTabs value="sources" onChange={setBrowseTab} /> : null}
 
       <div ref={scrollRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-5xl px-6 py-6">

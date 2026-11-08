@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './AppLayout'
 import { AboutScreen } from '@/features/about/AboutScreen'
 import { DevComponents } from '@/features/dev/DevComponents'
+import { DevDiscover } from '@/features/dev/DevDiscover'
 import { ReaderFixture } from '@/features/dev/ReaderFixture'
 import { ScrollSpike } from '@/features/dev/ScrollSpike'
 import { BrowseScreen } from '@/features/browse/BrowseScreen'
@@ -61,6 +62,9 @@ export function AppRoutes({ version }: { version: string }) {
 
         {/* Hidden developer route: every shared component on one page (FR-UI-01). */}
         <Route path="/dev/components" element={<DevComponents />} />
+
+        {/* Hidden developer route: the Discover demo on fixture data (FR-DSC-12, D-68). */}
+        <Route path="/dev/discover-fixture" element={<DevDiscover />} />
 
         {/* Hidden developer route: Stage 0 scroll-performance spike (NFR-02, D-10). */}
         <Route path="/dev/scroll-spike" element={<ScrollSpike />} />
