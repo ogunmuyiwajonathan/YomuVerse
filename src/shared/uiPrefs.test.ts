@@ -85,3 +85,21 @@ describe('the registry and the schema agree', () => {
     expect(DEFAULT_SETTINGS.ui.viewPrefs).toEqual({})
   })
 })
+
+describe('the Browse tab preference (Stage 4.5, D-68)', () => {
+  it('remembers Discover when it was chosen', () => {
+    expect(validateViewPrefs({ browseTab: 'discover' })).toEqual({ browseTab: 'discover' })
+  })
+
+  it('falls back to Sources for an unknown or stale value', () => {
+    expect(validateViewPrefs({ browseTab: 'library' })).toEqual({})
+    expect(validateViewPrefs({ browseTab: 2 })).toEqual({})
+    expect(DEFAULT_VIEW_PREFS.browseTab).toBe('sources')
+  })
+
+  it('keeps a stale tab from forgetting the rest of the view preferences', () => {
+    expect(validateViewPrefs({ browseTab: 'gone', browseKind: 'LATEST' })).toEqual({
+      browseKind: 'LATEST'
+    })
+  })
+})

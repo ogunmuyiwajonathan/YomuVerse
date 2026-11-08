@@ -23,6 +23,12 @@ export const VIEW_PREF_CHOICES = {
   extensionsView: ['list', 'grid'],
   extensionsSort: ['az', 'za', 'store', 'lang'],
   browseKind: ['POPULAR', 'LATEST', 'SEARCH'],
+  /**
+   * Stage 4.5 (D-68): Browse has a Discover | Sources tab strip once Discover ships. Sources is the
+   * default, so an unchanged or older profile lands on today's screen — a stale value is dropped by
+   * `validateViewPrefs` and falls back to this entry's default.
+   */
+  browseTab: ['sources', 'discover'],
   browseView: ['list', 'grid'],
   /**
    * FR-BRW-03 allows either pagination style, so the choice is the user's: `pages` asks for one
@@ -56,6 +62,7 @@ export const DEFAULT_VIEW_PREFS: { readonly [K in ViewPrefKey]: ViewPrefValues[K
   extensionsView: 'grid',
   extensionsSort: 'az',
   browseKind: 'POPULAR',
+  browseTab: 'sources',
   browseView: 'grid',
   browsePaging: 'pages',
   detailsChapterSort: 'desc',

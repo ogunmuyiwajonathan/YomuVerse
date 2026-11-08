@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { APP_NAME, ADULT_DEFAULT, ENGINE_SHA256, ENGINE_VERSION, FEATURE_COMMUNITY } from '@shared/config'
+import {
+  APP_NAME,
+  ADULT_DEFAULT,
+  ENGINE_SHA256,
+  ENGINE_VERSION,
+  FEATURE_COMMUNITY,
+  FEATURE_DISCOVER
+} from '@shared/config'
 
 /**
  * Trivial test proving the Vitest runner is wired (NFR-15). Real tests land in the stage
@@ -13,6 +20,10 @@ describe('build flags (SRS 8.4)', () => {
   it('ships with Community off and adult content off', () => {
     expect(FEATURE_COMMUNITY).toBe(false)
     expect(ADULT_DEFAULT).toBe(false)
+  })
+
+  it('ships with Discover off, so Browse is unchanged until the owner approves the demo', () => {
+    expect(FEATURE_DISCOVER).toBe(false)
   })
 
   it('pins the engine to the version the spike verified', () => {
