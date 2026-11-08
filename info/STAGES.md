@@ -5,7 +5,7 @@
 | **Purpose** | Track what is built, what passed, and what went wrong |
 | **Source of build order** | `info/ROADMAP.md` |
 | **Contract** | `info/YomuVerse-SRS.md` |
-| **Version** | 0.9 |
+| **Version** | 0.52 |
 | **Date** | 2026-10-23 |
 
 Build **one stage at a time**. A stage is done only when every "Done when" box is ticked *and* the agent has reported the requirement IDs covered, deviations, and VERIFY findings.
@@ -27,7 +27,7 @@ Tick a box only on **evidence**: a command output, a screenshot, a number. Paste
 | 3 | Reader | ✅ | ⬜ Not started | Stage 2, **Stage 3 entry gate** (spike) passed |
 | 4 | Library | ✅ | ⬜ Not started | Stage 3 |
 | — | **MVP complete** | | | after Stage 4 |
-| 4.5 | Discover (Browse's online catalogue tab) | v1 | ⬜ Not started | Stage 4 |
+| 4.5 | Discover (Browse's online catalogue tab) | v1 | 🟨 Demo built on fixture data (2026-11-08) — awaiting the owner; real provider not started | Stage 4 |
 | 5 | Offline | v1 | ⬜ Not started | Stage 4 |
 | 6 | Updates | v1 | ⬜ Not started | Stage 4 |
 | 7 | Polish, backup/restore, data-folder move | v1 | ⬜ Not started | Stage 4 |
@@ -582,8 +582,8 @@ With discovery on, the **search/browse terms and the user's IP address reach Ani
 - [ ] "Find in my sources" lands on Browse → Sources in Search mode with the title prefilled, the last-used source selected, and the source picker available.
 - [ ] With no sources installed, Discover and "Find in my sources" show the three plain steps with no site names and the licensed-titles note.
 - [ ] Offline and AniList-down states render with the shared artwork and a working Retry; the rest of the app is unaffected.
-- [ ] The renderer CSP is unchanged (`src/main/csp.ts` diff empty; `src/main/csp.test.ts` still green).
-- [ ] Built-app check at 100 % and 150 % scaling with a screenshot of every state; evidence under `docs/evidence/stage-4.5-discover/<date>/`; the screen-inventory table updated.
+- [x] The renderer CSP is unchanged (`src/main/csp.ts` diff empty; `src/main/csp.test.ts` still green).
+- [x] Built-app check at 100 % and 150 % scaling with a screenshot of every state; evidence under `docs/evidence/stage-4.5-discover/20261108/`; the screen-inventory table updated.
 
 ### Report
 - Requirement IDs covered:
@@ -1023,7 +1023,8 @@ Every screen with a top bar must render `TopBar` (which renders `WindowBar`, own
 | Library | /library | `TopBar` → `WindowBar` | — unverified (built, not OS-captured) |
 | Updates | /updates | `TopBar` → `WindowBar` | — unverified (built, not OS-captured) |
 | Recent | /recent | `TopBar` → `WindowBar` | 2026-11-05 (`recent-os.png`) |
-| Browse | /browse | `TopBar` → `WindowBar` | — unverified (built, not OS-captured) |
+| Browse | /browse | `TopBar` → `WindowBar` | 2026-11-08 (`11-window-150.png`) |
+| Discover (dev fixture) | /dev/discover-fixture | `TopBar` → `WindowBar` (inside `AppLayout`, like `/dev/components`) | 2026-11-08 (same bar as Browse, `11-window-150.png`) |
 | Downloads | /downloads | `TopBar` → `WindowBar` | — unverified (built, not OS-captured) |
 | Extensions | /extensions | `TopBar` → `WindowBar` | — unverified (built, not OS-captured) |
 | Categories | /categories | `TopBar` → `WindowBar` | — unverified (built, not OS-captured) |
@@ -1100,3 +1101,4 @@ Every screen with a top bar must render `TopBar` (which renders `WindowBar`, own
 | 0.49 | 2026-11-06 | **Discover v1 scope revised — docs only, no code (FR-DSC-16..20, D-68).** Card click now opens an **info panel** (alternate titles, rating, format/status/origin, genres, synopsis + Read more, Official links, one button **"Find in my sources"** → Sources Search prefilled); the source-checking "Where to read it" panel, "Search manually"/portable match record and "Latest from your sources" move to **Phase 2** (FR-DSC-07/08 marked superseded, FR-DSC-19/20 added). Adds the debounced search box (~400 ms, min 3 chars), origin chips (All/Japan/Korea/China from AniList's country-of-origin field), tags-as-filter, and the no-preinstalled-sources onboarding (three plain steps, no site names, licensed note). Demo gains `SourceMatcher` + a labelled "Preview of a later version" panel. Stage 4.5 acceptance and ROADMAP prompt re-cut to match; MATCH-RATE CHECK moved to Phase 2 |
 | 0.50 | 2026-11-06 | **Startup splash and background engine specified — docs only, no code (FR-NAV-14 expanded, SYS-15 expanded, D-69).** Splash is **engine-status driven, never first launch**: cold start and Task-Manager reopen only; never after the wizard (step 2 starts the engine and gates Continue on `ready`), never with the engine already running (SYS-15), never on an in-app crash (the existing gate owns it). Soft CSS-gradient glow + pulsing `logo-mark`; on ready the pulse stops, "YomuVerse" slides out and the lockup glides into the sidebar header (collapsed: mark only); ~1 s minimum, ~20 s "taking longer than usual", 60 s timeout/failure screen still apply, reduced motion is a plain fade, `SURFACE_HEX` over the 64 px caption strip (window background `#050B1F` vs unused `SURFACE_HEX` recorded for reconciliation), `YOMUVERSE_E2E=1` skips it. Built in Stage 7 **before** the tours, which now name it in their build order. Background engine = **first Stage 8 item, built last before packaging**: tray app + managed engine (not a Windows service), Quit stops the whole tree (D-14), close only hides, window-close setting with an **open question on its default** (recommendation ON), launch-at-startup stays OFF, installer/updater/uninstaller stop both and wait, second launch raises the hidden window (D-58), reopen attaches same PID with no splash, no idle-timeout kill, and the Stage 7.5 E2E does a real Quit and asserts no engine process remains |
 | 0.51 | 2026-11-06 | **Discover search box given its own requirement (FR-DSC-21) — docs only, no code.** The brief's search box was already described in Stage 4.5 and in the ROADMAP prompt, but the SRS section had no row for it; added as FR-DSC-21 (debounced ~400 ms, 3-character minimum, no request per keystroke, same filters and three states, "No matches" is an empty state). No behaviour changes; the row number is appended rather than renumbering 01..20 |
+| 0.52 | 2026-11-08 | **Stage 4.5 Discover demo built on fixture data — code, no network, no real art.** Typed `DiscoveryProvider`/`SourceMatcher` with a fixture provider (24 invented "Sample Title N" rows, generated gradient covers); the demo route `/dev/discover-fixture` inside the real Browse frame; `Discover | Sources` tabs behind `FEATURE_DISCOVER = false` with `browseTab` in the view-pref registry (D-61); search box (400 ms debounce, 3-character minimum), origin and genre chips, Featured/Trending/Popular/Top rated rows, info panel with "Find in my sources" (hands the title to Browse → Sources Search through a transient one-shot, never `settings.json`), opt-in card, no-sources onboarding, offline/AniList-down states, 18+ badge, CSS-only skeletons and a labelled Phase-2 "Where to read it" preview. Evidence `docs/evidence/stage-4.5-discover/20261108/` (100 % and 150 %, 11 states + an OS window shot); Browse at `FEATURE_DISCOVER=false` verified unchanged. Ticked: CSP unchanged, 100 %/150 % built-app check. Owner approval, real-provider requests/debounce and match quality stay unticked |
