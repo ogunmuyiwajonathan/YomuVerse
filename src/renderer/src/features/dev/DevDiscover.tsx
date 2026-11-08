@@ -1,11 +1,11 @@
 import { useState } from 'react'
 
 import { FIXTURE_TITLES, createFixtureProvider } from '@shared/discover/fixture'
-import type { DiscoverTitle } from '@shared/discover/types'
 import { TopBar } from '@/components/TopBar'
 import { BrowseTabs } from '@/features/browse/BrowseTabs'
 import { DiscoverScreen } from '@/features/discover/DiscoverScreen'
 import { InfoPanel } from '@/features/discover/InfoPanel'
+import { useFindInSources } from '@/features/discover/useFindInSources'
 
 /**
  * The Demo-data host for Stage 4.5 (FR-DSC-12, D-68).
@@ -39,7 +39,7 @@ export function DevDiscover() {
   const [scenario, setScenario] = useState<Scenario>('ready')
   const [adult, setAdult] = useState(false)
   const [phase2, setPhase2] = useState(false)
-  const [notice, setNotice] = useState('')
+  const findInSources = useFindInSources()
 
   return (
     <div className="flex h-full flex-col">
@@ -102,9 +102,6 @@ export function DevDiscover() {
           scenario={scenario}
           onOptIn={() => setScenario('ready')}
           onRetry={() => setScenario('ready')}
-          onFindInSources={(title: DiscoverTitle) =>
-            setNotice(`Demo: Sources would open with “${title.title}” in the search box.`)
-          }
           onAddSource={() => undefined}
         />
       </div>
@@ -114,14 +111,10 @@ export function DevDiscover() {
           title={FIXTURE_TITLES[0]}
           mode="phase2"
           onClose={() => setPhase2(false)}
-          onFindInSources={(title: DiscoverTitle) => setNotice(`Demo: find “${title.title}”.`)}
+          onFindInSources={findInSources}
           onAddSource={() => undefined}
         />
       ) : null}
-
-      <p aria-live="polite" className="sr-only">
-        {notice}
-      </p>
     </div>
   )
 }

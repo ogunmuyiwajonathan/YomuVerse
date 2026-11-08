@@ -35,6 +35,7 @@ import { DiscoverScreen } from '@/features/discover/DiscoverScreen'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import { sourceStillInstalled } from '@/lib/sourceStillInstalled'
 import { useViewPref } from '@/lib/useViewPref'
+import { takeDiscoverSearch } from '@shared/discover/handoff'
 import { useSettings } from '@/store/settings'
 import { readBrowseMemory, writeBrowseMemory } from './browseMemory'
 import { BrowseSkeleton } from './BrowseSkeleton'
@@ -66,14 +67,20 @@ export function BrowseScreen() {
   // Where the reader was when they opened a title: page, search text and the filter form.
   const remembered = useMemo(() => readBrowseMemory(), [])
   /**
+   * FR-DSC-17: Discover's "Find in my sources" hands a title over through
+   * `@shared/discover/handoff` — a typed search is transient (FR-UI-04), so it must not be
+   * written to `settings.json`. Read once on mount; the tab and mode arrive as view prefs.
+   */
+  const handoffQuery = useMemo(() => takeDiscoverSearch(), [])
+  /**
    * Both the search box and the filter panel are forms, not live controls. `query` and
    * `filterValues` are what the page on screen was asked for; the drafts are what the user is
    * editing. Typing a title must not fire a request per keystroke, and a filter pick must not
    * refetch twenty cards the user is still choosing.
    */
-  const [query, setQuery] = useState(remembered?.query ?? '')
-  const [queryDraft, setQueryDraft] = useState(remembered?.query ?? '')
-  const [page, setPage] = useState(remembered?.page ?? 1)
+  const [query, setQuery] = useState(() => handoffQuery ?? remembered?.query ?? '')
+  const [queryDraft, setQueryDraft] = useState(() => handoffQuery ?? remembered?.query ?? '')
+  const [page, setPage] = useState(1)
   const [filterValues, setFilterValues] = useState<Record<string, unknown>>(
     remembered?.filterValues ?? {}
   )

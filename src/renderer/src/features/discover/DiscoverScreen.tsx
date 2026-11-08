@@ -20,6 +20,7 @@ import {
 
 import { GeneratedCover } from './GeneratedCover'
 import { InfoPanel } from './InfoPanel'
+import { useFindInSources } from './useFindInSources'
 
 /**
  * The Discover tab body, built entirely against {@link DiscoveryProvider} (FR-DSC-12).
@@ -37,7 +38,6 @@ export interface DiscoverScreenProps {
   scenario?: DiscoverScenario
   onOptIn?: () => void
   onRetry?: () => void
-  onFindInSources?: (title: DiscoverTitle) => void
   onAddSource?: () => void
   className?: string
 }
@@ -60,10 +60,10 @@ export function DiscoverScreen({
   scenario = 'ready',
   onOptIn,
   onRetry,
-  onFindInSources,
   onAddSource,
   className = ''
 }: DiscoverScreenProps) {
+  const findInSources = useFindInSources()
   const catalogue = useMemo(() => provider ?? createFixtureProvider(), [provider])
   const [filters, setFilters] = useState<DiscoverFilters>(ALL_FILTERS)
   const [term, setTerm] = useState('')
@@ -73,7 +73,6 @@ export function DiscoverScreen({
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState<unknown>(null)
   const [openTitle, setOpenTitle] = useState<DiscoverTitle | null>(null)
-  const [srNotice, setSrNotice] = useState('')
 
   // The 18+ switch is the existing Settings → Content setting, passed in by the shell. It is
   // merged at request time instead of copied into state, so flipping it can never leave the
@@ -288,18 +287,11 @@ export function DiscoverScreen({
         sources.
       </p>
 
-      <p className="sr-only" aria-live="polite">
-        {srNotice}
-      </p>
-
       {openTitle !== null ? (
         <InfoPanel
           title={openTitle}
           onClose={() => setOpenTitle(null)}
-          onFindInSources={(title) => {
-            setSrNotice(`Demo: Sources would open with “${title.title}” in the search box.`)
-            onFindInSources?.(title)
-          }}
+          onFindInSources={findInSources}
           onAddSource={onAddSource}
         />
       ) : null}
