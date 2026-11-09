@@ -79,6 +79,11 @@ interface SettingsState {
   /** The last page was reached: keep the row marked read, stop resuming into it. */
   finishReading: (sourceId: string, mangaId: number, chapterId: number) => Promise<void>
   clearReading: (sourceId: string, mangaId: number, chapterId: number) => Promise<void>
+  /**
+   * Replaces the whole reading state in one write. Recent uses it for its display-info backfill
+   * (several rows, one settings write) and for Undo after removing a row.
+   */
+  replaceReading: (reading: ReadingState) => Promise<void>
   /** Re-reads progress from disk; used when a screen becomes visible again. */
   refreshReading: () => Promise<void>
   /**
@@ -195,6 +200,11 @@ export const useSettings = create<SettingsState>((set, get) => ({
     if (next === get().reading) return
     set({ reading: next })
     await persist({ reading: next })
+  },
+
+  replaceReading: async (reading) => {
+    set({ reading })
+    await persist({ reading })
   },
 
   refreshReading: async () => {

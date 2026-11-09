@@ -10,9 +10,11 @@ import {
   lastKey,
   lastReadFor,
   mergeReading,
+  removeMangaProgress,
   restoreProgress,
   saveProgress,
-  validateReading
+  validateReading,
+  withDisplayInfo
 } from './reading'
 
 const AT = '2026-11-03T10:00:00.000Z'
@@ -136,6 +138,7 @@ describe('saveProgress', () => {
       mangaId: 1,
       chapterId: 2,
       chapterNumber: 2,
+      chapterName: 'Side Story',
       title: 'Manga One',
       coverPath: 'http://127.0.0.1:4571/cover/1',
       sourceName: 'Asura Scans',
@@ -153,6 +156,70 @@ describe('saveProgress', () => {
       mangaId: 1,
       chapterId: 2,
       chapterNumber: 2
+    })
+  })
+
+  it('keeps stored display fields when a later save omits them', () => {
+    const first = saveProgress(EMPTY_READING, {
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2,
+      chapterName: 'Prologue',
+      pageIndex: 3,
+      totalPages: 20,
+      title: 'Manga One',
+      coverPath: 'http://127.0.0.1:4571/cover/1',
+      sourceName: 'Asura Scans',
+      updatedAt: AT
+    })
+
+    const next = saveProgress(first, {
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2,
+      pageIndex: 9,
+      totalPages: 20,
+      updatedAt: AT
+    })
+
+    expect(lastReadFor(next, SRC, 1)).toMatchObject({
+      title: 'Manga One',
+      coverPath: 'http://127.0.0.1:4571/cover/1',
+      sourceName: 'Asura Scans',
+      chapterName: 'Prologue'
+    })
+  })
+
+  it('does not carry a finished chapter next pointer onto a new chapter', () => {
+    const finished = saveProgress(EMPTY_READING, {
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2,
+      pageIndex: 20,
+      totalPages: 20,
+      nextChapterId: 3,
+      nextChapterLabel: 'Ch 3',
+      updatedAt: AT
+    })
+
+    const next = saveProgress(finished, {
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 4,
+      chapterNumber: 4,
+      pageIndex: 1,
+      totalPages: 20,
+      updatedAt: AT
+    })
+
+    expect(lastReadFor(next, SRC, 1)).toEqual({
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 4,
+      chapterNumber: 4
     })
   })
 
@@ -418,5 +485,108 @@ describe('validateReading', () => {
       chapterId: 2,
       chapterNumber: 2
     })
+  })
+})
+
+describe('removeMangaProgress', () => {
+  it('forgets the pointer and every chapter position for one title + source', () => {
+    let state = save(4, 20, 2, 1)
+    state = saveProgress(state, {
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 3,
+      chapterNumber: 3,
+      pageIndex: 1,
+      totalPages: 20,
+      updatedAt: AT
+    })
+    state = saveProgress(state, {
+      sourceId: 'other',
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2,
+      pageIndex: 1,
+      totalPages: 20,
+      updatedAt: AT
+    })
+
+    const next = removeMangaProgress(state, SRC, 1)
+
+    expect(next.lastByManga[lastKey(SRC, 1)]).toBeUndefined()
+    expect(next.chapters[chapterKey(SRC, 1, 2)]).toBeUndefined()
+    expect(next.chapters[chapterKey(SRC, 1, 3)]).toBeUndefined()
+    // Another source's copy of the title is its own history and stays.
+    expect(next.lastByManga[lastKey('other', 1)]).toBeDefined()
+    expect(next.chapters[chapterKey('other', 1, 2)]).toBeDefined()
+  })
+
+  it('removes the legacy keys too, so a merged row cannot reappear', () => {
+    const legacy = save(5, 20, 2, 1, '')
+    const state = saveProgress(legacy, {
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2,
+      pageIndex: 7,
+      totalPages: 20,
+      updatedAt: AT
+    })
+
+    const next = removeMangaProgress(state, SRC, 1)
+
+    expect(next.lastByManga[lastKey('', 1)]).toBeUndefined()
+    expect(next.chapters[chapterKey('', 1, 2)]).toBeUndefined()
+    expect(next.lastByManga[lastKey(SRC, 1)]).toBeUndefined()
+  })
+
+  it('returns the same state when there is nothing to remove', () => {
+    expect(removeMangaProgress(EMPTY_READING, SRC, 9)).toBe(EMPTY_READING)
+  })
+})
+
+describe('withDisplayInfo', () => {
+  it('fills only the missing display fields and keeps the rest of the pointer', () => {
+    const state = save(7)
+    const next = withDisplayInfo(state, {
+      [lastKey(SRC, 1)]: {
+        title: 'Manga One',
+        coverPath: 'http://127.0.0.1:4571/cover/1',
+        sourceName: 'Asura Scans'
+      }
+    })
+
+    expect(lastReadFor(next, SRC, 1)).toEqual({
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2,
+      title: 'Manga One',
+      coverPath: 'http://127.0.0.1:4571/cover/1',
+      sourceName: 'Asura Scans'
+    })
+  })
+
+  it('never overwrites a value that is already stored, and skips unknown rows', () => {
+    const state = saveProgress(EMPTY_READING, {
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2,
+      pageIndex: 1,
+      totalPages: 10,
+      title: 'Kept',
+      updatedAt: AT
+    })
+
+    const next = withDisplayInfo(state, {
+      [lastKey(SRC, 1)]: { title: 'New' },
+      'missing:key': { title: 'Ignored' }
+    })
+
+    expect(lastReadFor(next, SRC, 1)?.title).toBe('Kept')
+  })
+
+  it('returns the same state when nothing changes', () => {
+    expect(withDisplayInfo(EMPTY_READING, {})).toBe(EMPTY_READING)
   })
 })

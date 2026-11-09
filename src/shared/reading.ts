@@ -42,6 +42,8 @@ export interface LastReadChapter {
   readonly chapterId: number
   /** The number exactly as the source gave it; null when the source has no numbering. */
   readonly chapterNumber: number | null
+  /** The chapter name when the source gave no number. */
+  readonly chapterName?: string
   /**
    * Display info saved with the progress so Recent renders rows with no engine lookups.
    * All are optional: old records without them still load, and a partial save never
@@ -179,14 +181,24 @@ export function saveProgress(state: ReadingState, input: SaveProgressInput): Rea
     input.chapterNumber !== null &&
     input.chapterNumber < previous.chapterNumber
 
+  // A save from a deep link or a reload carries no display info. Keep what the pointer already
+  // knows instead of erasing it, so opening a chapter by URL cannot blank a Recent row.
+  const stored = state.lastByManga[pointerKey]
+  const title = input.title ?? stored?.title
+  const coverPath = input.coverPath ?? stored?.coverPath
+  const sourceName = input.sourceName ?? stored?.sourceName
+  const chapterName =
+    input.chapterName ?? (stored?.chapterId === input.chapterId ? stored.chapterName : undefined)
+
   const pointer: LastReadChapter = {
     sourceId: input.sourceId,
     mangaId: input.mangaId,
     chapterId: input.chapterId,
     chapterNumber: input.chapterNumber,
-    ...(input.title !== undefined ? { title: input.title } : {}),
-    ...(input.coverPath !== undefined ? { coverPath: input.coverPath } : {}),
-    ...(input.sourceName !== undefined ? { sourceName: input.sourceName } : {}),
+    ...(chapterName !== undefined ? { chapterName } : {}),
+    ...(title !== undefined ? { title } : {}),
+    ...(coverPath !== undefined ? { coverPath } : {}),
+    ...(sourceName !== undefined ? { sourceName } : {}),
     ...(input.nextChapterId !== undefined ? { nextChapterId: input.nextChapterId } : {}),
     ...(input.nextChapterLabel !== undefined ? { nextChapterLabel: input.nextChapterLabel } : {})
   }
@@ -244,6 +256,78 @@ export function clearProgress(
   const chapters = { ...state.chapters }
   for (const key of keys) delete chapters[key]
   return { ...state, chapters }
+}
+
+/**
+ * Removes a whole title from one source's history — the row's last-read pointer, every chapter
+ * position saved for it, and the legacy un-keyed copies. Removing the legacy keys too is what
+ * stops a merged legacy row reappearing beside the real one after a delete.
+ */
+export function removeMangaProgress(
+  state: ReadingState,
+  sourceId: string,
+  mangaId: number
+): ReadingState {
+  const keys = [
+    lastKey(sourceId, mangaId),
+    lastKey('', mangaId)
+  ].filter((key) => state.lastByManga[key] !== undefined)
+  const chapterKeys = Object.entries(state.chapters)
+    .filter(
+      ([, entry]) =>
+        entry.mangaId === mangaId &&
+        (entry.sourceId === sourceId || entry.sourceId === '' || sourceId === '')
+    )
+    .map(([key]) => key)
+  if (keys.length === 0 && chapterKeys.length === 0) return state
+
+  const lastByManga = { ...state.lastByManga }
+  for (const key of keys) delete lastByManga[key]
+  const chapters = { ...state.chapters }
+  for (const key of chapterKeys) delete chapters[key]
+  return { chapters, lastByManga }
+}
+
+/**
+ * Fills display fields on existing last-read pointers. Used by Recent's one-time backfill for
+ * records saved before the reader wrote titles and covers: only defined fields are written, so a
+ * failed lookup cannot erase a value that is already stored.
+ */
+export interface DisplayInfo {
+  readonly title?: string
+  readonly coverPath?: string
+  readonly sourceName?: string
+}
+
+export function withDisplayInfo(
+  state: ReadingState,
+  patches: Readonly<Record<string, DisplayInfo>>
+): ReadingState {
+  let changed = false
+  const lastByManga: Record<string, LastReadChapter> = { ...state.lastByManga }
+  for (const [key, patch] of Object.entries(patches)) {
+    const current = lastByManga[key]
+    if (current === undefined) continue
+    const next: LastReadChapter = {
+      ...current,
+      ...(patch.title !== undefined && current.title === undefined ? { title: patch.title } : {}),
+      ...(patch.coverPath !== undefined && current.coverPath === undefined
+        ? { coverPath: patch.coverPath }
+        : {}),
+      ...(patch.sourceName !== undefined && current.sourceName === undefined
+        ? { sourceName: patch.sourceName }
+        : {})
+    }
+    if (
+      next.title !== current.title ||
+      next.coverPath !== current.coverPath ||
+      next.sourceName !== current.sourceName
+    ) {
+      lastByManga[key] = next
+      changed = true
+    }
+  }
+  return changed ? { ...state, lastByManga } : state
 }
 
 /** The resume position, or null when the chapter is finished, absent or invalid. */
@@ -346,6 +430,7 @@ export function validateReading(input: unknown): ReadingState {
     if (!isPositiveInt(chapterId)) continue
     const chapterNumber = raw['chapterNumber']
     const sourceId = typeof raw['sourceId'] === 'string' ? raw['sourceId'] : ''
+    const rawChapterName = raw['chapterName']
     const rawTitle = raw['title']
     const rawCoverPath = raw['coverPath']
     const rawSourceName = raw['sourceName']
@@ -368,6 +453,7 @@ export function validateReading(input: unknown): ReadingState {
         typeof chapterNumber === 'number' && Number.isFinite(chapterNumber)
           ? chapterNumber
           : null,
+      ...(typeof rawChapterName === 'string' ? { chapterName: rawChapterName } : {}),
       ...(typeof rawTitle === 'string' ? { title: rawTitle } : {}),
       ...(typeof rawCoverPath === 'string' ? { coverPath: rawCoverPath } : {}),
       ...(typeof rawSourceName === 'string' ? { sourceName: rawSourceName } : {}),

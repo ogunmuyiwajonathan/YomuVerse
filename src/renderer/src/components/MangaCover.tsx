@@ -1,5 +1,5 @@
 import { BookOpen } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 
 interface MangaCoverProps {
   /** Absolute engine thumbnail URL, or null when the source ships no cover. */
@@ -15,6 +15,10 @@ interface MangaCoverProps {
    * largest one.
    */
   width?: number
+  /** Tint for the letter fallback; Recent gives each title a stable hue. */
+  fallbackStyle?: CSSProperties
+  /** Corner radius; the card default is 12px, Recent's small rows use 8px. */
+  radiusClassName?: string
 }
 
 /**
@@ -42,7 +46,9 @@ export function MangaCover({
   title,
   className = '',
   icon = false,
-  width = 320
+  width = 320,
+  fallbackStyle,
+  radiusClassName = 'rounded-card'
 }: MangaCoverProps) {
   const [failed, setFailed] = useState(false)
   const [thumb, setThumb] = useState<string | null>(null)
@@ -129,7 +135,8 @@ export function MangaCover({
       aria-hidden="true"
       data-loaded={showImage}
       data-thumb={thumb !== null}
-      className={`relative grid shrink-0 place-items-center overflow-hidden rounded-card bg-surface-raised text-sm font-semibold text-text-muted ${className}`}
+      style={!showImage && !waiting ? fallbackStyle : undefined}
+      className={`relative grid shrink-0 place-items-center overflow-hidden bg-surface-raised text-sm font-semibold text-text-muted ${radiusClassName} ${className}`}
     >
       {showImage ? (
         <img

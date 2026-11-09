@@ -2,11 +2,18 @@ import { create } from 'zustand'
 
 export type ToastTone = 'info' | 'success' | 'error'
 
+export interface ToastAction {
+  label: string
+  run: () => void
+}
+
 export interface Toast {
   id: string
   tone: ToastTone
   title: string
   description?: string
+  /** One inline action, e.g. Undo after removing a history row. */
+  action?: ToastAction
 }
 
 interface ToastState {
@@ -34,10 +41,25 @@ export const useToasts = create<ToastState>((set) => ({
 }))
 
 export const toast = {
-  info: (title: string, description?: string) =>
-    useToasts.getState().push({ tone: 'info', title, ...(description ? { description } : {}) }),
-  success: (title: string, description?: string) =>
-    useToasts.getState().push({ tone: 'success', title, ...(description ? { description } : {}) }),
-  error: (title: string, description?: string) =>
-    useToasts.getState().push({ tone: 'error', title, ...(description ? { description } : {}) })
+  info: (title: string, description?: string, action?: ToastAction) =>
+    useToasts.getState().push({
+      tone: 'info',
+      title,
+      ...(description ? { description } : {}),
+      ...(action ? { action } : {})
+    }),
+  success: (title: string, description?: string, action?: ToastAction) =>
+    useToasts.getState().push({
+      tone: 'success',
+      title,
+      ...(description ? { description } : {}),
+      ...(action ? { action } : {})
+    }),
+  error: (title: string, description?: string, action?: ToastAction) =>
+    useToasts.getState().push({
+      tone: 'error',
+      title,
+      ...(description ? { description } : {}),
+      ...(action ? { action } : {})
+    })
 }

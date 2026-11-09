@@ -36,14 +36,28 @@ export function ToastHost() {
                   <p className="mt-0.5 text-xs text-text-muted">{t.description}</p>
                 ) : null}
               </div>
-              <button
-                type="button"
-                aria-label="Dismiss notification"
-                onClick={() => dismiss(t.id)}
-                className="hit-target -mr-1 cursor-pointer rounded-md px-2 text-text-subtle transition-colors hover:text-text"
-              >
-                ✕
-              </button>
+              <div className="flex shrink-0 items-center gap-1">
+                {t.action ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      t.action?.run()
+                      dismiss(t.id)
+                    }}
+                    className="hit-target cursor-pointer rounded-md px-2 text-xs font-semibold text-accent transition-colors hover:bg-hover-tint"
+                  >
+                    {t.action.label}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  aria-label="Dismiss notification"
+                  onClick={() => dismiss(t.id)}
+                  className="hit-target -mr-1 cursor-pointer rounded-md px-2 text-text-subtle transition-colors hover:text-text"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
           </motion.div>
         ))}
