@@ -18,9 +18,15 @@
  *
  * ## Retry policy
  *
- * One retry, and only for **transport** failures (connection refused, timeout, 5xx). A 200
+ * One retry, and only for **transient transport** failures (connection refused, 5xx). A 200
  * carrying `errors[]` is never retried: a GraphQL validation error will fail identically on
  * every attempt, and retrying it only delays the error the user needs to see.
+ *
+ * A **timeout is not retried** (see `isTransient`). The budget has already elapsed, so a second
+ * attempt doubles the wait — 15 s becomes ~30 s — and re-queues the same work on the engine
+ * while the screen that asked for it has already failed its own `SCREEN_LOAD_TIMEOUT_MS` budget.
+ * That gap is what left Browse's Refresh control reading "Refreshing…" long after the screen
+ * said the source had timed out.
  */
 
 import { ENGINE_READY_TIMEOUT_MS } from '@shared/config'
@@ -650,10 +656,12 @@ function basicAuth(credentials: { username: string; password: string }): string 
   return `Basic ${Buffer.from(raw, 'utf8').toString('base64')}`
 }
 
-/** Transport-level failures worth one more attempt. */
+/** Transient transport failures worth one more attempt — a timeout deliberately is not one. */
 function isTransient(error: EngineError): boolean {
   if (error instanceof EngineNetworkError) return true
-  if (error instanceof EngineTimeoutError) return true
+  // Not transient: the budget already elapsed. Retrying doubles a 15 s wait to ~30 s and
+  // re-queues engine-side work after the caller's own screen budget has expired.
+  if (error instanceof EngineTimeoutError) return false
   if (error instanceof EngineHttpError) return error.status >= 500
   return false
 }

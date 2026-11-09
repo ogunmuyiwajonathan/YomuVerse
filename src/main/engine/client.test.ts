@@ -517,11 +517,13 @@ describe('retry policy', () => {
     expect(calls).toHaveLength(1)
   })
 
-  it('times out instead of hanging, and fails fast', async () => {
+  it('times out instead of hanging, and does not spend a second attempt doing it', async () => {
+    // A timeout is not retried: the budget already elapsed, and a second 15 s attempt is what
+    // kept Browse's Refresh control on "Refreshing…" after the screen had failed.
     const { api, calls } = client({ timeoutMs: 20 }, ['hang'])
     const error = await api.ping().catch((e) => e)
     expect(error).toBeInstanceOf(EngineTimeoutError)
     expect(error.message).toMatch(/timed out after 20 ms/)
-    expect(calls.length).toBeGreaterThanOrEqual(1)
+    expect(calls).toHaveLength(1)
   })
 })
