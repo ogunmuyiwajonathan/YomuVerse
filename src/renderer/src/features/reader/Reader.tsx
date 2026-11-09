@@ -40,6 +40,7 @@ import type { ReaderTitleView } from '@shared/settings'
 import {
   chapterLabel,
   chapterTargets,
+  orderChapters,
   type ChapterRef
 } from '@shared/reader/chapterNav'
 import {
@@ -236,6 +237,9 @@ export function Reader({ fixture }: ReaderProps = {}) {
     genres?: readonly string[]
     /** FR-RDR-15 / FR-RDR-37: carried by Details so both arrows can name their chapter. */
     chapters?: ReadonlyArray<ChapterRef>
+    /** Display info saved with the progress so Recent renders rows without a lookup. */
+    coverPath?: string
+    sourceName?: string
   } | null
   /** FR-RDR-49: progress is keyed by source + title, so the reader needs the source too. */
   const routeSourceId = routeState?.sourceId ?? ''
@@ -965,6 +969,11 @@ export function Reader({ fixture }: ReaderProps = {}) {
     routeSourceId,
     computeWindow
   ])
+  /**
+   * FR-REC: save display info with the progress so Recent renders rows with no engine lookup.
+   * Display fields come from the navigate state Details carried (title/cover/sourceName are
+   * absent on deep links and reloads, so a missing field keeps whatever is already stored).
+   */
   const saveCurrentPage = useCallback(() => {
     const target = progressRef.current
     if (target === null) return
@@ -974,15 +983,33 @@ export function Reader({ fixture }: ReaderProps = {}) {
     const key = `${target.chapterId}:${page}`
     if (savedFiredRef.current === key) return
     savedFiredRef.current = key
+    let nextChapterId: number | undefined
+    let nextChapterLabel: string | undefined
+    if (page >= target.totalPages) {
+      // The chapter is finished: store the next unread chapter so Recent can offer
+      // "Continue Ch N+1" without fetching the chapter list.
+      const ordered = orderChapters(chapterList)
+      const index = ordered.findIndex((chapter) => chapter.id === target.chapterId)
+      const next = index >= 0 ? ordered[index + 1] : undefined
+      if (next !== undefined) {
+        nextChapterId = next.id
+        nextChapterLabel = chapterLabel(next)
+      }
+    }
     void saveReading({
       sourceId: target.sourceId,
       mangaId,
       chapterId: target.chapterId,
       chapterNumber: target.chapterNumber,
+      chapterName: routeState?.chapterName,
       pageIndex: page,
-      totalPages: target.totalPages
+      totalPages: target.totalPages,
+      title: routeState?.mangaTitle,
+      coverPath: routeState?.coverPath,
+      sourceName: routeState?.sourceName,
+      ...(page >= target.totalPages ? { nextChapterId, nextChapterLabel } : {})
     })
-  }, [mangaId, saveReading])
+  }, [mangaId, saveReading, chapterList, routeState?.chapterName, routeState?.coverPath, routeState?.mangaTitle, routeState?.sourceName])
 
   // Save on page change, on a 500 ms debounce: a fast scroll through ten pages is one write,
   // not ten rewrites of `settings.json`.

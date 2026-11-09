@@ -98,6 +98,64 @@ describe('saveProgress', () => {
     expect(lastReadFor(older, SRC, 1)?.chapterId).toBe(5)
   })
 
+  it('keeps the chapter name on the chapter record', () => {
+    const state = saveProgress(EMPTY_READING, {
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: null,
+      chapterName: 'Prologue',
+      pageIndex: 1,
+      totalPages: 12,
+      updatedAt: AT
+    })
+
+    expect(state.chapters[chapterKey(SRC, 1, 2)]?.chapterName).toBe('Prologue')
+  })
+
+  it('stores display info with the progress on the last-read pointer', () => {
+    const state = saveProgress(EMPTY_READING, {
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2,
+      chapterName: 'Side Story',
+      pageIndex: 7,
+      totalPages: 20,
+      title: 'Manga One',
+      coverPath: 'http://127.0.0.1:4571/cover/1',
+      sourceName: 'Asura Scans',
+      nextChapterId: 3,
+      nextChapterLabel: 'Ch 3',
+      updatedAt: AT
+    })
+
+    expect(state.chapters[chapterKey(SRC, 1, 2)]?.chapterName).toBe('Side Story')
+    expect(lastReadFor(state, SRC, 1)).toEqual({
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2,
+      title: 'Manga One',
+      coverPath: 'http://127.0.0.1:4571/cover/1',
+      sourceName: 'Asura Scans',
+      nextChapterId: 3,
+      nextChapterLabel: 'Ch 3'
+    })
+  })
+
+  it('leaves display fields out when they are not provided', () => {
+    const state = save(7)
+
+    expect(state.chapters[chapterKey(SRC, 1, 2)]?.chapterName).toBeUndefined()
+    expect(lastReadFor(state, SRC, 1)).toEqual({
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2
+    })
+  })
+
   it('keeps at most MAX_CHAPTERS entries, finished ones first to go', () => {
     let state = EMPTY_READING
     for (let id = 1; id <= MAX_CHAPTERS + 5; id += 1) {
@@ -289,5 +347,76 @@ describe('validateReading', () => {
     })
     // …and a row with no usable id is dropped without taking the others with it.
     expect(Object.keys(state.lastByManga)).toHaveLength(2)
+  })
+
+  it('keeps valid optional display fields on last-read rows', () => {
+    const state = validateReading({
+      chapters: {},
+      lastByManga: {
+        [lastKey(SRC, 1)]: {
+          sourceId: SRC,
+          mangaId: 1,
+          chapterId: 2,
+          chapterNumber: 2,
+          title: 'Manga One',
+          coverPath: 'http://127.0.0.1:4571/cover/1',
+          sourceName: 'Asura Scans',
+          nextChapterId: 3,
+          nextChapterLabel: 'Ch 3'
+        }
+      }
+    })
+
+    expect(state.lastByManga[lastKey(SRC, 1)]).toEqual({
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2,
+      title: 'Manga One',
+      coverPath: 'http://127.0.0.1:4571/cover/1',
+      sourceName: 'Asura Scans',
+      nextChapterId: 3,
+      nextChapterLabel: 'Ch 3'
+    })
+  })
+
+  it('drops bad optional display fields without dropping the row', () => {
+    const state = validateReading({
+      chapters: {},
+      lastByManga: {
+        [lastKey(SRC, 1)]: {
+          sourceId: SRC,
+          mangaId: 1,
+          chapterId: 2,
+          chapterNumber: 2,
+          title: 123,
+          coverPath: null,
+          sourceName: {},
+          nextChapterId: -1,
+          nextChapterLabel: 5
+        }
+      }
+    })
+
+    expect(state.lastByManga[lastKey(SRC, 1)]).toEqual({
+      sourceId: SRC,
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2
+    })
+  })
+
+  it('keeps an old last-read row that has no display fields', () => {
+    const state = validateReading({
+      chapters: {},
+      lastByManga: { '1': { chapterId: 2, chapterNumber: 2 } }
+    })
+
+    expect(state.lastByManga[lastKey('', 1)]).toEqual({
+      sourceId: '',
+      mangaId: 1,
+      chapterId: 2,
+      chapterNumber: 2
+    })
   })
 })

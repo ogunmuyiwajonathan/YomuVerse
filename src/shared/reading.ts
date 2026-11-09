@@ -19,10 +19,14 @@ export interface ChapterProgress {
   readonly chapterId: number
   /**
    * The number the source gave, when one was known at save time; null for legacy rows and
-   * unnumbered chapters. Stored so Recent's activity feed can name a chapter without the
-   * pointer lookup, and so a chapter keeps its name after it stops being the last-read one.
+   * unnumbered chapters.
    */
   readonly chapterNumber: number | null
+  /**
+   * The chapter's own title when the source gave no number. Stored so Recent can name an
+   * unnumbered chapter without an engine lookup.
+   */
+  readonly chapterName?: string
   /** 1-based page the reader was on. */
   readonly pageIndex: number
   readonly totalPages: number
@@ -38,6 +42,17 @@ export interface LastReadChapter {
   readonly chapterId: number
   /** The number exactly as the source gave it; null when the source has no numbering. */
   readonly chapterNumber: number | null
+  /**
+   * Display info saved with the progress so Recent renders rows with no engine lookups.
+   * All are optional: old records without them still load, and a partial save never
+   * clobbers a value already stored.
+   */
+  readonly title?: string
+  readonly coverPath?: string
+  readonly sourceName?: string
+  /** When this chapter is finished: the next unread chapter in reading order, if any. */
+  readonly nextChapterId?: number
+  readonly nextChapterLabel?: string
 }
 
 export interface ReadingState {
@@ -109,8 +124,20 @@ export interface SaveProgressInput {
   readonly mangaId: number
   readonly chapterId: number
   readonly chapterNumber: number | null
+  /** The chapter's own title when the source gave no number. */
+  readonly chapterName?: string
   readonly pageIndex: number
   readonly totalPages: number
+  /**
+   * Display info saved with the progress so Recent renders rows with no engine lookups.
+   * All optional: old records without them still load.
+   */
+  readonly title?: string
+  readonly coverPath?: string
+  readonly sourceName?: string
+  /** The next unread chapter in reading order, if this chapter is finished. */
+  readonly nextChapterId?: number
+  readonly nextChapterLabel?: string
   /** Injectable for tests; defaults to now. */
   readonly updatedAt?: string
 }
@@ -130,6 +157,7 @@ export function saveProgress(state: ReadingState, input: SaveProgressInput): Rea
       typeof input.chapterNumber === 'number' && Number.isFinite(input.chapterNumber)
         ? input.chapterNumber
         : null,
+    chapterName: typeof input.chapterName === 'string' ? input.chapterName : undefined,
     pageIndex,
     totalPages,
     updatedAt: input.updatedAt ?? new Date().toISOString(),
@@ -151,19 +179,21 @@ export function saveProgress(state: ReadingState, input: SaveProgressInput): Rea
     input.chapterNumber !== null &&
     input.chapterNumber < previous.chapterNumber
 
+  const pointer: LastReadChapter = {
+    sourceId: input.sourceId,
+    mangaId: input.mangaId,
+    chapterId: input.chapterId,
+    chapterNumber: input.chapterNumber,
+    ...(input.title !== undefined ? { title: input.title } : {}),
+    ...(input.coverPath !== undefined ? { coverPath: input.coverPath } : {}),
+    ...(input.sourceName !== undefined ? { sourceName: input.sourceName } : {}),
+    ...(input.nextChapterId !== undefined ? { nextChapterId: input.nextChapterId } : {}),
+    ...(input.nextChapterLabel !== undefined ? { nextChapterLabel: input.nextChapterLabel } : {})
+  }
+
   return {
     chapters,
-    lastByManga: keepPointer
-      ? state.lastByManga
-      : {
-          ...state.lastByManga,
-          [pointerKey]: {
-            sourceId: input.sourceId,
-            mangaId: input.mangaId,
-            chapterId: input.chapterId,
-            chapterNumber: input.chapterNumber
-          }
-        }
+    lastByManga: keepPointer ? state.lastByManga : { ...state.lastByManga, [pointerKey]: pointer }
   }
 }
 
@@ -292,12 +322,14 @@ export function validateReading(input: unknown): ReadingState {
 
     const sourceId = typeof raw['sourceId'] === 'string' ? raw['sourceId'] : ''
     const rawNumber = raw['chapterNumber']
+    const rawName = raw['chapterName']
     chapters[chapterKey(sourceId, mangaId, chapterId)] = {
       sourceId,
       mangaId,
       chapterId,
       chapterNumber:
         typeof rawNumber === 'number' && Number.isFinite(rawNumber) ? rawNumber : null,
+      ...(typeof rawName === 'string' ? { chapterName: rawName } : {}),
       pageIndex: Math.min(pageIndex, totalPages),
       totalPages,
       updatedAt,
@@ -314,6 +346,11 @@ export function validateReading(input: unknown): ReadingState {
     if (!isPositiveInt(chapterId)) continue
     const chapterNumber = raw['chapterNumber']
     const sourceId = typeof raw['sourceId'] === 'string' ? raw['sourceId'] : ''
+    const rawTitle = raw['title']
+    const rawCoverPath = raw['coverPath']
+    const rawSourceName = raw['sourceName']
+    const rawNextChapterId = raw['nextChapterId']
+    const rawNextChapterLabel = raw['nextChapterLabel']
     // Rows written before source keying used the bare manga id as their key.
     const legacyMangaId = /^(\d+)(?::\d+)?$/.exec(key)?.[1]
     const mangaId =
@@ -330,7 +367,12 @@ export function validateReading(input: unknown): ReadingState {
       chapterNumber:
         typeof chapterNumber === 'number' && Number.isFinite(chapterNumber)
           ? chapterNumber
-          : null
+          : null,
+      ...(typeof rawTitle === 'string' ? { title: rawTitle } : {}),
+      ...(typeof rawCoverPath === 'string' ? { coverPath: rawCoverPath } : {}),
+      ...(typeof rawSourceName === 'string' ? { sourceName: rawSourceName } : {}),
+      ...(typeof rawNextChapterId === 'number' && Number.isSafeInteger(rawNextChapterId) && rawNextChapterId > 0 ? { nextChapterId: rawNextChapterId } : {}),
+      ...(typeof rawNextChapterLabel === 'string' ? { nextChapterLabel: rawNextChapterLabel } : {})
     }
   }
 
