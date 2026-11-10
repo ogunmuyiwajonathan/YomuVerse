@@ -6,7 +6,7 @@
  * network. They do **not** prove the operation documents match the engine's schema: that needs
  * a live round-trip, deferred until the `.jar` bundle exists.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   createEngineClient,
   EngineError,
@@ -525,6 +525,19 @@ describe('retry policy', () => {
     expect(error).toBeInstanceOf(EngineTimeoutError)
     expect(error.message).toMatch(/timed out after 20 ms/)
     expect(calls).toHaveLength(1)
+  })
+
+  it('fetchSourceManga times out without retrying (adult sources can be slow)', async () => {
+    vi.useFakeTimers()
+    const { api, calls } = client({}, ['hang'])
+    const promise = api.fetchSourceManga({ source: 'adult-source', type: 'POPULAR' })
+    vi.advanceTimersByTime(30_000)
+    const error = await promise.catch((e) => e)
+    vi.useRealTimers()
+    expect(error).toBeInstanceOf(EngineTimeoutError)
+    expect(error.message).toContain('timed out after')
+    expect(error.message).toContain('FetchSourceManga')
+    expect(calls).toHaveLength(1) // no retry on timeout
   })
 })
 
