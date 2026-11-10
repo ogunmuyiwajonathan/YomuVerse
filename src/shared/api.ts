@@ -118,6 +118,19 @@ export interface AppApi {
     readonly totalManga: number
   } | null>
 
+  // --- Automatic backup scheduler (FR-DATA-08/13) -------------------------------------------
+
+  /** Status of the automatic backup scheduler: next due time, last automatic backup. */
+  backupSchedulerStatus(): Promise<{
+    readonly enabled: boolean
+    readonly intervalMs: number | null
+    readonly nextDue: Date | null
+    readonly lastAutomatic: BackupRecord | null
+  }>
+
+  /** Reconfigure the scheduler timer after settings change (autoBackup / keepBackups). */
+  backupSchedulerReconfigure(): Promise<void>
+
   // --- Extensions and repos (Stage 2, FR-EXT-01..03) ---------------------------------------
 
   /** Configured repos plus the engine's whole catalogue (installed and offered). */

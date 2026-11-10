@@ -11,7 +11,7 @@ import {
 } from '@shared/config'
 import { IDLE_ENGINE_STATUS, type EngineStatusView } from '@shared/engine'
 import { buildCsp } from '@main/csp'
-import { registerIpc } from '@main/ipc'
+import { registerIpc, setBackupScheduler } from '@main/ipc'
 import { openDatabase, listTables, DB_FILE } from '@main/db'
 import { currentVersion } from '@main/db/migrations'
 import { resolveDataDir, createSettingsStore, writeDataDir } from '@main/data/dataLocation'
@@ -138,6 +138,7 @@ async function startEngine(dataDir: string): Promise<void> {
         appVersion: app.getVersion()
       })
       backupScheduler.start()
+      setBackupScheduler(backupScheduler)
     }
   } catch (error) {
     console.error('[main] engine start threw:', error instanceof Error ? error.message : error)

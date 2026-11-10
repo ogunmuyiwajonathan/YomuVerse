@@ -58,6 +58,15 @@ const api: AppApi = {
       readonly mangaProgress: number
       readonly totalManga: number
     } | null>,
+  backupSchedulerStatus: () =>
+    ipcRenderer.invoke('backup:schedulerStatus') as Promise<{
+      readonly enabled: boolean
+      readonly intervalMs: number | null
+      readonly nextDue: Date | null
+      readonly lastAutomatic: BackupRecord | null
+    }>,
+  backupSchedulerReconfigure: () =>
+    ipcRenderer.invoke('backup:schedulerReconfigure') as Promise<void>,
   extensionsList: () => ipcRenderer.invoke('extensions:list') as Promise<ExtensionsView>,
   extensionsSync: () => ipcRenderer.invoke('extensions:sync') as Promise<ExtensionsView>,
   extensionsAct: (pkgName: string, action: ExtensionAction) =>

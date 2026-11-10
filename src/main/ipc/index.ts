@@ -23,6 +23,7 @@ import {
   stageRestore
 } from '@main/data/backup'
 import type { BackupRecord } from '@shared/api'
+import type { BackupScheduler } from '@main/data/backupScheduler'
 import { createStorageMeter, clearCacheDirectory, engineCacheRoots, measureStorage, type StorageMeter } from '@main/data/storage'
 import type { ClearCoversResult } from '@shared/setup'
 import { resolveDataDir } from '@main/data/dataLocation'
@@ -77,6 +78,15 @@ export interface EngineIpcHooks {
   prepareRestore(stagedDbPath: string, stagedSettingsPath: string): Promise<{ rollback: () => Promise<void> }>
   /** Reopen the app DB after a restore (or after a rollback). */
   reopenDatabase(): Promise<void>
+  /** FR-DATA-08/13: status of the automatic backup scheduler. */
+  schedulerStatus(): {
+    readonly enabled: boolean
+    readonly intervalMs: number | null
+    readonly nextDue: Date | null
+    readonly lastAutomatic: BackupRecord | null
+  }
+  /** FR-DATA-08/13: reconfigure the scheduler timer after settings change. */
+  schedulerReconfigure(): Promise<void>
 }
 
 const NO_ENGINE: EngineIpcHooks = {
@@ -98,7 +108,14 @@ const NO_ENGINE: EngineIpcHooks = {
   },
   reopenDatabase: async (): Promise<void> => {
     throw new Error('the engine is not ready yet')
-  }
+  },
+  schedulerStatus: () => ({
+    enabled: false,
+    intervalMs: null,
+    nextDue: null,
+    lastAutomatic: null
+  }),
+  schedulerReconfigure: async () => undefined
 }
 
 /** What the renderer gets back from `backup:restore`. */
@@ -111,6 +128,11 @@ export interface RestoreResult {
 
 let settings: SettingsService | null = null
 let storageMeter: StorageMeter | null = null
+let backupScheduler: BackupScheduler | null = null
+
+export function setBackupScheduler(scheduler: BackupScheduler): void {
+  backupScheduler = scheduler
+}
 
 function settingsService(): SettingsService {
   // The pointer file always lives in the default userData path (SRS 5).
@@ -195,6 +217,10 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     const saved = await settingsService().set(patch as Partial<Settings>)
     // A new Downloads folder invalidates the cached usage numbers.
     if ('downloadsDir' in patch) storageMeter = null
+    // FR-DATA-08/13: if storage settings changed, reconfigure the scheduler timer.
+    if ('storage' in patch) {
+      await backupScheduler?.reconfigure()
+    }
     return saved
   })
 
@@ -486,6 +512,22 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       throw new Error('backup:status expects a job id')
     }
     return engine.withClient((client) => client.backupRestoreStatus(id))
+  })
+
+  ipcMain.handle('backup:schedulerStatus', (): {
+    readonly enabled: boolean
+    readonly intervalMs: number | null
+    readonly nextDue: Date | null
+    readonly lastAutomatic: BackupRecord | null
+  } => {
+    if (backupScheduler === null) {
+      return { enabled: false, intervalMs: null, nextDue: null, lastAutomatic: null }
+    }
+    return backupScheduler.status(null)
+  })
+
+  ipcMain.handle('backup:schedulerReconfigure', async (): Promise<void> => {
+    await backupScheduler?.reconfigure()
   })
 
   // --- Covers (FR-BRW-05) ------------------------------------------------------------------
