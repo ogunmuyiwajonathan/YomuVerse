@@ -408,7 +408,12 @@ const FETCH_SOURCE_MANGA: Operation = {
       }
     }
   `,
-  mapsStaleSource: true
+  mapsStaleSource: true,
+  // Adult sources can be slow; give them 30 s instead of the 15 s default so a sluggish but
+  // live source has a real chance to answer before the engine gives up. Timeouts are never
+  // retried (isTransient returns false for EngineTimeoutError), so this only extends the
+  // single-attempt budget — no retry loop, no "Refreshing…" stuck state.
+  timeoutMs: 30_000
 }
 
 /**
