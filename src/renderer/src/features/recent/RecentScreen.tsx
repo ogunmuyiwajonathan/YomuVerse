@@ -2,14 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { motion, useReducedMotion } from 'framer-motion'
-import { Check, History, Search, Trash2, X } from 'lucide-react'
+import { Check, Clock3, History, MoreVertical, Search, Trash2, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { MangaCover } from '@/components/MangaCover'
+import { PageBanner } from '@/components/PageBanner'
 import { Skeleton } from '@/components/Skeleton'
-import { TopBar } from '@/components/TopBar'
+import { WindowBar } from '@/components/WindowBar'
 import { RECENT_EMPTY_STATE } from '@/features/empty-states'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useResetScroll } from '@/lib/useResetScroll'
@@ -25,7 +26,6 @@ import {
   filterRows,
   groupByDay,
   metaLine,
-  pageCounter,
   recentEntries,
   relativeTime,
   titleHue,
@@ -95,6 +95,19 @@ function RecentRow({
     }
   }
 
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  // A menu that is one row tall should still close when the pointer goes anywhere else.
+  useEffect(() => {
+    if (!menuOpen) return undefined
+    const close = (event: MouseEvent): void => {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false)
+    }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [menuOpen])
+
   return (
     <motion.li
       initial={reduceMotion ? false : { opacity: 0, y: 6 }}
@@ -107,117 +120,133 @@ function RecentRow({
         role="button"
         tabIndex={0}
         data-entry-key={entry.key}
-        aria-label={`Open ${title}`}
+        aria-label={continueAria(entry, target, incognito)}
         onClick={() => onOpen(entry, target)}
         onKeyDown={onKeyDown}
-        className="flex min-h-[84px] cursor-pointer items-center gap-3.5 rounded-card border border-transparent px-3 py-1.5 transition-colors duration-[120ms] hover:border-border hover:bg-hover-tint focus-visible:border-accent focus-visible:bg-hover-tint focus-visible:outline-none"
+        className="relative aspect-[2/3] w-full cursor-pointer overflow-hidden rounded-card border border-border/60 bg-surface-raised transition duration-[140ms] hover:-translate-y-0.5 hover:border-accent/50 hover:shadow-lg focus-visible:border-accent focus-visible:outline-none motion-reduce:transition-none motion-reduce:hover:translate-y-0"
       >
         <MangaCover
           src={entry.coverPath ?? null}
           title={title}
-          width={104}
-          className="h-[74px] w-[52px] ring-1 ring-white/10"
-          radiusClassName="rounded-[8px]"
+          icon
+          width={260}
+          className="absolute inset-0 size-full"
+          radiusClassName="rounded-none"
           fallbackStyle={{
             backgroundColor: `hsl(${hue} 38% 24%)`,
             color: `hsl(${hue} 70% 82%)`
           }}
         />
 
-        <div className="min-w-0 flex-1">
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-t from-bg via-bg/45 to-transparent"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-bg/70 to-transparent"
+        />
+
+        <span
+          className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-pill bg-bg/65 px-2 py-0.5 text-[11px] font-medium text-text/90 backdrop-blur-sm"
+          title={exact ?? undefined}
+        >
+          <Clock3 aria-hidden="true" className="size-3" />
+          {when}
+        </span>
+
+        <div ref={menuRef} className="absolute top-1.5 right-1.5">
+          <button
+            type="button"
+            aria-label={`Actions for ${title}`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={(event) => {
+              event.stopPropagation()
+              setMenuOpen((open) => !open)
+            }}
+            onKeyDown={(event) => {
+              event.stopPropagation()
+              if (event.key === 'Escape') setMenuOpen(false)
+            }}
+            className="grid size-7 cursor-pointer place-items-center rounded-pill bg-bg/55 text-text/80 backdrop-blur-sm transition-colors hover:bg-bg/80 hover:text-text focus-visible:bg-bg/80 focus-visible:text-text focus-visible:outline-none"
+          >
+            <MoreVertical aria-hidden="true" className="size-4" />
+          </button>
+          {menuOpen ? (
+            <div
+              role="menu"
+              className="absolute top-8 right-0 z-20 w-44 overflow-hidden rounded-card border border-border bg-surface-raised py-1 shadow-xl"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setMenuOpen(false)
+                  onRemove(entry)
+                }}
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-xs text-text-muted transition-colors hover:bg-hover-tint hover:text-danger"
+              >
+                <Trash2 aria-hidden="true" className="size-3.5" />
+                Remove from Recent
+              </button>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 p-3">
           {loading && entry.title === undefined ? (
             <div className="space-y-2" aria-hidden="true">
-              <Skeleton width="42%" height={14} />
-              <Skeleton width="28%" height={11} />
+              <Skeleton width="72%" height={13} />
+              <Skeleton width="46%" height={10} />
             </div>
           ) : (
             <>
-              <p className="truncate text-[15px] leading-5 font-semibold" title={title}>
+              <p className="truncate text-sm leading-5 font-semibold text-text" title={title}>
                 {title}
               </p>
-              <p className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-text-muted">
-                <span className="truncate">{meta}</span>
-                <span
-                  className={`chip shrink-0 px-2 py-0.5 text-[11px] ${
-                    removed ? 'bg-danger/10 text-danger' : 'bg-surface-raised text-text-subtle'
-                  }`}
-                >
-                  {removed ? 'Source removed' : (entry.sourceName ?? 'Source unknown')}
+              <p className="mt-0.5 truncate text-[11px] text-text-muted">{meta}</p>
+              {removed ? (
+                <span className="chip mt-1.5 bg-danger/15 px-2 py-0.5 text-[10px] text-danger">
+                  Source removed
                 </span>
-              </p>
+              ) : null}
+
+              <div className="mt-2 flex items-center gap-2">
+                <div
+                  className="h-1 min-w-0 flex-1 overflow-hidden rounded-pill bg-text/15"
+                  role="img"
+                  aria-label={
+                    entry.finished
+                      ? 'Chapter finished'
+                      : entry.totalPages !== null && entry.totalPages > 0
+                        ? `${percent}% of this chapter read`
+                        : 'No saved page'
+                  }
+                >
+                  <div
+                    className="h-full rounded-pill"
+                    style={{
+                      width: `${entry.finished ? 100 : percent}%`,
+                      backgroundImage:
+                        'linear-gradient(90deg, var(--color-active-bar-from), var(--color-active-bar-to))'
+                    }}
+                  />
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium tabular-nums text-text/80">
+                  {entry.finished ? (
+                    <>
+                      <Check aria-hidden="true" className="size-3 text-success" />
+                      Finished
+                    </>
+                  ) : entry.totalPages !== null && entry.totalPages > 0 ? (
+                    `${percent}%`
+                  ) : null}
+                </span>
+              </div>
             </>
           )}
-
-          <div className="mt-2 flex items-center gap-2.5">
-            <div
-              className="h-[3px] min-w-0 flex-1 overflow-hidden rounded-pill bg-border"
-              role="img"
-              aria-label={
-                entry.finished
-                  ? 'Chapter finished'
-                  : entry.totalPages !== null && entry.totalPages > 0
-                    ? `${percent}% of this chapter read`
-                    : 'No saved page'
-              }
-            >
-              <div
-                className="h-full rounded-pill"
-                style={{
-                  width: `${percent}%`,
-                  backgroundImage:
-                    'linear-gradient(90deg, var(--color-active-bar-from), var(--color-active-bar-to))'
-                }}
-              />
-            </div>
-            {entry.finished ? (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-pill bg-success/10 px-1.5 py-0.5 text-[11px] font-medium text-success">
-                <Check aria-hidden="true" className="size-3" />
-                Finished
-              </span>
-            ) : (
-              <span className="shrink-0 text-[11px] tabular-nums text-text-subtle">
-                {pageCounter(entry)}
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="ml-1 flex shrink-0 items-center gap-3">
-          <span
-            className="hidden text-xs text-text-subtle tabular-nums sm:block"
-            title={exact ?? undefined}
-          >
-            {when}
-          </span>
-          <button
-            type="button"
-            disabled={removed}
-            aria-label={removed ? `Source removed for ${title}` : continueAria(entry, target, incognito)}
-            onClick={(event) => {
-              event.stopPropagation()
-              onOpen(entry, target)
-            }}
-            onKeyDown={(event) => event.stopPropagation()}
-            className={`hit-target shrink-0 rounded-pill border border-border px-4 text-sm font-semibold ${
-              removed
-                ? 'cursor-not-allowed text-text-muted opacity-40'
-                : 'cursor-pointer text-text-muted transition-colors duration-[120ms] group-hover:border-transparent group-hover:text-white group-hover:[background-image:linear-gradient(135deg,var(--color-primary-from),var(--color-primary-to))] group-focus-within:border-transparent group-focus-within:text-white group-focus-within:[background-image:linear-gradient(135deg,var(--color-primary-from),var(--color-primary-to))] hover:brightness-110'
-            }`}
-          >
-            {removed ? 'Unavailable' : target.label}
-          </button>
-          <button
-            type="button"
-            aria-label={`Remove ${title} from Recent`}
-            onClick={(event) => {
-              event.stopPropagation()
-              onRemove(entry)
-            }}
-            onKeyDown={(event) => event.stopPropagation()}
-            className="hit-target grid w-8 cursor-pointer place-items-center rounded-md text-text-subtle opacity-0 transition-opacity duration-[120ms] hover:bg-hover-tint hover:text-text focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
-          >
-            <X aria-hidden="true" className="size-4" />
-          </button>
         </div>
       </div>
     </motion.li>
@@ -378,42 +407,43 @@ export function RecentScreen() {
 
   const empty = entries.length === 0
   const noMatches = !empty && filtered.length === 0
+  const finishedCount = useMemo(() => entries.filter((entry) => entry.finished).length, [entries])
 
   return (
-    <div className="flex h-full flex-col">
-      <TopBar title="Recent">
-        {entries.length > 0 ? (
-          <span
-            data-testid="recent-count"
-            className="rounded-pill bg-surface-raised px-2.5 py-0.5 text-xs font-medium text-text-subtle tabular-nums"
-          >
-            {entries.length} {entries.length === 1 ? 'title' : 'titles'}
-          </span>
-        ) : null}
-      </TopBar>
-
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
-        {empty ? (
-          <EmptyState
-            title={RECENT_EMPTY_STATE.title}
-            description={RECENT_EMPTY_STATE.description}
-            glyph={<History aria-hidden="true" className="size-7" />}
-            action={
-              <button
-                type="button"
-                onClick={() => navigate(RECENT_EMPTY_STATE.actionTo)}
-                className="hit-target btn-primary cursor-pointer rounded-pill px-4 text-sm font-semibold"
-              >
-                {RECENT_EMPTY_STATE.actionLabel}
-              </button>
-            }
-          />
-        ) : (
-          <div className="mx-auto w-full max-w-[960px] px-6 pt-5 pb-10">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-text-muted">
-                Titles you have opened, newest first. Progress stays on this device.
-              </p>
+    <div className="relative h-full">
+      <div ref={scrollRef} className="relative isolate h-full overflow-y-auto">
+        <PageBanner heightClassName="h-[190px]" />
+        {/* The bar is gone (experiment), but a frameless window still needs its drag strip. */}
+        <WindowBar
+          testid="recent-drag-bar"
+          className="absolute inset-x-0 top-0 border-0 bg-transparent"
+        >
+          {null}
+        </WindowBar>
+        <div className="mx-auto w-full max-w-[960px] px-6 pt-5 pb-10">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="mt-1 grid size-11 shrink-0 place-items-center rounded-card border border-border bg-surface-raised text-accent">
+                  <History aria-hidden="true" className="size-5" />
+                </span>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="text-2xl leading-8 font-semibold tracking-tight">Recent</h1>
+                    <span
+                      data-testid="recent-count"
+                      className="rounded-pill border border-border/70 bg-surface/70 px-2.5 py-0.5 text-xs font-medium text-text-muted tabular-nums"
+                    >
+                      {entries.length} {entries.length === 1 ? 'title' : 'titles'}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-sm text-text-muted">Continue where you left off.</p>
+                  <p className="mt-0.5 text-xs text-text-muted">
+                    Titles you have opened, newest first
+                    {finishedCount > 0 ? ` · ${finishedCount} finished` : ''} · progress stays on
+                    this device
+                  </p>
+                </div>
+              </div>
               <div className="flex items-center gap-2">
                 <label className="relative block">
                   <Search
@@ -446,18 +476,25 @@ export function RecentScreen() {
                     </button>
                   ) : null}
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setConfirmOpen(true)}
-                  className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill px-3 text-xs font-medium text-text-muted transition-colors duration-[120ms] hover:bg-hover-tint hover:text-text"
-                >
-                  <Trash2 aria-hidden="true" className="size-4" />
-                  Clear history
-                </button>
               </div>
             </div>
 
-            {noMatches ? (
+            {empty ? (
+              <EmptyState
+                title={RECENT_EMPTY_STATE.title}
+                description={RECENT_EMPTY_STATE.description}
+                glyph={<History aria-hidden="true" className="size-7" />}
+                action={
+                  <button
+                    type="button"
+                    onClick={() => navigate(RECENT_EMPTY_STATE.actionTo)}
+                    className="hit-target btn-primary cursor-pointer rounded-pill px-4 text-sm font-semibold"
+                  >
+                    {RECENT_EMPTY_STATE.actionLabel}
+                  </button>
+                }
+              />
+            ) : noMatches ? (
               <div role="status" className="mt-16 text-center">
                 <p className="text-sm text-text-muted">No titles match “{query.trim()}”.</p>
                 <button
@@ -484,7 +521,7 @@ export function RecentScreen() {
                         {day.items.length}
                       </span>
                     </div>
-                    <ul className="mt-1 space-y-0.5">
+                    <ul className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                       {day.items.map((entry) => (
                         <RecentRow
                           key={entry.key}
@@ -513,10 +550,20 @@ export function RecentScreen() {
                     </button>
                   </div>
                 ) : null}
+
+                <div className="mt-6 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmOpen(true)}
+                    className="hit-target inline-flex cursor-pointer items-center gap-2 rounded-pill border border-border px-5 text-sm font-medium text-text-muted transition-colors duration-[120ms] hover:border-danger/60 hover:bg-danger/10 hover:text-danger"
+                  >
+                    <Trash2 aria-hidden="true" className="size-4" />
+                    Clear history
+                  </button>
+                </div>
               </div>
             )}
           </div>
-        )}
       </div>
 
       <ConfirmDialog

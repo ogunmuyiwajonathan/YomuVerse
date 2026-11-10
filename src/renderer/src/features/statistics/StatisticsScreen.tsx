@@ -7,8 +7,11 @@ import {
   BookOpen,
   CalendarDays,
   Flame,
-  Minus
+  Minus,
+  Star,
+  Zap
 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import {
   useId,
   useState,
@@ -19,7 +22,9 @@ import { Link, useNavigate } from 'react-router-dom'
 
 import { EmptyState } from '@/components/EmptyState'
 import { MangaCover } from '@/components/MangaCover'
-import { TopBar } from '@/components/TopBar'
+import { PageBanner } from '@/components/PageBanner'
+import { ScreenHeader } from '@/components/ScreenHeader'
+import { WindowBar } from '@/components/WindowBar'
 import { STATISTICS_EMPTY_STATE } from '@/features/empty-states'
 import { useResetScroll } from '@/lib/useResetScroll'
 import { activityFeed, type ActivityItem } from '@shared/recent'
@@ -78,10 +83,10 @@ function useTitle(mangaId: number) {
 }
 
 const TONES = {
-  accent: 'bg-accent/10 text-accent',
-  purple: 'bg-accent-purple/10 text-accent-purple',
-  success: 'bg-success/10 text-success',
-  warning: 'bg-warning/10 text-warning'
+  accent: { chip: 'bg-accent/10 text-accent', mark: 'text-accent/[0.07]' },
+  purple: { chip: 'bg-accent-purple/10 text-accent-purple', mark: 'text-accent-purple/[0.08]' },
+  success: { chip: 'bg-success/10 text-success', mark: 'text-success/[0.07]' },
+  warning: { chip: 'bg-warning/10 text-warning', mark: 'text-warning/[0.07]' }
 } as const
 
 /** Up / down / flat against the equal window before this one. Never a fabricated baseline. */
@@ -130,30 +135,42 @@ function Delta({
 }
 
 function StatCard({
-  icon,
+  icon: Icon,
   tone,
   label,
   value,
   hint,
   delta
 }: {
-  icon: ReactNode
+  icon: LucideIcon
   tone: keyof typeof TONES
   label: string
   value: string
   hint: string
-  delta?: React.ReactNode
+  delta?: ReactNode
 }) {
+  const palette = TONES[tone]
   return (
-    <div className="rounded-card border border-border bg-surface-raised p-4" data-testid="stat-card">
-      <div className="flex items-start justify-between gap-3">
+    <div
+      className="relative overflow-hidden rounded-card border border-border bg-surface-raised p-4 transition-colors duration-200 hover:border-accent/40"
+      data-testid="stat-card"
+    >
+      {/* The reference tints each card with its icon at watermark scale; it never carries meaning. */}
+      <Icon
+        aria-hidden="true"
+        strokeWidth={1.2}
+        className={`pointer-events-none absolute -right-2.5 -bottom-3 size-[72px] ${palette.mark}`}
+      />
+      <div className="relative flex items-start justify-between gap-3">
         <p className="text-xs text-text-muted">{label}</p>
-        <span className={`flex size-8 shrink-0 items-center justify-center rounded-pill ${TONES[tone]}`}>
-          {icon}
+        <span
+          className={`flex size-8 shrink-0 items-center justify-center rounded-pill ${palette.chip}`}
+        >
+          <Icon aria-hidden="true" className="size-4" />
         </span>
       </div>
-      <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">{value}</p>
-      <p className="mt-1 text-xs text-text-muted">{hint}</p>
+      <p className="relative mt-2 text-3xl font-semibold tracking-tight tabular-nums">{value}</p>
+      <p className="relative mt-1 text-xs text-text-muted">{hint}</p>
       {delta}
     </div>
   )
@@ -255,10 +272,11 @@ function ActivityChart({ series, range }: { series: ActivitySeries; range: Stats
 
   return (
     <div>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-xs font-semibold tracking-[0.12em] text-text-subtle uppercase">
-          Reading activity
-        </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <CalendarDays aria-hidden="true" className="size-4 text-accent" />
+          <h2 className="text-sm font-semibold">Reading activity</h2>
+        </div>
         <p className="text-xs text-text-subtle">
           {series.total} {series.total === 1 ? 'chapter' : 'chapters'} last saved ·{' '}
           {WINDOW_LABELS[range].toLowerCase()}
@@ -280,6 +298,19 @@ function ActivityChart({ series, range }: { series: ActivitySeries; range: Stats
             <stop offset="100%" stopColor="var(--color-accent)" stopOpacity="0" />
           </linearGradient>
         </defs>
+
+        {labelIndexes.map((index) => (
+          <line
+            key={`grid-${index}`}
+            x1={xAt(index)}
+            x2={xAt(index)}
+            y1={pad.top}
+            y2={bottom}
+            stroke="var(--color-border)"
+            strokeOpacity={0.5}
+            strokeDasharray="2 6"
+          />
+        ))}
 
         {ticks.map((tick) => (
           <g key={tick}>
@@ -441,7 +472,9 @@ function TopTitleRow({ title: row, rank }: { title: TopTitle; rank: number }) {
       >
         <span
           aria-hidden="true"
-          className="w-4 shrink-0 text-right text-xs tabular-nums text-text-subtle"
+          className={`w-4 shrink-0 text-right text-xs tabular-nums ${
+            rank <= 3 ? 'font-semibold text-accent' : 'text-text-subtle'
+          }`}
         >
           {rank}
         </span>
@@ -458,18 +491,23 @@ function TopTitleRow({ title: row, rank }: { title: TopTitle; rank: number }) {
               {chapterName(row.chapterNumber)}
             </span>
           </span>
-          <span
-            className="mt-1.5 block h-1 overflow-hidden rounded-pill bg-border"
-            role="img"
-            aria-label={`${row.percent}% of this chapter read`}
-          >
+          <span className="mt-1.5 flex items-center gap-2">
             <span
-              className="block h-1 rounded-pill bg-accent"
-              style={{ width: `${row.percent}%` }}
-            />
+              className="block h-1 flex-1 overflow-hidden rounded-pill bg-border"
+              role="img"
+              aria-label={`${row.percent}% of this chapter read`}
+            >
+              <span
+                className="block h-1 rounded-pill bg-accent transition-[width] duration-300"
+                style={{ width: `${row.percent}%` }}
+              />
+            </span>
+            <span className="w-8 shrink-0 text-right text-[11px] tabular-nums text-text-muted">
+              {row.percent}%
+            </span>
           </span>
           <span className="mt-1 block truncate text-[11px] text-text-subtle">
-            {row.percent}% of this chapter · {row.saves} {row.saves === 1 ? 'save' : 'saves'}
+            {row.saves} {row.saves === 1 ? 'save' : 'saves'}
             {missing ? ' · Not loaded — open to refresh' : ''}
           </span>
         </span>
@@ -478,12 +516,31 @@ function TopTitleRow({ title: row, rank }: { title: TopTitle; rank: number }) {
   )
 }
 
-function ActivityLine({ item }: { item: ActivityItem }) {
+function ActivityLine({
+  item,
+  first,
+  last
+}: {
+  item: ActivityItem
+  first: boolean
+  last: boolean
+}) {
   const { manga, title, missing } = useTitle(item.mangaId)
   const action = item.finished ? 'Finished' : 'Read'
 
   return (
-    <li>
+    <li className="relative pl-4" data-testid={`stats-activity-row-${item.mangaId}`}>
+      {/* A quiet timeline rail: one dot per save, the line only between rows. */}
+      {!first ? (
+        <span aria-hidden="true" className="absolute top-0 left-[3px] h-[26px] w-px bg-border" />
+      ) : null}
+      {!last ? (
+        <span aria-hidden="true" className="absolute top-[26px] bottom-0 left-[3px] w-px bg-border" />
+      ) : null}
+      <span
+        aria-hidden="true"
+        className="absolute top-[23px] left-0 size-1.5 rounded-full bg-accent ring-2 ring-surface-raised"
+      />
       <Link
         to={`/manga/${item.mangaId}`}
         data-testid={`stats-activity-${item.mangaId}`}
@@ -497,12 +554,19 @@ function ActivityLine({ item }: { item: ActivityItem }) {
         />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-xs">
-            {action} <span className="font-medium">{title}</span> ·{' '}
-            {chapterName(item.chapterNumber)}
+            <span className="text-text-muted">{action}</span>{' '}
+            <span className="font-medium">{title}</span> · {chapterName(item.chapterNumber)}
           </span>
           <span className="mt-0.5 block truncate text-[11px] text-text-subtle">
-            {missing ? 'Not loaded — open to refresh' : ago(item.updatedAt)}
+            {missing
+              ? 'Not loaded — open to refresh'
+              : item.totalPages > 0
+                ? `Page ${item.pageIndex} of ${item.totalPages}`
+                : action}
           </span>
+        </span>
+        <span className="ml-auto shrink-0 self-start pt-0.5 text-[11px] text-text-subtle tabular-nums">
+          {missing ? '' : ago(item.updatedAt)}
         </span>
       </Link>
     </li>
@@ -545,10 +609,40 @@ export function StatisticsScreen() {
   const dayWord = (value: number): string => (value === 1 ? 'day' : 'days')
 
   return (
-    <div className="flex h-full flex-col">
-      <TopBar title="Statistics" />
+    <div className="relative h-full">
+      <div ref={scrollRef} className="relative isolate h-full overflow-y-auto">
+        <PageBanner heightClassName="h-[190px]" />
+        {/* No title bar here any more, but the frameless window still needs a drag strip. */}
+        <WindowBar
+          testid="statistics-drag-bar"
+          className="absolute inset-x-0 top-0 border-0 bg-transparent"
+        >
+          {null}
+        </WindowBar>
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+        <div className="relative mx-auto w-full max-w-6xl px-6 pt-5">
+          <div className="relative">
+            <ScreenHeader
+              icon={<BarChart3 aria-hidden="true" className="size-5" />}
+              title="Statistics"
+              subtitle="Your reading, counted from this device's saved progress."
+              meta={
+                <>
+                  Nothing is uploaded
+                  {since === null
+                    ? ''
+                    : ` · first save ${new Date(since).toLocaleDateString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric'
+                      })}`}
+                </>
+              }
+              actions={hasHistory ? <WindowTabs value={range} onChange={setRange} /> : undefined}
+            />
+          </div>
+        </div>
+
         {!hasHistory ? (
           <EmptyState
             title={STATISTICS_EMPTY_STATE.title}
@@ -565,17 +659,10 @@ export function StatisticsScreen() {
             }
           />
         ) : (
-          <div className="mx-auto w-full max-w-6xl px-6 py-6" data-testid="statistics-panel">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <p className="max-w-md text-sm text-text-muted">
-                Your reading, counted from this device&apos;s saved progress. Nothing is uploaded.
-              </p>
-              <WindowTabs value={range} onChange={setRange} />
-            </div>
-
-            <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="relative mx-auto w-full max-w-6xl px-6 pt-5 pb-6" data-testid="statistics-panel">
+            <div className="relative mt-1 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <StatCard
-                icon={<BookOpen aria-hidden="true" className="size-4" />}
+                icon={BookOpen}
                 tone="accent"
                 label="Chapters read"
                 value={String(summary.chapters)}
@@ -589,7 +676,7 @@ export function StatisticsScreen() {
                 }
               />
               <StatCard
-                icon={<BarChart3 aria-hidden="true" className="size-4" />}
+                icon={BarChart3}
                 tone="purple"
                 label="Titles read"
                 value={String(summary.titles)}
@@ -607,7 +694,7 @@ export function StatisticsScreen() {
                 }
               />
               <StatCard
-                icon={<CalendarDays aria-hidden="true" className="size-4" />}
+                icon={CalendarDays}
                 tone="success"
                 label="Active days"
                 value={String(summary.activeDays)}
@@ -631,30 +718,39 @@ export function StatisticsScreen() {
                 }
               />
               <StatCard
-                icon={<Flame aria-hidden="true" className="size-4" />}
+                icon={Flame}
                 tone="warning"
                 label="Reading streak"
                 value={`${streak.current} ${dayWord(streak.current)}`}
                 hint={`Longest: ${streak.longest} ${dayWord(streak.longest)}`}
+                delta={
+                  <p className="mt-1 text-[11px] text-text-subtle">
+                    {streak.current === 0
+                      ? 'Read today to start a new streak'
+                      : streak.current >= streak.longest
+                        ? 'Your best streak so far'
+                        : `${streak.longest - streak.current} ${dayWord(streak.longest - streak.current)} short of your best`}
+                  </p>
+                }
               />
             </div>
 
-            <section className="mt-3 rounded-card border border-border bg-surface-raised p-5">
+            <section className="relative mt-4 rounded-card border border-border bg-surface-raised p-5">
               <ActivityChart series={series} range={range} />
             </section>
 
-            <div className="mt-3 grid gap-3 lg:grid-cols-2">
+            <div className="relative mt-4 grid gap-3 lg:grid-cols-2">
               <section
                 aria-labelledby="stats-top-heading"
                 className="rounded-card border border-border bg-surface-raised p-5"
               >
-                <div className="flex items-baseline justify-between gap-3">
-                  <h2
-                    id="stats-top-heading"
-                    className="text-xs font-semibold tracking-[0.12em] text-text-subtle uppercase"
-                  >
-                    Top manga
-                  </h2>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <Star aria-hidden="true" className="size-4 text-accent" />
+                    <h2 id="stats-top-heading" className="text-sm font-semibold">
+                      Top manga
+                    </h2>
+                  </div>
                   <span className="text-xs text-text-subtle">by chapter saves</span>
                 </div>
                 {top.length === 0 ? (
@@ -672,13 +768,13 @@ export function StatisticsScreen() {
                 aria-labelledby="stats-activity-heading"
                 className="rounded-card border border-border bg-surface-raised p-5"
               >
-                <div className="flex items-baseline justify-between gap-3">
-                  <h2
-                    id="stats-activity-heading"
-                    className="text-xs font-semibold tracking-[0.12em] text-text-subtle uppercase"
-                  >
-                    Recent activity
-                  </h2>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <Zap aria-hidden="true" className="size-4 text-accent" />
+                    <h2 id="stats-activity-heading" className="text-sm font-semibold">
+                      Recent activity
+                    </h2>
+                  </div>
                   <Link
                     to="/recent"
                     data-testid="stats-activity-view-all"
@@ -691,16 +787,21 @@ export function StatisticsScreen() {
                 {activity.length === 0 ? (
                   <p className="mt-4 text-sm text-text-muted">No chapters saved in this range.</p>
                 ) : (
-                  <ul className="mt-2" data-testid="stats-activity-list">
-                    {activity.map((item) => (
-                      <ActivityLine key={item.key} item={item} />
+                  <ul className="mt-3" data-testid="stats-activity-list">
+                    {activity.map((item, index) => (
+                      <ActivityLine
+                        key={item.key}
+                        item={item}
+                        first={index === 0}
+                        last={index === activity.length - 1}
+                      />
                     ))}
                   </ul>
                 )}
               </section>
             </div>
 
-            <p className="mt-5 text-xs text-text-subtle">
+            <p className="relative mt-5 text-xs text-text-subtle">
               Chapters are counted once each, from the last saved page in each chapter. The app
               does not record reading time, and these numbers reset if you clear app data.
             </p>

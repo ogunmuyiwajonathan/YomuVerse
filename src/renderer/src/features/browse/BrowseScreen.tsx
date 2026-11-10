@@ -48,6 +48,9 @@ function sameFilterValues(a: Record<string, unknown>, b: Record<string, unknown>
   return keys.every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]))
 }
 
+/** How long the search box waits after the last keystroke before asking the source. */
+const SEARCH_DEBOUNCE_MS = 400
+
 /** Stage 2: Browse / search / latest for one source (FR-BRW-01..05). */
 export function BrowseScreen() {
   const api = window.api
@@ -205,6 +208,23 @@ export function BrowseScreen() {
     },
     [queryDraft, resetPage]
   )
+
+  /**
+   * Search fires on its own once typing settles, like Recent's filter. The button and Enter still
+   * submit immediately; they only exist because people expect them. Remote sources are the reason
+   * for the wait: one keystroke is a whole round trip.
+   */
+  useEffect(() => {
+    if (kind !== 'SEARCH') return undefined
+    const next = queryDraft.trim()
+    // Already committed (or committed by the button a moment ago): nothing to ask for.
+    if (next === query) return undefined
+    const timer = window.setTimeout(() => {
+      setQuery(next)
+      resetPage()
+    }, SEARCH_DEBOUNCE_MS)
+    return () => window.clearTimeout(timer)
+  }, [kind, queryDraft, query, resetPage])
 
   /** One page request; both paging modes ask for exactly the same shape. */
   const requestFor = useCallback(
@@ -1041,11 +1061,7 @@ export function BrowseScreen() {
                     'Load more'
                   )}
                 </button>
-              ) : (
-                <p data-testid="browse-end-of-list" className="text-xs text-text-subtle">
-                  All titles loaded
-                </p>
-              )}
+              ) : null}
               <div ref={sentinelRef} aria-hidden="true" className="h-px w-full" />
             </div>
           ) : null}

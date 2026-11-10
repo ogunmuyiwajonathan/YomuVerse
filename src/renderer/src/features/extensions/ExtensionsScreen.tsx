@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUp, LayoutGrid, List, LoaderCircle } from 'lucide-react'
+import { ArrowUp, Blocks, LayoutGrid, List, LoaderCircle } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState, type UIEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -11,9 +11,11 @@ import { repoUrlProblem } from '@shared/setup'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Badge } from '@/components/Badge'
 import { ErrorState } from '@/components/ErrorState'
+import { PageBanner } from '@/components/PageBanner'
+import { ScreenHeader } from '@/components/ScreenHeader'
 import { SelectMenu } from '@/components/SelectMenu'
 import { TimeoutBoundary } from '@/components/TimeoutBoundary'
-import { TopBar } from '@/components/TopBar'
+import { WindowBar } from '@/components/WindowBar'
 import { describeFailure, reportFailure } from '@/lib/errors'
 import { countVisibleUpdates } from '@/lib/extensionUpdates'
 import { invalidateSourceQueries } from '@/lib/sourceQueries'
@@ -374,35 +376,44 @@ export function ExtensionsScreen() {
   const canScroll = tab === 'extensions' && !waitingForCatalogue && !catalogue.isError && sorted.length > 0
 
   return (
-    <div className="relative flex h-full flex-col">
-      <TopBar title="Extensions">
-        <button
-          type="button"
-          data-testid="extensions-refresh"
-          onClick={() => void sync()}
-          disabled={catalogue.isFetching || syncing}
-          className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-50"
-        >
-          {syncing ? 'Fetching…' : catalogue.isFetching ? 'Refreshing…' : 'Refresh'}
-        </button>
-      </TopBar>
-
+    <div className="relative h-full">
       <div
         ref={scrollRef}
         onScroll={handleScroll}
         data-testid="extensions-scroll"
-        className="min-h-0 flex-1 overflow-y-auto"
+        className="relative isolate h-full overflow-y-auto"
       >
-        <div className="mx-auto w-full max-w-5xl px-6 py-6">
-          <p className="text-sm text-text-muted">
-            A repo is an extension store. Install the sources you read from; updates arrive with the
-            next refresh.
-          </p>
+        <PageBanner heightClassName="h-[190px]" />
+        {/* No title bar here any more, but the frameless window still needs a drag strip. */}
+        <WindowBar
+          testid="extensions-drag-bar"
+          className="absolute inset-x-0 top-0 border-0 bg-transparent"
+        >
+          {null}
+        </WindowBar>
+
+        <div className="mx-auto w-full max-w-5xl px-6 pt-5 pb-6">
+          <ScreenHeader
+            icon={<Blocks aria-hidden="true" className="size-5" />}
+            title="Extensions"
+            subtitle="A repo is an extension store. Install the sources you read from; updates arrive with the next refresh."
+            actions={
+              <button
+                type="button"
+                data-testid="extensions-refresh"
+                onClick={() => void sync()}
+                disabled={catalogue.isFetching || syncing}
+                className="hit-target cursor-pointer rounded-pill border border-border bg-surface/70 px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-50"
+              >
+                {syncing ? 'Fetching…' : catalogue.isFetching ? 'Refreshing…' : 'Refresh'}
+              </button>
+            }
+          />
 
           <div
             role="tablist"
             aria-label="Extensions sections"
-            className="mt-5 flex items-center gap-1 border-b border-border"
+            className="mt-6 flex items-center gap-1 border-b border-border"
           >
             <button
               type="button"

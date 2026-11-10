@@ -3,15 +3,31 @@ import { useNavigate } from 'react-router-dom'
 
 import { LIBRARY_EMPTY_STATE } from '@/features/empty-states'
 import { EmptyState } from '@/components/EmptyState'
-import { TopBar } from '@/components/TopBar'
+import { PageBanner } from '@/components/PageBanner'
+import { ScreenHeader } from '@/components/ScreenHeader'
+import { WindowBar } from '@/components/WindowBar'
 
 /** Stage 4 ships the library; this is its designed empty state and entry point. */
 export function LibraryScreen() {
   const navigate = useNavigate()
   return (
-    <div className="flex h-full flex-col">
-      <TopBar title="Library" />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className="relative h-full">
+      <div className="relative isolate h-full overflow-y-auto">
+        <PageBanner heightClassName="h-[190px]" />
+        {/* No title bar here any more, but the frameless window still needs a drag strip. */}
+        <WindowBar
+          testid="library-drag-bar"
+          className="absolute inset-x-0 top-0 border-0 bg-transparent"
+        >
+          {null}
+        </WindowBar>
+        <div className="mx-auto w-full max-w-5xl px-6 pt-5">
+          <ScreenHeader
+            icon={<LibraryBig aria-hidden="true" className="size-5" />}
+            title="Library"
+            subtitle="Your shelf, ready when you are."
+          />
+        </div>
         <EmptyState
           title={LIBRARY_EMPTY_STATE.title}
           description={LIBRARY_EMPTY_STATE.description}
