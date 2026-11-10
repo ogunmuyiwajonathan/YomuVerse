@@ -527,3 +527,124 @@ describe('retry policy', () => {
     expect(calls).toHaveLength(1)
   })
 })
+
+describe('backup operations (FR-DATA-06/07)', () => {
+  const ZIP_BYTES = Buffer.concat([
+    Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+    Buffer.from('engine-zip-payload', 'utf8')
+  ])
+
+  it('runs createBackup, then downloads its url on the live origin with the credential', async () => {
+    const { api, calls } = client({ credentials: { username: 'yomu', password: 'secret' } }, [
+      // A stale port, on purpose: the engine names whichever port it answered from.
+      jsonResponse({ data: { createBackup: { url: 'http://127.0.0.1:1/backup/library.zip' } } }),
+      new Response(ZIP_BYTES, { status: 200 })
+    ])
+
+    const bytes = await api.createBackupBytes()
+    expect(bytes.equals(ZIP_BYTES)).toBe(true)
+    expect(calls).toHaveLength(2)
+
+    const first = JSON.parse(String(calls[0].init.body)) as { operationName?: string }
+    expect(first.operationName).toBe('CreateBackup')
+
+    expect(calls[1].url).toBe(`http://127.0.0.1:${PORT}/backup/library.zip`)
+    const headers = calls[1].init.headers as Record<string, string>
+    expect(headers['authorization']).toBe(
+      `Basic ${Buffer.from('yomu:secret', 'utf8').toString('base64')}`
+    )
+  })
+
+  it('refuses a 200 answer that is not a zip archive', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({ data: { createBackup: { url: `http://127.0.0.1:${PORT}/backup/x.zip` } } }),
+      new Response('<html>an error page, not a backup</html>', { status: 200 })
+    ])
+
+    await expect(api.createBackupBytes()).rejects.toThrow(/not a zip/)
+    expect(calls).toHaveLength(2)
+  })
+
+  it('times out the backup download with no second attempt', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({ data: { createBackup: { url: `http://127.0.0.1:${PORT}/backup/x.zip` } } }),
+      'hang'
+    ])
+
+    const error = await api.createBackupBytes(20).catch((e) => e)
+    expect(error).toBeInstanceOf(EngineTimeoutError)
+    expect(error.message).toMatch(/backup download timed out after 20 ms/)
+    expect(calls).toHaveLength(2) // mutation + exactly one download
+  })
+
+  it('uploads the archive as GraphQL multipart and returns the restore job id', async () => {
+    const { api, calls } = client({ credentials: { username: 'yomu', password: 'secret' } }, [
+      jsonResponse({
+        data: {
+          restoreBackup: {
+            id: 'job-7',
+            status: { state: 'RESTORING_MANGA', mangaProgress: 3, totalManga: 9 }
+          }
+        }
+      })
+    ])
+
+    await expect(api.restoreBackupBytes(ZIP_BYTES, 'mine.zip')).resolves.toBe('job-7')
+
+    const body = calls[0].init.body
+    expect(body).toBeInstanceOf(FormData)
+    const form = body as FormData
+
+    const operations = JSON.parse(String(form.get('operations'))) as {
+      operationName?: string
+      variables?: { input?: { backup?: unknown } }
+    }
+    expect(operations.operationName).toBe('RestoreBackup')
+    expect(operations.variables?.input?.backup).toBeNull()
+
+    const map = JSON.parse(String(form.get('map'))) as Record<string, string[]>
+    expect(map['0']).toEqual(['variables.input.backup'])
+
+    const file = form.get('0')
+    expect(file).not.toBeNull()
+    const part = file as Blob & { name?: string }
+    expect(part.name).toBe('mine.zip')
+    expect(part.size).toBe(ZIP_BYTES.byteLength)
+
+    // fetch derives the multipart boundary; we must not set content-type ourselves.
+    const headers = calls[0].init.headers as Record<string, string>
+    expect(headers['content-type']).toBeUndefined()
+    expect(headers['authorization']).toBe(
+      `Basic ${Buffer.from('yomu:secret', 'utf8').toString('base64')}`
+    )
+  })
+
+  it('refuses an empty upload without touching the network', async () => {
+    const { api, calls } = client()
+    await expect(api.restoreBackupBytes(Buffer.alloc(0))).rejects.toThrow(/empty/)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('reads a known restore state and null for an id the engine forgot', async () => {
+    const { api } = client({}, [
+      jsonResponse({
+        data: { restoreStatus: { state: 'SUCCESS', mangaProgress: 12, totalManga: 12 } }
+      }),
+      jsonResponse({ data: { restoreStatus: null } })
+    ])
+
+    await expect(api.backupRestoreStatus('job-7')).resolves.toEqual({
+      state: 'SUCCESS',
+      mangaProgress: 12,
+      totalManga: 12
+    })
+    await expect(api.backupRestoreStatus('gone')).resolves.toBeNull()
+  })
+
+  it('rejects an unknown restore state instead of passing it through', async () => {
+    const { api } = client({}, [
+      jsonResponse({ data: { restoreStatus: { state: 'EXPLODED', mangaProgress: 0, totalManga: 0 } } })
+    ])
+    await expect(api.backupRestoreStatus('job-9')).rejects.toThrow(/unknown restore state/)
+  })
+})

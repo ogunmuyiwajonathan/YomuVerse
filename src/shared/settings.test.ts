@@ -5,7 +5,7 @@
  * back to `webtoon`.
  */
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, MAX_PAGE_WIDTH_MAX, clampMaxPageWidth, validateSettings } from './settings.js'
+import { DEFAULT_SETTINGS, MAX_PAGE_WIDTH_MAX, UI_ZOOM_MAX, clampMaxPageWidth, clampUiZoom, validateSettings } from './settings.js'
 
 describe('validateSettings — reader mode', () => {
   it('keeps every mode the SRS defines, including horizontal', () => {
@@ -57,6 +57,19 @@ describe('validateSettings — reader mode', () => {
     expect(validateSettings({ reader: { maxPageWidth: 250 } }).reader.maxPageWidth).toBe(100)
     expect(validateSettings({ reader: { maxPageWidth: 72.6 } }).reader.maxPageWidth).toBe(73)
     expect(clampMaxPageWidth(Number.NaN)).toBe(MAX_PAGE_WIDTH_MAX)
+  })
+
+  it('keeps the shell zoom inside 80..150 % and rounds to whole percent (D-71)', () => {
+    expect(validateSettings(null).uiZoom).toBe(1)
+    expect(validateSettings({ uiZoom: 1.25 }).uiZoom).toBe(1.25)
+    expect(validateSettings({ uiZoom: 0.9 }).uiZoom).toBe(0.9)
+    // Below 80 % the scaled UI stops being readable; above 150 % the header stops looking native.
+    expect(validateSettings({ uiZoom: 0.4 }).uiZoom).toBe(0.8)
+    expect(validateSettings({ uiZoom: 9 }).uiZoom).toBe(UI_ZOOM_MAX)
+    expect(clampUiZoom(1.234)).toBe(1.23)
+    expect(clampUiZoom(0.5)).toBe(0.8)
+    expect(clampUiZoom(Number.NaN)).toBe(1)
+    expect(clampUiZoom(Number.POSITIVE_INFINITY)).toBe(1)
   })
 
   it('drops unknown keys and repairs individual bad values', () => {

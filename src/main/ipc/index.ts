@@ -1,19 +1,33 @@
-import { app, dialog, ipcMain, powerSaveBlocker } from 'electron'
-import { join } from 'node:path'
+import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker } from 'electron'
+import { join, basename } from 'node:path'
+import { readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { APP_NAME, ENGINE_DATA_DIR } from '@shared/config'
 import type { PickedFolder } from '@shared/api'
 import { IDLE_ENGINE_STATUS, type EngineStatusView } from '@shared/engine'
 import type { Settings } from '@shared/settings'
-import type { EngineClient } from '@main/engine/client'
+import type { EngineClient, EngineBackupRestoreStatus } from '@main/engine/client'
 import type { ReconcileReposResult } from '@main/engine/repos'
 import type { SetupInfo, SetupReposResult, StorageUsage } from '@shared/setup'
 import { createSettingsService, type SettingsService } from '@main/data/service'
 import { checkFolder, resolveDownloadsDir } from '@main/data/folders'
 import { readSeedRepos } from '@main/data/seedRepos'
+import {
+  BackupError,
+  createBackup,
+  deleteBackup,
+  listBackups,
+  planRestore,
+  readSettingsBytes,
+  resolveBackupDir,
+  stageRestore
+} from '@main/data/backup'
+import type { BackupRecord } from '@shared/api'
 import { createStorageMeter, clearCacheDirectory, engineCacheRoots, measureStorage, type StorageMeter } from '@main/data/storage'
 import type { ClearCoversResult } from '@shared/setup'
 import { resolveDataDir } from '@main/data/dataLocation'
 import { createRotatingLogger, type RotatingLogger } from '@main/services/logger'
+import { applyShellZoom } from '@main/shellZoom'
 import { repoUrlProblem } from '@shared/setup'
 import type { BrowsePage, BrowseRequest, DiscoveryResult, MangaDetails, DiscoverySource } from '@shared/discovery'
 import { EXTENSION_ACTIONS, type ExtensionAction, type ExtensionsView } from '@shared/extensions'
@@ -55,6 +69,14 @@ export interface EngineIpcHooks {
   reconcile?(repos: readonly string[]): Promise<ReconcileReposResult | null>
   /** Stage 2: run one catalogue/repo operation against the live engine. Ready only. */
   withClient<T>(run: (client: EngineClient) => Promise<T>): Promise<T>
+  /** FR-DATA-06: the engine's own backup zip as bytes. Ready only. */
+  createEngineBackup(): Promise<Buffer>
+  /** FR-DATA-06: a consistent snapshot of `yomuverse.db` as bytes. Ready only. */
+  readDbSnapshot(): Promise<Buffer>
+  /** FR-DATA-07: close the app DB, swap in staged files, return a rollback handle. Ready only. */
+  prepareRestore(stagedDbPath: string, stagedSettingsPath: string): Promise<{ rollback: () => Promise<void> }>
+  /** Reopen the app DB after a restore (or after a rollback). */
+  reopenDatabase(): Promise<void>
 }
 
 const NO_ENGINE: EngineIpcHooks = {
@@ -64,7 +86,27 @@ const NO_ENGINE: EngineIpcHooks = {
   openLogs: async () => undefined,
   withClient: async <T>(): Promise<T> => {
     throw new Error('the engine is not ready yet')
+  },
+  createEngineBackup: async (): Promise<Buffer> => {
+    throw new Error('the engine is not ready yet')
+  },
+  readDbSnapshot: async (): Promise<Buffer> => {
+    throw new Error('the engine is not ready yet')
+  },
+  prepareRestore: async (): Promise<{ rollback: () => Promise<void> }> => {
+    throw new Error('the engine is not ready yet')
+  },
+  reopenDatabase: async (): Promise<void> => {
+    throw new Error('the engine is not ready yet')
   }
+}
+
+/** What the renderer gets back from `backup:restore`. */
+export interface RestoreResult {
+  readonly state: EngineBackupRestoreStatus['state']
+  readonly mangaProgress: number
+  readonly totalManga: number
+  readonly rolledBack: boolean
 }
 
 let settings: SettingsService | null = null
@@ -154,6 +196,27 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     // A new Downloads folder invalidates the cached usage numbers.
     if ('downloadsDir' in patch) storageMeter = null
     return saved
+  })
+
+  /*
+   * D-71: shell zoom. The renderer sends a factor (Ctrl +/=, Ctrl −, Ctrl 0, Ctrl+wheel); main
+   * clamps it, applies it to the sender's window and remembers it so `lockShellZoom` cannot undo
+   * the choice on the next navigation. `persist: false` is the Reader's temporary 100 %: that
+   * screen has its own page zoom (FR-RDR-04) and must not compound the shell factor. The saved
+   * `uiZoom` is untouched in that case.
+   */
+  ipcMain.handle('ui:setZoom', async (event, factor: unknown, persist: unknown): Promise<number> => {
+    if (typeof factor !== 'number' || !Number.isFinite(factor)) {
+      throw new Error('ui:setZoom expects a finite number')
+    }
+    if (persist !== undefined && typeof persist !== 'boolean') {
+      throw new Error('ui:setZoom expects an optional boolean')
+    }
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (win === null) throw new Error('ui:setZoom has no window')
+    const zoom = applyShellZoom(win, factor)
+    if (persist !== false) await settingsService().set({ uiZoom: zoom })
+    return zoom
   })
 
   // --- Reader display (FR-RDR-39) ----------------------------------------------------------
@@ -300,6 +363,129 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       throw new Error('extensions:icon expects a package name')
     }
     return extensions.icon(pkgName)
+  })
+
+  // --- Backup and restore (FR-DATA-06/07/09) ----------------------------------------------
+
+  /** How long to wait between restore-status polls, and the overall ceiling. */
+  const RESTORE_POLL_INTERVAL_MS = 2_000
+  const RESTORE_POLL_CEILING_MS = 300_000
+
+  async function backupDirectory(): Promise<string> {
+    const service = settingsService()
+    const [dataDir, saved] = await Promise.all([service.dataDir(), service.get()])
+    return resolveBackupDir(dataDir, saved.storage.backupDir)
+  }
+
+  ipcMain.handle('backup:create', async (): Promise<BackupRecord> => {
+    const dir = await backupDirectory()
+    // The engine zip and the app DB snapshot are independent; read both in parallel.
+    const [engineZip, dbBytes, settingsBytes] = await Promise.all([
+      engine.createEngineBackup(),
+      engine.readDbSnapshot(),
+      readSettingsBytes(await settingsService().dataDir())
+    ])
+    return createBackup({
+      dir,
+      kind: 'manual',
+      appVersion: app.getVersion(),
+      engineZip,
+      dbBytes,
+      settingsBytes,
+      keepManual: (await settingsService().get()).storage.keepBackups
+    })
+  })
+
+  ipcMain.handle('backup:list', async (): Promise<readonly BackupRecord[]> => {
+    const dir = await backupDirectory()
+    return listBackups(dir)
+  })
+
+  ipcMain.handle('backup:delete', async (_event, file: unknown): Promise<void> => {
+    if (typeof file !== 'string' || file.trim() === '') {
+      throw new Error('backup:delete expects a file name')
+    }
+    const dir = await backupDirectory()
+    await deleteBackup(dir, file)
+  })
+
+  ipcMain.handle('backup:restore', async (_event, filePath: unknown): Promise<RestoreResult> => {
+    if (typeof filePath !== 'string' || filePath.trim() === '') {
+      throw new Error('backup:restore expects a file path')
+    }
+
+    const zip = await readFile(filePath)
+    let plan
+    try {
+      plan = planRestore(zip)
+    } catch (error) {
+      throw new BackupError(
+        `this file is not a readable backup: ${error instanceof Error ? error.message : String(error)}`
+      )
+    }
+
+    // FR-DATA-07: an automatic safety backup before anything is replaced.
+    const safetyDir = await backupDirectory()
+    await createBackup({
+      dir: safetyDir,
+      kind: 'prerestore',
+      appVersion: app.getVersion(),
+      engineZip: await engine.createEngineBackup(),
+      dbBytes: await engine.readDbSnapshot(),
+      settingsBytes: await readSettingsBytes(await settingsService().dataDir()),
+      keepManual: (await settingsService().get()).storage.keepBackups
+    })
+
+    // Stage the restored files, then swap the live DB and settings in place.
+    const staging = join(tmpdir(), `yomuverse-restore-${Date.now()}`)
+    const { dbPath, settingsPath } = await stageRestore(plan, staging)
+
+    // `prepareRestore` closes the app DB and swaps in the restored files; it returns a rollback
+    // that puts the originals back if the engine half of the restore fails.
+    let restoreRollback: (() => Promise<void>) | null = null
+    try {
+      const { rollback } = await engine.prepareRestore(dbPath, settingsPath)
+      restoreRollback = rollback
+
+      // Upload the engine's backup zip to the running engine; it restores its own data asynchronously.
+      const jobId = await engine.withClient((client) => client.restoreBackupBytes(zip, basename(filePath)))
+
+      // Poll until the engine finishes (or fails).
+      const deadline = Date.now() + RESTORE_POLL_CEILING_MS
+      let status = await engine.withClient((client) => client.backupRestoreStatus(jobId))
+      while (status !== null && status.state !== 'SUCCESS' && status.state !== 'FAILURE') {
+        if (Date.now() > deadline) {
+          throw new Error('engine restore did not finish within the time budget')
+        }
+        await new Promise((resolve) => setTimeout(resolve, RESTORE_POLL_INTERVAL_MS))
+        status = await engine.withClient((client) => client.backupRestoreStatus(jobId))
+      }
+
+      if (status === null || status.state === 'FAILURE') {
+        throw new Error(status === null ? 'engine restore job was forgotten' : 'engine restore failed')
+      }
+
+      return {
+        state: status.state,
+        mangaProgress: status.mangaProgress,
+        totalManga: status.totalManga,
+        rolledBack: false
+      }
+    } catch (error) {
+      // Anything that fails after the swap: put the original files back and rethrow.
+      if (restoreRollback !== null) await restoreRollback().catch(() => undefined)
+      throw error
+    } finally {
+      await engine.reopenDatabase()
+      await rm(staging, { recursive: true, force: true }).catch(() => undefined)
+    }
+  })
+
+  ipcMain.handle('backup:status', async (_event, id: unknown): Promise<EngineBackupRestoreStatus | null> => {
+    if (typeof id !== 'string' || id.trim() === '') {
+      throw new Error('backup:status expects a job id')
+    }
+    return engine.withClient((client) => client.backupRestoreStatus(id))
   })
 
   // --- Covers (FR-BRW-05) ------------------------------------------------------------------

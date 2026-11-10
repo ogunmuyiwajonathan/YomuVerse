@@ -586,6 +586,64 @@ const FETCH_EXTENSIONS: Operation = {
 }
 
 // ---------------------------------------------------------------------------
+// Backup and restore (FR-DATA-06/07)
+// ---------------------------------------------------------------------------
+
+const CREATE_BACKUP: Operation = {
+  name: 'CreateBackup',
+  document: `mutation CreateBackup { createBackup { url } }`,
+  // The engine zips the entire library before it answers — work, not a read. Full flags by
+  // default: the app archive must contain the whole engine backup (FR-DATA-06), not a subset.
+  timeoutMs: 120_000
+}
+
+const RESTORE_BACKUP: Operation = {
+  name: 'RestoreBackup',
+  document: `
+    mutation RestoreBackup($input: RestoreBackupInput!) {
+      restoreBackup(input: $input) {
+        id
+        status { mangaProgress state totalManga }
+      }
+    }
+  `,
+  // The upload is a GraphQL multipart body (the engine's `Upload` scalar) and the engine parses
+  // the archive before answering, so this gets the store-scale budget rather than the read one.
+  timeoutMs: 120_000
+}
+
+const RESTORE_STATUS: Operation = {
+  name: 'RestoreStatus',
+  document: `
+    query RestoreStatus($id: String!) {
+      restoreStatus(id: $id) { mangaProgress state totalManga }
+    }
+  `
+}
+
+/** Ceiling for downloading the zip `createBackup` just wrote. */
+const BACKUP_DOWNLOAD_MS = 60_000
+
+/** Every state the engine's restore job can be in (`schema.graphql`: BackupRestoreState). */
+const RESTORE_STATES = [
+  'IDLE',
+  'SUCCESS',
+  'FAILURE',
+  'RESTORING_CATEGORIES',
+  'RESTORING_MANGA',
+  'RESTORING_META',
+  'RESTORING_SETTINGS'
+] as const
+
+export type EngineBackupRestoreState = (typeof RESTORE_STATES)[number]
+
+export interface EngineBackupRestoreStatus {
+  readonly state: EngineBackupRestoreState
+  readonly mangaProgress: number
+  readonly totalManga: number
+}
+
+// ---------------------------------------------------------------------------
 // Transport
 // ---------------------------------------------------------------------------
 
@@ -643,6 +701,20 @@ export interface EngineClient {
    * sends the header here and hands the renderer a resized data URL instead.
    */
   coverBytes(url: string, budgetMs?: number): Promise<{ bytes: Buffer; mime: string } | null>
+
+  /**
+   * FR-DATA-06: the engine's own library backup as zip bytes — the `createBackup` mutation,
+   * then a download of the `url` it returns. A non-zip answer (an HTML error page from a stale
+   * URL) is rejected here so it can never be written into an app archive.
+   */
+  createBackupBytes(budgetMs?: number): Promise<Buffer>
+  /**
+   * FR-DATA-07: hand the engine a backup zip as a GraphQL multipart `Upload`, returning the
+   * job id to poll with `backupRestoreStatus`. The engine runs the restore asynchronously.
+   */
+  restoreBackupBytes(zip: Buffer, filename?: string): Promise<string>
+  /** Poll a restore job. `null` means the engine does not know that id (already forgotten). */
+  backupRestoreStatus(id: string): Promise<EngineBackupRestoreStatus | null>
 }
 
 interface GraphQLEnvelope<T> {
@@ -721,17 +793,23 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
   async function execute<TData>(
     operation: Operation,
     variables: Record<string, unknown>,
-    runId: string
+    runId: string,
+    form?: FormData
   ): Promise<TData> {
-    const body = JSON.stringify({
-      operationName: operation.name,
-      query: operation.document,
-      variables
-    })
-
-    const headers: Record<string, string> = {
-      'content-type': 'application/json',
-      accept: 'application/json'
+    const headers: Record<string, string> = { accept: 'application/json' }
+    let body: string | FormData
+    if (form === undefined) {
+      headers['content-type'] = 'application/json'
+      body = JSON.stringify({
+        operationName: operation.name,
+        query: operation.document,
+        variables
+      })
+    } else {
+      // Multipart upload (GraphQL request for the `Upload` scalar): fetch derives the boundary
+      // itself — a hand-set content-type would break it. `form` already carries operationName,
+      // query and variables, so `variables` here is unused by design.
+      body = form
     }
     if (credentials) headers['authorization'] = basicAuth(credentials)
 
@@ -802,12 +880,13 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
   async function withRetry<T>(
     operation: Operation,
     variables: Record<string, unknown>,
-    runId: string
+    runId: string,
+    form?: FormData
   ): Promise<T> {
     let lastError: EngineError | null = null
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        return await execute<T>(operation, variables, runId)
+        return await execute<T>(operation, variables, runId, form)
       } catch (error) {
         const engineError =
           error instanceof EngineError ? error : new EngineError(String(error), { cause: error })
@@ -1034,6 +1113,120 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
         return null
       } finally {
         clearTimeout(timer)
+      }
+    },
+
+    /**
+     * FR-DATA-06: create the engine's backup and download it.
+     *
+     * Two transports for one job: the mutation makes the engine zip its library and answer
+     * with a `url`, then the bytes are fetched the same way `coverBytes` does — with the
+     * launch credential only when the URL resolves to this engine's own origin (SYS-06a).
+     */
+    async createBackupBytes(budgetMs = BACKUP_DOWNLOAD_MS): Promise<Buffer> {
+      const data = await withRetry<{ createBackup: { url: string } | null }>(
+        CREATE_BACKUP,
+        {},
+        'create-backup'
+      )
+      const url = data.createBackup?.url
+      if (typeof url !== 'string' || url === '') {
+        throw new EngineError('engine createBackup returned no url')
+      }
+      // The engine names its current port; a stale one from an earlier answer is re-pointed.
+      const target = retargetLoopback(url.trim())
+
+      const controller = new AbortController()
+      let timedOut = false
+      const timer = setTimeout(() => {
+        timedOut = true
+        controller.abort()
+      }, budgetMs)
+      try {
+        const response = await fetchImpl(target, {
+          headers:
+            credentials && target.startsWith(`${origin}/`)
+              ? { authorization: basicAuth(credentials) }
+              : {},
+          signal: controller.signal
+        })
+        if (!response.ok) {
+          const text = await response.text().catch(() => '')
+          throw new EngineHttpError(response.status, text)
+        }
+        const bytes = Buffer.from(await response.arrayBuffer())
+        // `PK`: a wrong or rewritten URL can answer 200 with an HTML page, and that page must
+        // never become an archive entry the restore path later trusts.
+        if (bytes.byteLength < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+          throw new EngineError('engine backup download is not a zip archive')
+        }
+        return bytes
+      } catch (error) {
+        if (timedOut) {
+          throw new EngineTimeoutError(
+            `engine backup download timed out after ${budgetMs} ms`,
+            { cause: error }
+          )
+        }
+        if (error instanceof EngineError) throw error
+        throw new EngineNetworkError(`cannot download the engine backup from ${origin}`, {
+          cause: error
+        })
+      } finally {
+        clearTimeout(timer)
+      }
+    },
+
+    /**
+     * FR-DATA-07: upload the archive for an engine-side restore.
+     *
+     * The multipart body follows the GraphQL multipart request spec the engine's `Upload`
+     * scalar speaks: an `operations` envelope with `variables.input.backup: null`, a `map`
+     * pointing part `0` at that variable, then the file itself. Nothing else is written —
+     * the caller restores `yomuverse.db` and `settings.json` itself.
+     */
+    async restoreBackupBytes(zip: Buffer, filename = 'backup.zip'): Promise<string> {
+      if (zip.byteLength === 0) throw new EngineError('refusing to restore an empty backup')
+
+      const form = new FormData()
+      form.append(
+        'operations',
+        JSON.stringify({
+          operationName: 'RestoreBackup',
+          query: RESTORE_BACKUP.document,
+          variables: { input: { backup: null } }
+        })
+      )
+      form.append('map', JSON.stringify({ '0': ['variables.input.backup'] }))
+      form.append('0', new Blob([new Uint8Array(zip)], { type: 'application/zip' }), filename)
+
+      const data = await withRetry<{ restoreBackup: { id: string } | null }>(
+        RESTORE_BACKUP,
+        {},
+        'restore-backup',
+        form
+      )
+      const id = data.restoreBackup?.id
+      if (typeof id !== 'string' || id === '') {
+        throw new EngineError('engine restoreBackup returned no id')
+      }
+      return id
+    },
+
+    /** FR-DATA-07/09: one poll of a restore job; an unknown id reads as `null`, never a throw. */
+    async backupRestoreStatus(id: string): Promise<EngineBackupRestoreStatus | null> {
+      const data = await withRetry<{
+        restoreStatus: { state: string; mangaProgress: number; totalManga: number } | null
+      }>(RESTORE_STATUS, { id }, 'restore-status')
+      const status = data.restoreStatus
+      if (status === null || status === undefined) return null
+      if (!(RESTORE_STATES as readonly string[]).includes(status.state)) {
+        throw new EngineError(`engine reported an unknown restore state: ${status.state}`)
+      }
+      return {
+        state: status.state as EngineBackupRestoreState,
+        mangaProgress: status.mangaProgress,
+        totalManga: status.totalManga
       }
     },
 

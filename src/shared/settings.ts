@@ -82,6 +82,11 @@ export interface Settings {
   theme: 'dark' | 'light' | 'system'
   accent: string
   fontScale: number
+  /**
+   * Shell zoom, 1 = 100 %, 0.8–1.5. The window is frameless: `WindowBar` counter-scales its own
+   * height so the Windows caption buttons stay on it at every factor. See D-54 and D-71.
+   */
+  uiZoom: number
   showAdultContent: boolean
   adultConfirmedAt: string | null
   blurAdultCovers: boolean
@@ -111,6 +116,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   accent: 'blue',
   fontScale: 1.0,
+  uiZoom: 1,
   showAdultContent: false,
   adultConfirmedAt: null,
   blurAdultCovers: true,
@@ -149,6 +155,27 @@ export const DEFAULT_SETTINGS: Settings = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * 80 % is the floor: the app stays readable while still giving a meaningfully denser layout.
+ * Windows draws the caption buttons in device pixels, so `WindowBar` counter-scales its height
+ * by `--ui-zoom` to stay exactly 64 px tall at every factor (D-54, D-71); below 80 % the UI text
+ * stops being comfortable at 100 % display scaling.
+ */
+export const UI_ZOOM_MIN = 0.8
+/** 150 % is the ceiling: past it the frameless header stops looking like a title bar. */
+export const UI_ZOOM_MAX = 1.5
+/** Ctrl + and Ctrl − move in tenths, so every step lands on a readable percentage. */
+export const UI_ZOOM_STEP = 0.1
+/** Ctrl 0 returns to the layout everything is designed at. */
+export const UI_ZOOM_RESET = 1
+
+/** Round to whole percent and clamp into the supported range; garbage becomes 100 %. */
+export function clampUiZoom(value: number): number {
+  if (!Number.isFinite(value)) return UI_ZOOM_RESET
+  const percent = Math.round(value * 100)
+  return Math.min(UI_ZOOM_MAX, Math.max(UI_ZOOM_MIN, percent / 100))
 }
 
 function pickString(value: unknown, fallback: string): string {
@@ -246,6 +273,7 @@ export function validateSettings(parsed: unknown): Settings {
     theme: pickOneOf(parsed['theme'], ['dark', 'light', 'system'] as const, d.theme),
     accent: pickString(parsed['accent'], d.accent),
     fontScale: pickNumber(parsed['fontScale'], d.fontScale),
+    uiZoom: clampUiZoom(pickNumber(parsed['uiZoom'], d.uiZoom)),
     showAdultContent: pickBoolean(parsed['showAdultContent'], d.showAdultContent),
     adultConfirmedAt: typeof adultAt === 'string' || adultAt === null ? adultAt : d.adultConfirmedAt,
     blurAdultCovers: pickBoolean(parsed['blurAdultCovers'], d.blurAdultCovers),

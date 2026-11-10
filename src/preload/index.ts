@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { AppApi, PickedFolder } from '@shared/api'
+import type { AppApi, BackupRecord, PickedFolder, RestoreResult } from '@shared/api'
 import type { EngineStatusView } from '@shared/engine'
 import type { Settings } from '@shared/settings'
 import type { FolderCheck, SetupInfo, SetupReposResult, StorageUsage, ClearCoversResult } from '@shared/setup'
@@ -24,6 +24,8 @@ const api: AppApi = {
   settingsGet: () => ipcRenderer.invoke('settings:get') as Promise<Settings>,
   settingsSet: (patch: Partial<Settings>) =>
     ipcRenderer.invoke('settings:set', patch) as Promise<Settings>,
+  setUiZoom: (factor: number, persist = true) =>
+    ipcRenderer.invoke('ui:setZoom', factor, persist) as Promise<number>,
   setKeepAwake: (enabled: boolean) =>
     ipcRenderer.invoke('power:keepAwake', enabled) as Promise<boolean>,
   testEcho: (message: string) => ipcRenderer.invoke('test:echo', message) as Promise<string>,
@@ -42,6 +44,20 @@ const api: AppApi = {
   storageUsage: (force?: boolean) =>
     ipcRenderer.invoke('storage:usage', force) as Promise<StorageUsage>,
   storageClearCovers: () => ipcRenderer.invoke('storage:clearCovers') as Promise<ClearCoversResult>,
+  backupCreate: () =>
+    ipcRenderer.invoke('backup:create') as Promise<BackupRecord>,
+  backupList: () =>
+    ipcRenderer.invoke('backup:list') as Promise<readonly BackupRecord[]>,
+  backupDelete: (file: string) =>
+    ipcRenderer.invoke('backup:delete', file) as Promise<void>,
+  backupRestore: (filePath: string) =>
+    ipcRenderer.invoke('backup:restore', filePath) as Promise<RestoreResult>,
+  backupStatus: (id: string) =>
+    ipcRenderer.invoke('backup:status', id) as Promise<{
+      readonly state: 'IDLE' | 'SUCCESS' | 'FAILURE' | 'RESTORING_CATEGORIES' | 'RESTORING_MANGA' | 'RESTORING_META' | 'RESTORING_SETTINGS'
+      readonly mangaProgress: number
+      readonly totalManga: number
+    } | null>,
   extensionsList: () => ipcRenderer.invoke('extensions:list') as Promise<ExtensionsView>,
   extensionsSync: () => ipcRenderer.invoke('extensions:sync') as Promise<ExtensionsView>,
   extensionsAct: (pkgName: string, action: ExtensionAction) =>

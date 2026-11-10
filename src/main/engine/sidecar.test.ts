@@ -217,6 +217,23 @@ describe('createEngineSidecar', () => {
       lastExitCode: null
     })
   })
+
+  it('backs off between attempts instead of respawning as fast as possible', async () => {
+    const h = harness({ probeReady: async () => false, readyTimeoutMs: 100, maxRestarts: 3 })
+    const delays: number[] = []
+    const fakeSleep = h.deps.sleep
+    h.deps.sleep = async (ms) => {
+      delays.push(ms)
+      await fakeSleep(ms)
+    }
+    const sidecar = createEngineSidecar(h.deps)
+
+    await expect(sidecar.start()).resolves.toBe(false)
+    // Poll waits are the injected 250 ms default; the backoff waits are the growing series
+    // between attempts (1 s, 2 s, 4 s) — a retry storm is exactly what they prevent.
+    const backoff = delays.filter((ms) => ms !== 250)
+    expect(backoff).toEqual([1_000, 2_000, 4_000])
+  })
 })
 
 describe('killTree', () => {

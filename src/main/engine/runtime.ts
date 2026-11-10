@@ -12,6 +12,7 @@ import { createLogRing, type LogRing } from './log-ring'
 import { launchCredentials, throwawayCredentials, writeSafeAtRestConfig, type EngineCredentials } from './engine-config'
 import { reconcileRepos as reconcileStoreList, type ReconcileReposResult } from './repos'
 import { spawnEngine, verifyJar } from './spawn'
+import { probeJava, type JavaProbe } from './java'
 import { listWindowsListeners, runSelfTest, type Listener, type SelfTestResult } from './self-test'
 
 /**
@@ -45,6 +46,8 @@ export interface EngineRuntimeOptions {
   readonly webRequest?: WebRequestLike
   readonly now?: () => number
   readonly sleep?: (ms: number) => Promise<void>
+  /** Java pre-flight; the default probes the real machine before the first spawn. */
+  readonly javaProbe?: () => Promise<JavaProbe>
 }
 
 export interface EngineRuntime {
@@ -62,6 +65,10 @@ export interface EngineRuntime {
 const AUTH_TIMEOUT_MS = 3_000
 const GRAPHQL_PATH = '/api/graphql'
 const ABOUT_QUERY = '{ aboutServer { name version } }'
+
+/** Engine output lines that name why a JVM died or refused to load the jar. */
+const FAILURE_HINT =
+  /UnsupportedClassVersionError|OutOfMemory|Could not reserve enough space|Address already in use|NoClassDefFoundError|ClassNotFoundException|Permission denied|AccessDenied|JAVA_HOME/u
 
 export function basicAuthHeader(credentials: EngineCredentials): string {
   return `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`, 'utf8').toString('base64')}`
@@ -133,12 +140,32 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
     engineVersion: null,
     selfTest: 'pending'
   }
-  /** The auth injector is installed once; the port inside it is read per request. */
+  /** Auth injector installed once; the port inside it is read per request. */
   let authHeadersInstalled = false
+  /** Resolved once per start() by the Java pre-flight; passed to every spawn. */
+  let javaPath: string | undefined
 
   const publish = (update: EngineStatusUpdate, patch: Partial<EngineStatusView> = {}): void => {
-    view = { ...update, engineVersion: view.engineVersion, selfTest: view.selfTest, ...patch }
+    // A sidecar reason is process-level ("engine exited (code 1)"); the line that explains it —
+    // UnsupportedClassVersionError, OutOfMemory, "Address already in use" — lives in the
+    // engine's own output. The UI shows one string, so append the matching line to it.
+    let reason = update.reason
+    if (update.status === 'failed' && typeof reason === 'string') {
+      const hint = engineHint()
+      if (hint !== null && !reason.includes(hint)) reason = `${reason} — ${hint}`
+    }
+    view = { ...update, reason, engineVersion: view.engineVersion, selfTest: view.selfTest, ...patch }
     options.onStatus?.(view)
+  }
+
+  /** Newest line in the bounded log that explains a JVM-level death. */
+  const engineHint = (): string | null => {
+    const lines = logRing.lines()
+    const oldest = Math.max(0, lines.length - 40)
+    for (let i = lines.length - 1; i >= oldest; i--) {
+      if (FAILURE_HINT.test(lines[i])) return lines[i].slice(0, 300)
+    }
+    return null
   }
 
   const probeAuthenticated = async (port: number): Promise<boolean> => {
@@ -191,6 +218,7 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
         jarPath: options.jarPath,
         rootDir: options.rootDir,
         credentials,
+        ...(javaPath === undefined ? {} : { javaPath }),
         onLine: (line, stream) => {
           const formatted = `[${stream}] ${line}`
           logRing.push(formatted)
@@ -232,6 +260,13 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
   return {
     async start(): Promise<boolean> {
       view = { ...view, engineVersion: null, selfTest: 'pending' }
+
+      // Java first: on a machine without a usable JVM this refuses in milliseconds — before the
+      // 183 MB jar hash and long before the 60 s readiness budget a doomed launch would burn
+      // three times over as `spawn java ENOENT` or a bare exit code.
+      const java = options.javaProbe !== undefined ? await options.javaProbe() : await probeJava()
+      if (!java.ok) return fail(`engine launch refused: ${java.reason ?? 'no usable Java'}`)
+      javaPath = java.path ?? undefined
 
       const jar = await verifyJar(options.jarPath)
       if (!jar.ok) return fail(`engine bundle rejected: ${jar.reason ?? 'unknown reason'}`)

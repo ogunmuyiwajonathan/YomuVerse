@@ -34,6 +34,8 @@ export interface SidecarDeps {
   pollIntervalMs?: number
   /** Extra attempts after the first (D-19: three restarts, then an error screen). */
   maxRestarts?: number
+  /** Base wait before the next attempt; doubles per retry, capped (no respawn storm). */
+  restartDelayMs?: number
 }
 
 export interface EngineSidecar {
@@ -52,6 +54,8 @@ export function createEngineSidecar(deps: SidecarDeps): EngineSidecar {
   const readyTimeoutMs = deps.readyTimeoutMs ?? ENGINE_READY_TIMEOUT_MS
   const pollIntervalMs = deps.pollIntervalMs ?? 250
   const maxRestarts = deps.maxRestarts ?? 3
+  const restartDelayMs = deps.restartDelayMs ?? 1_000
+  const MAX_RESTART_DELAY_MS = 8_000
 
   let state: EngineStatusUpdate = {
     status: 'stopped',
@@ -137,6 +141,18 @@ export function createEngineSidecar(deps: SidecarDeps): EngineSidecar {
     loopRunning = true
     try {
       while (!stopping && state.restarts <= maxRestarts) {
+        // Anything but the first attempt is a retry: wait, growing each time, so a launch that
+        // cannot succeed (broken jar, dying disk, missing permission) does not respawn the JVM
+        // as fast as the machine allows. Based on `state.restarts`, so a crash **after** ready
+        // is backoff'd too — that path re-enters the loop with its counter already bumped.
+        if (state.restarts > 0) {
+          const delay = Math.min(
+            MAX_RESTART_DELAY_MS,
+            restartDelayMs * 2 ** Math.max(0, state.restarts - 1)
+          )
+          await deps.sleep(delay)
+          if (stopping) return false
+        }
         const result = await attemptOnce()
         if (result.ok) return true
         if (stopping) return false

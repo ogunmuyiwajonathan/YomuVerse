@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Menu, screen, session, shell } from 'electron'
-import { copyFile, mkdir, stat } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import {
   APP_NAME,
   ENGINE_DATA_DIR,
@@ -18,7 +19,10 @@ import { SETTINGS_FILE } from '@main/data/settings'
 import { checkFolder, resolveDownloadsDir } from '@main/data/folders'
 import { createEngineRuntime, type EngineRuntime } from '@main/engine/runtime'
 import { engineJarPath } from '@main/engine/spawn'
+import { createBackup, readSettingsBytes, swapAppFiles } from '@main/data/backup'
+import { createBackupScheduler } from '@main/data/backupScheduler'
 import { installConsoleGuard } from '@main/consoleGuard'
+import { getShellZoom } from '@main/shellZoom'
 
 /**
  * SYS-09: install before the first status line. A closed terminal turns the next `console.log`
@@ -45,6 +49,7 @@ let engineDataDir: string | null = null
 let currentDataDir: string | null = null
 /** The open SQLite handle, kept so the first-launch folder move can take a consistent backup. */
 let appDb: Awaited<ReturnType<typeof openDatabase>> | null = null
+let backupScheduler: Awaited<ReturnType<typeof createBackupScheduler>> | null = null
 
 /** The port the loaded document's CSP was built for; a new one needs a reload to be reachable. */
 let cspPort: number | null = null
@@ -102,6 +107,37 @@ async function startEngine(dataDir: string): Promise<void> {
       console.error('[main] engine did not become ready; see the [engine] status above')
     } else {
       await reconcileStores(runtime, dataDir)
+      // FR-DATA-08/13: start the automatic backup scheduler once the engine is ready.
+      backupScheduler = createBackupScheduler({
+        settings: {
+          dataDir: async () => dataDir,
+          get: async () => createSettingsStore(dataDir).load(),
+          set: async (patch) => createSettingsStore(dataDir).save(patch)
+        },
+        createFullBackup: async (dir, kind, appVersion, keepManual, now) => {
+          const engineZip = await runtime.withClient((client) => client.createBackupBytes())
+          const temp = join(tmpdir(), `yomuverse-snapshot-${Date.now()}.db`)
+          try {
+            appDb?.backup(temp)
+            const dbBytes = await readFile(temp)
+            const settingsBytes = await readSettingsBytes(dataDir)
+            return createBackup({
+              dir,
+              kind,
+              appVersion,
+              engineZip,
+              dbBytes,
+              settingsBytes,
+              keepManual,
+              now
+            })
+          } finally {
+            await rm(temp, { force: true }).catch(() => undefined)
+          }
+        },
+        appVersion: app.getVersion()
+      })
+      backupScheduler.start()
     }
   } catch (error) {
     console.error('[main] engine start threw:', error instanceof Error ? error.message : error)
@@ -262,17 +298,19 @@ function clampToWorkArea(win: BrowserWindow): void {
 }
 
 /**
- * The shell is not zoomable (D-54).
+ * Pin the shell to the user's chosen zoom (D-54, D-71).
  *
  * A frameless window with `titleBarStyle: 'hidden'` hands the caption buttons to Windows
  * (`titleBarOverlay`), and Windows draws them in device pixels outside the web page. Page zoom
- * scales our own 64 px header but not those buttons, so any zoom detaches them and leaves an
- * unpainted band — exactly the broken title bar seen on 2026-10-19.
+ * scales our own CSS header but not those buttons, so a plain scaled header detaches them and
+ * leaves an unpainted band — exactly the broken title bar seen on 2026-10-19. `WindowBar`
+ * counter-scales its height by `--ui-zoom`, so the shell can safely allow 80–150 % (D-71).
  *
  * Chromium also *persists* zoom per origin, so a single Ctrl+- (or Ctrl+wheel) from an earlier
  * session is restored on the next launch: measured on the built app, it opened at
  * `devicePixelRatio 1.141` / 1683 px wide instead of 1.5 / 1280, and only Ctrl+0 fixed it.
- * Pinning on every load is what makes the shell predictable again.
+ * Re-pinning to `getShellZoom()` on every load keeps the shell on the factor the renderer asked
+ * for instead of whatever Chromium remembered.
  *
  * Reader zoom (FR-RDR-04) is implemented inside the page later, over the page images, where it
  * cannot touch the window chrome.
@@ -284,8 +322,8 @@ function lockShellZoom(win: BrowserWindow): void {
   contents.setVisualZoomLevelLimits(1, 1)
 
   const pin = (): void => {
-    if (Math.abs(contents.getZoomFactor() - 1) > 0.0001) contents.setZoomFactor(1)
-    if (contents.getZoomLevel() !== 0) contents.setZoomLevel(0)
+    const target = getShellZoom()
+    if (Math.abs(contents.getZoomFactor() - target) > 0.0001) contents.setZoomFactor(target)
   }
 
   // `did-finish-load` covers the persisted per-origin level, `zoom-changed` covers Ctrl+wheel.
@@ -343,9 +381,10 @@ function createWindow(): BrowserWindow {
     }
   })
 
-  // D-54: the caption buttons belong to Windows and never scale with the page, so the shell is
-  // pinned at 1x. `setMenuBarVisibility(false)` keeps the accelerator menu invisible in a
-  // frameless window; without it a menu bar would sit under the hidden title bar.
+  // D-54/D-71: the caption buttons belong to Windows and never scale with the page, so the
+  // shell is pinned to the renderer's chosen factor and `WindowBar` keeps the strip 64 px tall.
+  // `setMenuBarVisibility(false)` keeps the accelerator menu invisible in a frameless window;
+  // without it a menu bar would sit under the hidden title bar.
   win.setMenuBarVisibility(false)
   lockShellZoom(win)
 
@@ -471,6 +510,40 @@ app.whenReady().then(() => {
         console.error('[engine] repo reconcile failed:', error instanceof Error ? error.message : String(error))
         return null
       }
+    },
+    // --- Backup and restore (FR-DATA-06/07) -------------------------------------------
+    createEngineBackup: async () => {
+      const runtime = engine
+      if (!runtime) throw new Error('the engine is not ready yet')
+      return runtime.withClient((client) => client.createBackupBytes())
+    },
+    readDbSnapshot: async () => {
+      if (appDb === null) throw new Error('the app database is not open yet')
+      const temp = join(tmpdir(), `yomuverse-snapshot-${Date.now()}.db`)
+      try {
+        appDb.backup(temp)
+        return await readFile(temp)
+      } finally {
+        await rm(temp, { force: true }).catch(() => undefined)
+      }
+    },
+    prepareRestore: async (stagedDbPath: string, stagedSettingsPath: string) => {
+      if (appDb === null) throw new Error('the app database is not open yet')
+      await appDb.close()
+      appDb = null
+      const { rollback } = await swapAppFiles({
+        dataDir: await resolveDataDir(app.getPath('userData')),
+        stagedDbPath,
+        stagedSettingsPath
+      })
+      return { rollback }
+    },
+    reopenDatabase: async () => {
+      if (appDb !== null) return
+      const dataDir = await resolveDataDir(app.getPath('userData'))
+      const db = await openDatabase(dataDir)
+      appDb = db
+      app.on('will-quit', () => db.close())
     }
   })
 
@@ -534,6 +607,7 @@ app.on('before-quit', (event) => {
   if (engineShutdown || engine === null) return
   engineShutdown = true
   event.preventDefault()
+  backupScheduler?.stop()
   const runtime = engine
   void runtime.stop().finally(() => app.quit())
 })

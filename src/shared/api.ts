@@ -18,6 +18,26 @@ export type PickedFolder =
   | { readonly kind: 'cancelled' }
   | { readonly kind: 'failed'; readonly message: string }
 
+/** One entry in the backup history list (FR-DATA-09). */
+export type BackupKind = 'manual' | 'auto' | 'prerestore'
+
+export interface BackupRecord {
+  /** File name only — what the history list shows and the delete/restore calls take. */
+  readonly file: string
+  readonly path: string
+  readonly bytes: number
+  readonly createdAt: Date
+  readonly kind: BackupKind
+}
+
+/** Result of `backup:restore` (FR-DATA-07). */
+export interface RestoreResult {
+  readonly state: 'IDLE' | 'SUCCESS' | 'FAILURE' | 'RESTORING_CATEGORIES' | 'RESTORING_MANGA' | 'RESTORING_META' | 'RESTORING_SETTINGS'
+  readonly mangaProgress: number
+  readonly totalManga: number
+  readonly rolledBack: boolean
+}
+
 export interface AppApi {
   /** App version from Electron, not from package.json (FR-ABOUT-01). */
   getVersion(): Promise<string>
@@ -27,6 +47,13 @@ export interface AppApi {
   settingsGet(): Promise<Settings>
   /** Merge a patch into `settings.json` atomically; resolves with the saved settings. */
   settingsSet(patch: Partial<Settings>): Promise<Settings>
+  /**
+   * Shell zoom (D-71): clamp to 80–150 %, apply to the window and save the factor. Resolves with
+   * the factor actually applied. `persist: false` applies without writing `uiZoom` (the Reader
+   * runs at 100 % for the web page so its own zoom is never compounded). Reader zoom itself is
+   * FR-RDR-04 and never comes through here.
+   */
+  setUiZoom(factor: number, persist?: boolean): Promise<number>
   /**
    * FR-RDR-39: hold the display awake while the reader is open and release it when it closes.
    * Resolves with whether the blocker is now active. The renderer never sees the Electron API.
@@ -70,6 +97,26 @@ export interface AppApi {
 
   /** Empties both cover caches (derived data only) and re-measures. */
   storageClearCovers(): Promise<ClearCoversResult>
+
+  // --- Backup and restore (FR-DATA-06/07/09) -------------------------------------------
+
+  /** Create a manual backup of the engine zip, `yomuverse.db` and `settings.json`. */
+  backupCreate(): Promise<BackupRecord>
+  /** List every owned backup archive, newest first. */
+  backupList(): Promise<readonly BackupRecord[]>
+  /** Delete one owned backup archive by file name. */
+  backupDelete(file: string): Promise<void>
+  /**
+   * Restore from a backup archive: swap `yomuverse.db` and `settings.json`, then tell the
+   * engine to restore its own data from the archive's engine zip. Polls until done.
+   */
+  backupRestore(filePath: string): Promise<RestoreResult>
+  /** Poll one restore job. `null` when the engine has forgotten the id. */
+  backupStatus(id: string): Promise<{
+    readonly state: 'IDLE' | 'SUCCESS' | 'FAILURE' | 'RESTORING_CATEGORIES' | 'RESTORING_MANGA' | 'RESTORING_META' | 'RESTORING_SETTINGS'
+    readonly mangaProgress: number
+    readonly totalManga: number
+  } | null>
 
   // --- Extensions and repos (Stage 2, FR-EXT-01..03) ---------------------------------------
 
