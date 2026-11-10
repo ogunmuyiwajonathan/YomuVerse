@@ -2,6 +2,7 @@ import { motion } from 'framer-motion'
 import { useRef } from 'react'
 import { NavLink } from 'react-router-dom'
 import { PanelLeft } from 'lucide-react'
+import { TOP_BAR_PX } from '@shared/config'
 import { Badge, type BadgeTone } from './Badge'
 import { Wordmark } from './Wordmark'
 import { EngineStatusBadge } from './EngineStatusBadge'
@@ -39,9 +40,13 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
       className="flex h-full shrink-0 flex-col border-r border-border bg-surface"
       aria-label="Primary"
     >
-      {/* Header: 64px tall (4rem). Expanded: wordmark left, toggle right. Collapsed: the logo
-          mark only - Wordmark renders it as the expand control, so nothing is stacked. */}
-      <div className={`app-drag flex h-16 shrink-0 ${collapsed ? 'justify-center' : 'items-center justify-between px-4'}`}>
+      {/* Header: 64 device px tall (4rem at 100 %). Expanded: wordmark left, toggle right.
+          Collapsed: the logo mark only - Wordmark renders it as the expand control, so nothing
+          is stacked. D-71: divided by the shell zoom so it still lines up with the window bar. */}
+      <div
+        style={{ height: `calc(${TOP_BAR_PX}px / var(--ui-zoom, 1))` }}
+        className={`app-drag flex shrink-0 ${collapsed ? 'justify-center' : 'items-center justify-between px-4'}`}
+      >
         {collapsed ? (
           <Wordmark collapsed onExpand={onToggle} />
         ) : (

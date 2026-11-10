@@ -14,10 +14,15 @@ import { CAPTION_RESERVE_PX, TOP_BAR_PX } from '@shared/config'
  *
  * The bar is also the drag region for the frameless window (FR-NAV-09). Interactive children
  * must sit inside an `app-no-drag` wrapper (see `TopBar`).
+ *
+ * D-71: page zoom scales CSS pixels, but Windows draws the caption buttons in device pixels.
+ * Dividing the height and reserve by `--ui-zoom` keeps the strip exactly `TOP_BAR_PX` tall and
+ * `CAPTION_RESERVE_PX` wide on screen at every zoom factor (80–150 %), so the buttons never end
+ * up over content or on an unpainted band. The variable is set by `ZoomShortcuts`.
  */
 const BAR_STYLE: CSSProperties = {
-  height: TOP_BAR_PX,
-  paddingRight: CAPTION_RESERVE_PX
+  height: `calc(${TOP_BAR_PX}px / var(--ui-zoom, 1))`,
+  paddingRight: `calc(${CAPTION_RESERVE_PX}px / var(--ui-zoom, 1))`
 }
 
 export function WindowBar({
