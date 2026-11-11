@@ -38,6 +38,14 @@ export interface RestoreResult {
   readonly rolledBack: boolean
 }
 
+/** Status of the automatic backup scheduler (FR-DATA-08/13). */
+export interface SchedulerStatus {
+  readonly enabled: boolean
+  readonly intervalMs: number | null
+  readonly nextDue: Date | null
+  readonly lastAutomatic: BackupRecord | null
+}
+
 export interface AppApi {
   /** App version from Electron, not from package.json (FR-ABOUT-01). */
   getVersion(): Promise<string>

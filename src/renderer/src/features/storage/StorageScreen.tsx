@@ -1,17 +1,35 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Database, Download, Folder, HardDrive, Image, Package, RefreshCw } from 'lucide-react'
+import {
+  Database,
+  Download,
+  Folder,
+  HardDrive,
+  Image,
+  Package,
+  RefreshCw,
+  Save,
+  Clock,
+  Trash2,
+  CheckCircle
+} from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
 import type { StorageUsage } from '@shared/setup'
+import type { BackupRecord, SchedulerStatus } from '@shared/api'
 import { formatBytes } from '@shared/setup'
 import { TopBar } from '@/components/TopBar'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { toast } from '@/store/toasts'
 
 /**
  * FR-DATA-01/04: the two folders, the four measured categories and the free space on the Data
  * drive. The Data folder is read-only here: the setup wizard owns the move (it copies the library
  * and relaunches), and changing it from Settings is a later stage.
+ *
+ * FR-DATA-06/07/08/09/13: backup and restore — create a manual backup, list the backup history,
+ * restore from a backup (with a pre-restore safety copy), delete a backup, and configure
+ * automatic backups (Off / Daily / Weekly, keep-last-3, custom folder).
  */
 export function StorageScreen() {
   const api = window.api
@@ -19,6 +37,30 @@ export function StorageScreen() {
   const [changing, setChanging] = useState(false)
   const [downloadsChanged, setDownloadsChanged] = useState(false)
   const [clearing, setClearing] = useState(false)
+
+  // Backup state
+  const [creating, setCreating] = useState(false)
+  const [restoring, setRestoring] = useState(false)
+  const [backups, setBackups] = useState<BackupRecord[]>([])
+  const [loadingBackups, setLoadingBackups] = useState(false)
+  const [schedulerStatus, setSchedulerStatus] = useState<SchedulerStatus | null>(null)
+  const [loadingScheduler, setLoadingScheduler] = useState(false)
+
+  // Settings edit state
+  const [editingSettings, setEditingSettings] = useState(false)
+  const [autoBackup, setAutoBackup] = useState<'off' | 'daily' | 'weekly'>('off')
+  const [keepBackups, setKeepBackups] = useState(5)
+  const [backupDir, setBackupDir] = useState<string | null>(null)
+
+  // Confirm dialog state
+  const [confirm, setConfirm] = useState<{
+    open: boolean
+    title: string
+    description: string
+    destructive: boolean
+    onConfirm: () => void
+    onCancel: () => void
+  } | null>(null)
 
   const usage = useQuery<StorageUsage>({
     queryKey: ['storage', 'usage'],
@@ -28,6 +70,31 @@ export function StorageScreen() {
   async function refresh(force: boolean): Promise<void> {
     if (force) await api.storageUsage(true)
     await queryClient.invalidateQueries({ queryKey: ['storage', 'usage'] })
+  }
+
+  async function loadBackups(): Promise<void> {
+    setLoadingBackups(true)
+    try {
+      const list = await api.backupList()
+      setBackups(Array.from(list))
+    } catch (cause) {
+      toast.error('Could not load backup history', cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setLoadingBackups(false)
+    }
+  }
+
+  async function loadSchedulerStatus(): Promise<void> {
+    setLoadingScheduler(true)
+    try {
+      const status = await api.backupSchedulerStatus()
+      setSchedulerStatus(status)
+    } catch {
+      // Scheduler status is informational; never fail the screen because of it.
+      setSchedulerStatus(null)
+    } finally {
+      setLoadingScheduler(false)
+    }
   }
 
   async function changeDownloads(): Promise<void> {
@@ -55,11 +122,19 @@ export function StorageScreen() {
     }
   }
 
-  /**
-   * Covers are derived data, so this needs no confirmation dialog: nothing in the library,
-   * downloads or reading positions can be lost. The numbers are re-measured immediately, which
-   * is also the honest way to show what was actually freed.
-   */
+  async function createBackup(): Promise<void> {
+    setCreating(true)
+    try {
+      await api.backupCreate()
+      toast.success('Backup created', 'Your library data and settings are now archived.')
+      await loadBackups()
+    } catch (cause) {
+      toast.error('Could not create backup', cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setCreating(false)
+    }
+  }
+
   async function clearCovers(): Promise<void> {
     setClearing(true)
     try {
@@ -86,7 +161,120 @@ export function StorageScreen() {
     }
   }
 
+  // ------------------------------------------------------------------
+  // Backup settings
+  // ------------------------------------------------------------------
+
+  function openSettingsEditor(): void {
+    // Read current storage settings fresh from the settings store.
+    void api.settingsGet().then((settings) => {
+      setAutoBackup(settings.storage.autoBackup)
+      setKeepBackups(settings.storage.keepBackups)
+      setBackupDir(settings.storage.backupDir)
+      setEditingSettings(true)
+    })
+  }
+
+  async function saveSettings(): Promise<void> {
+    setEditingSettings(false)
+    try {
+      const current = await api.settingsGet()
+      await api.settingsSet({
+        storage: {
+          cacheLimitMb: current.storage.cacheLimitMb,
+          autoBackup,
+          keepBackups,
+          backupDir
+        }
+      })
+      await api.backupSchedulerReconfigure()
+      toast.success('Backup settings saved', 'Automatic backups are now configured.')
+      await loadSchedulerStatus()
+    } catch (cause) {
+      toast.error('Could not save backup settings', cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
+  async function chooseBackupDir(): Promise<void> {
+    const picked = await api.pickFolder('Choose the backup folder')
+    if (picked.kind === 'picked') {
+      setBackupDir(picked.path)
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Backup history actions
+  // ------------------------------------------------------------------
+
+  function requestDelete(file: string): void {
+    setConfirm({
+      open: true,
+      title: 'Delete backup?',
+      description: `This will permanently delete “${file}”. It cannot be undone.`,
+      destructive: true,
+      onConfirm: () => {
+        setConfirm(null)
+        void deleteBackup(file)
+      },
+      onCancel: () => setConfirm(null)
+    })
+  }
+
+  async function deleteBackup(file: string): Promise<void> {
+    try {
+      await api.backupDelete(file)
+      toast.success('Backup deleted', file)
+      await loadBackups()
+    } catch (cause) {
+      toast.error('Could not delete backup', cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
+  function requestRestore(filePath: string): void {
+    setConfirm({
+      open: true,
+      title: 'Restore from backup?',
+      description:
+        'This will replace your current library data and settings with the backup. ' +
+        'A safety backup is made automatically before anything is replaced. This cannot be undone.',
+      destructive: true,
+      onConfirm: () => {
+        setConfirm(null)
+        void restoreBackup(filePath)
+      },
+      onCancel: () => setConfirm(null)
+    })
+  }
+
+  async function restoreBackup(filePath: string): Promise<void> {
+    setRestoring(true)
+    try {
+      const result = await api.backupRestore(filePath)
+      if (result.rolledBack) {
+        toast.error('Restore failed', 'Your current data was kept intact.')
+      } else if (result.state === 'SUCCESS') {
+        toast.success('Restore complete', `Restored ${result.mangaProgress} of ${result.totalManga} manga.`)
+      } else {
+        toast.success('Restore complete', 'Your data has been restored.')
+      }
+      await loadBackups()
+    } catch (cause) {
+      toast.error('Could not restore backup', cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setRestoring(false)
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Render
+  // ------------------------------------------------------------------
+
   const data = usage.data
+
+  const nextDueLabel =
+    schedulerStatus?.nextDue !== null && schedulerStatus?.nextDue !== undefined
+      ? ` around ${new Date(schedulerStatus.nextDue).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      : ' — scheduled'
 
   return (
     <div className="flex h-full flex-col">
@@ -121,6 +309,9 @@ export function StorageScreen() {
             </div>
           </div>
 
+          {/* ------------------------------------------------------------------ */
+          /* Folders                                                            */
+          /* ------------------------------------------------------------------ */}
           <section className="mt-5 space-y-3" aria-label="Folders">
             <div className="rounded-card border border-border bg-surface-raised p-4">
               <div className="flex items-start gap-3">
@@ -193,6 +384,127 @@ export function StorageScreen() {
             </div>
           </section>
 
+          {/* ------------------------------------------------------------------ */
+          /* Backup                                                             */
+          /* ------------------------------------------------------------------ */}
+          <section className="mt-6 space-y-4" aria-label="Backup">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Save aria-hidden="true" className="size-4 text-accent" />
+                <h2 className="text-sm font-semibold">Backup and restore</h2>
+              </div>
+              <button
+                type="button"
+                data-testid="storage-create-backup"
+                disabled={creating}
+                onClick={() => void createBackup()}
+                className="hit-target inline-flex cursor-pointer items-center gap-2 rounded-pill border border-border px-3 py-1.5 text-xs text-text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-60"
+              >
+                <Save aria-hidden="true" className={`size-3.5 ${creating ? 'animate-spin' : ''}`} />
+                {creating ? 'Creating…' : 'Create backup'}
+              </button>
+            </div>
+
+            <p className="mt-1 text-xs text-text-muted">
+              One archive holds the engine backup, your library database and settings. Downloads
+              and cover caches are not included — they rebuild on demand.
+            </p>
+
+            {/* Auto-backup settings */}
+            <div className="mt-4 rounded-card border border-border bg-surface-raised p-4">
+              <div className="flex items-baseline justify-between gap-2 mb-3">
+                <h3 className="text-xs font-semibold text-text-muted uppercase tracking-wider">
+                  Automatic backups
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => void openSettingsEditor()}
+                  className="hit-target cursor-pointer rounded-pill border border-border px-3 py-1 text-xs text-text-muted hover:border-accent hover:text-text"
+                >
+                  Configure
+                </button>
+              </div>
+              <p className="text-xs text-text-muted mb-3">
+                When enabled, YomuVerse makes an automatic backup on a daily or weekly schedule.
+                Automatic copies always keep the newest 3, regardless of your manual history limit.
+              </p>
+              {schedulerStatus !== null && (
+                <div className="flex items-center gap-3 text-xs text-text-muted">
+                  <Clock aria-hidden="true" className="size-3.5" />
+                  <span>
+                    {schedulerStatus.enabled
+                      ? `Next automatic backup${nextDueLabel}`
+                      : 'Automatic backups are off'}
+                  </span>
+                  {schedulerStatus.lastAutomatic && (
+                    <span>
+                      · Last automatic{' '}
+                      {new Date(schedulerStatus.lastAutomatic.createdAt).toLocaleDateString()}
+                    </span>
+                  )}
+                </div>
+              )}
+              {!schedulerStatus && loadingScheduler ? (
+                <p className="text-xs text-text-muted">Loading scheduler status…</p>
+              ) : null}
+            </div>
+
+            {/* Backup history */}
+            <div className="mt-4 rounded-card border border-border bg-surface-raised p-4">
+              <div className="flex items-baseline justify-between gap-2 mb-3">
+                <h3 className="text-xs font-semibold text-text-muted uppercase tracking-wider">
+                  Backup history
+                </h3>
+              </div>
+              {loadingBackups ? (
+                <p className="text-xs text-text-muted">Loading backup history…</p>
+              ) : backups.length === 0 ? (
+                <p className="text-xs text-text-muted">No backups yet. Create your first backup above.</p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {backups.map((backup) => (
+                    <li
+                      key={backup.file}
+                      className="flex flex-col gap-2 py-3 last:pb-0"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-medium">{backup.file}</p>
+                          <p className="mt-1 text-xs text-text-muted tabular-nums">
+                            {formatBytes(backup.bytes)} · {backup.kind}
+                            {` · ${new Date(backup.createdAt).toLocaleString()}`}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            data-testid={`storage-restore-${backup.file}`}
+                            disabled={restoring}
+                            onClick={() => void requestRestore(backup.path)}
+                            className="hit-target cursor-pointer rounded-pill border border-border px-3 py-1 text-xs text-text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-60"
+                          >
+                            Restore
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`storage-delete-${backup.file}`}
+                            onClick={() => void requestDelete(backup.file)}
+                            className="hit-target cursor-pointer rounded-pill border border-border px-3 py-1 text-xs text-text-muted hover:border-danger hover:text-danger"
+                          >
+                            <Trash2 aria-hidden="true" className="size-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+
+          {/* ------------------------------------------------------------------ */
+          /* Disk usage                                                         */
+          /* ------------------------------------------------------------------ */}
           <section className="mt-6" aria-label="Disk usage">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -281,36 +593,154 @@ export function StorageScreen() {
                   />
                 </div>
               ) : null}
-            </div>
 
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              {USAGE_PARTS.map((part) => (
-                <UsageCard
-                  key={part.key}
-                  icon={part.icon}
-                  chip={part.chip}
-                  label={part.label}
-                  bytes={data?.[part.field]}
-                  hint={part.hint}
-                  share={data ? shareOf(data, part) : undefined}
-                >
-                  {part.key === 'cover' ? (
-                    <button
-                      type="button"
-                      data-testid="storage-clear-covers"
-                      onClick={() => void clearCovers()}
-                      disabled={clearing}
-                      className="mt-3 hit-target cursor-pointer rounded-pill border border-border px-3 text-xs text-text-muted hover:bg-surface hover:text-text disabled:cursor-wait disabled:opacity-60"
-                    >
-                      {clearing ? 'Clearing…' : 'Clear cache'}
-                    </button>
-                  ) : null}
-                </UsageCard>
-              ))}
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {USAGE_PARTS.map((part) => (
+                  <UsageCard
+                    key={part.key}
+                    icon={part.icon}
+                    chip={part.chip}
+                    label={part.label}
+                    bytes={data?.[part.field]}
+                    hint={part.hint}
+                    share={data ? shareOf(data, part) : undefined}
+                  >
+                    {part.key === 'cover' ? (
+                      <button
+                        type="button"
+                        data-testid="storage-clear-covers"
+                        onClick={() => void clearCovers()}
+                        disabled={clearing}
+                        className="mt-3 hit-target cursor-pointer rounded-pill border border-border px-3 text-xs text-text-muted hover:bg-surface hover:text-text disabled:cursor-wait disabled:opacity-60"
+                      >
+                        {clearing ? 'Clearing…' : 'Clear cache'}
+                      </button>
+                    ) : null}
+                  </UsageCard>
+                ))}
+              </div>
             </div>
           </section>
         </div>
       </div>
+
+      {/* Confirm dialog */}
+      {confirm && (
+        <ConfirmDialog
+          open={confirm.open}
+          title={confirm.title}
+          description={confirm.description}
+          confirmLabel={confirm.destructive ? 'Delete' : 'Restore'}
+          cancelLabel="Cancel"
+          destructive={confirm.destructive}
+          onConfirm={confirm.onConfirm}
+          onCancel={() => setConfirm(null)}
+        />
+      )}
+
+      {/* Settings editor dialog */}
+      {editingSettings && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-6"
+          onClick={() => setEditingSettings(false)}
+          role="presentation"
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="backup-settings-title"
+            data-testid="backup-settings-dialog"
+            className="card w-full max-w-md p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="backup-settings-title" className="text-base font-semibold">
+              Automatic backup settings
+            </h2>
+            <p className="mt-2 text-sm text-text-muted">
+              Choose how often YomuVerse makes an automatic backup, and where to keep them.
+            </p>
+            <div className="mt-5 space-y-4">
+              <div>
+                <p className="text-xs font-medium text-text-muted">Backup frequency</p>
+                <div className="mt-1.5 flex flex-col gap-2">
+                  {(['off', 'daily', 'weekly'] as const).map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={autoBackup === value}
+                      onClick={() => setAutoBackup(value)}
+                      className={`hit-target cursor-pointer flex items-center gap-2 rounded-pill border px-3 py-1.5 text-sm transition-colors ${
+                        autoBackup === value
+                          ? 'border-accent bg-accent/10 text-accent'
+                          : 'border-border text-text-muted hover:border-accent hover:text-text'
+                      }`}
+                    >
+                      {value === 'off' ? 'Off' : value === 'daily' ? 'Daily' : 'Weekly'}
+                      {autoBackup === value && (
+                        <CheckCircle aria-hidden="true" className="ml-auto size-3.5 text-accent" />
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-text-muted">Keep manual backups</p>
+                <div className="mt-1.5 flex items-center gap-2">
+                  <input
+                    id="storage-keep-backups"
+                    type="number"
+                    min="1"
+                    max="50"
+                    value={keepBackups}
+                    onChange={(e) => setKeepBackups(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}
+                    className="rounded-pill border border-border bg-surface px-3 py-1.5 text-sm w-20"
+                  />
+                  <span className="text-xs text-text-muted">copies</span>
+                </div>
+                <p className="mt-1 text-xs text-text-subtle">
+                  Manual backups you create are kept up to this limit; older ones are removed.
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-text-muted">Backup folder</p>
+                <div className="mt-1.5 flex items-center gap-2">
+                  <p className="truncate font-mono text-xs text-text-muted">
+                    {backupDir ?? '(default: under the Data folder)'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void chooseBackupDir()}
+                    className="hit-target cursor-pointer rounded-pill border border-border px-3 py-1 text-xs text-text-muted transition-colors hover:border-accent hover:text-text"
+                  >
+                    Choose
+                  </button>
+                </div>
+                <p className="mt-1 text-xs text-text-subtle">
+                  Where automatic backups are saved. Defaults to a “backups” folder under your
+                  Data folder.
+                </p>
+              </div>
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingSettings(false)}
+                className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void saveSettings()}
+                className="hit-target cursor-pointer rounded-pill px-4 text-sm font-semibold btn-primary"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { AppApi, BackupRecord, PickedFolder, RestoreResult } from '@shared/api'
+import type { AppApi, BackupRecord, PickedFolder, RestoreResult, SchedulerStatus } from '@shared/api'
 import type { EngineStatusView } from '@shared/engine'
 import type { Settings } from '@shared/settings'
 import type { FolderCheck, SetupInfo, SetupReposResult, StorageUsage, ClearCoversResult } from '@shared/setup'
@@ -59,12 +59,7 @@ const api: AppApi = {
       readonly totalManga: number
     } | null>,
   backupSchedulerStatus: () =>
-    ipcRenderer.invoke('backup:schedulerStatus') as Promise<{
-      readonly enabled: boolean
-      readonly intervalMs: number | null
-      readonly nextDue: Date | null
-      readonly lastAutomatic: BackupRecord | null
-    }>,
+    ipcRenderer.invoke('backup:schedulerStatus') as Promise<SchedulerStatus>,
   backupSchedulerReconfigure: () =>
     ipcRenderer.invoke('backup:schedulerReconfigure') as Promise<void>,
   extensionsList: () => ipcRenderer.invoke('extensions:list') as Promise<ExtensionsView>,
