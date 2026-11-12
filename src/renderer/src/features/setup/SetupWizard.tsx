@@ -611,7 +611,12 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
                       No repos yet. An extension repo is a URL that lists installable sources.
                     </p>
                   )}
-
+                
+                  <p className="mt-2 text-xs text-text-muted">
+                    You can add Mihon repos too — Mihon extension repos use the same format and
+                    work with YomuVerse. Look for a URL that ends in index.json or index.min.json.
+                  </p>
+                
                   <div className="flex gap-2">
                     <input
                       data-testid="setup-repo-input"
