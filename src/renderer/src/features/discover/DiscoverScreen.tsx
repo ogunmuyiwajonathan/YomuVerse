@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Search, Star } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
@@ -19,8 +19,6 @@ import {
 } from '@shared/discover/types'
 
 import { GeneratedCover } from './GeneratedCover'
-import { InfoPanel } from './InfoPanel'
-import { useFindInSources } from './useFindInSources'
 
 /**
  * The Discover tab body, built entirely against {@link DiscoveryProvider} (FR-DSC-12).
@@ -39,6 +37,8 @@ export interface DiscoverScreenProps {
   onOptIn?: () => void
   onRetry?: () => void
   onAddSource?: () => void
+  /** The dev demo keeps its own panel; production navigates to the title page instead. */
+  onOpenTitle?: (title: DiscoverTitle) => void
   className?: string
 }
 
@@ -52,6 +52,14 @@ interface Rows {
 
 const EMPTY_ROWS: Rows = { genres: [], featured: [], trending: [], popular: [], top: [] }
 
+/**
+ * `Discover` remembers its search text and chips while the user is on a title page and comes
+ * back. Module scope (not localStorage) because it is a navigation detail, not a preference
+ * (FR-UI-04 owns what is persisted); a reload legitimately starts clean.
+ */
+let sessionTerm = ''
+let sessionFilters: DiscoverFilters = ALL_FILTERS
+
 const ORIGIN_CHIPS: readonly (DiscoverOrigin | 'ALL')[] = ['ALL', 'JP', 'KR', 'CN']
 
 export function DiscoverScreen({
@@ -61,18 +69,40 @@ export function DiscoverScreen({
   onOptIn,
   onRetry,
   onAddSource,
+  onOpenTitle,
   className = ''
 }: DiscoverScreenProps) {
-  const findInSources = useFindInSources()
+  const navigate = useNavigate()
   const catalogue = useMemo(() => provider ?? createFixtureProvider(), [provider])
-  const [filters, setFilters] = useState<DiscoverFilters>(ALL_FILTERS)
-  const [term, setTerm] = useState('')
-  const [settledTerm, setSettledTerm] = useState('')
+  const [filters, setFilters] = useState<DiscoverFilters>(sessionFilters)
+  const [term, setTerm] = useState(sessionTerm)
+  const [settledTerm, setSettledTerm] = useState(sessionTerm)
   const [rows, setRows] = useState<Rows>(EMPTY_ROWS)
   const [results, setResults] = useState<readonly DiscoverTitle[]>([])
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState<unknown>(null)
-  const [openTitle, setOpenTitle] = useState<DiscoverTitle | null>(null)
+
+  // A title page is a route, so leaving Discover unmounts it (FR-DSC-16, D-72). Keep the search
+  // text and chips for the return trip; a reload legitimately starts clean.
+  useEffect(() => {
+    sessionTerm = term
+  }, [term])
+  useEffect(() => {
+    sessionFilters = filters
+  }, [filters])
+
+  const open = useCallback(
+    (title: DiscoverTitle) => {
+      if (onOpenTitle) {
+        onOpenTitle(title)
+        return
+      }
+      sessionTerm = term
+      sessionFilters = filters
+      navigate(`/discover/${encodeURIComponent(title.id)}`, { state: { title } })
+    },
+    [navigate, onOpenTitle, term, filters]
+  )
 
   // The 18+ switch is the existing Settings → Content setting, passed in by the shell. It is
   // merged at request time instead of copied into state, so flipping it can never leave the
@@ -261,22 +291,22 @@ export function DiscoverScreen({
             <Row
               heading={`Results for “${settledTerm.trim()}”`}
               titles={results}
-              onOpen={setOpenTitle}
+              onOpen={open}
             />
           )}
         </section>
       ) : (
         <>
           {rows.featured.length > 0 ? (
-            <Row heading="Featured" titles={rows.featured} onOpen={setOpenTitle} featured />
+            <Row heading="Featured" titles={rows.featured} onOpen={open} featured />
           ) : null}
           {genreRow === null ? (
-            <Row heading={`In ${filters.genre}`} titles={rows.popular} onOpen={setOpenTitle} />
+            <Row heading={`In ${filters.genre}`} titles={rows.popular} onOpen={open} />
           ) : (
             <>
-              <Row heading="Trending now" titles={rows.trending} onOpen={setOpenTitle} />
-              <Row heading="Popular" titles={rows.popular} onOpen={setOpenTitle} />
-              <Row heading="Top rated" titles={rows.top} onOpen={setOpenTitle} />
+              <Row heading="Trending now" titles={rows.trending} onOpen={open} />
+              <Row heading="Popular" titles={rows.popular} onOpen={open} />
+              <Row heading="Top rated" titles={rows.top} onOpen={open} />
             </>
           )}
         </>
@@ -286,15 +316,6 @@ export function DiscoverScreen({
         Ratings are AniList's, shown as they are. Some titles are licensed and absent from most
         sources.
       </p>
-
-      {openTitle !== null ? (
-        <InfoPanel
-          title={openTitle}
-          onClose={() => setOpenTitle(null)}
-          onFindInSources={findInSources}
-          onAddSource={onAddSource}
-        />
-      ) : null}
     </div>
   )
 }
@@ -425,7 +446,7 @@ function TitleCard({
       }`}
     >
       <div className="relative">
-        <GeneratedCover cover={title.cover} className="aspect-[2/3] w-full" />
+        <GeneratedCover cover={title.cover} url={title.coverUrl ?? null} className="aspect-[2/3] w-full" />
         {title.adult ? (
           <span
             data-testid="adult-badge"

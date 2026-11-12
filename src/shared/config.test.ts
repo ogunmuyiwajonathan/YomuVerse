@@ -22,8 +22,8 @@ describe('build flags (SRS 8.4)', () => {
     expect(ADULT_DEFAULT).toBe(false)
   })
 
-  it('ships with Discover off, so Browse is unchanged until the owner approves the demo', () => {
-    expect(FEATURE_DISCOVER).toBe(false)
+  it('ships Discover on now that the real main-process provider exists', () => {
+    expect(FEATURE_DISCOVER).toBe(true)
   })
 
   it('pins the engine to the version the spike verified', () => {

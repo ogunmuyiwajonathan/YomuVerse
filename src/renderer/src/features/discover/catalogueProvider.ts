@@ -1,0 +1,65 @@
+import type { CatalogueData, CatalogueFilters, CatalogueRequest } from '@shared/discover/catalogue'
+import type { DiscoverFilters, DiscoverTitle, DiscoveryProvider } from '@shared/discover/types'
+import type { DiscoveryResult } from '@shared/discovery'
+
+/**
+ * The renderer half of the real catalogue (FR-DSC-03/12): a `DiscoveryProvider` that sends one
+ * validated request over IPC. No URL, no fetch and no AniList name appears in renderer code, so
+ * the CSP stays exactly as it is and the fixture and the real provider are interchangeable.
+ *
+ * Failures are re-thrown as {@link CatalogueFailure} with the message main already worded for the
+ * screen; Discover's shared `ErrorState` displays it and offers Retry.
+ */
+export class CatalogueFailure extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'CatalogueFailure'
+  }
+}
+
+function filtersOf(filters: DiscoverFilters): CatalogueFilters {
+  return { adult: filters.adult, origin: filters.origin, genre: filters.genre }
+}
+
+function unwrap<T>(result: DiscoveryResult<CatalogueData>): T {
+  if (!result.ok) throw new CatalogueFailure(result.error.message)
+  return result.data as T
+}
+
+export function createCatalogueProvider(): DiscoveryProvider {
+  const call = (request: CatalogueRequest) => window.api.discoveryCatalogue(request)
+
+  return {
+    async genres() {
+      return unwrap<readonly string[]>(await call({ op: 'genres' }))
+    },
+    async featured(filters) {
+      return unwrap<readonly DiscoverTitle[]>(await call({ op: 'featured', filters: filtersOf(filters) }))
+    },
+    async trending(filters) {
+      return unwrap<readonly DiscoverTitle[]>(await call({ op: 'trending', filters: filtersOf(filters) }))
+    },
+    async popular(filters) {
+      return unwrap<readonly DiscoverTitle[]>(await call({ op: 'popular', filters: filtersOf(filters) }))
+    },
+    async topRated(filters) {
+      return unwrap<readonly DiscoverTitle[]>(await call({ op: 'topRated', filters: filtersOf(filters) }))
+    },
+    async byGenre(genre, filters) {
+      return unwrap<readonly DiscoverTitle[]>(
+        await call({ op: 'popular', filters: { ...filtersOf(filters), genre } })
+      )
+    },
+    async byOrigin(origin, filters) {
+      return unwrap<readonly DiscoverTitle[]>(
+        await call({ op: 'popular', filters: { ...filtersOf(filters), origin } })
+      )
+    },
+    async search(term, filters) {
+      return unwrap<readonly DiscoverTitle[]>(await call({ op: 'search', term, filters: filtersOf(filters) }))
+    },
+    async title(id) {
+      return unwrap<DiscoverTitle | null>(await call({ op: 'title', id }))
+    }
+  }
+}

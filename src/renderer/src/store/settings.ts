@@ -69,6 +69,8 @@ interface SettingsState {
    * flag lives in `settings.json`; the UI toggle arrives with the rest of the privacy work.
    */
   incognito: boolean
+  /** FR-DSC-02: the Discover opt-in. False means the catalogue makes no request at all. */
+  discoveryEnabled: boolean
   load: () => Promise<void>
   setSidebarCollapsed: (collapsed: boolean) => Promise<void>
   setAutoCollapsed: (auto: boolean) => void
@@ -92,6 +94,8 @@ interface SettingsState {
    * same, so both entry points write identical state).
    */
   setShowAdultContent: (on: boolean) => Promise<void>
+  /** FR-DSC-02: turn online discovery on or off; the one-time card and the Settings row both use it. */
+  setDiscoveryEnabled: (on: boolean) => Promise<void>
 }
 
 /**
@@ -110,6 +114,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
   reader: DEFAULT_SETTINGS.reader,
   reading: EMPTY_READING,
   incognito: false,
+  discoveryEnabled: false,
 
   load: async () => {
     try {
@@ -123,6 +128,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
         viewPrefs: stored.ui?.viewPrefs ?? {},
         reader: stored.reader,
         incognito: stored.incognito === true,
+        discoveryEnabled: stored.discoveryEnabled === true,
         // A save that happened while the read was in flight must not be rewound.
         reading: mergeReading(get().reading, stored.reading)
       })
@@ -134,7 +140,8 @@ export const useSettings = create<SettingsState>((set, get) => ({
         showAdultContent: false,
         adultConfirmedAt: null,
         viewPrefs: {},
-        incognito: false
+        incognito: false,
+        discoveryEnabled: false
       })
     }
   },
@@ -230,6 +237,16 @@ export const useSettings = create<SettingsState>((set, get) => ({
     } catch (cause) {
       // Reverting would be worse than leaving it: the next launch reads the stored value.
       reportFailure('settings:showAdultContent', cause)
+    }
+  },
+
+  setDiscoveryEnabled: async (on) => {
+    // Paint first: the tab and the opt-in card both read this boolean.
+    set({ discoveryEnabled: on })
+    try {
+      await window.api.settingsSet({ discoveryEnabled: on })
+    } catch (cause) {
+      reportFailure('settings:discoveryEnabled', cause)
     }
   }
 }))

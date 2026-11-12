@@ -12,6 +12,8 @@ import type {
 } from '@shared/discovery'
 import type { ExtensionAction, ExtensionsView } from '@shared/extensions'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
+import type { CatalogueData, CatalogueRequest } from '@shared/discover/catalogue'
+import type { SourceMatchResult } from '@shared/discover/types'
 
 export type PickedFolder =
   | { readonly kind: 'picked'; readonly path: string }
@@ -187,6 +189,24 @@ export interface AppApi {
    * `file://` and widen the CSP, so the main process resolves them before they cross IPC.
    */
   readerChapterPages(chapterId: number): Promise<DiscoveryResult<ChapterPageUrls>>
+
+  // --- Discover catalogue (Stage 4.5, FR-DSC-01..22) ---------------------------------------
+
+  /**
+   * One validated AniList request. Main refuses every call while `settings.discoveryEnabled` is
+   * false, so opt-out cannot be bypassed by a stale renderer (FR-DSC-02).
+   */
+  discoveryCatalogue(request: CatalogueRequest): Promise<DiscoveryResult<CatalogueData>>
+
+  /**
+   * FR-DSC-19: ask one **installed** source whether it has a title. The renderer calls this once
+   * per source so answers stream in; a source that errors never becomes "not found".
+   */
+  discoveryCheckSource(request: {
+    readonly sourceId: string
+    readonly sourceName: string
+    readonly titles: readonly string[]
+  }): Promise<DiscoveryResult<SourceMatchResult>>
 }
 
 declare global {

@@ -10,6 +10,7 @@ import { CategoriesScreen } from '@/features/categories/CategoriesScreen'
 import { DetailsScreen } from '@/features/details/DetailsScreen'
 import { DownloadsScreen } from '@/features/downloads/DownloadsScreen'
 import { ExtensionsScreen } from '@/features/extensions/ExtensionsScreen'
+import { TitlePage } from '@/features/discover/TitlePage'
 import { LibraryScreen } from '@/features/library/LibraryScreen'
 import { Reader } from '@/features/reader/Reader'
 import { RecentScreen } from '@/features/recent/RecentScreen'
@@ -42,6 +43,9 @@ export function AppRoutes({ version }: { version: string }) {
         <Route path="/updates" element={<UpdatesScreen />} />
         <Route path="/recent" element={<RecentScreen />} />
         <Route path="/browse" element={<BrowseScreen />} />
+
+        {/* FR-DSC-16 / D-72: the Discover title page — a route, so Back and reload work. */}
+        <Route path="/discover/:id" element={<TitlePage />} />
 
         <Route
           path="/manga/:id"

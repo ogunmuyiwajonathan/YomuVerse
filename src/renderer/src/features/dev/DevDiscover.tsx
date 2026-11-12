@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import { FIXTURE_TITLES, createFixtureProvider } from '@shared/discover/fixture'
+import type { DiscoverTitle } from '@shared/discover/types'
 import { TopBar } from '@/components/TopBar'
 import { BrowseTabs } from '@/features/browse/BrowseTabs'
 import { DiscoverScreen } from '@/features/discover/DiscoverScreen'
@@ -17,9 +18,9 @@ import { useFindInSources } from '@/features/discover/useFindInSources'
  * reach it.
  *
  * The scenario pills are the point of the page: every state FR-DSC-10 names can be forced
- * without waiting for a real failure. The "Preview of a later version" button opens the info
- * panel in `phase2` mode, which shows the LATER "Where to read it" list (FR-DSC-19) with all of
- * its states, styled but inert.
+ * without waiting for a real failure. Clicking a card opens the info panel in `phase2` mode, which
+ * shows the later "Where to read it" list (FR-DSC-19) with all of its states, styled but inert —
+ * the real page lives at `/discover/:id`.
  */
 type Scenario = 'ready' | 'loading' | 'opt-in' | 'no-sources' | 'offline' | 'down'
 
@@ -38,7 +39,7 @@ const provider = createFixtureProvider()
 export function DevDiscover() {
   const [scenario, setScenario] = useState<Scenario>('ready')
   const [adult, setAdult] = useState(false)
-  const [phase2, setPhase2] = useState(false)
+  const [preview, setPreview] = useState<DiscoverTitle | null>(null)
   const findInSources = useFindInSources()
 
   return (
@@ -87,7 +88,7 @@ export function DevDiscover() {
 
         <button
           type="button"
-          onClick={() => setPhase2(true)}
+          onClick={() => setPreview(FIXTURE_TITLES[0])}
           data-testid="discover-demo-phase2"
           className="hit-target ml-auto cursor-pointer rounded-pill border border-border px-3 text-xs text-text-muted hover:border-accent hover:text-text"
         >
@@ -103,14 +104,15 @@ export function DevDiscover() {
           onOptIn={() => setScenario('ready')}
           onRetry={() => setScenario('ready')}
           onAddSource={() => undefined}
+          onOpenTitle={setPreview}
         />
       </div>
 
-      {phase2 ? (
+      {preview !== null ? (
         <InfoPanel
-          title={FIXTURE_TITLES[0]}
+          title={preview}
           mode="phase2"
-          onClose={() => setPhase2(false)}
+          onClose={() => setPreview(null)}
           onFindInSources={findInSources}
           onAddSource={() => undefined}
         />

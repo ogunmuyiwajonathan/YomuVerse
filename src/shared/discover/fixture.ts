@@ -136,6 +136,9 @@ export function createFixtureProvider(titles: readonly DiscoverTitle[] = FIXTURE
     },
     async search(term, filters) {
       return visible(filters).filter((title) => matchesTerm(title, term))
+    },
+    async title(id) {
+      return titles.find((title) => title.id === id) ?? null
     }
   }
 }

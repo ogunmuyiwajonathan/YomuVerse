@@ -12,6 +12,8 @@ import type {
 } from '@shared/discovery'
 import type { ExtensionAction, ExtensionsView } from '@shared/extensions'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
+import type { CatalogueData, CatalogueRequest } from '@shared/discover/catalogue'
+import type { SourceMatchResult } from '@shared/discover/types'
 
 /**
  * The only surface the renderer gets (SYS-07). Every call is a named, validated channel —
@@ -83,6 +85,10 @@ const api: AppApi = {
     ipcRenderer.invoke('discovery:browse', request) as Promise<DiscoveryResult<BrowsePage>>,
   discoveryDetails: (mangaId: number) =>
     ipcRenderer.invoke('discovery:details', mangaId) as Promise<DiscoveryResult<MangaDetails>>,
+  discoveryCatalogue: (request: CatalogueRequest) =>
+    ipcRenderer.invoke('discovery:catalogue', request) as Promise<DiscoveryResult<CatalogueData>>,
+  discoveryCheckSource: (request: { sourceId: string; sourceName: string; titles: string[] }) =>
+    ipcRenderer.invoke('discovery:checkSource', request) as Promise<DiscoveryResult<SourceMatchResult>>,
   readerChapterPages: (chapterId: number) =>
     ipcRenderer.invoke('reader:chapterPages', chapterId) as Promise<DiscoveryResult<ChapterPageUrls>>,
   onEngineStatus: (listener: (view: EngineStatusView) => void) => {

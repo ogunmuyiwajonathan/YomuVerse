@@ -30,10 +30,14 @@ import { resolveDataDir } from '@main/data/dataLocation'
 import { createRotatingLogger, type RotatingLogger } from '@main/services/logger'
 import { applyShellZoom } from '@main/shellZoom'
 import { repoUrlProblem } from '@shared/setup'
-import type { BrowsePage, BrowseRequest, DiscoveryResult, MangaDetails, DiscoverySource } from '@shared/discovery'
+import { failure, type BrowsePage, type BrowseRequest, type DiscoveryResult, type MangaDetails, type DiscoverySource } from '@shared/discovery'
 import { EXTENSION_ACTIONS, type ExtensionAction, type ExtensionsView } from '@shared/extensions'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
 import { createDiscoveryService, type DiscoveryService } from '@main/discovery/service'
+import { createAniListCatalogue } from '@main/discovery/anilist'
+import { createSourceCheckService, type SourceCheckRequest } from '@main/discovery/sourceCheck'
+import type { CatalogueData, CatalogueFilters, CatalogueRequest } from '@shared/discover/catalogue'
+import type { SourceMatchResult } from '@shared/discover/types'
 import { createCoverCache, type CoverCache } from '@main/images/covers'
 import { resizeCoverToJpeg } from '@main/images/resize'
 import { createExtensionsService, type ExtensionsService } from '@main/extensions/service'
@@ -626,6 +630,98 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       }
       return discovery.chapterPages(chapterId)
     }
+  )
+
+  // --- Discover catalogue (Stage 4.5, FR-DSC-01..22) ---------------------------------------
+
+  const catalogue = createAniListCatalogue()
+
+  /**
+   * The renderer's chips, validated into the one request shape the provider understands.
+   * `CatalogueFilters.adult` mirrors the existing Content switch; it is never inferred here.
+   */
+  function catalogueFilters(value: unknown): CatalogueFilters {
+    if (!isPlainObject(value)) throw new Error('discovery:catalogue expects filters')
+    const origin = value['origin']
+    if (origin !== 'ALL' && origin !== 'JP' && origin !== 'KR' && origin !== 'CN' && origin !== 'OTHER') {
+      throw new Error('discovery:catalogue expects a known origin')
+    }
+    const genre = value['genre']
+    if (genre !== null && typeof genre !== 'string') {
+      throw new Error('discovery:catalogue expects a genre or null')
+    }
+    return { adult: value['adult'] === true, origin, genre }
+  }
+
+  function catalogueRequest(value: unknown): CatalogueRequest {
+    if (!isPlainObject(value)) throw new Error('discovery:catalogue expects a request object')
+    const op = value['op']
+    if (op === 'genres') return { op }
+    if (op === 'title') {
+      const id = value['id']
+      if (typeof id !== 'string' || id.trim() === '') {
+        throw new Error('discovery:catalogue expects a title id')
+      }
+      return { op, id }
+    }
+    if (
+      op === 'search' ||
+      op === 'featured' ||
+      op === 'trending' ||
+      op === 'popular' ||
+      op === 'topRated'
+    ) {
+      const filters = catalogueFilters(value['filters'])
+      if (op !== 'search') return { op, filters }
+      const term = value['term']
+      if (typeof term !== 'string' || term.trim() === '') {
+        throw new Error('discovery:catalogue expects a search term')
+      }
+      return { op, term, filters }
+    }
+    throw new Error("discovery:catalogue expects 'genres', 'title', 'search' or a row")
+  }
+
+  ipcMain.handle(
+    'discovery:catalogue',
+    async (_event, request: unknown): Promise<DiscoveryResult<CatalogueData>> => {
+      const parsed = catalogueRequest(request)
+      // FR-DSC-02: the switch is the gate, not just the card. A request while discovery is off
+      // never reaches AniList, so a stale renderer cannot leak a search term after opt-out.
+      const current = await settingsService().get()
+      if (!current.discoveryEnabled) return failure('failed', 'Online discovery is off.')
+      return catalogue.run(parsed)
+    }
+  )
+
+  const sourceCheck = createSourceCheckService({ withClient: (run) => engine.withClient(run) })
+
+  function sourceCheckRequest(value: unknown): SourceCheckRequest {
+    if (!isPlainObject(value)) throw new Error('discovery:checkSource expects a request object')
+    const sourceId = value['sourceId']
+    const sourceName = value['sourceName']
+    const titles = value['titles']
+    if (typeof sourceId !== 'string' || sourceId.trim() === '') {
+      throw new Error('discovery:checkSource expects a source id')
+    }
+    if (typeof sourceName !== 'string' || sourceName.trim() === '') {
+      throw new Error('discovery:checkSource expects a source name')
+    }
+    if (
+      !Array.isArray(titles) ||
+      titles.length === 0 ||
+      titles.length > 8 ||
+      !titles.every((title) => typeof title === 'string')
+    ) {
+      throw new Error('discovery:checkSource expects 1 to 8 titles')
+    }
+    return { sourceId, sourceName, titles }
+  }
+
+  ipcMain.handle(
+    'discovery:checkSource',
+    (_event, value: unknown): Promise<DiscoveryResult<SourceMatchResult>> =>
+      sourceCheck.check(sourceCheckRequest(value))
   )
 
   // --- Storage (FR-DATA-01/04) -------------------------------------------------------------

@@ -87,7 +87,7 @@ export function InfoPanel({
         ) : null}
 
         <div className="mt-4 flex gap-5">
-          <GeneratedCover cover={title.cover} className="aspect-[2/3] w-32 shrink-0" />
+          <GeneratedCover cover={title.cover} url={title.coverUrl ?? null} className="aspect-[2/3] w-32 shrink-0" />
 
           <div className="min-w-0 flex-1 space-y-3">
             <div className="flex flex-wrap items-center gap-1.5 text-xs">

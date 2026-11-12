@@ -22,6 +22,8 @@ export function ContentSettingsBoard() {
   const showAdultContent = useSettings((state) => state.showAdultContent)
   const adultConfirmedAt = useSettings((state) => state.adultConfirmedAt)
   const setShowAdultContent = useSettings((state) => state.setShowAdultContent)
+  const discoveryEnabled = useSettings((state) => state.discoveryEnabled)
+  const setDiscoveryEnabled = useSettings((state) => state.setDiscoveryEnabled)
   const [confirming, setConfirming] = useState(false)
 
   const confirmedDate = adultConfirmedAt ? new Date(adultConfirmedAt) : null
@@ -35,6 +37,26 @@ export function ContentSettingsBoard() {
       title="Content"
       description="What YomuVerse is allowed to show you. These choices apply to every source and every screen."
     >
+      <div className="rounded-card bg-surface-raised p-4" data-testid="settings-discovery-section">
+        <label className="flex cursor-pointer items-start gap-3">
+          <input
+            data-testid="settings-discovery-toggle"
+            type="checkbox"
+            checked={discoveryEnabled}
+            onChange={(event) => void setDiscoveryEnabled(event.target.checked)}
+            className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+          />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium">Online discovery</span>
+            <span className="mt-1 block text-xs text-text-muted">
+              Lists popular manga from AniList in Browse → Discover. Your search terms and IP
+              address reach AniList; your library, reading history and sources never do. Off means
+              no request of any kind is made.
+            </span>
+          </span>
+        </label>
+      </div>
+
       <div className="rounded-card bg-surface-raised p-4" data-testid="settings-adult-section">
         <label className="flex cursor-pointer items-start gap-3">
           <input

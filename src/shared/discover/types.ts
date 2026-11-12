@@ -47,6 +47,8 @@ export interface DiscoverTitle {
   /** Alternate titles the phase-2 source check searches with (FR-DSC-19). */
   readonly altTitles: readonly string[]
   readonly cover: CoverArt
+  /** AniList's cover URL. The renderer turns it into a cached `data:` URL via `coverThumbnail`. */
+  readonly coverUrl?: string | null
   /** AniList's own score, 0..100, or null when AniList has none. Never recomputed (FR-DSC-05). */
   readonly rating: number | null
   readonly format: string
@@ -84,6 +86,8 @@ export interface DiscoveryProvider {
   byGenre(genre: string, filters: DiscoverFilters): Promise<readonly DiscoverTitle[]>
   byOrigin(origin: DiscoverOrigin, filters: DiscoverFilters): Promise<readonly DiscoverTitle[]>
   search(term: string, filters: DiscoverFilters): Promise<readonly DiscoverTitle[]>
+  /** One title for the title page (FR-DSC-16); null when AniList no longer has it. */
+  title(id: string): Promise<DiscoverTitle | null>
 }
 
 /** One installed source's answer to "do you have this title?" (FR-DSC-19, phase 2). */
@@ -92,6 +96,8 @@ export interface SourceCandidate {
   readonly sourceName: string
   /** The source's own key for the title — safe to store in the portable match record. */
   readonly sourceMangaKey: string
+  /** The engine's numeric manga id, used to open that title's details page (FR-DSC-19). */
+  readonly mangaId?: number
   readonly title: string
   readonly chapterCount: number
   /** The shared progress store's chapter, when the user has read this title here (FR-RDR-49). */

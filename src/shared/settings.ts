@@ -87,6 +87,8 @@ export interface Settings {
    * height so the Windows caption buttons stay on it at every factor. See D-54 and D-71.
    */
   uiZoom: number
+  /** FR-DSC-02: the one-time Discover opt-in. No AniList request happens while this is false. */
+  discoveryEnabled: boolean
   showAdultContent: boolean
   adultConfirmedAt: string | null
   blurAdultCovers: boolean
@@ -117,6 +119,7 @@ export const DEFAULT_SETTINGS: Settings = {
   accent: 'blue',
   fontScale: 1.0,
   uiZoom: 1,
+  discoveryEnabled: false,
   showAdultContent: false,
   adultConfirmedAt: null,
   blurAdultCovers: true,
@@ -274,6 +277,7 @@ export function validateSettings(parsed: unknown): Settings {
     accent: pickString(parsed['accent'], d.accent),
     fontScale: pickNumber(parsed['fontScale'], d.fontScale),
     uiZoom: clampUiZoom(pickNumber(parsed['uiZoom'], d.uiZoom)),
+    discoveryEnabled: pickBoolean(parsed['discoveryEnabled'], d.discoveryEnabled),
     showAdultContent: pickBoolean(parsed['showAdultContent'], d.showAdultContent),
     adultConfirmedAt: typeof adultAt === 'string' || adultAt === null ? adultAt : d.adultConfirmedAt,
     blurAdultCovers: pickBoolean(parsed['blurAdultCovers'], d.blurAdultCovers),

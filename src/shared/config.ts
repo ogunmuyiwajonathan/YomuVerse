@@ -29,11 +29,11 @@ export const CAPTION_RESERVE_PX = 160
 export const FEATURE_COMMUNITY = false
 
 /**
- * Discover is a Browse tab fed by AniList (Stage 4.5, D-67/D-68). Off until the owner approves the
- * demo and the real main-process provider exists; with the flag off, Browse renders exactly as it
- * does today and the demo lives only on `/dev/discover-fixture`.
+ * Discover is a Browse tab fed by AniList (Stage 4.5, D-67/D-68). On since the real main-process
+ * provider landed: with the flag off, Browse renders exactly as before and the demo lives only on
+ * `/dev/discover-fixture`.
  */
-export const FEATURE_DISCOVER = false
+export const FEATURE_DISCOVER = true
 
 /** Adult content is off until the user confirms (SRS 4.15, FR-NSFW-01). */
 export const ADULT_DEFAULT = false
