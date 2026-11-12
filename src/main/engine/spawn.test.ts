@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { buildEngineArgs, engineJarPath, toEnginePath, verifyJar } from './spawn'
+import { buildEngineArgs, computeHeapMb, engineJarPath, toEnginePath, verifyJar } from './spawn'
 
 const tempDirs: string[] = []
 
@@ -85,5 +85,24 @@ describe('verifyJar', () => {
     const result = await verifyJar(join(tmpdir(), 'definitely-not-here.jar'))
     expect(result.ok).toBe(false)
     expect(result.reason).toContain('unreadable')
+  })
+})
+
+describe('computeHeapMb', () => {
+  it('uses at most 25% of total RAM', () => {
+    expect(computeHeapMb(8192)).toBe(1024) // capped at ENGINE_MAX_HEAP_MB
+  })
+
+  it('never exceeds ENGINE_MAX_HEAP_MB', () => {
+    expect(computeHeapMb(100_000)).toBe(1024) // 25GB RAM -> 25% = 6250, capped at 1024
+  })
+
+  it('never goes below 256 MB', () => {
+    expect(computeHeapMb(512)).toBe(256) // 512MB RAM -> 25% = 128, floor at 256
+  })
+
+  it('computes 25% for mid-range RAM', () => {
+    expect(computeHeapMb(4096)).toBe(1024) // 4GB -> 25% = 1024, at ceiling
+    expect(computeHeapMb(2048)).toBe(512) // 2GB -> 25% = 512
   })
 })

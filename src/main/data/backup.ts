@@ -23,6 +23,7 @@
 
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 
 import { ZipFormatError, createZip, readZip } from './zip'
 
@@ -30,6 +31,42 @@ export const MANIFEST_ENTRY = 'manifest.json'
 export const ENGINE_BACKUP_ENTRY = 'engine-backup.zip'
 export const DB_ENTRY = 'yomuverse.db'
 export const SETTINGS_ENTRY = 'settings.json'
+
+/** Minimum free bytes required before writing a backup archive, plus headroom. */
+export const MIN_BACKUP_FREE_BYTES = 50 * 1024 * 1024
+
+/** Check that `dir` has enough free space for `requiredBytes`. Throws BackupError if not. */
+export function checkDiskSpace(dir: string, requiredBytes: number): void {
+  const root =
+    process.platform === 'win32' ? join(dir.slice(0, 3), '\\') : dir
+  try {
+    let freeBytes: number
+    if (process.platform === 'win32') {
+      // fsutil volume diskfree C:\
+      const output = execFileSync('fsutil', ['volume', 'diskfree', root], {
+        encoding: 'utf8'
+      })
+      const match = output.match(/free bytes\s*:\s*([\d,]+)/i)
+      if (!match) throw new Error('could not parse fsutil output')
+      freeBytes = Number(match[1].replace(/,/g, ''))
+    } else {
+      // df -B1 <path>
+      const output = execFileSync('df', ['-B1', root], { encoding: 'utf8' })
+      const lines = output.trim().split(/\r?\n/u)
+      const parts = lines[lines.length - 1].split(/\s+/)
+      freeBytes = Number(parts[3])
+    }
+    if (freeBytes < requiredBytes) {
+      throw new BackupError(
+        `insufficient disk space: need ${requiredBytes} bytes, have ${freeBytes} bytes`
+      )
+    }
+  } catch (error) {
+    if (error instanceof BackupError) throw error
+    // If we cannot query disk space, do not block the backup; writeFile will fail with
+    // ENOSPC if the disk is truly full.
+  }
+}
 
 /** D-07: regenerated from the chosen destination on restore, never copied from an archive. */
 export const LOCATION_ENTRY = 'data-location.json'
@@ -137,6 +174,9 @@ export async function createBackup(input: {
     ],
     now
   )
+
+  // Fail fast if the disk cannot hold the archive, before touching the file system.
+  checkDiskSpace(input.dir, archive.length + MIN_BACKUP_FREE_BYTES)
 
   await mkdir(input.dir, { recursive: true })
   const file = backupFileName(input.kind, now)

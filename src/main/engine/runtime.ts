@@ -1,7 +1,8 @@
 import { mkdir } from 'node:fs/promises'
 import { createServer } from 'node:net'
 
-import { ENGINE_MAX_HEAP_MB, ENGINE_READY_TIMEOUT_MS } from '@shared/config'
+import { ENGINE_READY_TIMEOUT_MS } from '@shared/config'
+import { DEFAULT_HEAP_MB } from './spawn'
 import type { EngineStatusView } from '@shared/engine'
 
 import { createEngineSidecar, type EngineStatusUpdate } from './sidecar'
@@ -214,7 +215,7 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
       await writeSafeAtRestConfig(options.rootDir, port, throwawayCredentials(), options.downloadsPath)
       return spawnImpl({
         port,
-        maxHeapMb: maxHeapMb ?? ENGINE_MAX_HEAP_MB,
+        maxHeapMb: maxHeapMb ?? DEFAULT_HEAP_MB,
         jarPath: options.jarPath,
         rootDir: options.rootDir,
         credentials,

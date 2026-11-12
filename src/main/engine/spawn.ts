@@ -3,8 +3,9 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { totalmem } from 'node:os'
 
-import { ENGINE_SHA256, ENGINE_SIZE_BYTES } from '@shared/config'
+import { ENGINE_MAX_HEAP_MB, ENGINE_SHA256, ENGINE_SIZE_BYTES } from '@shared/config'
 import type { EngineHandle } from './sidecar'
 import type { EngineCredentials } from './engine-config'
 
@@ -60,6 +61,20 @@ export function buildEngineArgs(options: SpawnEngineOptions): string[] {
     options.jarPath
   ]
 }
+
+/**
+ * Compute a safe JVM heap size based on total system memory, capped at ENGINE_MAX_HEAP_MB.
+ *
+ * On low-RAM laptops (2 GB or less), requesting 1 GB can cause OOM kills or heavy swapping.
+ * Use at most 25 % of total RAM, never below 256 MB, never above the ceiling.
+ */
+export function computeHeapMb(totalMemMb: number): number {
+  const quarter = Math.floor(totalMemMb / 4)
+  return Math.min(ENGINE_MAX_HEAP_MB, Math.max(256, quarter))
+}
+
+/** Heap size for this machine, computed once at module load. */
+export const DEFAULT_HEAP_MB = computeHeapMb(totalmem() / (1024 * 1024))
 
 export interface JarCheck {
   readonly ok: boolean
