@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, ExternalLink, Loader2, Search, Star } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ExternalLink, Loader2, Search, Star } from 'lucide-react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import { ErrorState } from '@/components/ErrorState'
 import { Skeleton } from '@/components/Skeleton'
+import { TopBar } from '@/components/TopBar'
+import type { DiscoveryChapter } from '@shared/discovery'
+import { suggestExtensions, type ExtensionSummary } from '@shared/extensions'
 import { checkOutcome, foundCandidates } from '@shared/discover/panel'
-import { ORIGIN_LABELS, type DiscoverTitle } from '@shared/discover/types'
+import { ORIGIN_LABELS, type DiscoverTitle, type SourceCandidate } from '@shared/discover/types'
 import { useSettings } from '@/store/settings'
 
 import { createCatalogueProvider } from './catalogueProvider'
@@ -58,10 +61,35 @@ export function TitlePage() {
 
   const back = useCallback(() => navigate('/browse'), [navigate])
 
+  /**
+   * Item 1 (shared top bar): the same 64 px bar and caption reserve Details uses, so the native
+   * window buttons sit on the bar instead of over an unpainted gap. The title is the one line the
+   * page is about; the back button returns to the Discover tab, which remembers its search text
+   * and chips.
+   */
+  const topBar = (barTitle: string) => (
+    <TopBar
+      title={barTitle}
+      leading={
+        <button
+          type="button"
+          data-testid="title-page-back"
+          aria-label="Back to Discover"
+          title="Back to Discover"
+          onClick={back}
+          className="-ml-2 inline-flex cursor-pointer items-center gap-0.5 rounded-pill py-1 pl-1 pr-3 text-sm font-medium text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
+        >
+          <ChevronLeft className="size-4" aria-hidden="true" />
+          Back
+        </button>
+      }
+    />
+  )
+
   if (failure !== null) {
     return (
       <div className="flex h-full flex-col">
-        <PageBar onBack={back} />
+        {topBar('Title')}
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
           <ErrorState
             title="This title didn't load"
@@ -80,7 +108,7 @@ export function TitlePage() {
   if (title === null) {
     return (
       <div className="flex h-full flex-col" data-testid="title-page-loading">
-        <PageBar onBack={back} />
+        {topBar('Title')}
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
           <div className="flex gap-6">
             <Skeleton width={220} height={330} radius="card" />
@@ -97,7 +125,7 @@ export function TitlePage() {
 
   return (
     <div className="flex h-full flex-col" data-testid="title-page">
-      <PageBar onBack={back} />
+      {topBar(title.title)}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-4xl space-y-6 p-6">
           <header className="flex flex-wrap gap-6">
@@ -235,22 +263,6 @@ export function TitlePage() {
   )
 }
 
-function PageBar({ onBack }: { onBack: () => void }) {
-  return (
-    <div className="flex shrink-0 items-center gap-3 border-b border-border bg-surface px-4">
-      <button
-        type="button"
-        onClick={onBack}
-        data-testid="title-page-back"
-        className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill px-2 text-sm text-text-muted hover:text-text"
-      >
-        <ArrowLeft className="size-4" aria-hidden="true" />
-        Discover
-      </button>
-    </div>
-  )
-}
-
 function WhereToRead({
   title,
   adult,
@@ -260,7 +272,6 @@ function WhereToRead({
   adult: boolean
   onAddSource: () => void
 }) {
-  const navigate = useNavigate()
   const { state, sourcesState, retry } = useWhereToRead(title, adult)
   const outcome = checkOutcome(state)
   const candidates = foundCandidates(state)
@@ -325,22 +336,7 @@ function WhereToRead({
               </div>
               {result.status === 'found'
                 ? result.candidates.map((candidate) => (
-                    <div key={candidate.sourceMangaKey} className="mt-2 flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        data-testid="read-on-source"
-                        onClick={() => {
-                          if (candidate.mangaId !== undefined) navigate(`/manga/${candidate.mangaId}`)
-                        }}
-                        disabled={candidate.mangaId === undefined}
-                        className="hit-target btn-primary cursor-pointer rounded-pill px-3 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        {candidate.progressChapter === null
-                          ? `Read on ${candidate.sourceName}`
-                          : `Continue Ch ${candidate.progressChapter}`}
-                      </button>
-                      <span className="truncate text-xs text-text-subtle">{candidate.title}</span>
-                    </div>
+                    <ReadAction key={candidate.sourceMangaKey} candidate={candidate} />
                   ))
                 : null}
             </div>
@@ -353,10 +349,13 @@ function WhereToRead({
             </p>
           ) : null}
           {outcome === 'not-found' ? (
-            <p className="text-sm text-text-muted" data-testid="where-to-read-not-found">
-              None of your installed sources has this title yet. It may be licensed, or available in
-              a source you have not installed.
-            </p>
+            <div data-testid="where-to-read-not-found">
+              <p className="text-sm text-text-muted">
+                None of your installed sources has this title yet. It may be licensed, or available
+                in a source you have not installed.
+              </p>
+              <SuggestedExtensions adult={adult} onOpenExtensions={onAddSource} />
+            </div>
           ) : null}
           {candidates.length === 0 && outcome === 'error' ? (
             <button
@@ -377,9 +376,167 @@ function WhereToRead({
           data-testid="add-a-source"
           className="hit-target cursor-pointer rounded-pill border border-border px-3 text-xs text-text-muted hover:border-accent hover:text-text"
         >
-          Add a source to check more
+          Add more extensions to check more sources
         </button>
       </div>
     </section>
+  )
+}
+
+/**
+ * The read button and the chapter list behind it (D-72 follow-up).
+ *
+ * The primary button keeps its single meaning — "Continue Ch N", or "Read on …" when nothing was
+ * read. The chevron opens every chapter the source lists, so a later chapter is two clicks away
+ * instead of a trip through the details page. The list is fetched the first time it is opened and
+ * stays for the life of the page; a failed fetch says so and can be retried by reopening.
+ */
+function ReadAction({ candidate }: { candidate: SourceCandidate }) {
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const [chapters, setChapters] = useState<readonly DiscoveryChapter[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  const mangaId = candidate.mangaId
+
+  const toggle = () => {
+    const next = !open
+    setOpen(next)
+    if (!next || chapters !== null || failed || mangaId === undefined) return
+    void window.api
+      .discoveryDetails(mangaId)
+      .then((result) => {
+        if (!result.ok) {
+          setFailed(true)
+          return
+        }
+        setChapters(result.data.chapters)
+      })
+      .catch(() => setFailed(true))
+  }
+
+  return (
+    <div className="mt-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          data-testid="read-on-source"
+          onClick={() => {
+            if (mangaId !== undefined) navigate(`/manga/${mangaId}`)
+          }}
+          disabled={mangaId === undefined}
+          className="hit-target btn-primary cursor-pointer rounded-pill px-3 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {candidate.progressChapter === null
+            ? `Read on ${candidate.sourceName}`
+            : `Continue Ch ${candidate.progressChapter}`}
+        </button>
+
+        <div className="relative">
+          <button
+            type="button"
+            data-testid="chapter-menu-toggle"
+            aria-expanded={open}
+            aria-haspopup="menu"
+            onClick={toggle}
+            disabled={mangaId === undefined}
+            className="hit-target inline-flex cursor-pointer items-center gap-1 rounded-pill border border-border px-2.5 text-xs text-text-muted hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Chapters
+            <ChevronDown
+              className={`size-3.5 transition-transform ${open ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
+
+          {open ? (
+            <div
+              role="menu"
+              data-testid="chapter-menu"
+              className="absolute left-0 z-30 mt-1 max-h-72 w-64 overflow-y-auto rounded-card border border-border bg-surface-raised p-1 shadow-xl [scrollbar-width:thin]"
+            >
+              {chapters === null ? (
+                <p className="px-2 py-1.5 text-xs text-text-subtle">
+                  {failed ? 'Chapters did not load.' : 'Loading chapters…'}
+                </p>
+              ) : chapters.length === 0 ? (
+                <p className="px-2 py-1.5 text-xs text-text-subtle">This source lists no chapters.</p>
+              ) : (
+                chapters.map((chapter) => (
+                  <button
+                    key={chapter.id}
+                    type="button"
+                    role="menuitem"
+                    data-testid="chapter-row"
+                    onClick={() => navigate(`/read/${chapter.id}`)}
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-card px-2 py-1.5 text-left text-xs hover:bg-surface-hover"
+                  >
+                    <span className={`truncate ${chapter.isRead ? 'text-text-subtle' : 'text-text'}`}>
+                      {chapter.name}
+                    </span>
+                    <span className="shrink-0 text-[0.6875rem] text-text-subtle">
+                      {chapter.pageCount > 0 ? `${chapter.pageCount} p` : ''}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          ) : null}
+        </div>
+
+        <span className="truncate text-xs text-text-subtle">{candidate.title}</span>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * FR-DSC-19's "nothing found" help: extensions that could add a source, named plainly but never
+ * installed from here. The strip is a doorway to Extensions, not an installer.
+ */
+function SuggestedExtensions({
+  adult,
+  onOpenExtensions
+}: {
+  adult: boolean
+  onOpenExtensions: () => void
+}) {
+  const [items, setItems] = useState<readonly ExtensionSummary[] | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    void window.api
+      .extensionsList()
+      .then((view) => {
+        if (!cancelled) setItems(suggestExtensions(view.extensions, { adult }))
+      })
+      .catch(() => {
+        if (!cancelled) setItems([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [adult])
+
+  if (items === null || items.length === 0) return null
+
+  return (
+    <div className="mt-2" data-testid="suggested-extensions">
+      <p className="text-xs text-text-subtle">Extensions that may add a source for this title:</p>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {items.map((extension) => (
+          <button
+            key={extension.pkgName}
+            type="button"
+            onClick={onOpenExtensions}
+            className="hit-target cursor-pointer rounded-pill border border-border bg-surface-raised px-2.5 text-xs text-text-muted hover:border-accent hover:text-text"
+          >
+            {extension.name}
+          </button>
+        ))}
+      </div>
+      <p className="mt-1.5 text-xs text-text-subtle">
+        Install stays in Extensions — nothing is installed for you.
+      </p>
+    </div>
   )
 }

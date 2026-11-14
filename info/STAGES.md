@@ -1037,10 +1037,11 @@ Every screen with a top bar must render `TopBar` (which renders `WindowBar`, own
 | Screen | Route | Shared primitive | Last OS-screenshot verified |
 |---|---|---|---|
 | Library | /library | `PageBanner` + `ScreenHeader`, `WindowBar` drag strip (no `TopBar`) | — banner at 80/100/150 in CDP shots; caption strip not OS-captured |
-| Browse | /browse | `TopBar` → `WindowBar` | 2026-11-08 (`11-window-150.png`) |
+| Browse | /browse | `PageBanner` + `ScreenHeader`, `WindowBar` drag strip (no `TopBar`) | 2026-11-14 (CDP banner/header; OS shot pending) |
 | Updates | /updates | `PageBanner` + `ScreenHeader`, `WindowBar` drag strip (no `TopBar`) | — banner at 80/100/150 in CDP shots; caption strip not OS-captured |
 | Recent | /recent | `PageBanner` + `ScreenHeader`, `WindowBar` drag strip (no `TopBar`) | — banner at 80/100/150 in CDP shots; caption strip not OS-captured |
 | Discover (dev fixture) | /dev/discover-fixture | `TopBar` → `WindowBar` (inside `AppLayout`, like `/dev/components`) | 2026-11-08 (same bar as Browse, `11-window-150.png`) |
+| Discover title page | /discover/:id | `TopBar` → `WindowBar`, title in the bar, `Back to Discover` | 2026-11-14 (`docs/evidence/discover-topbar/20261111/`; CDP 100/150 %, OS shot pending — the dev window was unavailable) |
 | Downloads | /downloads | `PageBanner` + `ScreenHeader`, `WindowBar` drag strip (no `TopBar`) | — unverified (banner header, not captured) |
 | Extensions | /extensions | `PageBanner` + `ScreenHeader`, `WindowBar` drag strip (no `TopBar`) | 2026-11-10 (`shell-80.png`, `shell-100.png`, `shell-150.png`) |
 | Categories | /categories | `PageBanner` + `ScreenHeader`, `WindowBar` drag strip (no `TopBar`) | — unverified (banner header, not captured) |
