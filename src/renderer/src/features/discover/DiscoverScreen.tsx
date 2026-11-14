@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Search, Star } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 
@@ -19,6 +19,7 @@ import {
 } from '@shared/discover/types'
 
 import { GeneratedCover } from './GeneratedCover'
+import { DiscoverRail } from './DiscoverRail'
 
 /**
  * The Discover tab body, built entirely against {@link DiscoveryProvider} (FR-DSC-12).
@@ -51,6 +52,9 @@ interface Rows {
 }
 
 const EMPTY_ROWS: Rows = { genres: [], featured: [], trending: [], popular: [], top: [] }
+
+/** How long the hero holds a title before moving on. Paused on hover and on focus. */
+const HERO_INTERVAL_MS = 6000
 
 /**
  * `Discover` remembers its search text and chips while the user is on a title page and comes
@@ -210,61 +214,76 @@ export function DiscoverScreen({
     )
   }
 
+  const showHero = !searching && rows.featured.length > 0 && failure === null
+
   return (
-    <div data-testid="discover-screen" className={`flex flex-col gap-6 px-6 py-5 ${className}`}>
+    <div data-testid="discover-screen" className={`mx-auto flex w-full max-w-5xl flex-col gap-7 px-6 pt-2 pb-8 ${className}`}>
       {scenario === 'no-sources' ? <NoSourcesCard onAddSource={onAddSource} /> : null}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="relative min-w-64 flex-1">
-          <span className="sr-only">Search AniList titles</span>
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-text-subtle"
-            aria-hidden="true"
+      {/* The hero leads the page; the search box and chips sit right under it (D-73). */}
+      {showHero ? <HeroCarousel titles={rows.featured} onOpen={open} /> : null}
+
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="relative min-w-64 flex-1">
+            <span className="sr-only">Search AniList titles</span>
+            <Search
+              className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-text-subtle"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={term}
+              onChange={(event) => {
+                setTerm(event.target.value)
+                settle(event.target.value)
+              }}
+              placeholder="Search titles"
+              data-testid="discover-search"
+              className="hit-target w-full rounded-pill border border-border bg-surface-raised/70 pr-4 pl-10 text-sm shadow-sm placeholder:text-text-subtle focus:border-accent focus:bg-surface focus:outline-none"
+            />
+          </label>
+          <p className="text-xs text-text-subtle">
+            {term.length > 0 && term.trim().length < SEARCH_MIN_LENGTH
+              ? `Type at least ${SEARCH_MIN_LENGTH} characters`
+              : 'Powered by AniList'}
+          </p>
+        </div>
+
+        {/* One compact filter block: origin, a divider, then genres. No visible scrollbars. */}
+        <div className="flex flex-wrap items-center gap-2">
+          <OriginChips
+            value={filters.origin}
+            onChange={(origin) => setFilters((current) => ({ ...current, origin }))}
           />
-          <input
-            type="search"
-            value={term}
-            onChange={(event) => {
-              setTerm(event.target.value)
-              settle(event.target.value)
-            }}
-            placeholder="Search titles"
-            data-testid="discover-search"
-            className="hit-target w-full rounded-pill border border-border bg-surface pl-9 pr-3 text-sm placeholder:text-text-subtle focus:border-accent focus:outline-none"
-          />
-        </label>
-        <p className="text-xs text-text-subtle">
-          {term.length > 0 && term.trim().length < SEARCH_MIN_LENGTH
-            ? `Type at least ${SEARCH_MIN_LENGTH} characters`
-            : 'Powered by AniList'}
-        </p>
+          <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
+          <ChipScroller label="Genres">
+            <FilterChip
+              active={filters.genre === null}
+              onClick={() => setFilters((current) => ({ ...current, genre: null }))}
+            >
+              All
+            </FilterChip>
+            {rows.genres.map((genre) => (
+              <FilterChip
+                key={genre}
+                active={filters.genre === genre}
+                onClick={() => setFilters((current) => ({ ...current, genre }))}
+              >
+                {genre}
+              </FilterChip>
+            ))}
+          </ChipScroller>
+        </div>
       </div>
 
-      <OriginChips
-        value={filters.origin}
-        onChange={(origin) => setFilters((current) => ({ ...current, origin }))}
-      />
-
-      <ChipScroller label="Genres">
-        <FilterChip
-          active={filters.genre === null}
-          onClick={() => setFilters((current) => ({ ...current, genre: null }))}
-        >
-          All
-        </FilterChip>
-        {rows.genres.map((genre) => (
-          <FilterChip
-            key={genre}
-            active={filters.genre === genre}
-            onClick={() => setFilters((current) => ({ ...current, genre }))}
-          >
-            {genre}
-          </FilterChip>
-        ))}
-      </ChipScroller>
-
       {failure !== null ? (
-        <ErrorState title="Discover didn't load" message="The catalogue didn't answer." cause={failure} onRetry={() => setSettledTerm((value) => `${value} `)} />
+        <ErrorState
+          title="Discover didn't load"
+          message="The catalogue didn't answer."
+          cause={failure}
+          onRetry={() => setSettledTerm((value) => `${value} `)}
+        />
       ) : loading ? (
         <LoadingRows />
       ) : searching ? (
@@ -288,18 +307,11 @@ export function DiscoverScreen({
               }
             />
           ) : (
-            <Row
-              heading={`Results for “${settledTerm.trim()}”`}
-              titles={results}
-              onOpen={open}
-            />
+            <Row heading={`Results for “${settledTerm.trim()}”`} titles={results} onOpen={open} />
           )}
         </section>
       ) : (
         <>
-          {rows.featured.length > 0 ? (
-            <Row heading="Featured" titles={rows.featured} onOpen={open} featured />
-          ) : null}
           {genreRow === null ? (
             <Row heading={`In ${filters.genre}`} titles={rows.popular} onOpen={open} />
           ) : (
@@ -357,7 +369,7 @@ function OriginChips({
   onChange: (next: DiscoverOrigin | 'ALL') => void
 }) {
   return (
-    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Country of origin">
+    <div className="flex shrink-0 gap-1.5" role="group" aria-label="Country of origin">
       {ORIGIN_CHIPS.map((origin) => (
         <FilterChip key={origin} active={value === origin} onClick={() => onChange(origin)}>
           {origin === 'ALL' ? 'All' : ORIGIN_LABELS[origin]}
@@ -367,85 +379,219 @@ function OriginChips({
   )
 }
 
-/** A horizontally scrollable strip with arrows, for chips and poster rows (FR-DSC-05/13). */
+/**
+ * The chip strip. It is the same shared rail as the poster rows (D-73), with tighter spacing,
+ * so drag, arrows, fades, keys and the hidden scrollbar behave identically everywhere.
+ */
 function ChipScroller({ label, children }: { label: string; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const scroll = (direction: 1 | -1) => {
-    ref.current?.scrollBy({ left: direction * 320, behavior: 'smooth' })
-  }
   return (
-    <div className="flex items-center gap-1" role="group" aria-label={label}>
-      <button
-        type="button"
-        aria-label={`Scroll ${label} left`}
-        onClick={() => scroll(-1)}
-        className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-pill text-text-subtle hover:bg-hover-tint hover:text-text"
-      >
-        <ChevronLeft className="size-4" />
-      </button>
-      <div
-        ref={ref}
-        className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto scroll-smooth [scrollbar-width:none]"
-      >
-        {children}
-      </div>
-      <button
-        type="button"
-        aria-label={`Scroll ${label} right`}
-        onClick={() => scroll(1)}
-        className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-pill text-text-subtle hover:bg-hover-tint hover:text-text"
-      >
-        <ChevronRight className="size-4" />
-      </button>
-    </div>
+    <DiscoverRail label={label} gap="gap-1.5" className="flex-1 items-center py-0.5">
+      {children}
+    </DiscoverRail>
   )
 }
 
+/**
+ * The hero carousel (D-73): the current title sits centre stage, its neighbours peek in at a
+ * smaller scale, and the centre card carries the rating and the title. It advances on its own
+ * after {@link HERO_INTERVAL_MS} and stops while the pointer or keyboard focus is inside, so a
+ * title never moves out from under a reader who is about to click it.
+ */
+function HeroCarousel({
+  titles,
+  onOpen
+}: {
+  titles: readonly DiscoverTitle[]
+  onOpen: (title: DiscoverTitle) => void
+}) {
+  const [active, setActive] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const count = titles.length
+  const index = Math.min(active, Math.max(0, count - 1))
+  const current = titles[index]
+
+  useEffect(() => {
+    if (count < 2 || paused) return
+    const timer = window.setInterval(() => setActive((value) => (value + 1) % count), HERO_INTERVAL_MS)
+    return () => window.clearInterval(timer)
+  }, [count, paused])
+
+  const move = useCallback(
+    (step: number) => setActive((value) => (value + step + count) % count),
+    [count]
+  )
+
+  if (!current) return null
+
+  return (
+    <section
+      aria-roledescription="carousel"
+      aria-label="Featured titles"
+      data-testid="discover-hero"
+      className="relative"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocusCapture={() => setPaused(true)}
+      onBlurCapture={() => setPaused(false)}
+    >
+      <div className="relative flex h-[300px] items-center justify-center overflow-hidden sm:h-[340px]">
+        {/* Vignette so the peeking covers melt into the page instead of being cut off. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 z-30 w-20 bg-gradient-to-r from-bg to-transparent"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 z-30 w-20 bg-gradient-to-l from-bg to-transparent"
+        />
+
+        {titles.map((title, position) => {
+          const offset = position - index
+          const distance = Math.abs(offset)
+          if (distance > 3) return null
+          const isCurrent = distance === 0
+          return (
+            <button
+              key={title.id}
+              type="button"
+              onClick={() => (isCurrent ? onOpen(title) : setActive(position))}
+              aria-current={isCurrent ? 'true' : undefined}
+              aria-label={isCurrent ? `Open ${title.title}` : `Show ${title.title}`}
+              data-testid={isCurrent ? 'discover-hero-card' : undefined}
+              tabIndex={isCurrent ? 0 : -1}
+              className="absolute cursor-pointer focus:outline-none"
+              style={{
+                transform: `translateX(${offset * 132}px) scale(${1 - distance * 0.13})`,
+                zIndex: 20 - distance,
+                opacity: distance > 2 ? 0 : 1 - distance * 0.18,
+                transition: 'transform 420ms ease, opacity 420ms ease',
+                pointerEvents: distance > 2 ? 'none' : 'auto'
+              }}
+            >
+              <div
+                className={`relative overflow-hidden rounded-card bg-surface shadow-2xl ring-1 ${
+                  isCurrent ? 'ring-accent/40' : 'ring-border/60'
+                }`}
+              >
+                <GeneratedCover
+                  cover={title.cover}
+                  url={title.coverUrl ?? null}
+                  className="aspect-[2/3] w-[188px]"
+                />
+                {title.adult ? (
+                  <span className="absolute top-2 left-2 rounded-pill bg-danger/90 px-1.5 py-0.5 text-[0.625rem] font-semibold text-white">
+                    18+
+                  </span>
+                ) : null}
+                {isCurrent ? (
+                  <>
+                    {title.rating !== null ? (
+                      <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-pill bg-black/70 px-2 py-0.5 text-[0.6875rem] font-semibold text-white backdrop-blur">
+                        <Star className="size-3 fill-current text-warning" aria-hidden="true" />
+                        {title.rating}
+                      </span>
+                    ) : null}
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-3 pt-8 pb-3 text-left">
+                      <p className="line-clamp-2 text-sm leading-snug font-semibold text-white">
+                        {title.title}
+                      </p>
+                      <p className="mt-0.5 text-[0.6875rem] text-white/70">
+                        {title.format} · {title.status}
+                      </p>
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            </button>
+          )
+        })}
+
+        {count > 1 ? (
+          <>
+            <button
+              type="button"
+              aria-label="Previous featured title"
+              onClick={() => move(-1)}
+              className="absolute top-1/2 left-2 z-40 grid size-9 -translate-y-1/2 cursor-pointer place-items-center rounded-pill border border-border bg-surface/80 text-text-muted backdrop-blur transition-colors hover:border-accent hover:text-text"
+            >
+              <ChevronLeft className="size-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="Next featured title"
+              onClick={() => move(1)}
+              className="absolute top-1/2 right-2 z-40 grid size-9 -translate-y-1/2 cursor-pointer place-items-center rounded-pill border border-border bg-surface/80 text-text-muted backdrop-blur transition-colors hover:border-accent hover:text-text"
+            >
+              <ChevronRight className="size-4" />
+            </button>
+          </>
+        ) : null}
+      </div>
+
+      {count > 1 ? (
+        <div className="mt-2 flex items-center justify-center gap-1.5" role="group" aria-label="Featured titles">
+          {titles.map((title, position) => (
+            <button
+              key={title.id}
+              type="button"
+              aria-label={`Show ${title.title}`}
+              aria-current={position === index ? 'true' : undefined}
+              onClick={() => setActive(position)}
+              className={`h-1.5 cursor-pointer rounded-pill transition-all ${
+                position === index ? 'w-5 bg-accent' : 'w-1.5 bg-border hover:bg-text-subtle'
+              }`}
+            />
+          ))}
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+/**
+ * One poster row. The shared Rail owns drag, arrows, fades, keys and the hidden scrollbar, so
+ * every strip in Discover behaves identically (D-73).
+ */
 function Row({
   heading,
   titles,
-  onOpen,
-  featured = false
+  onOpen
 }: {
   heading: string
   titles: readonly DiscoverTitle[]
   onOpen: (title: DiscoverTitle) => void
-  featured?: boolean
 }) {
   if (titles.length === 0) return null
+
   return (
     <section className="min-w-0">
       <h2 className="mb-3 text-sm font-semibold tracking-wide text-text-muted uppercase">
         {heading}
       </h2>
-      <div className="flex gap-3 overflow-x-auto pb-2 [scrollbar-width:thin]">
+      <DiscoverRail label={heading} snap>
         {titles.map((title) => (
-          <TitleCard key={title.id} title={title} onOpen={onOpen} featured={featured} />
+          <TitleCard key={title.id} title={title} onOpen={onOpen} />
         ))}
-      </div>
+      </DiscoverRail>
     </section>
   )
 }
 
 function TitleCard({
   title,
-  onOpen,
-  featured
+  onOpen
 }: {
   title: DiscoverTitle
   onOpen: (title: DiscoverTitle) => void
-  featured: boolean
 }) {
   return (
     <button
       type="button"
       onClick={() => onOpen(title)}
       data-testid="discover-card"
-      className={`group relative shrink-0 cursor-pointer text-left focus:outline-none ${
-        featured ? 'w-44' : 'w-36'
-      }`}
+      className="group relative w-[132px] shrink-0 cursor-pointer snap-start text-left focus:outline-none sm:w-[148px]"
     >
-      <div className="relative">
+      <div className="relative transition-transform duration-200 group-hover:-translate-y-0.5 motion-reduce:transform-none">
         <GeneratedCover cover={title.cover} url={title.coverUrl ?? null} className="aspect-[2/3] w-full" />
         {title.adult ? (
           <span
@@ -455,20 +601,19 @@ function TitleCard({
             18+
           </span>
         ) : null}
-        <div className="absolute inset-x-0 bottom-0 flex translate-y-1 flex-col gap-1 rounded-b-card bg-bg/90 p-2 opacity-0 transition-all group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:transition-none">
-          {title.rating !== null ? (
-            <span className="inline-flex items-center gap-1 text-xs font-semibold text-accent">
-              <Star className="size-3" aria-hidden="true" />
-              {title.rating}/100
-              <span className="font-normal text-text-subtle">via AniList</span>
-            </span>
-          ) : null}
+        {title.rating !== null ? (
+          <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-pill bg-black/70 px-1.5 py-0.5 text-[0.625rem] font-semibold text-white backdrop-blur">
+            <Star className="size-2.5 fill-current text-warning" aria-hidden="true" />
+            {title.rating}
+          </span>
+        ) : null}
+        <div className="absolute inset-x-0 bottom-0 flex translate-y-1 flex-col gap-1 overflow-hidden rounded-b-card bg-bg/90 p-2 opacity-0 transition-all group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:transition-none">
           <span className="rounded-pill bg-accent/20 py-1 text-center text-xs font-semibold text-accent">
             More info
           </span>
         </div>
       </div>
-      <p className="mt-2 line-clamp-2 text-sm font-medium">{title.title}</p>
+      <p className="mt-2 line-clamp-2 text-sm leading-snug font-medium">{title.title}</p>
       <p className="text-xs text-text-subtle">
         {title.format} · {title.status}
       </p>
@@ -479,12 +624,15 @@ function TitleCard({
 function LoadingRows() {
   return (
     <div className="space-y-6" data-testid="discover-loading">
+      <div className="flex items-center justify-center gap-3">
+        <Skeleton width={188} height={282} radius="card" />
+      </div>
       {[0, 1, 2].map((row) => (
         <div key={row}>
           <Skeleton width={120} height={14} radius="pill" className="mb-3" />
           <div className="flex gap-3">
             {[0, 1, 2, 3, 4, 5].map((card) => (
-              <div key={card} className="w-36 shrink-0 space-y-2">
+              <div key={card} className="w-[132px] shrink-0 space-y-2 sm:w-[148px]">
                 <Skeleton height={216} radius="card" />
                 <Skeleton width="80%" height={12} radius="pill" />
                 <Skeleton width="50%" height={10} radius="pill" />
@@ -519,7 +667,7 @@ function NoSourcesCard({ onAddSource }: { onAddSource?: () => void }) {
         onClick={onAddSource}
         className="hit-target inline-flex items-center rounded-pill border border-border px-4 text-sm text-text-muted hover:border-accent hover:text-text"
       >
-        Open Extensions
+        Add extensions
       </Link>
     </div>
   )
