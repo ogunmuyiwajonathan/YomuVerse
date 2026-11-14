@@ -13,6 +13,7 @@ import { Badge } from '@/components/Badge'
 import { ErrorState } from '@/components/ErrorState'
 import { PageBanner } from '@/components/PageBanner'
 import { ScreenHeader } from '@/components/ScreenHeader'
+import { ToolbarButton } from '@/components/ToolbarButton'
 import { SelectMenu } from '@/components/SelectMenu'
 import { TimeoutBoundary } from '@/components/TimeoutBoundary'
 import { WindowBar } from '@/components/WindowBar'
@@ -398,15 +399,16 @@ export function ExtensionsScreen() {
             title="Extensions"
             subtitle="A repo is an extension store. Install the sources you read from; updates arrive with the next refresh."
             actions={
-              <button
-                type="button"
-                data-testid="extensions-refresh"
+              <ToolbarButton
+                variant="glass"
+                testId="extensions-refresh"
+                label="Refresh"
                 onClick={() => void sync()}
                 disabled={catalogue.isFetching || syncing}
-                className="hit-target cursor-pointer rounded-pill border border-border bg-surface/70 px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-50"
+                className="text-sm"
               >
                 {syncing ? 'Fetching…' : catalogue.isFetching ? 'Refreshing…' : 'Refresh'}
-              </button>
+              </ToolbarButton>
             }
           />
 

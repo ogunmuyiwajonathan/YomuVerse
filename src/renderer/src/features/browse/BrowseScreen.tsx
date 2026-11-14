@@ -6,14 +6,26 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
+  type RefObject,
   type UIEvent
 } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useNavigate } from 'react-router-dom'
-import { Filter, ArrowUp, ChevronLeft, ChevronRight, LayoutGrid, List, LoaderCircle } from 'lucide-react'
+import {
+  Compass,
+  Filter,
+  ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  LayoutGrid,
+  List,
+  LoaderCircle
+} from 'lucide-react'
 
 import { ENGINE_BOOT_TIMEOUT_MS, FEATURE_DISCOVER, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
+import type { BrowseTab } from '@shared/uiPrefs'
 import type {
   BrowseKind,
   BrowseManga,
@@ -27,10 +39,13 @@ import { buildFilterChanges, countActiveFilters, isFilterControl, nextBrowsePage
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
 import { MangaCover } from '@/components/MangaCover'
+import { PageBanner } from '@/components/PageBanner'
+import { ScreenHeader } from '@/components/ScreenHeader'
+import { ToolbarButton } from '@/components/ToolbarButton'
 import { SelectMenu } from '@/components/SelectMenu'
 import { shouldShowBackToTop } from '@/lib/backToTop'
 import { TimeoutBoundary } from '@/components/TimeoutBoundary'
-import { TopBar } from '@/components/TopBar'
+import { WindowBar } from '@/components/WindowBar'
 import { DiscoverScreen } from '@/features/discover/DiscoverScreen'
 import { createCatalogueProvider } from '@/features/discover/catalogueProvider'
 import { useEngineStatus } from '@/lib/useEngineStatus'
@@ -453,80 +468,63 @@ export function BrowseScreen() {
 
   if (sourcesWaiting) {
     return (
-      <div className="flex h-full flex-col">
-        <TopBar title="Browse" />
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-5xl px-6 py-6">
-            <TimeoutBoundary
-              waiting
-              skeleton={<BrowseSkeleton mode={mode} />}
-              timeoutMs={waitBudget}
-              onRetry={() => void retryPage()}
-              timeoutTitle={
-                engineReady ? 'This is taking longer than usual' : 'YomuVerse is still starting up'
-              }
-              timeoutMessage={
-                engineReady
-                  ? 'The site didn’t answer in time. Check your connection and try again.'
-                  : 'This usually takes a few seconds. Try again.'
-              }
-            >
-              {null}
-            </TimeoutBoundary>
-          </div>
-        </div>
-      </div>
+      <BrowseFrame tab={browseTab} onTab={setBrowseTab}>
+        <TimeoutBoundary
+          waiting
+          skeleton={<BrowseSkeleton mode={mode} />}
+          timeoutMs={waitBudget}
+          onRetry={() => void retryPage()}
+          timeoutTitle={
+            engineReady ? 'This is taking longer than usual' : 'YomuVerse is still starting up'
+          }
+          timeoutMessage={
+            engineReady
+              ? 'The site didn’t answer in time. Check your connection and try again.'
+              : 'This usually takes a few seconds. Try again.'
+          }
+        >
+          {null}
+        </TimeoutBoundary>
+      </BrowseFrame>
     )
   }
 
   if (sources.isError || (paging === 'pages' ? pages.isError : auto.isError)) {
     return (
-      <div className="flex h-full flex-col">
-        <TopBar title="Browse" />
-        <div className="min-h-0 flex-1 overflow-y-auto p-6">
-          <ErrorState
-            cause={errorObj}
-            onRetry={() => void retryPage()}
-          />
-        </div>
-      </div>
+      <BrowseFrame tab={browseTab} onTab={setBrowseTab}>
+        <ErrorState cause={errorObj} onRetry={() => void retryPage()} />
+      </BrowseFrame>
     )
   }
 
   if (!sourcesOk) {
     return (
-      <div className="flex h-full flex-col">
-        <TopBar title="Browse" />
-        <div className="min-h-0 flex-1 overflow-y-auto p-6">
-          <ErrorState
-            cause={view?.ok === false ? view.error.message : 'engine_unavailable'}
-            onRetry={() => void sources.refetch()}
-          />
-        </div>
-      </div>
+      <BrowseFrame tab={browseTab} onTab={setBrowseTab}>
+        <ErrorState
+          cause={view?.ok === false ? view.error.message : 'engine_unavailable'}
+          onRetry={() => void sources.refetch()}
+        />
+      </BrowseFrame>
     )
   }
 
   if (!sourceList.length) {
     return (
-      <div className="flex h-full flex-col">
-        <TopBar title="Browse" />
-        <div className="min-h-0 flex-1 overflow-y-auto p-6">
-          <EmptyState
-            title="No sources installed"
-            description="Install an extension in Extensions, then its sources appear here."
-            action={
-              <button
-                type="button"
-                onClick={() => navigate('/extensions')}
-                className="hit-target btn-primary cursor-pointer rounded-pill px-4 text-sm font-semibold"
-              >
-                Open Extensions
-              </button>
-            }
-          />
-        </div>
-      </div>
+      <BrowseFrame tab={browseTab} onTab={setBrowseTab}>
+        <EmptyState
+          title="No sources installed"
+          description="Install an extension in Extensions, then its sources appear here."
+          action={
+            <button
+              type="button"
+              onClick={() => navigate('/extensions')}
+              className="hit-target btn-primary cursor-pointer rounded-pill px-4 text-sm font-semibold"
+            >
+              Open Extensions
+            </button>
+          }
+        />
+      </BrowseFrame>
     )
   }
 
@@ -543,106 +541,62 @@ export function BrowseScreen() {
         ? 'no-sources'
         : 'ready'
     return (
-      <div className="flex h-full flex-col">
-        <TopBar title="Browse" />
-        <BrowseTabs value="discover" onChange={setBrowseTab} />
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <DiscoverScreen
-            provider={discoverProvider}
-            adult={showAdultContent}
-            scenario={scenario}
-            onOptIn={() => void setDiscoveryEnabled(true)}
-            onAddSource={() => void sources.refetch()}
-          />
-        </div>
-      </div>
+      <BrowseFrame tab="discover" onTab={setBrowseTab} flush>
+        <DiscoverScreen
+          provider={discoverProvider}
+          adult={showAdultContent}
+          scenario={scenario}
+          onOptIn={() => void setDiscoveryEnabled(true)}
+          onAddSource={() => void sources.refetch()}
+        />
+      </BrowseFrame>
     )
   }
 
   return (
-    <div className="relative flex h-full flex-col">
-      <TopBar title="Browse">
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            data-testid="browse-view-grid"
-            aria-pressed={mode === 'grid'}
-            title="Grid view"
-            onClick={() => setMode('grid')}
-            className={`hit-target grid size-9 cursor-pointer place-items-center rounded-pill border transition-colors ${
-              mode === 'grid'
-                ? 'border-accent bg-accent/10 text-accent'
-                : 'border-border text-text-muted hover:text-text'
-            }`}
-          >
-            <LayoutGrid aria-hidden="true" className="size-4" />
-          </button>
-          <button
-            type="button"
-            data-testid="browse-view-list"
-            aria-pressed={mode === 'list'}
-            title="List view"
-            onClick={() => setMode('list')}
-            className={`hit-target grid size-9 cursor-pointer place-items-center rounded-pill border transition-colors ${
-              mode === 'list'
-                ? 'border-accent bg-accent/10 text-accent'
-                : 'border-border text-text-muted hover:text-text'
-            }`}
-          >
-            <List aria-hidden="true" className="size-4" />
-          </button>
-        </div>
-        <div
-          role="group"
-          aria-label="Paging"
-          className="flex items-center gap-1 rounded-pill border border-border p-0.5"
-        >
-          <button
-            type="button"
-            data-testid="browse-paging-pages"
-            aria-pressed={paging === 'pages'}
-            title="One page at a time"
-            onClick={() => {
-              setPaging('pages')
-              resetPage()
-            }}
-            className={`hit-target cursor-pointer rounded-pill px-2.5 py-1 text-xs font-medium transition-colors ${
-              paging === 'pages' ? 'bg-accent/10 text-accent' : 'text-text-muted hover:text-text'
-            }`}
-          >
-            Pages
-          </button>
-          <button
-            type="button"
-            data-testid="browse-paging-auto"
-            aria-pressed={paging === 'auto'}
-            title="Load the next page as you scroll"
-            onClick={() => {
-              setPaging('auto')
-              resetPage()
-            }}
-            className={`hit-target cursor-pointer rounded-pill px-2.5 py-1 text-xs font-medium transition-colors ${
-              paging === 'auto' ? 'bg-accent/10 text-accent' : 'text-text-muted hover:text-text'
-            }`}
-          >
-            Auto
-          </button>
-        </div>
-        <button
-          type="button"
-          data-testid="browse-refresh"
-          onClick={() => void refreshActive()}
-          disabled={paging === 'pages' ? pages.isFetching : auto.isFetching}
-          className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-50"
-        >
-          {(paging === 'pages' ? pages.isFetching : auto.isFetching) ? 'Refreshing…' : 'Refresh'}
-        </button>
-      </TopBar>
-
-      {FEATURE_DISCOVER ? <BrowseTabs value="sources" onChange={setBrowseTab} /> : null}
-
-      <div ref={scrollRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-5xl px-6 py-6">
+    <div className="relative h-full">
+      <BrowseFrame
+        tab="sources"
+        onTab={setBrowseTab}
+        scrollRef={scrollRef}
+        onScroll={handleScroll}
+        actions={
+          <>
+            <div className="flex items-center gap-1">
+              <ToolbarButton
+                variant="glass"
+                square
+                label="Grid view"
+                testId="browse-view-grid"
+                pressed={mode === 'grid'}
+                onClick={() => setMode('grid')}
+              >
+                <LayoutGrid aria-hidden="true" className="size-4" />
+              </ToolbarButton>
+              <ToolbarButton
+                variant="glass"
+                square
+                label="List view"
+                testId="browse-view-list"
+                pressed={mode === 'list'}
+                onClick={() => setMode('list')}
+              >
+                <List aria-hidden="true" className="size-4" />
+              </ToolbarButton>
+            </div>
+            <ToolbarButton
+              variant="glass"
+              testId="browse-refresh"
+              label="Refresh"
+              onClick={() => void refreshActive()}
+              disabled={paging === 'pages' ? pages.isFetching : auto.isFetching}
+              className="text-sm"
+            >
+              {(paging === 'pages' ? pages.isFetching : auto.isFetching) ? 'Refreshing…' : 'Refresh'}
+            </ToolbarButton>
+          </>
+        }
+      >
 
           {/* The remembered source is gone: explain the screen changing under the user ----- */}
           {notice !== null ? (
@@ -700,6 +654,43 @@ export function BrowseScreen() {
                     {k === 'POPULAR' ? 'Popular' : k === 'LATEST' ? 'Latest' : 'Search'}
                   </button>
                 ))}
+              </div>
+
+              <div
+                role="group"
+                aria-label="Paging"
+                className="flex items-center gap-1 rounded-pill border border-border p-0.5"
+              >
+                <button
+                  type="button"
+                  data-testid="browse-paging-pages"
+                  aria-pressed={paging === 'pages'}
+                  title="One page at a time"
+                  onClick={() => {
+                    setPaging('pages')
+                    resetPage()
+                  }}
+                  className={`hit-target cursor-pointer rounded-pill px-2.5 py-1 text-xs font-medium transition-colors ${
+                    paging === 'pages' ? 'bg-accent/10 text-accent' : 'text-text-muted hover:text-text'
+                  }`}
+                >
+                  Pages
+                </button>
+                <button
+                  type="button"
+                  data-testid="browse-paging-auto"
+                  aria-pressed={paging === 'auto'}
+                  title="Load the next page as you scroll"
+                  onClick={() => {
+                    setPaging('auto')
+                    resetPage()
+                  }}
+                  className={`hit-target cursor-pointer rounded-pill px-2.5 py-1 text-xs font-medium transition-colors ${
+                    paging === 'auto' ? 'bg-accent/10 text-accent' : 'text-text-muted hover:text-text'
+                  }`}
+                >
+                  Auto
+                </button>
               </div>
 
               {isSearch ? (
@@ -1077,8 +1068,7 @@ export function BrowseScreen() {
             </div>
           ) : null}
           </TimeoutBoundary>
-        </div>
-      </div>
+      </BrowseFrame>
 
       {/* Auto mode only: pages mode already ends at a known place, so a jump-to-top control would
           be clutter there. Behind the same 400 px threshold as the extension catalogue. */}
@@ -1100,6 +1090,65 @@ export function BrowseScreen() {
           <ArrowUp className="size-4" aria-hidden="true" />
         </button>
       ) : null}
+    </div>
+  )
+}
+
+/**
+ * Discover's frame: banner, header, tab strip and one scrolling body. Every branch (loading,
+ * error, empty, catalogue, sources) renders inside it so the page never swaps its chrome, and
+ * the sources tab gets one scroll container for infinite scrolling and back-to-top.
+ */
+function BrowseFrame({
+  tab,
+  onTab,
+  scrollRef,
+  onScroll,
+  actions,
+  flush = false,
+  children
+}: {
+  tab: BrowseTab
+  onTab: (next: BrowseTab) => void
+  scrollRef?: RefObject<HTMLDivElement | null>
+  onScroll?: (event: UIEvent<HTMLDivElement>) => void
+  actions?: ReactNode
+  /** The catalogue brings its own padding (it bleeds full width); other bodies use the frame's. */
+  flush?: boolean
+  children: ReactNode
+}) {
+  return (
+    <div className="relative h-full">
+      <div
+        ref={scrollRef}
+        onScroll={onScroll}
+        className="relative isolate h-full overflow-y-auto"
+      >
+        <PageBanner heightClassName="h-[190px]" />
+        {/* The banner takes the title bar's place; the frameless window still needs a drag strip. */}
+        <WindowBar
+          testid="browse-drag-bar"
+          className="absolute inset-x-0 top-0 border-0 bg-transparent"
+        >
+          {null}
+        </WindowBar>
+
+        <div className="mx-auto w-full max-w-5xl px-6 pt-5">
+          <ScreenHeader
+            icon={<Compass aria-hidden="true" className="size-5" />}
+            title="Discover"
+            subtitle="Every title in one place. Read what you find in the sources you already trust."
+            actions={actions}
+          />
+          {FEATURE_DISCOVER ? (
+            <div className="mt-5">
+              <BrowseTabs value={tab} onChange={onTab} />
+            </div>
+          ) : null}
+        </div>
+
+        <div className={`mx-auto w-full max-w-5xl ${flush ? '' : 'px-6 py-6'}`}>{children}</div>
+      </div>
     </div>
   )
 }

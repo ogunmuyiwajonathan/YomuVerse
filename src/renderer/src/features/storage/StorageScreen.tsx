@@ -18,7 +18,10 @@ import { useState, type ReactNode } from 'react'
 import type { StorageUsage } from '@shared/setup'
 import type { BackupRecord, SchedulerStatus } from '@shared/api'
 import { formatBytes } from '@shared/setup'
-import { TopBar } from '@/components/TopBar'
+import { PageBanner } from '@/components/PageBanner'
+import { ScreenHeader } from '@/components/ScreenHeader'
+import { ToolbarButton } from '@/components/ToolbarButton'
+import { WindowBar } from '@/components/WindowBar'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { toast } from '@/store/toasts'
 
@@ -277,37 +280,40 @@ export function StorageScreen() {
       : ' — scheduled'
 
   return (
-    <div className="flex h-full flex-col">
-      <TopBar title="Data and storage">
-        <button
-          type="button"
-          data-testid="storage-refresh"
-          onClick={() => void refresh(true)}
-          className="hit-target inline-flex cursor-pointer items-center gap-2 rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text"
+    <div className="relative h-full">
+      <div className="relative isolate h-full overflow-y-auto">
+        <PageBanner heightClassName="h-[190px]" />
+        <WindowBar
+          testid="storage-drag-bar"
+          className="absolute inset-x-0 top-0 border-0 bg-transparent"
         >
-          <RefreshCw
-            aria-hidden="true"
-            className={`size-3.5 ${usage.isFetching ? 'animate-spin' : ''}`}
-          />
-          {usage.isFetching ? 'Measuring…' : 'Refresh'}
-        </button>
-      </TopBar>
+          {null}
+        </WindowBar>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-4xl px-6 py-6">
-          <div className="flex items-center gap-3">
-            <span className="grid size-11 shrink-0 place-items-center rounded-card border border-border bg-surface-raised text-accent">
-              <HardDrive aria-hidden="true" className="size-5" />
-            </span>
-            <div>
-              <p className="text-sm text-text-muted">
-                Where YomuVerse keeps its files, and how much room they take.
-              </p>
-              <p className="mt-0.5 text-xs text-text-subtle">
-                Measured from the files on this device.
-              </p>
-            </div>
-          </div>
+        <div className="mx-auto w-full max-w-4xl px-6 pt-5">
+          <ScreenHeader
+            icon={<HardDrive aria-hidden="true" className="size-5" />}
+            title="Data and storage"
+            subtitle="Where YomuVerse keeps its files, measured from this device."
+            actions={
+              <ToolbarButton
+                variant="glass"
+                testId="storage-refresh"
+                label="Refresh"
+                onClick={() => void refresh(true)}
+                className="text-sm"
+              >
+                <RefreshCw
+                  aria-hidden="true"
+                  className={`size-3.5 ${usage.isFetching ? 'animate-spin' : ''}`}
+                />
+                {usage.isFetching ? 'Measuring…' : 'Refresh'}
+              </ToolbarButton>
+            }
+          />
+        </div>
+
+        <div className="mx-auto w-full max-w-4xl px-6 pt-6 pb-8">
 
           {/* ------------------------------------------------------------------ */
           /* Folders                                                            */
