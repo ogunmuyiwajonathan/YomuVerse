@@ -20,6 +20,7 @@ import {
 
 import { GeneratedCover } from './GeneratedCover'
 import { DiscoverRail } from './DiscoverRail'
+import { heroScale, heroTitles, isHeroVisible, wrapOffset } from './carousel'
 
 /**
  * The Discover tab body, built entirely against {@link DiscoveryProvider} (FR-DSC-12).
@@ -398,7 +399,7 @@ function ChipScroller({ label, children }: { label: string; children: ReactNode 
  * title never moves out from under a reader who is about to click it.
  */
 function HeroCarousel({
-  titles,
+  titles: allTitles,
   onOpen
 }: {
   titles: readonly DiscoverTitle[]
@@ -406,15 +407,22 @@ function HeroCarousel({
 }) {
   const [active, setActive] = useState(0)
   const [paused, setPaused] = useState(false)
+  const reduceMotion = useMemo(
+    () =>
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    []
+  )
+  const titles = heroTitles(allTitles)
   const count = titles.length
-  const index = Math.min(active, Math.max(0, count - 1))
+  const index = count === 0 ? 0 : ((active % count) + count) % count
   const current = titles[index]
 
   useEffect(() => {
-    if (count < 2 || paused) return
+    if (count < 2 || paused || reduceMotion) return
     const timer = window.setInterval(() => setActive((value) => (value + 1) % count), HERO_INTERVAL_MS)
     return () => window.clearInterval(timer)
-  }, [count, paused])
+  }, [count, paused, reduceMotion])
 
   const move = useCallback(
     (step: number) => setActive((value) => (value + step + count) % count),
@@ -434,7 +442,7 @@ function HeroCarousel({
       onFocusCapture={() => setPaused(true)}
       onBlurCapture={() => setPaused(false)}
     >
-      <div className="relative flex h-[300px] items-center justify-center overflow-hidden sm:h-[340px]">
+      <div className="relative flex h-[320px] items-center justify-center overflow-hidden sm:h-[360px]">
         {/* Vignette so the peeking covers melt into the page instead of being cut off. */}
         <div
           aria-hidden="true"
@@ -446,9 +454,9 @@ function HeroCarousel({
         />
 
         {titles.map((title, position) => {
-          const offset = position - index
+          const offset = wrapOffset(position, index, count)
+          if (!isHeroVisible(offset)) return null
           const distance = Math.abs(offset)
-          if (distance > 3) return null
           const isCurrent = distance === 0
           return (
             <button
@@ -461,10 +469,12 @@ function HeroCarousel({
               tabIndex={isCurrent ? 0 : -1}
               className="absolute cursor-pointer focus:outline-none"
               style={{
-                transform: `translateX(${offset * 132}px) scale(${1 - distance * 0.13})`,
+                transform: `translateX(${offset * 170}px) scale(${heroScale(offset)})`,
                 zIndex: 20 - distance,
                 opacity: distance > 2 ? 0 : 1 - distance * 0.18,
-                transition: 'transform 420ms ease, opacity 420ms ease',
+                transition: reduceMotion
+                  ? 'none'
+                  : 'transform 420ms ease, opacity 420ms ease',
                 pointerEvents: distance > 2 ? 'none' : 'auto'
               }}
             >
@@ -476,7 +486,7 @@ function HeroCarousel({
                 <GeneratedCover
                   cover={title.cover}
                   url={title.coverUrl ?? null}
-                  className="aspect-[2/3] w-[188px]"
+                  className="aspect-[2/3] w-[176px]"
                 />
                 {title.adult ? (
                   <span className="absolute top-2 left-2 rounded-pill bg-danger/90 px-1.5 py-0.5 text-[0.625rem] font-semibold text-white">
@@ -527,23 +537,6 @@ function HeroCarousel({
           </>
         ) : null}
       </div>
-
-      {count > 1 ? (
-        <div className="mt-2 flex items-center justify-center gap-1.5" role="group" aria-label="Featured titles">
-          {titles.map((title, position) => (
-            <button
-              key={title.id}
-              type="button"
-              aria-label={`Show ${title.title}`}
-              aria-current={position === index ? 'true' : undefined}
-              onClick={() => setActive(position)}
-              className={`h-1.5 cursor-pointer rounded-pill transition-all ${
-                position === index ? 'w-5 bg-accent' : 'w-1.5 bg-border hover:bg-text-subtle'
-              }`}
-            />
-          ))}
-        </div>
-      ) : null}
     </section>
   )
 }
