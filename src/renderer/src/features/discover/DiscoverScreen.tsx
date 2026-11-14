@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Search, Star } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 
@@ -20,6 +20,7 @@ import {
 
 import { GeneratedCover } from './GeneratedCover'
 import { DiscoverRail } from './DiscoverRail'
+import { createLimiter } from './lazyQueue'
 import { heroScale, heroTitles, isHeroVisible, wrapOffset } from './carousel'
 
 /**
@@ -47,12 +48,9 @@ export interface DiscoverScreenProps {
 interface Rows {
   readonly genres: readonly string[]
   readonly featured: readonly DiscoverTitle[]
-  readonly trending: readonly DiscoverTitle[]
-  readonly popular: readonly DiscoverTitle[]
-  readonly top: readonly DiscoverTitle[]
 }
 
-const EMPTY_ROWS: Rows = { genres: [], featured: [], trending: [], popular: [], top: [] }
+const EMPTY_ROWS: Rows = { genres: [], featured: [] }
 
 /** How long the hero holds a title before moving on. Paused on hover and on focus. */
 const HERO_INTERVAL_MS = 6000
@@ -114,6 +112,21 @@ export function DiscoverScreen({
   // filter state one render behind.
   const activeFilters = useMemo<DiscoverFilters>(() => ({ ...filters, adult }), [filters, adult])
 
+  // Poster rows below the fold share one gate: at most two catalogue requests are in flight, so
+  // a fast scroll can never open six at once (FR-DSC-13). The gate lives above the rows so
+  // remounting a row (filter change) does not reset it.
+  const limiter = useMemo(() => createLimiter(2), [])
+  const schedule = useCallback(<T,>(task: () => Promise<T>) => limiter.run(task), [limiter])
+  const loadTrending = useCallback(() => catalogue.trending(activeFilters), [catalogue, activeFilters])
+  const loadPopular = useCallback(() => catalogue.popular(activeFilters), [catalogue, activeFilters])
+  const loadTop = useCallback(() => catalogue.topRated(activeFilters), [catalogue, activeFilters])
+  const loadGenre = useCallback(
+    (genre: string) => () => catalogue.byGenre(genre, activeFilters),
+    [catalogue, activeFilters]
+  )
+  // A filter change remounts the rows, which drops their loaded pages and their observers.
+  const rowKey = `${filters.genre ?? ''}|${filters.origin}|${adult}`
+
   // Search settles for 400 ms and needs 3 characters; a short term leaves the rows alone.
   const settle = useMemo(() => debounce((value: string) => setSettledTerm(value), SEARCH_DEBOUNCE_MS), [])
   useEffect(() => () => settle.cancel(), [settle])
@@ -138,16 +151,16 @@ export function DiscoverScreen({
           setFailure(null)
           setResults(found)
         } else {
-          const [genres, featured, trending, popular, top] = await Promise.all([
+          // Only what is above the fold ships on first paint: the chip list and the hero. Every
+          // poster row below asks for itself when it comes near the viewport (D-73), so opening
+          // Discover costs two requests instead of five.
+          const [genres, featured] = await Promise.all([
             catalogue.genres(),
-            activeFilters.genre === null ? catalogue.featured(activeFilters) : Promise.resolve([]),
-            catalogue.trending(activeFilters),
-            catalogue.popular(activeFilters),
-            catalogue.topRated(activeFilters)
+            activeFilters.genre === null ? catalogue.featured(activeFilters) : Promise.resolve([])
           ])
           if (cancelled) return
           setFailure(null)
-          setRows({ genres, featured, trending, popular, top })
+          setRows({ genres, featured })
         }
         setLoading(false)
       } catch (error) {
@@ -163,7 +176,7 @@ export function DiscoverScreen({
     }
   }, [catalogue, activeFilters, searching, settledTerm, scenario])
 
-  const genreRow = filters.genre === null ? rows.trending : null
+  const genre = filters.genre
 
   if (scenario === 'offline') {
     return (
@@ -313,14 +326,42 @@ export function DiscoverScreen({
         </section>
       ) : (
         <>
-          {genreRow === null ? (
-            <Row heading={`In ${filters.genre}`} titles={rows.popular} onOpen={open} />
-          ) : (
+          {genre === null ? (
             <>
-              <Row heading="Trending now" titles={rows.trending} onOpen={open} />
-              <Row heading="Popular" titles={rows.popular} onOpen={open} />
-              <Row heading="Top rated" titles={rows.top} onOpen={open} />
+              <LazyRow
+                key={`trending-${rowKey}`}
+                testId="discover-row-trending"
+                heading="Trending now"
+                load={loadTrending}
+                schedule={schedule}
+                onOpen={open}
+              />
+              <LazyRow
+                key={`popular-${rowKey}`}
+                testId="discover-row-popular"
+                heading="Popular"
+                load={loadPopular}
+                schedule={schedule}
+                onOpen={open}
+              />
+              <LazyRow
+                key={`top-${rowKey}`}
+                testId="discover-row-top"
+                heading="Top rated"
+                load={loadTop}
+                schedule={schedule}
+                onOpen={open}
+              />
             </>
+          ) : (
+            <LazyRow
+              key={`genre-${rowKey}`}
+              testId="discover-row-genre"
+              heading={`In ${genre}`}
+              load={loadGenre(genre)}
+              schedule={schedule}
+              onOpen={open}
+            />
           )}
         </>
       )}
@@ -570,19 +611,162 @@ function Row({
   )
 }
 
+/**
+ * One poster row that stays empty until it is near the viewport, then asks the catalogue for its
+ * own page of titles. Observers, not a page-length effect: Discover opens with two requests, and
+ * a row only costs one when the reader actually reaches it (FR-DSC-13). Requests pass through
+ * the shared limiter, so a fast scroll runs at most two at a time.
+ */
+function LazyRow({
+  heading,
+  testId,
+  load,
+  schedule,
+  onOpen
+}: {
+  heading: string
+  testId: string
+  load: () => Promise<readonly DiscoverTitle[]>
+  schedule: <T>(task: () => Promise<T>) => Promise<T>
+  onOpen: (title: DiscoverTitle) => void
+}) {
+  const host = useRef<HTMLElement | null>(null)
+  const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  const [titles, setTitles] = useState<readonly DiscoverTitle[]>([])
+  const [attempt, setAttempt] = useState(0)
+  const [expanded, setExpanded] = useState(false)
+
+  useEffect(() => {
+    const element = host.current
+    if (!element) return
+    let cancelled = false
+
+    const start = () => {
+      setStatus('loading')
+      void schedule(load).then(
+        (found) => {
+          if (cancelled) return
+          setTitles(found)
+          setStatus('ready')
+        },
+        () => {
+          if (cancelled) return
+          setStatus('error')
+        }
+      )
+    }
+
+    if (typeof IntersectionObserver === 'undefined') {
+      // No observer (an old engine or a test): load at once, asynchronously so the effect never
+      // triggers a cascading synchronous render.
+      void Promise.resolve().then(start)
+      return () => {
+        cancelled = true
+      }
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        observer.disconnect()
+        start()
+      },
+      // Start a little before the row is actually on screen, so the covers are usually there
+      // by the time the reader arrives.
+      { rootMargin: '320px 0px' }
+    )
+    observer.observe(element)
+    return () => {
+      cancelled = true
+      observer.disconnect()
+    }
+  }, [load, schedule, attempt])
+
+  if (status === 'ready' && titles.length === 0) return null
+
+  return (
+    <section ref={host} data-testid={testId} aria-busy={status === 'loading'} className="min-w-0">
+      <div className="mb-3 flex items-baseline justify-between gap-3">
+        <h2 className="text-sm font-semibold tracking-wide text-text-muted uppercase">{heading}</h2>
+        {status === 'ready' && titles.length > 6 ? (
+          <button
+            type="button"
+            onClick={() => setExpanded((value) => !value)}
+            aria-expanded={expanded}
+            className="hit-target shrink-0 cursor-pointer rounded-pill px-2 text-xs font-medium text-accent hover:bg-accent/10"
+          >
+            {expanded ? 'Back to rows' : 'See all'}
+          </button>
+        ) : null}
+      </div>
+
+      {status === 'idle' || status === 'loading' ? <RowSkeleton /> : null}
+
+      {status === 'error' ? (
+        <p className="flex items-center gap-3 text-sm text-text-muted">
+          This row didn't load.
+          <button
+            type="button"
+            onClick={() => setAttempt((value) => value + 1)}
+            className="cursor-pointer font-semibold text-accent hover:underline"
+          >
+            Try again
+          </button>
+        </p>
+      ) : null}
+
+      {status === 'ready' ? (
+        expanded ? (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-x-3 gap-y-5">
+            {titles.map((title) => (
+              <TitleCard key={title.id} title={title} onOpen={onOpen} fill />
+            ))}
+          </div>
+        ) : (
+          <DiscoverRail label={heading} snap>
+            {titles.map((title) => (
+              <TitleCard key={title.id} title={title} onOpen={onOpen} />
+            ))}
+          </DiscoverRail>
+        )
+      ) : null}
+    </section>
+  )
+}
+
+/** The row's own waiting shape — same height as the real cards, so nothing jumps. */
+function RowSkeleton() {
+  return (
+    <div className="flex gap-3" aria-hidden="true">
+      {[0, 1, 2, 3, 4, 5].map((card) => (
+        <div key={card} className="w-[132px] shrink-0 space-y-2 sm:w-[148px]">
+          <Skeleton height={216} radius="card" />
+          <Skeleton width="80%" height={12} radius="pill" />
+          <Skeleton width="50%" height={10} radius="pill" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function TitleCard({
   title,
-  onOpen
+  onOpen,
+  fill = false
 }: {
   title: DiscoverTitle
   onOpen: (title: DiscoverTitle) => void
+  /** Grids stretch each card; rails keep the fixed poster width. */
+  fill?: boolean
 }) {
   return (
     <button
       type="button"
       onClick={() => onOpen(title)}
       data-testid="discover-card"
-      className="group relative w-[132px] shrink-0 cursor-pointer snap-start text-left focus:outline-none sm:w-[148px]"
+      className={`group relative shrink-0 cursor-pointer snap-start text-left focus:outline-none ${
+        fill ? 'w-full' : 'w-[132px] sm:w-[148px]'
+      }`}
     >
       <div className="relative transition-transform duration-200 group-hover:-translate-y-0.5 motion-reduce:transform-none">
         <GeneratedCover cover={title.cover} url={title.coverUrl ?? null} className="aspect-[2/3] w-full" />

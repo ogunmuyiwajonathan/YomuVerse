@@ -2,6 +2,16 @@ import type { CatalogueData, CatalogueFilters, CatalogueRequest } from '@shared/
 import type { DiscoverFilters, DiscoverTitle, DiscoveryProvider } from '@shared/discover/types'
 import type { DiscoveryResult } from '@shared/discovery'
 
+declare global {
+  interface Window {
+    /** Dev-only: number of catalogue IPC calls this session (see `createCatalogueProvider`). */
+    __yomuCatalogueCalls?: number
+    /** Dev-only: calls in flight right now, and the largest number seen at once. */
+    __yomuCatalogueInFlight?: number
+    __yomuCatalogueMaxInFlight?: number
+  }
+}
+
 /**
  * The renderer half of the real catalogue (FR-DSC-03/12): a `DiscoveryProvider` that sends one
  * validated request over IPC. No URL, no fetch and no AniList name appears in renderer code, so
@@ -27,7 +37,21 @@ function unwrap<T>(result: DiscoveryResult<CatalogueData>): T {
 }
 
 export function createCatalogueProvider(): DiscoveryProvider {
-  const call = (request: CatalogueRequest) => window.api.discoveryCatalogue(request)
+  const call = (request: CatalogueRequest) => {
+    // Dev-only counters for the discovery evidence runs (`docs/evidence/…`); production builds
+    // drop the branch, so nothing is logged or exposed in a shipped app.
+    if (import.meta.env.DEV && typeof window !== 'undefined') {
+      window.__yomuCatalogueCalls = (window.__yomuCatalogueCalls ?? 0) + 1
+      const inFlight = (window.__yomuCatalogueInFlight ?? 0) + 1
+      window.__yomuCatalogueInFlight = inFlight
+      window.__yomuCatalogueMaxInFlight = Math.max(window.__yomuCatalogueMaxInFlight ?? 0, inFlight)
+      const done = (): void => {
+        window.__yomuCatalogueInFlight = Math.max(0, (window.__yomuCatalogueInFlight ?? 1) - 1)
+      }
+      return window.api.discoveryCatalogue(request).finally(done)
+    }
+    return window.api.discoveryCatalogue(request)
+  }
 
   return {
     async genres() {

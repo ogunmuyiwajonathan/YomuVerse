@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { CoverArt, CoverTone } from '@shared/discover/types'
 
@@ -33,9 +33,35 @@ export function GeneratedCover({
   className?: string
 }) {
   const [src, setSrc] = useState<string | null>(null)
+  const [visible, setVisible] = useState(false)
+  const watching = useRef(false)
+
+  /**
+   * Covers are fetched when their card is near the viewport, not when it is built: a lazy row
+   * that renders 20 cards must not queue 20 image requests for cards nobody has scrolled to.
+   * The gradient is the placeholder either way, so the layout never moves.
+   */
+  const attach = useCallback((node: HTMLElement | null) => {
+    if (!node || watching.current) return
+    if (typeof IntersectionObserver === 'undefined') {
+      watching.current = true
+      setVisible(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        watching.current = true
+        observer.disconnect()
+        setVisible(true)
+      },
+      { rootMargin: '200px' }
+    )
+    observer.observe(node)
+  }, [])
 
   useEffect(() => {
-    if (!url) return
+    if (!url || !visible) return
     let cancelled = false
     void window.api
       .coverThumbnail(url, width)
@@ -46,11 +72,12 @@ export function GeneratedCover({
     return () => {
       cancelled = true
     }
-  }, [url, width])
+  }, [url, width, visible])
 
   if (src !== null) {
     return (
       <img
+        ref={attach}
         src={src}
         alt=""
         aria-hidden="true"
@@ -62,6 +89,7 @@ export function GeneratedCover({
 
   return (
     <div
+      ref={attach}
       aria-hidden="true"
       data-testid="generated-cover"
       className={`relative overflow-hidden rounded-card border border-border bg-linear-to-br ${TONE_CLASS[cover.tone]} via-surface-raised to-bg select-none ${className}`}
