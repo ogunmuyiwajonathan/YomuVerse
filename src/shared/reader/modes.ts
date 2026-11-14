@@ -29,8 +29,8 @@ export const VIEW_OPTIONS: ReadonlyArray<{
 ]
 
 export const DEFAULT_VIEW: ReaderView = {
-  mode: 'paged',
-  direction: 'rtl',
+  mode: 'webtoon',
+  direction: 'ltr',
   stripGaps: false
 }
 
@@ -51,14 +51,14 @@ export function isStripMode(view: ReaderView): boolean {
 }
 
 /**
- * FR-RDR-41: best-effort default. Manhwa / Manhua / Webtoon read as vertical strips; every other
- * title starts in paged right-to-left. `null` means the genres are unknown, and the caller keeps
- * the global saved view instead.
+ * FR-RDR-41: best-effort default. Manhwa / Manhua / Webtoon are vertical strips by nature. Every
+ * other title returns `null` so the caller applies the global saved view — which is a long strip
+ * on a fresh profile (D-64, owner instruction 2026-11-14). Reading direction is never guessed.
  */
 export function smartDefaultView(genres: readonly string[] | null | undefined): ReaderView | null {
   if (!genres || genres.length === 0) return null
   const strip = genres.some((genre) => /^(manhwa|manhua|webtoon)$/i.test(genre.trim()))
-  return strip ? viewForOption('strip') : viewForOption('paged-rtl')
+  return strip ? viewForOption('strip') : null
 }
 
 /** FR-RDR-35: the per-title storage key. A deep link has no source id, so the empty string is valid. */
@@ -69,8 +69,8 @@ export function perTitleKey(sourceId: string, mangaId: number): string {
 /**
  * FR-RDR-35 / FR-RDR-41: which view a title opens with, in priority order —
  * 1. the view the reader last chose for this title (`saved`);
- * 2. the genre default (`smart`: strip for manhwa/manhua/webtoon, paged RTL otherwise);
- * 3. the caller's global view when the genres are unknown (`global`).
+ * 2. the genre default (`smart`: strip for manhwa/manhua/webtoon only);
+ * 3. the caller's global view, otherwise (`global`) — a long strip on a fresh profile.
  */
 export function resolveTitleView(
   saved: ReaderView | null | undefined,
@@ -98,6 +98,27 @@ export function clickZoneFor(fraction: number): 'left' | 'middle' | 'right' {
 export function actionForSide(side: 'left' | 'right', direction: ReaderDirection): 'next' | 'prev' {
   if (direction === 'rtl') return side === 'left' ? 'next' : 'prev'
   return side === 'right' ? 'next' : 'prev'
+}
+
+/**
+ * FR-RDR-71: one wheel gesture, one page — in every paged direction. A vertical wheel reads
+ * forward (down) and back (up) regardless of RTL/LTR; a horizontal wheel follows the reading
+ * direction, so swiping right goes forward in LTR and back in RTL. Diagonals use the dominant
+ * axis. Returns null when the gesture is too small to mean anything.
+ */
+export function wheelAction(input: {
+  deltaX: number
+  deltaY: number
+  direction: ReaderDirection
+}): 'next' | 'previous' | null {
+  const { deltaX, deltaY, direction } = input
+  if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY)) return null
+  if (Math.abs(deltaY) >= Math.abs(deltaX)) {
+    if (deltaY === 0) return null
+    return deltaY > 0 ? 'next' : 'previous'
+  }
+  if (deltaX === 0) return null
+  return actionForSide(deltaX > 0 ? 'right' : 'left', direction) === 'next' ? 'next' : 'previous'
 }
 
 /**

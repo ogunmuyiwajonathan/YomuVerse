@@ -2,7 +2,7 @@ import { DEFAULT_ZOOM } from './fit'
 
 /**
  * FR-RDR-04 (revised 2026-11-03): **zoom is per-session**. Fit mode is remembered because it is a
- * layout choice; zoom is not, because a value like 400 % restored on the next chapter looks like a
+ * layout choice; zoom is not, because a high zoom restored on the next chapter looks like a
  * broken screen. The reader therefore starts every mount and every chapter at 100 % and only the
  * current session keeps a zoom.
  *

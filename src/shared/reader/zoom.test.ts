@@ -44,7 +44,7 @@ describe('wheelZoomStep', () => {
     ).toBe(1)
   })
 
-  it('throttles only accepted steps, so a burst cannot ratchet to 400 %', () => {
+  it('throttles only accepted steps, so a burst cannot ratchet to 200 %', () => {
     // A pinch emits ~40 events in 400 ms; at one step per 150 ms that is at most 3 steps.
     let lastAt: number | null = null
     let steps = 0

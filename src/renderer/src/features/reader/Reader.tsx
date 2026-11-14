@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, SyntheticEvent } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Bookmark, BookOpen, ChevronDown, ChevronLeft, ChevronRight, Download, Maximize2, Minimize2 } from 'lucide-react'
+import { ArrowLeft, Bookmark, BookOpen, ChevronDown, ChevronLeft, ChevronRight, Download, Maximize2, Minimize2 } from 'lucide-react'
 
 import chapterNotFoundArt from '@/assets/errors/chapter-not-found.webp'
 import { ErrorState } from '@/components/ErrorState'
@@ -34,7 +34,8 @@ import {
   pageAfter,
   perTitleKey,
   resolveTitleView,
-  viewForOption
+  viewForOption,
+  wheelAction
 } from '@shared/reader/modes'
 import type { ReaderTitleView } from '@shared/settings'
 import {
@@ -127,6 +128,8 @@ const CHAPTER_OPEN_SLOW_MS = 15_000
  * drawer toggle waits this long so the second click cancels it — short enough to feel immediate.
  */
 const MIDDLE_CLICK_DELAY_MS = 250
+/** One wheel gesture must not skip pages: a turn is accepted at most this often (FR-RDR-71). */
+const WHEEL_PAGE_THROTTLE_MS = 280
 
 /**
  * Real pages do not announce their pixel size until the image decodes, and a chapter can hold
@@ -293,6 +296,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const savedFiredRef = useRef('')
   /** When the last accepted Ctrl+wheel step fired (FR-RDR-04 throttle). */
   const wheelZoomAtRef = useRef<number | null>(null)
+  /** When the last wheel page turn fired (FR-RDR-71 throttle). */
+  const wheelPageAtRef = useRef<number | null>(null)
   /** The chapter the current zoom belongs to; a different chapter resets it to 100 %. */
   const [zoomChapter, setZoomChapter] = useState<number | null>(null)
 
@@ -397,6 +402,11 @@ export function Reader({ fixture }: ReaderProps = {}) {
    */
   const [fitOpen, setFitOpen] = useState(false)
   const fitMenuRef = useRef<HTMLDivElement | null>(null)
+  /** The chapter picker under the title: jump anywhere without leaving the reader. */
+  const [chapterMenuOpen, setChapterMenuOpen] = useState(false)
+  /** The page counter doubles as a jump field; `pageDraft` holds what is being typed. */
+  const [pageJumpOpen, setPageJumpOpen] = useState(false)
+  const [pageDraft, setPageDraft] = useState('1')
   /** `F` hides the bar and scrubber; the page uses the full window until `F` / Esc brings them back. */
   const [focusMode, setFocusMode] = useState(false)
   /**
@@ -1216,7 +1226,10 @@ export function Reader({ fixture }: ReaderProps = {}) {
       const el = scrollerRef.current
       if (!el) return
       if (paged) {
-        const current = Number(pageLabel) || 1
+        // Read the page from the scroll position, not the label state: two turns in quick
+        // succession (wheel, keys) would otherwise both start from the same stale label.
+        const current =
+          spans.length > 0 ? pageAtScroll(spans, el.scrollTop) : Number(pageLabel) || 1
         const target = pageAfter(current, spans.length, action === 'next' ? 'next' : 'prev')
         if (target === current) return
         const targetSpan = spans[target - 1]
@@ -1237,6 +1250,25 @@ export function Reader({ fixture }: ReaderProps = {}) {
       })
     },
     [auto, paged, pageLabel, spans, computeWindow]
+  )
+
+  /**
+   * Jump straight to a page number. Same span scroll as a page turn, clamped to the chapter, so
+   * the counter, the anchor and a zoomed page's left edge all agree afterwards.
+   */
+  const jumpToPage = useCallback(
+    (page: number) => {
+      const el = scrollerRef.current
+      if (!el || spans.length === 0 || !Number.isFinite(page)) return
+      const target = Math.min(Math.max(1, Math.trunc(page)), spans.length)
+      const span = spans[target - 1]
+      if (!span) return
+      auto.pause('key')
+      el.scrollTop = span.start
+      el.scrollLeft = 0
+      computeWindow()
+    },
+    [auto, spans, computeWindow]
   )
 
   /**
@@ -1292,8 +1324,20 @@ export function Reader({ fixture }: ReaderProps = {}) {
   )
 
   /**
+   * Every Back action in the reader returns to the manga's details page, not to the previous
+   * chapter. Chapter changes replace the history entry, and this is the explicit destination for
+   * an old entry, a deep link or a Back pressed after scrolling several chapters.
+   */
+  const backToDetails = useCallback(() => {
+    if (Number.isSafeInteger(mangaId) && mangaId > 0) navigate(`/manga/${mangaId}`)
+    else navigate(-1)
+  }, [navigate, mangaId])
+
+  /**
    * FR-RDR-37: the one chapter transition. The end card and both arrows call this, so route
    * state, progress and the URL cannot drift apart. Zoom is per-session and restarts at 100 %.
+   * `replace` keeps the history clean: chapter 2 → 3 → 10 must not leave nine entries behind the
+   * reader, or Back walks the chapters instead of leaving the book.
    */
   const openChapter = useCallback(
     (target: ChapterRef) => {
@@ -1301,6 +1345,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
       saveCurrentPage()
       setZoom(DEFAULT_ZOOM)
       navigate(`/read/${mangaId}?chapter=${target.id}`, {
+        replace: true,
         state: {
           mangaTitle: chapterRef.current?.mangaTitle ?? routeState?.mangaTitle,
           chapterName: target.name,
@@ -1394,22 +1439,44 @@ export function Reader({ fixture }: ReaderProps = {}) {
     const el = scrollerRef.current
     if (!el) return
     const onWheel = (event: WheelEvent): void => {
-      if (!event.ctrlKey) return
-      event.preventDefault()
-      const now = performance.now()
-      const step = wheelZoomStep({
-        ctrlKey: event.ctrlKey,
+      if (event.ctrlKey) {
+        event.preventDefault()
+        const now = performance.now()
+        const step = wheelZoomStep({
+          ctrlKey: event.ctrlKey,
+          deltaY: event.deltaY,
+          now,
+          lastAt: wheelZoomAtRef.current
+        })
+        if (step === 0) return
+        wheelZoomAtRef.current = now
+        zoomBy(step)
+        return
+      }
+      // FR-RDR-71: a plain wheel turns one page in a paged mode, and the same gesture scrolls
+      // the strip. A page taller than the window pans first, then turns at the edge.
+      if (!paged) return
+      const action = wheelAction({
+        deltaX: event.deltaX,
         deltaY: event.deltaY,
-        now,
-        lastAt: wheelZoomAtRef.current
+        direction: view.direction
       })
-      if (step === 0) return
-      wheelZoomAtRef.current = now
-      zoomBy(step)
+      if (action === null) return
+      const atTop = el.scrollTop <= 1
+      const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+      if (action === 'next' && !atBottom) return
+      if (action === 'previous' && !atTop) return
+      const now = performance.now()
+      event.preventDefault()
+      if (wheelPageAtRef.current !== null && now - wheelPageAtRef.current < WHEEL_PAGE_THROTTLE_MS) {
+        return
+      }
+      wheelPageAtRef.current = now
+      navigatePage(action)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [zoomBy])
+  }, [zoomBy, paged, view.direction, navigatePage])
 
   // FR-RDR-32 (Esc) and FR-RDR-04 (Ctrl + / - / 0).
   useEffect(() => {
@@ -1431,7 +1498,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
           leaveFullscreen()
           return
         }
-        navigate(-1)
+        backToDetails()
         return
       }
       // FR-RDR-04: `F` enters cinema mode — real fullscreen with the bar and scrubber hidden.
@@ -1502,7 +1569,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [
-    navigate,
+    backToDetails,
     zoomBy,
     resetView,
     settingsOpen,
@@ -1580,7 +1647,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
                 cause={loadCause}
                 onRetry={() => setReloadKey((current) => current + 1)}
                 secondaryActionLabel="Back to details"
-                onSecondary={() => navigate(-1)}
+                onSecondary={backToDetails}
               />
             ) : (
               <ErrorState
@@ -1589,7 +1656,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
                 artwork={{ src: chapterNotFoundArt, width: 900, height: 600 }}
                 onRetry={() => setReloadKey((current) => current + 1)}
                 secondaryActionLabel="Back to details"
-                onSecondary={() => navigate(-1)}
+                onSecondary={backToDetails}
               />
             )}
           </div>
@@ -1723,7 +1790,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
               ) : null}
               <button
                 type="button"
-                onClick={() => navigate(-1)}
+                onClick={backToDetails}
                 className="chip border border-border px-4 py-1.5 text-sm text-text hover:border-accent"
               >
                 Back to details
@@ -1833,19 +1900,71 @@ export function Reader({ fixture }: ReaderProps = {}) {
       >
         <button
           type="button"
-          onClick={() => navigate(-1)}
-          aria-label="Back"
+          onClick={backToDetails}
+          aria-label="Back to manga details"
+          title="Back to manga details"
           className={`app-no-drag ${TOOL_ICON_BUTTON}`}
         >
-          ←
+          <ArrowLeft className="size-5" aria-hidden="true" />
         </button>
-        <div className="min-w-0">
+        <div className="relative min-w-0">
           <p className="truncate text-sm font-semibold text-text">
             {chapter?.mangaTitle ?? routeState?.mangaTitle ?? 'Reader'}
           </p>
           {subtitle !== null && (
-            <p className="truncate text-xs text-text-subtle">{subtitle}</p>
+            <button
+              type="button"
+              data-testid="reader-chapter-menu-button"
+              aria-haspopup="menu"
+              aria-expanded={chapterMenuOpen}
+              aria-label={`Chapters: ${subtitle}`}
+              disabled={chapterList.length === 0}
+              onClick={() => setChapterMenuOpen((open) => !open)}
+              className="app-no-drag flex max-w-full cursor-pointer items-center gap-1 rounded text-xs text-text-subtle transition-colors hover:text-text disabled:cursor-default disabled:hover:text-text-subtle"
+            >
+              <span className="truncate">{subtitle}</span>
+              {chapterList.length > 0 ? (
+                <ChevronDown
+                  className={`size-3 shrink-0 transition-transform ${chapterMenuOpen ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              ) : null}
+            </button>
           )}
+          {chapterMenuOpen && chapterList.length > 0 ? (
+            <div
+              role="menu"
+              data-testid="reader-chapter-menu"
+              className="app-no-drag absolute left-0 top-full z-30 mt-1 max-h-[60vh] w-72 overflow-y-auto rounded-card border border-border bg-surface-raised p-1 shadow-xl [scrollbar-width:thin]"
+            >
+              {chapterList.map((entry) => {
+                const current = entry.id === engineChapterId
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    role="menuitem"
+                    data-testid="reader-chapter-row"
+                    aria-current={current ? 'true' : undefined}
+                    onClick={() => {
+                      setChapterMenuOpen(false)
+                      if (!current) openChapter(entry)
+                    }}
+                    className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-hover-tint ${
+                      current ? 'bg-active-tint font-semibold text-text' : 'text-text-muted'
+                    }`}
+                  >
+                    <span className="truncate">{chapterLabel(entry)}</span>
+                    {current ? (
+                      <span className="shrink-0 text-[10px] tracking-wide text-accent uppercase">
+                        Reading
+                      </span>
+                    ) : null}
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
         </div>
 
         {/*
@@ -2022,13 +2141,46 @@ export function Reader({ fixture }: ReaderProps = {}) {
           >
             <ChevronLeft className="size-4" />
           </button>
-          <span
-            className="flex h-7 min-w-14 items-center justify-center rounded-md border border-border/60 px-2 font-mono text-xs tabular-nums text-text-muted"
-            data-testid="reader-page"
-            aria-live="off"
-          >
-            {pageLabel} / {pageCount || '—'}
-          </span>
+          {pageJumpOpen ? (
+            <input
+              type="number"
+              min={1}
+              max={pageCount || undefined}
+              value={pageDraft}
+              autoFocus
+              data-testid="reader-page-input"
+              aria-label="Go to page"
+              onChange={(event) => setPageDraft(event.target.value)}
+              onBlur={() => setPageJumpOpen(false)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  jumpToPage(Number(event.currentTarget.value))
+                  setPageJumpOpen(false)
+                } else if (event.key === 'Escape') {
+                  event.preventDefault()
+                  setPageJumpOpen(false)
+                }
+              }}
+              className="h-7 w-16 rounded-md border border-accent/60 bg-surface-raised px-1.5 text-center font-mono text-xs tabular-nums text-text outline-none"
+            />
+          ) : (
+            <button
+              type="button"
+              title="Go to page"
+              aria-label={`Page ${pageLabel} of ${pageCount || 'unknown'}; click to jump`}
+              disabled={pageCount <= 1}
+              onClick={() => {
+                setPageDraft(pageLabel)
+                setPageJumpOpen(true)
+              }}
+              className="flex h-7 min-w-14 cursor-pointer items-center justify-center rounded-md border border-border/60 px-2 font-mono text-xs tabular-nums text-text-muted transition-colors hover:border-accent hover:text-text disabled:cursor-default disabled:hover:border-border/60 disabled:hover:text-text-muted"
+              data-testid="reader-page"
+              aria-live="off"
+            >
+              {pageLabel} / {pageCount || '—'}
+            </button>
+          )}
           <button
             type="button"
             aria-label={chapterTitle(navigation.right)}

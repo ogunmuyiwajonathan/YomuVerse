@@ -12,7 +12,8 @@ import {
   perTitleKey,
   resolveTitleView,
   smartDefaultView,
-  viewForOption
+  viewForOption,
+  wheelAction
 } from './modes'
 
 describe('reader view modes (FR-RDR-07)', () => {
@@ -43,8 +44,8 @@ describe('smart default from genres (FR-RDR-41)', () => {
     }
   })
 
-  it('opens every other tagged title as paged right-to-left', () => {
-    expect(smartDefaultView(['Action', 'Fantasy'])).toEqual(viewForOption('paged-rtl'))
+  it('returns null for every other genre so the global view applies', () => {
+    expect(smartDefaultView(['Action', 'Fantasy'])).toBeNull()
   })
 
   it('returns null when the genres are unknown, so the global saved view applies', () => {
@@ -52,8 +53,8 @@ describe('smart default from genres (FR-RDR-41)', () => {
     expect(smartDefaultView([])).toBeNull()
   })
 
-  it('documented fallback is paged right-to-left', () => {
-    expect(DEFAULT_VIEW).toEqual(viewForOption('paged-rtl'))
+  it('documented fallback is the long strip', () => {
+    expect(DEFAULT_VIEW).toEqual(viewForOption('strip'))
   })
 })
 
@@ -79,8 +80,8 @@ describe('per-title view (FR-RDR-35 / FR-RDR-41)', () => {
       source: 'smart'
     })
     expect(resolveTitleView(null, ['Action'], global)).toEqual({
-      view: viewForOption('paged-rtl'),
-      source: 'smart'
+      view: global,
+      source: 'global'
     })
   })
 
@@ -108,8 +109,8 @@ describe('per-title view (FR-RDR-35 / FR-RDR-41)', () => {
     expect(resolveTitleView(saved, ['Action'], global).source).toBe('saved')
     // A different, untagged title still gets the global default.
     expect(resolveTitleView(undefined, null, global).view).toBe(global)
-    // A different, tagged title gets its own genre default.
-    expect(resolveTitleView(undefined, ['Action'], global).source).toBe('smart')
+    // A different, tagged title also keeps the global view unless its genre is a strip genre.
+    expect(resolveTitleView(undefined, ['Action'], global).source).toBe('global')
   })
 })
 
@@ -130,6 +131,22 @@ describe('direction-aware controls', () => {
     expect(actionForSide('left', 'ltr')).toBe('prev')
     expect(actionForSide('left', 'rtl')).toBe('next')
     expect(actionForSide('right', 'rtl')).toBe('prev')
+  })
+
+  it('maps one wheel gesture to one page in both directions', () => {
+    // A vertical wheel always reads down = forward, whatever the page direction.
+    expect(wheelAction({ deltaX: 0, deltaY: 120, direction: 'ltr' })).toBe('next')
+    expect(wheelAction({ deltaX: 0, deltaY: 120, direction: 'rtl' })).toBe('next')
+    expect(wheelAction({ deltaX: 0, deltaY: -120, direction: 'rtl' })).toBe('previous')
+    // A sideways wheel follows the reading direction.
+    expect(wheelAction({ deltaX: 90, deltaY: 0, direction: 'ltr' })).toBe('next')
+    expect(wheelAction({ deltaX: 90, deltaY: 0, direction: 'rtl' })).toBe('previous')
+    expect(wheelAction({ deltaX: -90, deltaY: 0, direction: 'rtl' })).toBe('next')
+    // The dominant axis wins on a diagonal.
+    expect(wheelAction({ deltaX: 40, deltaY: 90, direction: 'rtl' })).toBe('next')
+    expect(wheelAction({ deltaX: 90, deltaY: 40, direction: 'rtl' })).toBe('previous')
+    expect(wheelAction({ deltaX: 0, deltaY: 0, direction: 'ltr' })).toBeNull()
+    expect(wheelAction({ deltaX: Number.NaN, deltaY: 10, direction: 'ltr' })).toBeNull()
   })
 
   it('clamps page movement at both ends', () => {
