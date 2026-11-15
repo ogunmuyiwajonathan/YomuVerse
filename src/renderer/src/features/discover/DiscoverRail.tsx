@@ -1,6 +1,7 @@
 import {
   Children,
   useCallback,
+  useEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -24,6 +25,8 @@ import {
   railFeelVersion,
   railKeyAction,
   railMask,
+  railWindow,
+  RAIL_WINDOW_THRESHOLD,
   settleLeft,
   snapTarget,
   stepTarget,
@@ -52,9 +55,9 @@ function reducedMotion(): boolean {
   )
 }
 
-/** Card width plus the gap: one snap step. `0` when the children vary (chips). */
+/** Card width plus the gap: one snap step. `0` when the children vary (chips or a spacer). */
 function strideOf(element: HTMLElement): number {
-  const first = element.firstElementChild as HTMLElement | null
+  const first = element.querySelector<HTMLElement>(':scope > :not([data-rail-spacer])')
   if (!first) return 0
   const gapPx = Number.parseFloat(getComputedStyle(element).columnGap || '0') || 0
   return first.getBoundingClientRect().width + gapPx
@@ -102,6 +105,23 @@ export function DiscoverRail({
   const glide = useRef<number | null>(null)
   const [edges, setEdges] = useState({ start: true, end: true })
   const [dragging, setDragging] = useState(false)
+  /**
+   * Which children are mounted. Every row on Discover is well under the threshold, so this stays
+   * `null` and all children render; a strip of hundreds only mounts the run near the viewport.
+   */
+  const [win, setWin] = useState<{
+    start: number
+    end: number
+    windowed: boolean
+    stride: number
+    itemWidth: number
+  } | null>(null)
+
+  const items = Children.toArray(children)
+  const count = items.length
+  // `sync` is a stable ref callback, so it reads the current child count from here; the effect
+  // below refreshes it after every render that changes the count (never during render).
+  const countRef = useRef(count)
 
   // The dev panel can tune RAIL_FEEL live; this re-renders the strip so the hover values follow.
   useSyncExternalStore(subscribeRailFeel, railFeelVersion, railFeelVersion)
@@ -113,7 +133,31 @@ export function DiscoverRail({
     setEdges((previous) =>
       previous.start === next.start && previous.end === next.end ? previous : next
     )
+    const total = countRef.current
+    if (total <= RAIL_WINDOW_THRESHOLD) {
+      setWin((previous) => (previous === null ? previous : null))
+      return
+    }
+    const stride = strideOf(element)
+    const itemWidth = stride - (Number.parseFloat(getComputedStyle(element).columnGap || '0') || 0)
+    const range = railWindow(element.scrollLeft, stride, element.clientWidth, total)
+    setWin((previous) =>
+      previous !== null &&
+      previous.start === range.start &&
+      previous.end === range.end &&
+      previous.windowed === range.windowed &&
+      previous.stride === stride
+        ? previous
+        : { ...range, stride, itemWidth }
+    )
   }, [])
+
+  // The child count can change after a load; keep the ref the ref-callback reads in step, then
+  // measure once more so a rail that just grew past the threshold windows itself.
+  useEffect(() => {
+    countRef.current = count
+    sync()
+  }, [count, sync])
 
   /** Stop any glide and give the strip its native snapping back. */
   const cancelGlide = useCallback(() => {
@@ -323,7 +367,11 @@ export function DiscoverRail({
   // The row's soft edge is the row's own mask (see `railMask`), so it follows whatever width the
   // layout gives the strip — expanded rail, collapsed rail, shell zoom.
   const mask = railMask(edges.start, edges.end)
-  const count = Children.count(children)
+  // Past the threshold only the run near the viewport is mounted; the spacers stand in for the
+  // rest at exactly the width they would have taken, so the strip scrolls as if nothing were
+  // missing (`railWindow`).
+  const gapPx = win === null ? 0 : win.stride - win.itemWidth
+  const mounted = win !== null && win.windowed ? items.slice(win.start, win.end) : items
 
   return (
     <div
@@ -359,7 +407,23 @@ export function DiscoverRail({
           dragging ? '[&_*]:pointer-events-none' : ''
         } ${gap} ${snap ? 'snap-x snap-mandatory' : ''} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${className}`}
       >
-        {children}
+        {win !== null && win.start > 0 ? (
+          <div
+            data-rail-spacer="true"
+            aria-hidden="true"
+            className="shrink-0"
+            style={{ width: win.start * win.stride - gapPx }}
+          />
+        ) : null}
+        {mounted}
+        {win !== null && win.end < count ? (
+          <div
+            data-rail-spacer="true"
+            aria-hidden="true"
+            className="shrink-0"
+            style={{ width: (count - win.end) * win.stride - gapPx }}
+          />
+        ) : null}
       </div>
 
       {!edges.start ? (

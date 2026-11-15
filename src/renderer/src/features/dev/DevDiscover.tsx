@@ -5,8 +5,10 @@ import type { DiscoverTitle } from '@shared/discover/types'
 import { TopBar } from '@/components/TopBar'
 import { BrowseTabs } from '@/features/browse/BrowseTabs'
 import { RailFeelPanel } from '@/features/dev/RailFeelPanel'
+import { DiscoverRail } from '@/features/discover/DiscoverRail'
 import { DiscoverScreen } from '@/features/discover/DiscoverScreen'
 import { InfoPanel } from '@/features/discover/InfoPanel'
+import { TitleCard } from '@/features/discover/TitleCard'
 import { useFindInSources } from '@/features/discover/useFindInSources'
 
 /**
@@ -36,6 +38,15 @@ const SCENARIOS: readonly { id: Scenario; label: string }[] = [
 
 /** One provider for the page: the fixture is deterministic, so remounting the screen re-reads it. */
 const provider = createFixtureProvider()
+
+/**
+ * A rail long enough to need windowing: 120 invented cards, so the >60 path (only the run near the
+ * viewport mounted, the rest standing in as spacers) can be felt and measured without a network.
+ */
+const WINDOW_FIXTURE: DiscoverTitle[] = Array.from({ length: 120 }, (_, index) => {
+  const base = FIXTURE_TITLES[index % FIXTURE_TITLES.length]
+  return { ...base, id: `${base.id}-window-${index}`, title: `${base.title} ${index + 1}` }
+})
 
 export function DevDiscover() {
   const [scenario, setScenario] = useState<Scenario>('ready')
@@ -99,6 +110,24 @@ export function DevDiscover() {
 
       {/* Dev-only: the rail's numbers, live. Stripped from a production build. */}
       {import.meta.env.DEV ? <RailFeelPanel /> : null}
+
+      {/* Dev-only: a rail past the 60-card threshold, so the windowed path can be felt and measured. */}
+      {import.meta.env.DEV ? (
+        <section
+          className="shrink-0 border-b border-border px-6 pt-3 pb-1"
+          data-testid="dev-window-fixture"
+        >
+          <p className="text-xs text-text-subtle">
+            120 cards — past the 60-card threshold the rail mounts only the run near the viewport
+            (<span data-testid="dev-window-fixture-count">120</span> cards, spacers for the rest).
+          </p>
+          <DiscoverRail label="Window fixture" snap>
+            {WINDOW_FIXTURE.map((title) => (
+              <TitleCard key={title.id} title={title} onOpen={() => undefined} />
+            ))}
+          </DiscoverRail>
+        </section>
+      ) : null}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <DiscoverScreen

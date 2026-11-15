@@ -280,3 +280,40 @@ export function isPlainVerticalWheel(deltaX: number, deltaY: number, shiftKey: b
   return !shiftKey && Math.abs(deltaY) > Math.abs(deltaX)
 }
 
+/* ------------------------------------------------------------------------------------------------
+ * Windowed rendering: a strip with hundreds of cards mounts only what is near the viewport
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Below this a strip mounts every child; there is nothing to gain. */
+export const RAIL_WINDOW_THRESHOLD = 60
+
+/** Cards kept mounted beyond each end of the viewport, so a flick never shows a hole. */
+export const RAIL_WINDOW_OVERSCAN = 8
+
+/**
+ * The child indexes to mount for a scroll position. Everything is mounted while a strip holds
+ * {@link RAIL_WINDOW_THRESHOLD} cards or fewer (every row on Discover today), and beyond that only
+ * the visible run plus {@link RAIL_WINDOW_OVERSCAN} either side is rendered: the spacers the rail
+ * draws in place of the missing cards keep `scrollWidth` — and so the scrollbar, the drag and the
+ * snap grid — identical to an unwindowed strip.
+ */
+export function railWindow(
+  scrollLeft: number,
+  stride: number,
+  viewportWidth: number,
+  count: number,
+  overscan: number = RAIL_WINDOW_OVERSCAN
+): { start: number; end: number; windowed: boolean } {
+  if (count <= RAIL_WINDOW_THRESHOLD || stride <= 0 || viewportWidth <= 0) {
+    return { start: 0, end: Math.max(0, count), windowed: false }
+  }
+  // Clamped to the last card, so a scroll position past the end still yields a real window.
+  const last = Math.max(0, count - 1)
+  const first = Math.min(last, Math.floor(Math.max(0, scrollLeft) / stride))
+  const visible = Math.ceil(viewportWidth / stride) + 1
+  const start = Math.max(0, first - overscan)
+  const end = Math.min(count, first + visible + overscan)
+  // A window that already covers everything is not worth the spacers.
+  return { start, end, windowed: start > 0 || end < count }
+}
+

@@ -26,7 +26,7 @@ import { genreRowId, orderGenres } from './genreRows'
 import { createLimiter } from './lazyQueue'
 import { scoreOutOfTen, scoreOutOfTenLabel } from '@/lib/score'
 import { ROW_HEADING_CLASS, SEE_ALL_LINK_CLASS, seeAllAriaLabel } from './rowHeading'
-import { TitleCard } from './TitleCard'
+import { TITLE_CARD_ART_PX, TITLE_CARD_WIDTH_PX, TitleCard } from './TitleCard'
 import {
   HERO_CARD_PX,
   HERO_STEP_PX,
@@ -913,15 +913,22 @@ function LazyRow({
   )
 }
 
-/** The row's own waiting shape — same height as the real cards, so nothing jumps. */
+/**
+ * The row's own waiting shape, measured off the real card: the same 140 px poster, the same 210 px
+ * art, a two-line title and one meta line, inside the same `py-2` strip — 273 px of card either
+ * way, so the row below never moves when the covers arrive (CLS target ≤ 0.05).
+ */
 function RowSkeleton() {
   return (
-    <div className="flex gap-3" aria-hidden="true">
+    <div className="flex gap-3 py-2" aria-hidden="true" data-testid="row-skeleton">
       {[0, 1, 2, 3, 4, 5].map((card) => (
-        <div key={card} className="w-[132px] shrink-0 space-y-2 sm:w-[148px]">
-          <Skeleton height={216} radius="card" />
-          <Skeleton width="80%" height={12} radius="pill" />
-          <Skeleton width="50%" height={10} radius="pill" />
+        <div key={card} className="shrink-0" style={{ width: TITLE_CARD_WIDTH_PX }}>
+          <Skeleton width={TITLE_CARD_WIDTH_PX} height={TITLE_CARD_ART_PX} radius="card" />
+          <div className="mt-2">
+            <Skeleton width="92%" height={19.25} radius="pill" />
+            <Skeleton width="64%" height={19.25} radius="pill" />
+          </div>
+          <Skeleton width="46%" height={16} radius="pill" />
         </div>
       ))}
     </div>
@@ -931,21 +938,13 @@ function RowSkeleton() {
 function LoadingRows() {
   return (
     <div className="space-y-6" data-testid="discover-loading">
-      <div className="flex items-center justify-center gap-3">
-        <Skeleton width={188} height={282} radius="card" />
+      <div className="flex h-[320px] items-center justify-center sm:h-[360px]">
+        <Skeleton width={HERO_CARD_PX} height={HERO_CARD_PX * 1.5} radius="card" />
       </div>
       {[0, 1, 2].map((row) => (
         <div key={row}>
           <Skeleton width={120} height={14} radius="pill" className="mb-3" />
-          <div className="flex gap-3">
-            {[0, 1, 2, 3, 4, 5].map((card) => (
-              <div key={card} className="w-[132px] shrink-0 space-y-2 sm:w-[148px]">
-                <Skeleton height={216} radius="card" />
-                <Skeleton width="80%" height={12} radius="pill" />
-                <Skeleton width="50%" height={10} radius="pill" />
-              </div>
-            ))}
-          </div>
+          <RowSkeleton />
         </div>
       ))}
     </div>

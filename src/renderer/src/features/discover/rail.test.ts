@@ -5,6 +5,8 @@ import {
   RAIL_FADE_PX,
   RAIL_FEEL,
   RAIL_FEEL_DEFAULTS,
+  RAIL_WINDOW_OVERSCAN,
+  RAIL_WINDOW_THRESHOLD,
   clampScroll,
   glideDuration,
   glideOffset,
@@ -16,6 +18,7 @@ import {
   railFeelVersion,
   railKeyAction,
   railMask,
+  railWindow,
   resetRailFeel,
   setRailFeel,
   settleLeft,
@@ -213,6 +216,47 @@ describe('rail release feel', () => {
     // A touchpad's horizontal gesture, and Shift+wheel, are the rail's own.
     expect(isPlainVerticalWheel(90, 8, false)).toBe(false)
     expect(isPlainVerticalWheel(0, 120, true)).toBe(false)
+  })
+})
+
+describe('rail windowing', () => {
+  it('mounts every child up to the threshold', () => {
+    expect(RAIL_WINDOW_THRESHOLD).toBe(60)
+    expect(railWindow(0, 152, 958, 60)).toEqual({ start: 0, end: 60, windowed: false })
+    expect(railWindow(4000, 152, 958, 12)).toEqual({ start: 0, end: 12, windowed: false })
+    // Nothing to measure (chips of varying width) and nothing to show.
+    expect(railWindow(900, 0, 958, 120)).toEqual({ start: 0, end: 120, windowed: false })
+    expect(railWindow(0, 152, 0, 120)).toEqual({ start: 0, end: 120, windowed: false })
+    expect(railWindow(0, 152, 958, 0)).toEqual({ start: 0, end: 0, windowed: false })
+  })
+
+  it('renders the visible run plus the overscan on both sides', () => {
+    expect(RAIL_WINDOW_OVERSCAN).toBe(8)
+    // 958 px of rail over a 152 px stride shows 7 cards; 8 either side makes 16 from the first.
+    expect(railWindow(0, 152, 958, 300)).toEqual({ start: 0, end: 16, windowed: true })
+    // 100 cards in: 92 … 116.
+    expect(railWindow(15_200, 152, 958, 300)).toEqual({ start: 92, end: 116, windowed: true })
+    // The end clamps instead of running past the last card.
+    const atEnd = railWindow(45_448, 152, 958, 300)
+    expect(atEnd.end).toBe(300)
+    expect(atEnd.start).toBe(291)
+    expect(atEnd.windowed).toBe(true)
+    // A narrower strip shows fewer cards, so the window shrinks with it.
+    expect(railWindow(0, 152, 300, 300).end).toBe(11)
+  })
+
+  it('keeps the window inside the list for any scroll position', () => {
+    for (const left of [0, 1, 151, 152, 9999, 45_000, 1e9, -500]) {
+      const { start, end } = railWindow(left, 152, 958, 300)
+      expect(start).toBeGreaterThanOrEqual(0)
+      expect(end).toBeLessThanOrEqual(300)
+      expect(end).toBeGreaterThan(start)
+    }
+  })
+
+  it('takes a custom overscan', () => {
+    expect(railWindow(15_200, 152, 958, 300, 0)).toEqual({ start: 100, end: 108, windowed: true })
+    expect(railWindow(0, 152, 958, 61, 0)).toEqual({ start: 0, end: 8, windowed: true })
   })
 })
 

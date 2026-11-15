@@ -7,6 +7,15 @@ import { scoreOutOfTen, scoreOutOfTenLabel } from '@/lib/score'
 import { GeneratedCover } from './GeneratedCover'
 
 /**
+ * The poster's own geometry, shared with the loading skeleton so a row is exactly as tall before
+ * the data arrives as after it: a 140 px card, art at 210 px (`aspect-[2/3]`), then a two-line
+ * title (`text-sm leading-snug`, 19.25 px a line under an 8 px margin) and one `text-xs` line
+ * (16 px) — 272.5 px of card, which the skeleton reproduces line for line.
+ */
+export const TITLE_CARD_WIDTH_PX = 140
+export const TITLE_CARD_ART_PX = 210
+
+/**
  * One catalogue poster (FR-DSC-03). Shared by Discover's rows and the `See all` page so a title
  * looks the same wherever it is listed, and so the card's fixes land in one place.
  *
@@ -85,7 +94,14 @@ export function TitleCard({
           More info
         </div>
       </div>
-      <p className="mt-2 line-clamp-2 text-sm leading-snug font-medium">{title.title}</p>
+      {/*
+        Two title lines are reserved whether the title needs them or not: a row of posters with
+        different text lengths would otherwise be a row of different heights, and the row below
+        would jump by a line when the covers arrive.
+      */}
+      <p className="mt-2 line-clamp-2 min-h-[38.5px] text-sm leading-snug font-medium">
+        {title.title}
+      </p>
       <p className="text-xs text-text-subtle">
         {title.format} · {title.status}
       </p>
