@@ -20,13 +20,12 @@ import {
   flingDistance,
   isDragStart,
   isPlainVerticalWheel,
+  keyTarget,
   railFeelVersion,
+  railKeyAction,
   railMask,
   settleLeft,
-  snapIndex,
-  snapLeft,
   snapTarget,
-  stepFor,
   stepTarget,
   subscribeRailFeel,
   velocityFromSamples
@@ -248,19 +247,6 @@ export function DiscoverRail({
     })
   }
 
-  const scrollByCard = (direction: -1 | 1) => {
-    const element = ref.current
-    if (!element) return
-    const step = strideOf(element)
-    if (step <= 0) return scrollByViewport(direction)
-    cancelGlide()
-    const next = snapIndex(element.scrollLeft, step, element.children.length) + direction
-    element.scrollTo({
-      left: snapLeft(next, step, element.clientWidth, element.scrollWidth),
-      behavior: reducedMotion() ? 'auto' : 'smooth'
-    })
-  }
-
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== 'mouse' || event.button !== 0) return
     const element = ref.current
@@ -310,15 +296,29 @@ export function DiscoverRail({
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = stepFor(event.key)
-    if (step === 0) return
+    const action = railKeyAction(event.key)
+    if (action === null) return
+    const element = ref.current
+    if (!element) return
     event.preventDefault()
-    if (snap) scrollByCard(step)
-    else scrollByViewport(step)
+    cancelGlide()
+    element.scrollTo({
+      left: keyTarget(
+        action,
+        element.scrollLeft,
+        element.clientWidth,
+        element.scrollWidth,
+        snap ? strideOf(element) : 0
+      ),
+      behavior: reducedMotion() ? 'auto' : 'smooth'
+    })
   }
 
+  // Hidden arrows must not sit over the cards as invisible click targets: they take no pointer
+  // until the rail is hovered or something inside it has focus, and they never steal the first
+  // Tab stop (the strip itself is the focusable control).
   const arrowClass =
-    'absolute top-1/2 z-10 grid size-8 -translate-y-1/2 cursor-pointer place-items-center rounded-pill border border-white/10 bg-surface/70 text-text shadow-lg backdrop-blur transition-opacity hover:border-accent group-hover/rail:opacity-100 focus-visible:opacity-100 motion-reduce:transition-none'
+    'absolute top-1/2 z-10 grid size-8 -translate-y-1/2 cursor-pointer place-items-center rounded-pill border border-white/10 bg-surface/70 text-text opacity-0 shadow-lg backdrop-blur transition-opacity pointer-events-none hover:border-accent group-hover/rail:pointer-events-auto group-hover/rail:opacity-100 group-focus-within/rail:pointer-events-auto group-focus-within/rail:opacity-100 focus-visible:opacity-100 motion-reduce:transition-none'
 
   // The row's soft edge is the row's own mask (see `railMask`), so it follows whatever width the
   // layout gives the strip — expanded rail, collapsed rail, shell zoom.

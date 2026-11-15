@@ -1,4 +1,4 @@
-import { Star } from 'lucide-react'
+import { Info, Star } from 'lucide-react'
 
 import type { DiscoverTitle } from '@shared/discover/types'
 
@@ -36,19 +36,24 @@ export function TitleCard({
       }`}
     >
       {/*
-        The lift is a scale from the shared rail tunables (`RAIL_FEEL.hoverScale` / `hoverMs`, set as
-        CSS variables on the rail): transform only, so no neighbouring card moves and nothing clips
-        once the strip leaves room in its padding. Keyboard focus gets the same lift plus the ring.
+        The hover grows the *art* inside the poster's own rounded box, never the card: the rail
+        clips its vertical overflow (`overflow-x: auto` forces `overflow-y: auto`), so a card that
+        scaled outward lost its top edge and its rating pill. Scaling inside the box also leaves
+        the title sizes identical across the row, which is what a deck of covers should do.
+        The amount and the duration are the shared rail tunables (`RAIL_FEEL.hoverScale` /
+        `hoverMs`, published as CSS variables on the rail). Keyboard focus gets the same zoom.
       */}
-      <div
-        className="relative origin-bottom transition-transform ease-out group-hover:scale-[var(--rail-hover-scale,1.05)] group-focus-visible:scale-[var(--rail-hover-scale,1.05)] motion-reduce:transform-none"
-        style={{ transitionDuration: 'var(--rail-hover-ms,200ms)' }}
-      >
-        <GeneratedCover
-          cover={title.cover}
-          url={title.coverUrl ?? null}
-          className="aspect-[2/3] w-full"
-        />
+      <div className="relative overflow-hidden rounded-card ring-1 ring-transparent transition-[box-shadow,ring-color] group-hover:ring-accent/50 group-focus-visible:ring-2 group-focus-visible:ring-accent">
+        <div
+          className="origin-bottom transition-transform ease-out group-hover:scale-[var(--rail-hover-scale,1.05)] group-focus-visible:scale-[var(--rail-hover-scale,1.05)] motion-reduce:transform-none"
+          style={{ transitionDuration: 'var(--rail-hover-ms,200ms)' }}
+        >
+          <GeneratedCover
+            cover={title.cover}
+            url={title.coverUrl ?? null}
+            className="aspect-[2/3] w-full"
+          />
+        </div>
         {title.adult ? (
           <span
             data-testid="adult-badge"
@@ -67,10 +72,17 @@ export function TitleCard({
             {cardScore}
           </span>
         ) : null}
-        <div className="absolute inset-x-0 bottom-0 flex translate-y-1 flex-col gap-1 overflow-hidden rounded-b-card bg-bg/90 p-2 opacity-0 transition-[transform,opacity] group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:transition-none">
-          <span className="rounded-pill bg-accent/20 py-1 text-center text-xs font-semibold text-accent">
-            More info
-          </span>
+        {/*
+          A scrim, not a pasted band: the old `bg-bg/90` bar read as a washed-out strip across the
+          art. This fades from the poster's own shadow into nothing, so the cover stays a cover and
+          the label is legible on any artwork.
+        */}
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-2 pt-8 pb-2 text-[0.6875rem] font-semibold text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+          style={{ transitionDuration: 'var(--rail-hover-ms,200ms)' }}
+        >
+          <Info className="size-3" aria-hidden="true" />
+          More info
         </div>
       </div>
       <p className="mt-2 line-clamp-2 text-sm leading-snug font-medium">{title.title}</p>

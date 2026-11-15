@@ -12,7 +12,9 @@ import {
   flingDistance,
   isDragStart,
   isPlainVerticalWheel,
+  keyTarget,
   railFeelVersion,
+  railKeyAction,
   railMask,
   resetRailFeel,
   setRailFeel,
@@ -20,7 +22,6 @@ import {
   snapIndex,
   snapLeft,
   snapTarget,
-  stepFor,
   stepTarget,
   subscribeRailFeel,
   velocityFromSamples
@@ -33,11 +34,46 @@ describe('rail maths', () => {
     expect(isDragStart(100, 94)).toBe(true)
   })
 
-  it('maps only Left/Right keys to a step', () => {
-    expect(stepFor('ArrowLeft')).toBe(-1)
-    expect(stepFor('ArrowRight')).toBe(1)
-    expect(stepFor('Enter')).toBe(0)
-    expect(stepFor('ArrowUp')).toBe(0)
+  it('claims Left/Right and Home/End, and nothing else', () => {
+    expect(railKeyAction('ArrowLeft')).toBe('prev')
+    expect(railKeyAction('ArrowRight')).toBe('next')
+    expect(railKeyAction('Home')).toBe('start')
+    expect(railKeyAction('End')).toBe('end')
+    // Typing and every other key keep their normal meaning inside a strip.
+    expect(railKeyAction('Enter')).toBeNull()
+    expect(railKeyAction('ArrowUp')).toBeNull()
+    expect(railKeyAction('a')).toBeNull()
+    expect(railKeyAction(' ')).toBeNull()
+  })
+
+  it('steps one card per key on a poster row', () => {
+    // 13 cards of 140 px + 12 px gap in an 800 px viewport: 2 678 px of travel.
+    const stride = 152
+    const width = 800
+    const scrollWidth = 3478
+    expect(keyTarget('next', 0, width, scrollWidth, stride)).toBe(stride)
+    expect(keyTarget('next', stride, width, scrollWidth, stride)).toBe(stride * 2)
+    expect(keyTarget('prev', stride * 2, width, scrollWidth, stride)).toBe(stride)
+    // A press from a half-way position lands on the next card edge, not a half card off.
+    expect(keyTarget('next', stride * 2 + 60, width, scrollWidth, stride)).toBe(stride * 3)
+    // Both ends are hard stops, never a bounce or an overshoot.
+    expect(keyTarget('prev', 0, width, scrollWidth, stride)).toBe(0)
+    expect(keyTarget('next', 2678, width, scrollWidth, stride)).toBe(2678)
+    expect(keyTarget('start', stride * 5, width, scrollWidth, stride)).toBe(0)
+    expect(keyTarget('end', 0, width, scrollWidth, stride)).toBe(2678)
+  })
+
+  it('steps a viewport on a strip whose children vary, and Home/End still land on its ends', () => {
+    // Chips have no card stride, so `step` is 0 and the step is a viewport less a card of overlap.
+    expect(keyTarget('next', 0, 800, 1600, 0)).toBe(680)
+    expect(keyTarget('prev', 800, 800, 1600, 0)).toBe(120)
+    expect(keyTarget('prev', 0, 800, 1600, 0)).toBe(0)
+    expect(keyTarget('next', 680, 800, 1600, 0)).toBe(800)
+    expect(keyTarget('end', 0, 800, 1600, 0)).toBe(800)
+    expect(keyTarget('start', 800, 800, 1600, 0)).toBe(0)
+    // A strip that does not overflow cannot move at all.
+    expect(keyTarget('next', 0, 800, 700, 0)).toBe(0)
+    expect(keyTarget('end', 0, 800, 700, 152)).toBe(0)
   })
 
   it('snaps to the nearest card and stays inside the strip', () => {

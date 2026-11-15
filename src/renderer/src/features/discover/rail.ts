@@ -67,11 +67,18 @@ export function isDragStart(startX: number, currentX: number): boolean {
   return Math.abs(currentX - startX) > RAIL_FEEL.dragThresholdPx
 }
 
-/** Left/Right (and Home/End) on a focused rail. 0 means "not ours". */
-export function stepFor(key: string): -1 | 0 | 1 {
-  if (key === 'ArrowLeft') return -1
-  if (key === 'ArrowRight') return 1
-  return 0
+/**
+ * The keys a focused rail claims: Left/Right step, Home/End jump to an end. Anything else keeps
+ * its normal meaning, so typing in a field inside a strip is never swallowed.
+ */
+export type RailKeyAction = 'prev' | 'next' | 'start' | 'end'
+
+export function railKeyAction(key: string): RailKeyAction | null {
+  if (key === 'ArrowLeft') return 'prev'
+  if (key === 'ArrowRight') return 'next'
+  if (key === 'Home') return 'start'
+  if (key === 'End') return 'end'
+  return null
 }
 
 export function clampScroll(next: number, clientWidth: number, scrollWidth: number): number {
@@ -87,6 +94,27 @@ export function stepTarget(
 ): number {
   const distance = Math.max(1, Math.round(clientWidth * 0.85))
   return clampScroll(scrollLeft + direction * distance, clientWidth, scrollWidth)
+}
+
+/**
+ * Where a key press on a focused rail should land. `step` is one card (card width + gap) for a
+ * poster row and `0` for a strip whose children vary (chips), which steps by a viewport instead.
+ * Home/End are hard stops at the strip's own ends, never the page's.
+ */
+export function keyTarget(
+  action: RailKeyAction,
+  scrollLeft: number,
+  clientWidth: number,
+  scrollWidth: number,
+  step = 0
+): number {
+  if (action === 'start') return 0
+  if (action === 'end') return clampScroll(Number.MAX_SAFE_INTEGER, clientWidth, scrollWidth)
+  if (step > 0) {
+    const direction = action === 'next' ? 1 : -1
+    return snapTarget(scrollLeft + direction * step, step, clientWidth, scrollWidth)
+  }
+  return stepTarget(scrollLeft, clientWidth, scrollWidth, action === 'next' ? 1 : -1)
 }
 
 /** Index of the card a scroll position settles on; `stride` is card width + gap. */
