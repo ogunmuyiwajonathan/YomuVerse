@@ -7,9 +7,7 @@ import { BrowseTabs } from '@/features/browse/BrowseTabs'
 import { RailFeelPanel } from '@/features/dev/RailFeelPanel'
 import { DiscoverRail } from '@/features/discover/DiscoverRail'
 import { DiscoverScreen } from '@/features/discover/DiscoverScreen'
-import { InfoPanel } from '@/features/discover/InfoPanel'
 import { TitleCard } from '@/features/discover/TitleCard'
-import { useFindInSources } from '@/features/discover/useFindInSources'
 
 /**
  * The Demo-data host for Stage 4.5 (FR-DSC-12, D-68).
@@ -21,9 +19,8 @@ import { useFindInSources } from '@/features/discover/useFindInSources'
  * reach it.
  *
  * The scenario pills are the point of the page: every state FR-DSC-10 names can be forced
- * without waiting for a real failure. Clicking a card opens the info panel in `phase2` mode, which
- * shows the later "Where to read it" list (FR-DSC-19) with all of its states, styled but inert —
- * the real page lives at `/discover/:id`.
+ * without waiting for a real failure. Cards here are inert: more info is the full title page at
+ * `/discover/:id`, never a popup, so the fixture has nothing to open.
  */
 type Scenario = 'ready' | 'loading' | 'opt-in' | 'no-sources' | 'offline' | 'down'
 
@@ -51,8 +48,6 @@ const WINDOW_FIXTURE: DiscoverTitle[] = Array.from({ length: 120 }, (_, index) =
 export function DevDiscover() {
   const [scenario, setScenario] = useState<Scenario>('ready')
   const [adult, setAdult] = useState(false)
-  const [preview, setPreview] = useState<DiscoverTitle | null>(null)
-  const findInSources = useFindInSources()
 
   return (
     <div className="flex h-full flex-col">
@@ -97,15 +92,6 @@ export function DevDiscover() {
           />
           18+ content
         </label>
-
-        <button
-          type="button"
-          onClick={() => setPreview(FIXTURE_TITLES[0])}
-          data-testid="discover-demo-phase2"
-          className="hit-target ml-auto cursor-pointer rounded-pill border border-border px-3 text-xs text-text-muted hover:border-accent hover:text-text"
-        >
-          Preview of a later version…
-        </button>
       </div>
 
       {/* Dev-only: the rail's numbers, live. Stripped from a production build. */}
@@ -137,19 +123,9 @@ export function DevDiscover() {
           onOptIn={() => setScenario('ready')}
           onRetry={() => setScenario('ready')}
           onAddSource={() => undefined}
-          onOpenTitle={setPreview}
+          onOpenTitle={() => undefined}
         />
       </div>
-
-      {preview !== null ? (
-        <InfoPanel
-          title={preview}
-          mode="phase2"
-          onClose={() => setPreview(null)}
-          onFindInSources={findInSources}
-          onAddSource={() => undefined}
-        />
-      ) : null}
     </div>
   )
 }
