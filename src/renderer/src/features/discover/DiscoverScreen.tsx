@@ -25,6 +25,7 @@ import { DiscoverRail } from './DiscoverRail'
 import { genreRowId, orderGenres } from './genreRows'
 import { createLimiter } from './lazyQueue'
 import { scoreOutOfTen, scoreOutOfTenLabel } from '@/lib/score'
+import { ROW_HEADING_CLASS, SEE_ALL_LINK_CLASS, seeAllAriaLabel } from './rowHeading'
 import { TitleCard } from './TitleCard'
 import {
   HERO_CARD_PX,
@@ -865,13 +866,21 @@ function LazyRow({
 
   return (
     <section ref={host} data-testid={testId} aria-busy={status === 'loading'} className="min-w-0">
-      <div className="mb-3 flex items-baseline justify-between gap-3">
+      {/*
+        The heading and its link share one centred axis and a stable 32 px row (the link's own hit
+        target), so the row is exactly as tall whether the link is hovered or not. The link is
+        `inline-flex` + `items-center` so its tint wraps the word with equal padding above and
+        below; a bare `min-height` on a blockified flex item left the text at the top and painted
+        the tint 16 px below it (owner report, 2026-11-15).
+      */}
+      <div className={ROW_HEADING_CLASS}>
         <h2 className="text-sm font-semibold tracking-wide text-text-muted uppercase">{heading}</h2>
         {status === 'ready' && titles.length > 0 ? (
           <Link
             to={seeAllHref}
             onClick={onSeeAll}
-            className="hit-target shrink-0 rounded-pill px-2 text-xs font-medium text-accent hover:bg-accent/10"
+            aria-label={seeAllAriaLabel(heading)}
+            className={SEE_ALL_LINK_CLASS}
           >
             See all
           </Link>
