@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/Skeleton'
 import offlineArt from '@/assets/offline.webp'
 import { debounce } from '@shared/discover/debounce'
 import { SEARCH_DEBOUNCE_MS, SEARCH_MIN_LENGTH, shouldSearch } from '@shared/discover/filters'
+import { splitFeatured } from '@shared/discover/catalogue'
 import { createFixtureProvider } from '@shared/discover/fixture'
 import {
   ALL_FILTERS,
@@ -23,8 +24,22 @@ import { allTargetHref, type AllTarget } from './allTitles'
 import { DiscoverRail } from './DiscoverRail'
 import { genreRowId, orderGenres } from './genreRows'
 import { createLimiter } from './lazyQueue'
+import { scoreOutOfTen, scoreOutOfTenLabel } from '@/lib/score'
 import { TitleCard } from './TitleCard'
-import { heroScale, heroTitles, isHeroVisible, wrapOffset } from './carousel'
+import {
+  HERO_CARD_PX,
+  HERO_STEP_PX,
+  HERO_VISIBLE_RADIUS,
+  heroIndex,
+  heroOpacity,
+  heroScale,
+  heroTitles,
+  heroWindow,
+  isHeroMounted,
+  isHeroVisible,
+  visibleRadius,
+  wrapOffset
+} from './carousel'
 
 /**
  * The Discover tab body, built entirely against {@link DiscoveryProvider} (FR-DSC-12).
@@ -54,9 +69,6 @@ interface Rows {
 }
 
 const EMPTY_ROWS: Rows = { genres: [], featured: [] }
-
-/** How long the hero holds a title before moving on. Paused on hover and on focus. */
-const HERO_INTERVAL_MS = 6000
 
 /**
  * `Discover` remembers its search text and chips while the user is on a title page and comes
@@ -177,12 +189,25 @@ export function DiscoverScreen({
   // filter state one render behind.
   const activeFilters = useMemo<DiscoverFilters>(() => ({ ...filters, adult }), [filters, adult])
 
+  // One answer, two lists: the carousel takes the first twenty titles and the row under it takes
+  // the next twenty, so no title is shown twice (owner, 2026-11-15).
+  const heroSplit = useMemo(() => splitFeatured(rows.featured), [rows.featured])
+
   // Poster rows below the fold share one gate: at most two catalogue requests are in flight, so
   // a fast scroll can never open six at once (FR-DSC-13). The gate lives above the rows so
   // remounting a row (filter change) does not reset it.
   const limiter = useMemo(() => createLimiter(2), [])
   const schedule = useCallback(<T,>(task: () => Promise<T>) => limiter.run(task), [limiter])
-  const loadTrending = useCallback(() => catalogue.trending(activeFilters), [catalogue, activeFilters])
+  // The row under the carousel is the second half of the same answer, so no title can be in both
+  // and the screen asks AniList once (owner, 2026-11-15). A short answer falls back to the row's
+  // own request instead of showing an empty strip.
+  const loadTrending = useCallback(
+    () =>
+      heroSplit.trending.length > 0
+        ? Promise.resolve(heroSplit.trending)
+        : catalogue.trending(activeFilters),
+    [heroSplit, catalogue, activeFilters]
+  )
   const loadPopular = useCallback(() => catalogue.popular(activeFilters), [catalogue, activeFilters])
   const loadTop = useCallback(() => catalogue.topRated(activeFilters), [catalogue, activeFilters])
   const loadGenre = useCallback(
@@ -308,7 +333,7 @@ export function DiscoverScreen({
     )
   }
 
-  const showHero = !searching && rows.featured.length > 0 && failure === null
+  const showHero = !searching && heroSplit.hero.length > 0 && failure === null
 
   return (
     <div
@@ -319,7 +344,7 @@ export function DiscoverScreen({
       {scenario === 'no-sources' ? <NoSourcesCard onAddSource={onAddSource} /> : null}
 
       {/* The hero leads the page; the search box and chips sit right under it (D-73). */}
-      {showHero ? <HeroCarousel titles={rows.featured} onOpen={open} /> : null}
+      {showHero ? <HeroCarousel titles={heroSplit.hero} onOpen={open} /> : null}
 
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
@@ -545,10 +570,13 @@ function ChipScroller({ label, children }: { label: string; children: ReactNode 
 }
 
 /**
- * The hero carousel (D-73): the current title sits centre stage, its neighbours peek in at a
- * smaller scale, and the centre card carries the rating and the title. It advances on its own
- * after {@link HERO_INTERVAL_MS} and stops while the pointer or keyboard focus is inside, so a
- * title never moves out from under a reader who is about to click it.
+ * The hero carousel (D-73, owner 2026-11-15): twenty titles in an endless loop, seven cards
+ * visible at the 960 px content width, and only nine of them mounted at all.
+ *
+ * It never advances on its own — the reference site's auto-move was explicitly not copied — so a
+ * title cannot walk out from under a pointer that is about to click it. The loop is pure index
+ * arithmetic (`wrapOffset`), so the last title is one step left of the first and nothing is
+ * duplicated in the DOM.
  */
 function HeroCarousel({
   titles: allTitles,
@@ -557,44 +585,68 @@ function HeroCarousel({
   titles: readonly DiscoverTitle[]
   onOpen: (title: DiscoverTitle) => void
 }) {
+  const titles = heroTitles(allTitles)
+  const count = titles.length
   const [active, setActive] = useState(0)
-  const [paused, setPaused] = useState(false)
   const reduceMotion = useMemo(
     () =>
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches,
     []
   )
-  const titles = heroTitles(allTitles)
-  const count = titles.length
-  const index = count === 0 ? 0 : ((active % count) + count) % count
+  const index = heroIndex(active, count)
   const current = titles[index]
 
+  // Seven cards at the content width, more on a wider window and fewer on a narrow one. Measured
+  // rather than guessed, because the same carousel runs beside the expanded sidebar.
+  const [width, setWidth] = useState(0)
+  const frameRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
-    if (count < 2 || paused || reduceMotion) return
-    const timer = window.setInterval(() => setActive((value) => (value + 1) % count), HERO_INTERVAL_MS)
-    return () => window.clearInterval(timer)
-  }, [count, paused, reduceMotion])
+    const frame = frameRef.current
+    if (!frame || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      const next = entries[0]?.contentRect.width ?? 0
+      setWidth((value) => (Math.abs(value - next) < 1 ? value : next))
+    })
+    observer.observe(frame)
+    return () => observer.disconnect()
+  }, [])
+  const radius = width > 0 ? visibleRadius(width) : HERO_VISIBLE_RADIUS
 
   const move = useCallback(
-    (step: number) => setActive((value) => (value + step + count) % count),
+    (step: number) => setActive((value) => heroIndex(value + step, count)),
     [count]
   )
 
   if (!current) return null
+  const mounted = heroWindow(index, count)
 
   return (
     <section
       aria-roledescription="carousel"
-      aria-label="Featured titles"
+      aria-label={`Featured titles, ${count} titles`}
       data-testid="discover-hero"
-      className="relative"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocusCapture={() => setPaused(true)}
-      onBlurCapture={() => setPaused(false)}
+      data-hero-count={count}
+      data-hero-visible={count === 0 ? 0 : Math.min(count, radius * 2 + 1)}
+      data-hero-radius={radius}
+      data-hero-mounted={mounted.length}
+      className="relative focus-visible:outline-none"
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault()
+          move(-1)
+        }
+        if (event.key === 'ArrowRight') {
+          event.preventDefault()
+          move(1)
+        }
+      }}
     >
-      <div className="relative flex h-[320px] items-center justify-center overflow-hidden sm:h-[360px]">
+      <div
+        ref={frameRef}
+        className="relative flex h-[320px] items-center justify-center overflow-hidden sm:h-[360px]"
+      >
         {/* Vignette so the peeking covers melt into the page instead of being cut off. */}
         <div
           aria-hidden="true"
@@ -605,29 +657,36 @@ function HeroCarousel({
           className="pointer-events-none absolute inset-y-0 right-0 z-30 w-20 bg-gradient-to-l from-bg to-transparent"
         />
 
-        {titles.map((title, position) => {
+        {mounted.map((position) => {
+          const title = titles[position]
+          if (!title) return null
           const offset = wrapOffset(position, index, count)
-          if (!isHeroVisible(offset)) return null
           const distance = Math.abs(offset)
+          if (!isHeroMounted(distance)) return null
           const isCurrent = distance === 0
+          const visible = isHeroVisible(distance, radius)
+          const score = scoreOutOfTen(title.rating)
           return (
             <button
               key={title.id}
               type="button"
               onClick={() => (isCurrent ? onOpen(title) : setActive(position))}
               aria-current={isCurrent ? 'true' : undefined}
-              aria-label={isCurrent ? `Open ${title.title}` : `Show ${title.title}`}
-              data-testid={isCurrent ? 'discover-hero-card' : undefined}
+              aria-label={isCurrent ? title.title : `Show ${title.title}`}
+              aria-hidden={visible ? undefined : true}
+              title={title.title}
+              data-testid={isCurrent ? 'discover-hero-card' : 'discover-hero-side'}
               tabIndex={isCurrent ? 0 : -1}
-              className="absolute cursor-pointer focus:outline-none"
+              className="absolute cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               style={{
-                transform: `translateX(${offset * 170}px) scale(${heroScale(offset)})`,
+                width: HERO_CARD_PX,
+                transform: `translateX(${offset * HERO_STEP_PX}px) scale(${heroScale(distance)})`,
                 zIndex: 20 - distance,
-                opacity: distance > 2 ? 0 : 1 - distance * 0.18,
+                opacity: visible ? heroOpacity(distance) : 0,
                 transition: reduceMotion
                   ? 'none'
                   : 'transform 420ms ease, opacity 420ms ease',
-                pointerEvents: distance > 2 ? 'none' : 'auto'
+                pointerEvents: visible ? 'auto' : 'none'
               }}
             >
               <div
@@ -638,7 +697,7 @@ function HeroCarousel({
                 <GeneratedCover
                   cover={title.cover}
                   url={title.coverUrl ?? null}
-                  className="aspect-[2/3] w-[176px]"
+                  className="aspect-[2/3] w-full"
                 />
                 {title.adult ? (
                   <span className="absolute top-2 left-2 rounded-pill bg-danger/90 px-1.5 py-0.5 text-[0.625rem] font-semibold text-white">
@@ -647,10 +706,14 @@ function HeroCarousel({
                 ) : null}
                 {isCurrent ? (
                   <>
-                    {title.rating !== null ? (
-                      <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-pill bg-black/70 px-2 py-0.5 text-[0.6875rem] font-semibold text-white backdrop-blur">
+                    {score !== null ? (
+                      <span
+                        data-testid="discover-hero-rating"
+                        title={scoreOutOfTenLabel(title.rating) ?? undefined}
+                        className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-pill bg-black/70 px-2 py-0.5 text-[0.6875rem] font-semibold text-white backdrop-blur"
+                      >
                         <Star className="size-3 fill-current text-warning" aria-hidden="true" />
-                        {title.rating}
+                        {score}
                       </span>
                     ) : null}
                     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-3 pt-8 pb-3 text-left">

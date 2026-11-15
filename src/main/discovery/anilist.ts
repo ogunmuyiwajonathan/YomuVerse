@@ -10,7 +10,14 @@
  * call. The one rule that is not negotiable: the score is AniList's own `averageScore`, shown as
  * it is, or omitted — never averaged, re-scaled or invented (FR-DSC-04).
  */
-import { CATALOGUE_PAGE_SIZE, type CatalogueData, type CatalogueFilters, type CatalogueRequest } from '@shared/discover/catalogue'
+import {
+  CATALOGUE_PAGE_SIZE,
+  FEATURED_FETCH_SIZE,
+  type CatalogueData,
+  type CatalogueFilters,
+  type CatalogueRequest
+} from '@shared/discover/catalogue'
+import { isAdultGenre } from '@shared/discover/filters'
 import type { DiscoverLink, DiscoverOrigin, DiscoverTitle } from '@shared/discover/types'
 import { failure, success, type DiscoveryResult } from '@shared/discovery'
 
@@ -20,7 +27,8 @@ const LIST_TTL_MS = 30 * 60_000
 const TITLE_TTL_MS = 12 * 60 * 60_000
 const GENRES_TTL_MS = 24 * 60 * 60_000
 const LIST_SIZE = CATALOGUE_PAGE_SIZE
-const FEATURED_SIZE = 10
+/** One call fills the carousel and the row beneath it: 20 + 20 (owner, 2026-11-15). */
+const FEATURED_SIZE = FEATURED_FETCH_SIZE
 const MAX_TAGS = 8
 const MAX_ALT_TITLES = 6
 const TAG_MIN_RANK = 60
@@ -87,6 +95,7 @@ const PAGE_QUERY = `
     $genre: String
     $country: CountryCode
     $adult: Boolean
+    $formats: [MediaFormat]
   ) {
     Page(page: $page, perPage: $perPage) {
       media(
@@ -96,6 +105,7 @@ const PAGE_QUERY = `
         genre: $genre
         countryOfOrigin: $country
         isAdult: $adult
+        format_in: $formats
       ) {
         ${MEDIA_FIELDS}
       }
@@ -352,6 +362,9 @@ export function createAniListCatalogue(options: AniListOptions = {}): AniListCat
       page: request.op === 'featured' || request.op === 'search' ? 1 : (request.page ?? 1),
       perPage: request.op === 'featured' ? FEATURED_SIZE : LIST_SIZE,
       sort: [OP_SORTS[request.op]],
+      // Novels are not manga: AniList's NOVEL format is dropped at the query, so no list can show
+      // one and no caller has to remember to filter it out.
+      formats: ['MANGA', 'ONE_SHOT'],
       ...filtersToVariables(request.filters),
       ...(search ? { search } : {})
     }
@@ -359,7 +372,12 @@ export function createAniListCatalogue(options: AniListOptions = {}): AniListCat
       PAGE_QUERY,
       variables
     )
-    return (data.Page?.media ?? []).map(toDiscoverTitle)
+    const titles = (data.Page?.media ?? []).map(toDiscoverTitle)
+    // `isAdult` does not catch every Ecchi-tagged title, so with the switch off the genre is the
+    // second gate (owner, 2026-11-15). Filtering here keeps it true for every list at once.
+    return request.filters.adult
+      ? titles
+      : titles.filter((title) => !isAdultGenre(title.genres))
   }
 
   function ttlFor(request: CatalogueRequest): number {

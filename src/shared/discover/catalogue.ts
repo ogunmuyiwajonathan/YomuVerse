@@ -23,6 +23,38 @@ export interface CatalogueFilters {
  */
 export const CATALOGUE_PAGE_SIZE = 24
 
+/**
+ * How many titles the hero carousel shows (owner, 2026-11-15). Twenty is the whole story the
+ * carousel tells; the row beneath it is a different twenty.
+ */
+export const HERO_SIZE = 20
+
+/**
+ * One AniList call fills both: the answer's first {@link HERO_SIZE} titles are the carousel, the
+ * next {@link HERO_SIZE} are the "Trending now" row. AniList caps `perPage` at 50, so 40 is one
+ * request, not two, and no title can appear in both lists.
+ */
+export const FEATURED_FETCH_SIZE = HERO_SIZE * 2
+
+/**
+ * Split one catalogue answer into the carousel and the row. Duplicate ids are dropped first (a
+ * title can be returned twice when AniList's order is unstable), so the two lists never share a
+ * title; a short answer simply yields a shorter row, never a second request.
+ */
+export function splitFeatured(titles: readonly DiscoverTitle[]): {
+  readonly hero: readonly DiscoverTitle[]
+  readonly trending: readonly DiscoverTitle[]
+} {
+  const seen = new Set<string>()
+  const unique: DiscoverTitle[] = []
+  for (const title of titles) {
+    if (seen.has(title.id)) continue
+    seen.add(title.id)
+    unique.push(title)
+  }
+  return { hero: unique.slice(0, HERO_SIZE), trending: unique.slice(HERO_SIZE, FEATURED_FETCH_SIZE) }
+}
+
 export type CatalogueRequest =
   | { readonly op: 'genres' }
   | { readonly op: 'title'; readonly id: string }

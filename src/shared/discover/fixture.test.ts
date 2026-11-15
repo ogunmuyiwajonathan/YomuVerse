@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { FEATURED_FETCH_SIZE, splitFeatured } from './catalogue'
 import { createFixtureProvider, FIXTURE_GENRES, FIXTURE_TITLES } from './fixture'
 import { ALL_FILTERS } from './types'
 
@@ -50,9 +51,13 @@ describe('the fixture catalogue', () => {
     expect(await provider.search('nothing matches this', ALL_FILTERS)).toEqual([])
   })
 
-  it('gives featured a rating to show and never more than six cards', async () => {
+  it('gives featured a rating to show and enough in one answer for the carousel and the row', async () => {
     const featured = await provider.featured(ALL_FILTERS)
-    expect(featured.length).toBeLessThanOrEqual(6)
+    expect(featured.length).toBeLessThanOrEqual(FEATURED_FETCH_SIZE)
     expect(featured.every((t) => t.rating !== null)).toBe(true)
+    const { hero, trending } = splitFeatured(featured)
+    const heroIds = new Set(hero.map((t) => t.id))
+    expect(hero.length).toBeGreaterThan(0)
+    expect(trending.some((t) => heroIds.has(t.id))).toBe(false)
   })
 })

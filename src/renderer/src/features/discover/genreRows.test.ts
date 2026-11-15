@@ -15,15 +15,16 @@ describe('orderGenres', () => {
     ])
   })
 
-  it('drops adult-only genres while 18+ is off and keeps them when it is on', () => {
+  it('drops adult-only genres (Hentai and Ecchi) while 18+ is off and keeps them when it is on', () => {
     const genres = ['Action', 'Hentai', 'Ecchi']
-    expect(orderGenres(genres, false)).toEqual(['Action', 'Ecchi'])
+    expect(orderGenres(genres, false)).toEqual(['Action'])
     expect(orderGenres(genres, true)).toEqual(['Action', 'Ecchi', 'Hentai'])
   })
 
-  it('is case-insensitive about the adult genre and never duplicates a genre', () => {
+  it('is case-insensitive about the adult genres and never duplicates a genre', () => {
     expect(orderGenres(['hentai', 'Action', 'Action'], false)).toEqual(['Action'])
-    expect(orderGenres(['HENTAI'], false)).toEqual([])
+    expect(orderGenres(['HENTAI', 'ECCHI'], false)).toEqual([])
+    expect(orderGenres(['Ecchi', 'Action'], false)).toEqual(['Action'])
   })
 
   it('keeps a genre AniList adds later instead of dropping it', () => {

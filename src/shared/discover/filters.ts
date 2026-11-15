@@ -13,6 +13,17 @@ import type { DiscoverFilters, DiscoverTitle } from './types'
 /** AniList title search needs at least three characters (FR-DSC-21). */
 export const SEARCH_MIN_LENGTH = 3
 
+/**
+ * Genres that make a title adult-only for Discover. AniList's own `isAdult` flag catches the rest,
+ * but a title can be tagged Ecchi or Hentai and still not carry it, so with the Content switch off
+ * both the chips and the titles are excluded (owner, 2026-11-15).
+ */
+export const ADULT_GENRES: ReadonlySet<string> = new Set(['hentai', 'ecchi'])
+
+export function isAdultGenre(genres: readonly string[]): boolean {
+  return genres.some((genre) => ADULT_GENRES.has(genre.trim().toLowerCase()))
+}
+
 /** Never a request per keystroke; the search settles for this long first (FR-DSC-21). */
 export const SEARCH_DEBOUNCE_MS = 400
 
@@ -27,6 +38,7 @@ export function shouldSearch(input: string): boolean {
 
 export function isVisible(title: DiscoverTitle, filters: DiscoverFilters): boolean {
   if (!filters.adult && title.adult) return false
+  if (!filters.adult && isAdultGenre(title.genres)) return false
   if (filters.genre !== null && !title.genres.includes(filters.genre)) return false
   if (filters.origin !== 'ALL' && title.origin !== filters.origin) return false
   return true

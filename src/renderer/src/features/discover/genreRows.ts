@@ -5,10 +5,11 @@
  * The curated order below leads with the genres people actually browse, and any genre AniList adds
  * later still appears, alphabetically, after them — nothing is silently dropped.
  *
- * Adult-only genres are removed while the 18+ switch is off. The catalogue query filters adult
- * titles too, so this is the second half of the same promise: the row must not even exist.
+ * Adult-only genres (Hentai and Ecchi, shared with the filter rule) are removed while the 18+
+ * switch is off. The catalogue query filters adult titles too, so this is the second half of the
+ * same promise: the row must not even exist.
  */
-const ADULT_GENRES = new Set(['hentai'])
+import { ADULT_GENRES } from '@shared/discover/filters'
 
 /** Browsing order; a genre missing from AniList is simply not rendered. */
 const CURATED_ORDER = [

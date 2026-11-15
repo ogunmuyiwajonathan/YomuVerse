@@ -1,4 +1,4 @@
-import { CATALOGUE_PAGE_SIZE } from './catalogue'
+import { CATALOGUE_PAGE_SIZE, FEATURED_FETCH_SIZE } from './catalogue'
 import { applyFilters, matchesTerm } from './filters'
 import type {
   CoverTone,
@@ -118,7 +118,7 @@ export function createFixtureProvider(titles: readonly DiscoverTitle[] = FIXTURE
       return visible(filters)
         .filter((title) => title.rating !== null)
         .sort(byRating)
-        .slice(0, 6)
+        .slice(0, FEATURED_FETCH_SIZE)
     },
     async trending(filters, page) {
       // Deterministic "trending" order: a rotation, so it is visibly not the rating order.
