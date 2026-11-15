@@ -2,6 +2,8 @@ import { Star } from 'lucide-react'
 
 import type { DiscoverTitle } from '@shared/discover/types'
 
+import { scoreOutOfTen, scoreOutOfTenLabel } from '@/lib/score'
+
 import { GeneratedCover } from './GeneratedCover'
 
 /**
@@ -21,6 +23,9 @@ export function TitleCard({
   /** Grids stretch each card; rails keep the fixed poster width. */
   fill?: boolean
 }) {
+  /** AniList's 0–100 score shown as `8.2`; a missing score shows no pill at all. */
+  const cardScore = scoreOutOfTen(title.rating)
+
   return (
     <button
       type="button"
@@ -52,10 +57,14 @@ export function TitleCard({
             18+
           </span>
         ) : null}
-        {title.rating !== null ? (
-          <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-pill bg-black/70 px-1.5 py-0.5 text-[0.625rem] font-semibold text-white backdrop-blur">
+        {cardScore !== null ? (
+          <span
+            data-testid="discover-card-rating"
+            title={scoreOutOfTenLabel(title.rating) ?? undefined}
+            className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-pill bg-black/70 px-1.5 py-0.5 text-[0.625rem] font-semibold text-white backdrop-blur"
+          >
             <Star className="size-2.5 fill-current text-warning" aria-hidden="true" />
-            {title.rating}
+            {cardScore}
           </span>
         ) : null}
         <div className="absolute inset-x-0 bottom-0 flex translate-y-1 flex-col gap-1 overflow-hidden rounded-b-card bg-bg/90 p-2 opacity-0 transition-[transform,opacity] group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:transition-none">

@@ -503,7 +503,7 @@ export function DiscoverScreen({
       )}
 
       <p className="text-xs text-text-subtle">
-        Ratings are AniList's, shown as they are. Some titles are licensed and absent from most
+        Scores are AniList's average, out of ten. Some titles are licensed and absent from most
         sources.
       </p>
     </div>

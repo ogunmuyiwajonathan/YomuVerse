@@ -11,6 +11,7 @@ import { checkOutcome, foundCandidates } from '@shared/discover/panel'
 import { ORIGIN_LABELS, type DiscoverTitle, type SourceCandidate } from '@shared/discover/types'
 import { useSettings } from '@/store/settings'
 import { backTarget } from '@/lib/nav'
+import { scoreOutOfTen } from '@/lib/score'
 
 import { createCatalogueProvider } from './catalogueProvider'
 import { GeneratedCover } from './GeneratedCover'
@@ -163,8 +164,8 @@ export function TitlePage() {
                     className="inline-flex items-center gap-1 rounded-pill bg-accent/15 px-2 py-1 font-semibold text-accent"
                   >
                     <Star className="size-3" aria-hidden="true" />
-                    {title.rating}/100
-                    <span className="font-normal text-text-muted">via AniList</span>
+                    {scoreOutOfTen(title.rating)}
+                    <span className="font-normal text-text-muted">/ 10 via AniList</span>
                   </span>
                 )}
                 <span className="rounded-pill border border-border px-2 py-1 text-text-muted">
