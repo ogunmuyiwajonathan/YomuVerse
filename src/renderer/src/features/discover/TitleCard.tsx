@@ -26,11 +26,19 @@ export function TitleCard({
       type="button"
       onClick={() => onOpen(title)}
       data-testid="discover-card"
-      className={`group relative shrink-0 cursor-pointer snap-start text-left focus:outline-none ${
+      className={`group relative shrink-0 cursor-pointer snap-start rounded-card text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg ${
         fill ? 'w-full' : 'w-[140px]'
       }`}
     >
-      <div className="relative transition-transform duration-200 group-hover:-translate-y-0.5 motion-reduce:transform-none">
+      {/*
+        The lift is a scale from the shared rail tunables (`RAIL_FEEL.hoverScale` / `hoverMs`, set as
+        CSS variables on the rail): transform only, so no neighbouring card moves and nothing clips
+        once the strip leaves room in its padding. Keyboard focus gets the same lift plus the ring.
+      */}
+      <div
+        className="relative origin-bottom transition-transform ease-out group-hover:scale-[var(--rail-hover-scale,1.05)] group-focus-visible:scale-[var(--rail-hover-scale,1.05)] motion-reduce:transform-none"
+        style={{ transitionDuration: 'var(--rail-hover-ms,200ms)' }}
+      >
         <GeneratedCover
           cover={title.cover}
           url={title.coverUrl ?? null}
@@ -50,7 +58,7 @@ export function TitleCard({
             {title.rating}
           </span>
         ) : null}
-        <div className="absolute inset-x-0 bottom-0 flex translate-y-1 flex-col gap-1 overflow-hidden rounded-b-card bg-bg/90 p-2 opacity-0 transition-all group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:transition-none">
+        <div className="absolute inset-x-0 bottom-0 flex translate-y-1 flex-col gap-1 overflow-hidden rounded-b-card bg-bg/90 p-2 opacity-0 transition-[transform,opacity] group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:transition-none">
           <span className="rounded-pill bg-accent/20 py-1 text-center text-xs font-semibold text-accent">
             More info
           </span>

@@ -3,14 +3,68 @@
  * same, and so drag/snap/edge behaviour can be tested without a DOM.
  */
 
+/**
+ * Every number that decides how a rail feels, in one place (owner, 2026-11-15: "Drag feel is set
+ * from the defaults below and tuned by the owner by hand"). Read at event time, never captured in
+ * a memo, so the dev panel on `/dev/discover-fixture` can tune them live.
+ */
+export const RAIL_FEEL = {
+  /** A press that moves further than this is a drag; anything up to it is still a click. */
+  dragThresholdPx: 5,
+  /** Only pointer samples this recent count towards the release velocity. */
+  velocityWindowMs: 100,
+  /** Velocity retained per 16.67 ms frame. 0.94 → a short, weighty glide. */
+  friction: 0.94,
+  /** Below this (px/ms) the glide is over and the settle starts. */
+  minVelocity: 0.02,
+  /** A fling never travels further than this many cards. */
+  maxFlingCards: 5,
+  /** The eased snap onto a card edge after the glide. */
+  snapMs: 200,
+  /** Hover/focus lift on a card. */
+  hoverScale: 1.05,
+  hoverMs: 200
+}
+
+type RailFeel = typeof RAIL_FEEL
+
+/** The brief's numbers. `resetRailFeel()` returns every value to these. */
+export const RAIL_FEEL_DEFAULTS: Readonly<RailFeel> = Object.freeze({ ...RAIL_FEEL })
+
+const feelListeners = new Set<() => void>()
+let feelVersion = 0
+
+/** Dev-only tuning: patch the live values and let every rail re-read them. */
+export function setRailFeel(patch: Partial<RailFeel>): void {
+  Object.assign(RAIL_FEEL, patch)
+  feelVersion += 1
+  for (const listener of feelListeners) listener()
+}
+
+/** Snapshot for `useSyncExternalStore`; changes only when `setRailFeel` runs. */
+export function railFeelVersion(): number {
+  return feelVersion
+}
+
+export function subscribeRailFeel(listener: () => void): () => void {
+  feelListeners.add(listener)
+  return () => feelListeners.delete(listener)
+}
+
+/** Back to the brief's numbers, live. */
+export function resetRailFeel(): void {
+  setRailFeel({ ...RAIL_FEEL_DEFAULTS })
+}
+
 /** A press that moves less than this is a click, not a drag. */
-export const DRAG_THRESHOLD_PX = 5
+export const DRAG_THRESHOLD_PX = RAIL_FEEL.dragThresholdPx
 
 /** Tolerance for fractional scroll positions and sub-pixel layout. */
 export const EDGE_TOLERANCE_PX = 4
 
 export function isDragStart(startX: number, currentX: number): boolean {
-  return Math.abs(currentX - startX) > DRAG_THRESHOLD_PX
+  // Read at event time, so the dev panel's threshold is the one in force.
+  return Math.abs(currentX - startX) > RAIL_FEEL.dragThresholdPx
 }
 
 /** Left/Right (and Home/End) on a focused rail. 0 means "not ours". */
@@ -82,3 +136,119 @@ export function railMask(start: boolean, end: boolean): string | undefined {
   else stops.push('black 100%')
   return `linear-gradient(to right, ${stops.join(', ')})`
 }
+
+/* ------------------------------------------------------------------------------------------------
+ * Release feel: velocity, frame-rate-independent inertia, the fling cap and the settle onto a card
+ * ---------------------------------------------------------------------------------------------- */
+
+const FRAME_MS = 1000 / 60
+
+export type PointerSample = { t: number; x: number }
+
+/**
+ * Pointer velocity in px/ms from the samples of the last `windowMs`. Positive is rightwards, so the
+ * caller negates it for `scrollLeft` (the content moves opposite the finger).
+ */
+export function velocityFromSamples(
+  samples: readonly PointerSample[],
+  now: number,
+  windowMs: number = RAIL_FEEL.velocityWindowMs
+): number {
+  const recent = samples.filter((sample) => now - sample.t <= windowMs)
+  if (recent.length < 2) return 0
+  const first = recent[0]
+  const last = recent[recent.length - 1]
+  const elapsed = last.t - first.t
+  if (elapsed <= 0) return 0
+  return (last.x - first.x) / elapsed
+}
+
+/**
+ * One frame of drag friction. The exponent is `dt / 16.67`, so a 144 Hz machine decays the same
+ * speed curve as a 60 Hz one — the glide distance and duration do not depend on the refresh rate.
+ */
+export function decayVelocity(velocity: number, dtMs: number, friction: number = RAIL_FEEL.friction): number {
+  return velocity * Math.pow(friction, dtMs / FRAME_MS)
+}
+
+/**
+ * The closed form of the same decay: distance travelled `elapsedMs` after release. A frame loop
+ * that adds up `decayVelocity` per frame drifts with the frame rate; evaluating this instead means
+ * a 60 Hz and a 144 Hz machine follow one curve and end in the same place.
+ */
+export function glideOffset(
+  velocity: number,
+  elapsedMs: number,
+  friction: number = RAIL_FEEL.friction
+): number {
+  const k = -Math.log(friction) / FRAME_MS
+  if (!(k > 0) || elapsedMs <= 0) return 0
+  return (velocity * (1 - Math.exp(-k * elapsedMs))) / k
+}
+
+/** How long a fling of `velocity` takes to fall below `minVelocity`, in ms. */
+export function glideDuration(
+  velocity: number,
+  minVelocity: number = RAIL_FEEL.minVelocity,
+  friction: number = RAIL_FEEL.friction
+): number {
+  const k = -Math.log(friction) / FRAME_MS
+  if (!(k > 0) || Math.abs(velocity) <= minVelocity) return 0
+  return Math.log(Math.abs(velocity) / minVelocity) / k
+}
+
+/**
+ * Where a fling of `velocity` (px/ms) comes to rest, given one card's `stride`. Integrating the
+ * per-frame decay gives `v * dt / (1 - friction)`, capped at `maxFlingCards` cards.
+ */
+export function flingDistance(
+  velocity: number,
+  stride: number,
+  maxCards: number = RAIL_FEEL.maxFlingCards,
+  friction: number = RAIL_FEEL.friction
+): number {
+  const ideal = velocity * (FRAME_MS / (1 - friction))
+  const cap = Math.max(0, stride) * maxCards
+  return Math.sign(ideal) * Math.min(Math.abs(ideal), cap)
+}
+
+/** Eased settle, `t` in 0…1. */
+export function easeOutCubic(t: number): number {
+  const clamped = Math.min(1, Math.max(0, t))
+  return 1 - Math.pow(1 - clamped, 3)
+}
+
+/**
+ * The position during the settle. `durationMs <= 0` is the reduced-motion case: the target is
+ * reached in one step, with no easing and no smooth scrolling.
+ */
+export function settleLeft(
+  from: number,
+  to: number,
+  elapsedMs: number,
+  durationMs: number
+): number {
+  if (durationMs <= 0) return to
+  return from + (to - from) * easeOutCubic(elapsedMs / durationMs)
+}
+
+/** The card edge a scroll position settles on, clamped so the ends stay hard stops. */
+export function snapTarget(
+  left: number,
+  stride: number,
+  clientWidth: number,
+  scrollWidth: number
+): number {
+  if (stride <= 0) return clampScroll(left, clientWidth, scrollWidth)
+  return clampScroll(Math.round(left / stride) * stride, clientWidth, scrollWidth)
+}
+
+/**
+ * A plain vertical wheel belongs to the page, never to a rail (owner: "it must keep scrolling the
+ * page"). Chromium would otherwise translate it into horizontal scrolling on a strip that can only
+ * scroll sideways, so the rail forwards it and the page keeps moving.
+ */
+export function isPlainVerticalWheel(deltaX: number, deltaY: number, shiftKey: boolean): boolean {
+  return !shiftKey && Math.abs(deltaY) > Math.abs(deltaX)
+}
+

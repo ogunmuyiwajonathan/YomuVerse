@@ -3,14 +3,27 @@ import { describe, expect, it } from 'vitest'
 import {
   DRAG_THRESHOLD_PX,
   RAIL_FADE_PX,
+  RAIL_FEEL,
+  RAIL_FEEL_DEFAULTS,
   clampScroll,
+  glideDuration,
+  glideOffset,
   edgeState,
+  flingDistance,
   isDragStart,
+  isPlainVerticalWheel,
+  railFeelVersion,
   railMask,
+  resetRailFeel,
+  setRailFeel,
+  settleLeft,
   snapIndex,
   snapLeft,
+  snapTarget,
   stepFor,
-  stepTarget
+  stepTarget,
+  subscribeRailFeel,
+  velocityFromSamples
 } from './rail'
 
 describe('rail maths', () => {
@@ -65,5 +78,146 @@ describe('rail maths', () => {
     )
     // At the end: only the leading edge fades.
     expect(railMask(false, true)).toBe('linear-gradient(to right, transparent 0px, black 24px, black 100%)')
+  })
+})
+
+describe('rail release feel', () => {
+  it('pins the defaults the owner asked for', () => {
+    expect(RAIL_FEEL).toEqual({
+      dragThresholdPx: 5,
+      velocityWindowMs: 100,
+      friction: 0.94,
+      minVelocity: 0.02,
+      maxFlingCards: 5,
+      snapMs: 200,
+      hoverScale: 1.05,
+      hoverMs: 200
+    })
+    expect(DRAG_THRESHOLD_PX).toBe(RAIL_FEEL.dragThresholdPx)
+  })
+
+  it('separates a wobble from a drag at exactly 5 px', () => {
+    // 4 px is still a click, 6 px is a drag (the brief's numbers).
+    expect(isDragStart(200, 196)).toBe(false)
+    expect(isDragStart(200, 195)).toBe(false)
+    expect(isDragStart(200, 194)).toBe(true)
+    expect(isDragStart(200, 206)).toBe(true)
+    expect(isDragStart(200, 193)).toBe(true)
+  })
+
+  it('reads release velocity from the last 100 ms of samples', () => {
+    const samples = [
+      { t: 0, x: 0 },
+      { t: 180, x: 40 }, // outside the window, must not count
+      { t: 260, x: 60 },
+      { t: 280, x: 80 },
+      { t: 300, x: 100 }
+    ]
+    // The 100 ms window keeps 260, 280, 300: 40 px over 40 ms = 1 px/ms.
+    expect(velocityFromSamples(samples, 300)).toBeCloseTo(1, 5)
+    // A single sample cannot imply a velocity.
+    expect(velocityFromSamples([{ t: 300, x: 10 }], 300)).toBe(0)
+    // A stale burst is not a fling.
+    expect(velocityFromSamples(samples, 900)).toBe(0)
+  })
+
+  it('lands in the same place at 60 Hz and 144 Hz', () => {
+    // The glide is one closed-form curve sampled per frame, so the total does not drift with the
+    // refresh rate (a per-frame Euler sum did: the two rates differed by 9 px).
+    const glide = (frameMs: number): { distance: number; duration: number } => {
+      const velocity = 2 // px/ms
+      const duration = glideDuration(velocity)
+      let elapsed = 0
+      while (elapsed < duration) elapsed += frameMs
+      return {
+        distance: Math.abs(glideOffset(velocity, Math.min(elapsed, duration))),
+        duration: Math.min(elapsed, duration)
+      }
+    }
+    const at60 = glide(1000 / 60)
+    const at144 = glide(1000 / 144)
+    expect(Math.abs(at60.distance - at144.distance)).toBeLessThan(1)
+    expect(Math.abs(at60.duration - at144.duration)).toBeLessThan(2)
+    // The curve decelerates: the first 50 ms travel further than the last 50 ms.
+    expect(glideOffset(2, 50)).toBeGreaterThan(glideOffset(2, 150) - glideOffset(2, 100))
+  })
+
+  it('caps a fling at five cards and keeps its direction', () => {
+    const stride = 152
+    expect(flingDistance(0.5, stride)).toBeCloseTo(0.5 * (1000 / 60) / 0.06, 1)
+    expect(flingDistance(20, stride)).toBe(stride * RAIL_FEEL.maxFlingCards)
+    expect(flingDistance(-20, stride)).toBe(-stride * RAIL_FEEL.maxFlingCards)
+    expect(flingDistance(2, 0)).toBe(0)
+  })
+
+  it('settles on a card edge, hard-stop at both ends', () => {
+    // Nearest edge wins; the ends clamp to 0 and max instead of overshooting.
+    expect(snapTarget(70, 152, 800, 1600)).toBe(0)
+    expect(snapTarget(150, 152, 800, 1600)).toBe(152)
+    expect(snapTarget(-40, 152, 800, 1600)).toBe(0)
+    expect(snapTarget(9999, 152, 800, 1600)).toBe(800)
+    // No card width to snap to: stay where the drag left it.
+    expect(snapTarget(410, 0, 800, 1600)).toBe(410)
+  })
+
+  it('snaps instantly under reduced motion and eases otherwise', () => {
+    // duration 0 is the reduced-motion path: one step, no easing.
+    expect(settleLeft(100, 152, 0, 0)).toBe(152)
+    expect(settleLeft(100, 152, 999, 0)).toBe(152)
+    // 200 ms ease-out: halfway in time is already most of the way in space.
+    const half = settleLeft(0, 100, RAIL_FEEL.snapMs / 2, RAIL_FEEL.snapMs)
+    expect(half).toBeGreaterThan(50)
+    expect(half).toBeLessThan(100)
+    expect(settleLeft(0, 100, RAIL_FEEL.snapMs, RAIL_FEEL.snapMs)).toBe(100)
+  })
+
+  it('lets a plain vertical wheel belong to the page', () => {
+    expect(isPlainVerticalWheel(0, 120, false)).toBe(true)
+    expect(isPlainVerticalWheel(4, 120, false)).toBe(true)
+    // A touchpad's horizontal gesture, and Shift+wheel, are the rail's own.
+    expect(isPlainVerticalWheel(90, 8, false)).toBe(false)
+    expect(isPlainVerticalWheel(0, 120, true)).toBe(false)
+  })
+})
+
+describe('rail feel tuning', () => {
+  it('starts at the brief’s numbers and can be returned to them', () => {
+    expect(RAIL_FEEL_DEFAULTS.dragThresholdPx).toBe(5)
+    expect(RAIL_FEEL_DEFAULTS.velocityWindowMs).toBe(100)
+    expect(RAIL_FEEL_DEFAULTS.friction).toBeCloseTo(0.94)
+    expect(RAIL_FEEL_DEFAULTS.maxFlingCards).toBe(5)
+    expect(RAIL_FEEL_DEFAULTS.snapMs).toBe(200)
+    expect(RAIL_FEEL_DEFAULTS.hoverScale).toBeCloseTo(1.05)
+    expect(RAIL_FEEL_DEFAULTS.hoverMs).toBe(200)
+    // The defaults are a snapshot: patching the live object must not move them.
+    setRailFeel({ dragThresholdPx: 12, hoverScale: 1.1 })
+    expect(RAIL_FEEL.dragThresholdPx).toBe(12)
+    expect(RAIL_FEEL_DEFAULTS.dragThresholdPx).toBe(5)
+    resetRailFeel()
+    expect(RAIL_FEEL).toEqual(RAIL_FEEL_DEFAULTS)
+  })
+
+  it('reads the live threshold, so the dev panel changes the next drag', () => {
+    expect(isDragStart(100, 94)).toBe(true)
+    setRailFeel({ dragThresholdPx: 10 })
+    expect(isDragStart(100, 94)).toBe(false)
+    expect(isDragStart(100, 89)).toBe(true)
+    resetRailFeel()
+  })
+
+  it('tells every rail when a value changes, and only then', () => {
+    let calls = 0
+    const stop = subscribeRailFeel(() => {
+      calls += 1
+    })
+    const before = railFeelVersion()
+    setRailFeel({ snapMs: 240 })
+    expect(calls).toBe(1)
+    expect(railFeelVersion()).toBe(before + 1)
+    resetRailFeel()
+    expect(calls).toBe(2)
+    stop()
+    setRailFeel({ snapMs: 200 })
+    expect(calls).toBe(2)
   })
 })

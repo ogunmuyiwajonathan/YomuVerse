@@ -4,6 +4,7 @@ import { FIXTURE_TITLES, createFixtureProvider } from '@shared/discover/fixture'
 import type { DiscoverTitle } from '@shared/discover/types'
 import { TopBar } from '@/components/TopBar'
 import { BrowseTabs } from '@/features/browse/BrowseTabs'
+import { RailFeelPanel } from '@/features/dev/RailFeelPanel'
 import { DiscoverScreen } from '@/features/discover/DiscoverScreen'
 import { InfoPanel } from '@/features/discover/InfoPanel'
 import { useFindInSources } from '@/features/discover/useFindInSources'
@@ -95,6 +96,9 @@ export function DevDiscover() {
           Preview of a later version…
         </button>
       </div>
+
+      {/* Dev-only: the rail's numbers, live. Stripped from a production build. */}
+      {import.meta.env.DEV ? <RailFeelPanel /> : null}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <DiscoverScreen
