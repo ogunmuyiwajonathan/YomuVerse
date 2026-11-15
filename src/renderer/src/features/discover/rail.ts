@@ -57,3 +57,28 @@ export function edgeState(
     end: overflow <= EDGE_TOLERANCE_PX || scrollLeft >= overflow - EDGE_TOLERANCE_PX
   }
 }
+
+/**
+ * How far a row softens at an edge that still has cards past it — the page's own 24 px gutter,
+ * so the fade ends on exactly the same line as the row heading and `See all` at any width or
+ * shell zoom.
+ */
+export const RAIL_FADE_PX = 24
+
+/**
+ * A `mask-image` for the scrolling strip: transparent over the first/last {@link RAIL_FADE_PX},
+ * only on a side that still holds cards. A mask, not an overlay: the cards and their titles fade
+ * with the row instead of a dark block being laid on top of them, and the geometry is the row's
+ * own, so collapsing the rail or changing the shell zoom needs no extra wiring.
+ *
+ * `undefined` when both ends are reached (nothing to fade into).
+ */
+export function railMask(start: boolean, end: boolean): string | undefined {
+  if (start && end) return undefined
+  const stops: string[] = []
+  if (!start) stops.push(`transparent 0px`, `black ${RAIL_FADE_PX}px`)
+  else stops.push('black 0px')
+  if (!end) stops.push(`black calc(100% - ${RAIL_FADE_PX}px)`, 'transparent 100%')
+  else stops.push('black 100%')
+  return `linear-gradient(to right, ${stops.join(', ')})`
+}

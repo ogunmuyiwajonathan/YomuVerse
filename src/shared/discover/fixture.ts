@@ -1,3 +1,4 @@
+import { CATALOGUE_PAGE_SIZE } from './catalogue'
 import { applyFilters, matchesTerm } from './filters'
 import type {
   CoverTone,
@@ -105,6 +106,9 @@ function byRating(a: DiscoverTitle, b: DiscoverTitle): number {
  */
 export function createFixtureProvider(titles: readonly DiscoverTitle[] = FIXTURE_TITLES): DiscoveryProvider {
   const visible = (filters: DiscoverFilters) => applyFilters(titles, filters)
+  /** The fixture is smaller than one real page, so only page 1 has titles — which is the truth. */
+  const pageOf = (list: readonly DiscoverTitle[], page = 1) =>
+    list.slice((Math.max(page, 1) - 1) * CATALOGUE_PAGE_SIZE, Math.max(page, 1) * CATALOGUE_PAGE_SIZE)
 
   return {
     async genres() {
@@ -116,20 +120,28 @@ export function createFixtureProvider(titles: readonly DiscoverTitle[] = FIXTURE
         .sort(byRating)
         .slice(0, 6)
     },
-    async trending(filters) {
+    async trending(filters, page) {
       // Deterministic "trending" order: a rotation, so it is visibly not the rating order.
-      return [...visible(filters)].sort(
-        (a, b) => Number(a.id.slice(8)) % 7 - Number(b.id.slice(8)) % 7
+      return pageOf(
+        [...visible(filters)].sort(
+          (a, b) => Number(a.id.slice(8)) % 7 - Number(b.id.slice(8)) % 7
+        ),
+        page
       )
     },
-    async popular(filters) {
-      return [...visible(filters)].sort((a, b) => score(b) * 2 - score(a) * 2 || a.title.localeCompare(b.title))
+    async popular(filters, page) {
+      return pageOf(
+        [...visible(filters)].sort(
+          (a, b) => score(b) * 2 - score(a) * 2 || a.title.localeCompare(b.title)
+        ),
+        page
+      )
     },
-    async topRated(filters) {
-      return [...visible(filters)].sort(byRating)
+    async topRated(filters, page) {
+      return pageOf([...visible(filters)].sort(byRating), page)
     },
-    async byGenre(genre, filters) {
-      return visible({ ...filters, genre })
+    async byGenre(genre, filters, page) {
+      return pageOf(visible({ ...filters, genre }), page)
     },
     async byOrigin(origin, filters) {
       return visible({ ...filters, origin })

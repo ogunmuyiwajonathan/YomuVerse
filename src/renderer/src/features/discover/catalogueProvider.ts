@@ -60,18 +60,28 @@ export function createCatalogueProvider(): DiscoveryProvider {
     async featured(filters) {
       return unwrap<readonly DiscoverTitle[]>(await call({ op: 'featured', filters: filtersOf(filters) }))
     },
-    async trending(filters) {
-      return unwrap<readonly DiscoverTitle[]>(await call({ op: 'trending', filters: filtersOf(filters) }))
-    },
-    async popular(filters) {
-      return unwrap<readonly DiscoverTitle[]>(await call({ op: 'popular', filters: filtersOf(filters) }))
-    },
-    async topRated(filters) {
-      return unwrap<readonly DiscoverTitle[]>(await call({ op: 'topRated', filters: filtersOf(filters) }))
-    },
-    async byGenre(genre, filters) {
+    async trending(filters, page) {
       return unwrap<readonly DiscoverTitle[]>(
-        await call({ op: 'popular', filters: { ...filtersOf(filters), genre } })
+        await call({ op: 'trending', filters: filtersOf(filters), ...(page ? { page } : {}) })
+      )
+    },
+    async popular(filters, page) {
+      return unwrap<readonly DiscoverTitle[]>(
+        await call({ op: 'popular', filters: filtersOf(filters), ...(page ? { page } : {}) })
+      )
+    },
+    async topRated(filters, page) {
+      return unwrap<readonly DiscoverTitle[]>(
+        await call({ op: 'topRated', filters: filtersOf(filters), ...(page ? { page } : {}) })
+      )
+    },
+    async byGenre(genre, filters, page) {
+      return unwrap<readonly DiscoverTitle[]>(
+        await call({
+          op: 'popular',
+          filters: { ...filtersOf(filters), genre },
+          ...(page ? { page } : {})
+        })
       )
     },
     async byOrigin(origin, filters) {

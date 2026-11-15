@@ -8,14 +8,15 @@ import {
 } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 
-import { edgeState, isDragStart, snapIndex, snapLeft, stepFor, stepTarget } from './rail'
+import { edgeState, isDragStart, railMask, snapIndex, snapLeft, stepFor, stepTarget } from './rail'
 
 /**
  * One horizontal rail, shared by every strip in Discover (carousel, rows, genre chips).
  *
  * Scrolling is the browser's normal horizontal scroll, so a two-finger touchpad swipe works
  * untouched. On top of that the rail adds mouse drag (a drag that passes 5 px never becomes a
- * card click), hover arrows that disappear at the ends, soft edge fades, a focused keyboard step
+ * card click), hover arrows that disappear at the ends, a soft mask over the page gutter at an
+ * edge that still has cards past it (owner kept the fade, 2026-11-15), a focused keyboard step
  * and a hidden scrollbar. A plain vertical wheel is never captured — the page keeps scrolling.
  */
 export function DiscoverRail({
@@ -129,6 +130,10 @@ export function DiscoverRail({
   const arrowClass =
     'absolute top-1/2 z-10 grid size-8 -translate-y-1/2 cursor-pointer place-items-center rounded-pill border border-white/10 bg-surface/70 text-text shadow-lg backdrop-blur transition-opacity hover:border-accent group-hover/rail:opacity-100 focus-visible:opacity-100 motion-reduce:transition-none'
 
+  // The row's soft edge is the row's own mask (see `railMask`), so it follows whatever width the
+  // layout gives the strip — expanded rail, collapsed rail, shell zoom.
+  const mask = railMask(edges.start, edges.end)
+
   return (
     <div className="group/rail relative min-w-0">
       <div
@@ -147,6 +152,7 @@ export function DiscoverRail({
           event.preventDefault()
           event.stopPropagation()
         }}
+        style={mask === undefined ? undefined : { maskImage: mask, WebkitMaskImage: mask }}
         className={`flex cursor-grab overflow-x-auto scroll-smooth pb-1 select-none active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${gap} ${
           snap ? 'snap-x snap-mandatory' : ''
         } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${className}`}
@@ -155,24 +161,11 @@ export function DiscoverRail({
       </div>
 
       {!edges.start ? (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-bg to-transparent"
-        />
-      ) : null}
-      {!edges.end ? (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-bg to-transparent"
-        />
-      ) : null}
-
-      {!edges.start ? (
         <button
           type="button"
           aria-label={`Scroll ${label} left`}
           onClick={() => scrollByViewport(-1)}
-          className={`${arrowClass} -left-1 opacity-0`}
+          className={`${arrowClass} left-1 opacity-0`}
         >
           <ChevronLeft className="size-4" aria-hidden="true" />
         </button>
@@ -182,7 +175,7 @@ export function DiscoverRail({
           type="button"
           aria-label={`Scroll ${label} right`}
           onClick={() => scrollByViewport(1)}
-          className={`${arrowClass} -right-1 opacity-0`}
+          className={`${arrowClass} right-1 opacity-0`}
         >
           <ChevronRight className="size-4" aria-hidden="true" />
         </button>

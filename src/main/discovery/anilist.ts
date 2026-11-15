@@ -10,7 +10,7 @@
  * call. The one rule that is not negotiable: the score is AniList's own `averageScore`, shown as
  * it is, or omitted — never averaged, re-scaled or invented (FR-DSC-04).
  */
-import type { CatalogueData, CatalogueFilters, CatalogueRequest } from '@shared/discover/catalogue'
+import { CATALOGUE_PAGE_SIZE, type CatalogueData, type CatalogueFilters, type CatalogueRequest } from '@shared/discover/catalogue'
 import type { DiscoverLink, DiscoverOrigin, DiscoverTitle } from '@shared/discover/types'
 import { failure, success, type DiscoveryResult } from '@shared/discovery'
 
@@ -19,7 +19,7 @@ const REQUEST_TIMEOUT_MS = 12_000
 const LIST_TTL_MS = 30 * 60_000
 const TITLE_TTL_MS = 12 * 60 * 60_000
 const GENRES_TTL_MS = 24 * 60 * 60_000
-const LIST_SIZE = 24
+const LIST_SIZE = CATALOGUE_PAGE_SIZE
 const FEATURED_SIZE = 10
 const MAX_TAGS = 8
 const MAX_ALT_TITLES = 6
@@ -348,7 +348,8 @@ export function createAniListCatalogue(options: AniListOptions = {}): AniListCat
 
     const search = request.op === 'search' ? request.term.trim().slice(0, 100) : undefined
     const variables: Record<string, unknown> = {
-      page: 1,
+      // `See all` walks pages; a row asks once and stops at the first page.
+      page: request.op === 'featured' || request.op === 'search' ? 1 : (request.page ?? 1),
       perPage: request.op === 'featured' ? FEATURED_SIZE : LIST_SIZE,
       sort: [OP_SORTS[request.op]],
       ...filtersToVariables(request.filters),

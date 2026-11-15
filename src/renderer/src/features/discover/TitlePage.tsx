@@ -59,7 +59,13 @@ export function TitlePage() {
     }
   }, [id, provider, title, attempt])
 
-  const back = useCallback(() => navigate('/browse'), [navigate])
+  // A card opened from the `See all` page records that page (with its sort and filters), so Back
+  // returns to the exact list; a card opened from Discover itself returns to the Discover tab.
+  const from = (location.state as { from?: string } | null)?.from
+  const back = useCallback(() => {
+    if (typeof from === 'string' && from.startsWith('/')) navigate(from)
+    else navigate('/browse')
+  }, [from, navigate])
 
   /**
    * Item 1 (shared top bar): the same 64 px bar and caption reserve Details uses, so the native

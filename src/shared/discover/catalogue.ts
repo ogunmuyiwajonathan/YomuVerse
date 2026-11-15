@@ -16,6 +16,13 @@ export interface CatalogueFilters {
   readonly genre: string | null
 }
 
+/**
+ * Titles per catalogue page. Exported because the renderer needs it for one honest question:
+ * "did this page come back full?" — a short page is the end of the list, and `See all` can stop
+ * offering more instead of asking forever.
+ */
+export const CATALOGUE_PAGE_SIZE = 24
+
 export type CatalogueRequest =
   | { readonly op: 'genres' }
   | { readonly op: 'title'; readonly id: string }
@@ -23,6 +30,8 @@ export type CatalogueRequest =
   | {
       readonly op: 'featured' | 'trending' | 'popular' | 'topRated'
       readonly filters: CatalogueFilters
+      /** 1-based page for the paged rows; absent means the first page. */
+      readonly page?: number
     }
 
 /**

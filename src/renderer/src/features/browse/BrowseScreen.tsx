@@ -12,7 +12,7 @@ import {
 } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Compass,
   Filter,
@@ -46,7 +46,9 @@ import { SelectMenu } from '@/components/SelectMenu'
 import { shouldShowBackToTop } from '@/lib/backToTop'
 import { TimeoutBoundary } from '@/components/TimeoutBoundary'
 import { WindowBar } from '@/components/WindowBar'
+import { DiscoverAllTitles } from '@/features/discover/DiscoverAllTitles'
 import { DiscoverScreen } from '@/features/discover/DiscoverScreen'
+import { parseAllOrigin, parseAllTarget } from '@/features/discover/allTitles'
 import { createCatalogueProvider } from '@/features/discover/catalogueProvider'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import { sourceStillInstalled } from '@/lib/sourceStillInstalled'
@@ -82,6 +84,7 @@ export function BrowseScreen() {
   // FR-DSC-01 / D-68: Discover | Sources. The registry remembers the last tab; `sources` is the
   // default, so a profile that has never seen Discover lands on today's screen.
   const [browseTab, setBrowseTab] = useViewPref('browseTab')
+  const [searchParams] = useSearchParams()
   const showAdultContent = useSettings((state) => state.showAdultContent)
   const discoveryEnabled = useSettings((state) => state.discoveryEnabled)
   const setDiscoveryEnabled = useSettings((state) => state.setDiscoveryEnabled)
@@ -540,15 +543,28 @@ export function BrowseScreen() {
       : sourceList.length === 0
         ? 'no-sources'
         : 'ready'
+    // `See all` is a page under the same tab (owner request): the rows never move, and Back is one
+    // step. It needs discovery on — with the switch off, the opt-in card stays the whole screen.
+    const allTarget = parseAllTarget(searchParams)
     return (
       <BrowseFrame tab="discover" onTab={setBrowseTab} flush>
-        <DiscoverScreen
-          provider={discoverProvider}
-          adult={showAdultContent}
-          scenario={scenario}
-          onOptIn={() => void setDiscoveryEnabled(true)}
-          onAddSource={() => void sources.refetch()}
-        />
+        {discoveryEnabled && allTarget !== null ? (
+          <DiscoverAllTitles
+            key={`${allTarget.kind === 'list' ? allTarget.list : allTarget.genre}|${parseAllOrigin(searchParams)}|${String(showAdultContent)}`}
+            target={allTarget}
+            origin={parseAllOrigin(searchParams)}
+            adult={showAdultContent}
+            provider={discoverProvider}
+          />
+        ) : (
+          <DiscoverScreen
+            provider={discoverProvider}
+            adult={showAdultContent}
+            scenario={scenario}
+            onOptIn={() => void setDiscoveryEnabled(true)}
+            onAddSource={() => void sources.refetch()}
+          />
+        )}
       </BrowseFrame>
     )
   }
@@ -1122,6 +1138,7 @@ function BrowseFrame({
       <div
         ref={scrollRef}
         onScroll={onScroll}
+        data-browse-scroller=""
         className="relative isolate h-full overflow-y-auto"
       >
         <PageBanner heightClassName="h-[190px]" />

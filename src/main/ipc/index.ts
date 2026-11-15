@@ -653,6 +653,15 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     return { adult: value['adult'] === true, origin, genre }
   }
 
+  /** `See all` walks pages: 1..100 is enough for any genre and cheap to validate. */
+  function cataloguePage(value: unknown): number | undefined {
+    if (value === undefined || value === null) return undefined
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > 100) {
+      throw new Error('discovery:catalogue expects a page between 1 and 100')
+    }
+    return value
+  }
+
   function catalogueRequest(value: unknown): CatalogueRequest {
     if (!isPlainObject(value)) throw new Error('discovery:catalogue expects a request object')
     const op = value['op']
@@ -672,7 +681,10 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       op === 'topRated'
     ) {
       const filters = catalogueFilters(value['filters'])
-      if (op !== 'search') return { op, filters }
+      if (op !== 'search') {
+        const page = cataloguePage(value['page'])
+        return page === undefined ? { op, filters } : { op, filters, page }
+      }
       const term = value['term']
       if (typeof term !== 'string' || term.trim() === '') {
         throw new Error('discovery:catalogue expects a search term')

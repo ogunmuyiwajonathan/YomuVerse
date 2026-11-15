@@ -19,8 +19,11 @@ import {
 } from '@shared/discover/types'
 
 import { GeneratedCover } from './GeneratedCover'
+import { allTargetHref, type AllTarget } from './allTitles'
 import { DiscoverRail } from './DiscoverRail'
+import { genreRowId, orderGenres } from './genreRows'
 import { createLimiter } from './lazyQueue'
+import { TitleCard } from './TitleCard'
 import { heroScale, heroTitles, isHeroVisible, wrapOffset } from './carousel'
 
 /**
@@ -64,7 +67,8 @@ let sessionTerm = ''
 let sessionFilters: DiscoverFilters = ALL_FILTERS
 
 const ORIGIN_CHIPS: readonly (DiscoverOrigin | 'ALL')[] = ['ALL', 'JP', 'KR', 'CN']
-
+/** Where Discover remembers its scroll position across `See all` and title pages. */
+const DISCOVER_SCROLL_KEY = 'yomu:discover-scroll'
 export function DiscoverScreen({
   provider,
   adult,
@@ -77,6 +81,7 @@ export function DiscoverScreen({
 }: DiscoverScreenProps) {
   const navigate = useNavigate()
   const catalogue = useMemo(() => provider ?? createFixtureProvider(), [provider])
+  const rootRef = useRef<HTMLDivElement | null>(null)
   const [filters, setFilters] = useState<DiscoverFilters>(sessionFilters)
   const [term, setTerm] = useState(sessionTerm)
   const [settledTerm, setSettledTerm] = useState(sessionTerm)
@@ -94,6 +99,62 @@ export function DiscoverScreen({
     sessionFilters = filters
   }, [filters])
 
+  /**
+   * The rows can be twenty screens tall, and both `See all` and a title page unmount this screen.
+   * Remember the frame's scroll position so Back returns to the same row instead of the top of
+   * the page. It is saved at the moment of the click (`rememberScroll`): by the time the next
+   * screen has replaced this one, the scroller is already shorter and `scrollTop` has clamped to
+   * a value that means nothing.
+   *
+   * Restoring is not one assignment. The rows below the hero arrive lazily, so at mount the frame
+   * is a few hundred pixels tall and the stored position clamps to the skeleton — and then grows
+   * past it as rows land, leaving the page at the bottom. Re-apply the position as the content
+   * grows (scrolling towards it is also what loads the rows in between), and stop as soon as the
+   * frame can hold it, or as soon as the user takes over.
+   */
+  useEffect(() => {
+    const scroller = rootRef.current?.closest('[data-browse-scroller]')
+    const content = rootRef.current
+    if (!(scroller instanceof HTMLElement) || content === null) return
+    let saved = 0
+    try {
+      saved = Number(window.sessionStorage.getItem(DISCOVER_SCROLL_KEY))
+    } catch {
+      return
+    }
+    if (!Number.isFinite(saved) || saved <= 0) return
+
+    const release = (): void => {
+      observer.disconnect()
+      window.removeEventListener('wheel', release)
+      window.removeEventListener('touchstart', release)
+      window.removeEventListener('keydown', release)
+    }
+    const apply = (): void => {
+      const max = scroller.scrollHeight - scroller.clientHeight
+      scroller.scrollTop = Math.min(saved, max)
+      if (max >= saved) release()
+    }
+
+    const observer = new ResizeObserver(apply)
+    observer.observe(content)
+    window.addEventListener('wheel', release, { passive: true })
+    window.addEventListener('touchstart', release, { passive: true })
+    window.addEventListener('keydown', release)
+    apply()
+    return release
+  }, [])
+
+  const rememberScroll = useCallback(() => {
+    const scroller = rootRef.current?.closest('[data-browse-scroller]')
+    if (!(scroller instanceof HTMLElement)) return
+    try {
+      window.sessionStorage.setItem(DISCOVER_SCROLL_KEY, String(scroller.scrollTop))
+    } catch {
+      // Same as above.
+    }
+  }, [])
+
   const open = useCallback(
     (title: DiscoverTitle) => {
       if (onOpenTitle) {
@@ -102,9 +163,12 @@ export function DiscoverScreen({
       }
       sessionTerm = term
       sessionFilters = filters
-      navigate(`/discover/${encodeURIComponent(title.id)}`, { state: { title } })
+      rememberScroll()
+      navigate(`/discover/${encodeURIComponent(title.id)}`, {
+        state: { title, from: '/browse' }
+      })
     },
-    [navigate, onOpenTitle, term, filters]
+    [navigate, onOpenTitle, term, filters, rememberScroll]
   )
 
   // The 18+ switch is the existing Settings → Content setting, passed in by the shell. It is
@@ -126,6 +190,21 @@ export function DiscoverScreen({
   )
   // A filter change remounts the rows, which drops their loaded pages and their observers.
   const rowKey = `${filters.genre ?? ''}|${filters.origin}|${adult}`
+
+  // Genre rows and genre chips read one list, so a genre can never appear in one and not the
+  // other, and 18+ off removes the row as well as the adult titles inside it.
+  const genreList = useMemo(() => orderGenres(rows.genres, adult), [rows.genres, adult])
+  // One stable loader per genre. `loadGenre(name)` returns a fresh closure, and a changing `load`
+  // prop would re-run a row's effect — observer, request, render, new closure: a request loop.
+  const genreLoaders = useMemo(
+    () => new Map(genreList.map((name) => [name, () => catalogue.byGenre(name, activeFilters)])),
+    [genreList, catalogue, activeFilters]
+  )
+  // `See all` carries the country chip so the list screen opens on the same filter.
+  const seeAllHref = useCallback(
+    (target: AllTarget) => allTargetHref(target, filters.origin),
+    [filters.origin]
+  )
 
   // Search settles for 400 ms and needs 3 characters; a short term leaves the rows alone.
   const settle = useMemo(() => debounce((value: string) => setSettledTerm(value), SEARCH_DEBOUNCE_MS), [])
@@ -231,7 +310,11 @@ export function DiscoverScreen({
   const showHero = !searching && rows.featured.length > 0 && failure === null
 
   return (
-    <div data-testid="discover-screen" className={`mx-auto flex w-full max-w-5xl flex-col gap-7 px-6 pt-2 pb-8 ${className}`}>
+    <div
+      ref={rootRef}
+      data-testid="discover-screen"
+      className={`mx-auto flex w-full max-w-5xl flex-col gap-7 px-6 pt-2 pb-8 ${className}`}
+    >
       {scenario === 'no-sources' ? <NoSourcesCard onAddSource={onAddSource} /> : null}
 
       {/* The hero leads the page; the search box and chips sit right under it (D-73). */}
@@ -278,7 +361,7 @@ export function DiscoverScreen({
             >
               All
             </FilterChip>
-            {rows.genres.map((genre) => (
+            {genreList.map((genre) => (
               <FilterChip
                 key={genre}
                 active={filters.genre === genre}
@@ -335,6 +418,8 @@ export function DiscoverScreen({
                 load={loadTrending}
                 schedule={schedule}
                 onOpen={open}
+                seeAllHref={seeAllHref({ kind: 'list', list: 'trending' })}
+                onSeeAll={rememberScroll}
               />
               <LazyRow
                 key={`popular-${rowKey}`}
@@ -343,6 +428,8 @@ export function DiscoverScreen({
                 load={loadPopular}
                 schedule={schedule}
                 onOpen={open}
+                seeAllHref={seeAllHref({ kind: 'list', list: 'popular' })}
+                onSeeAll={rememberScroll}
               />
               <LazyRow
                 key={`top-${rowKey}`}
@@ -351,7 +438,28 @@ export function DiscoverScreen({
                 load={loadTop}
                 schedule={schedule}
                 onOpen={open}
+                seeAllHref={seeAllHref({ kind: 'list', list: 'topRated' })}
+                onSeeAll={rememberScroll}
               />
+              {/* One row per genre after the three ranked rows (owner request, 2026-11-14). Each
+                  one still asks for itself when it comes near the viewport, so the page grows to
+                  twenty-two rows without opening twenty-two requests. */}
+              {genreList.map((name) => {
+                const load = genreLoaders.get(name)
+                if (!load) return null
+                return (
+                  <LazyRow
+                    key={`${genreRowId(name)}-${rowKey}`}
+                    testId={genreRowId(name)}
+                    heading={`In ${name}`}
+                    load={load}
+                    schedule={schedule}
+                    onOpen={open}
+                    seeAllHref={seeAllHref({ kind: 'genre', genre: name })}
+                    onSeeAll={rememberScroll}
+                  />
+                )
+              })}
             </>
           ) : (
             <LazyRow
@@ -361,6 +469,8 @@ export function DiscoverScreen({
               load={loadGenre(genre)}
               schedule={schedule}
               onOpen={open}
+              seeAllHref={seeAllHref({ kind: 'genre', genre })}
+              onSeeAll={rememberScroll}
             />
           )}
         </>
@@ -622,19 +732,24 @@ function LazyRow({
   testId,
   load,
   schedule,
-  onOpen
+  onOpen,
+  seeAllHref,
+  onSeeAll
 }: {
   heading: string
   testId: string
   load: () => Promise<readonly DiscoverTitle[]>
   schedule: <T>(task: () => Promise<T>) => Promise<T>
   onOpen: (title: DiscoverTitle) => void
+  /** `See all` is a page, not an expansion: the rows below must never move. */
+  seeAllHref: string
+  /** Remember the scroll position before the page unmounts this screen. */
+  onSeeAll: () => void
 }) {
   const host = useRef<HTMLElement | null>(null)
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const [titles, setTitles] = useState<readonly DiscoverTitle[]>([])
   const [attempt, setAttempt] = useState(0)
-  const [expanded, setExpanded] = useState(false)
 
   useEffect(() => {
     const element = host.current
@@ -688,15 +803,14 @@ function LazyRow({
     <section ref={host} data-testid={testId} aria-busy={status === 'loading'} className="min-w-0">
       <div className="mb-3 flex items-baseline justify-between gap-3">
         <h2 className="text-sm font-semibold tracking-wide text-text-muted uppercase">{heading}</h2>
-        {status === 'ready' && titles.length > 6 ? (
-          <button
-            type="button"
-            onClick={() => setExpanded((value) => !value)}
-            aria-expanded={expanded}
-            className="hit-target shrink-0 cursor-pointer rounded-pill px-2 text-xs font-medium text-accent hover:bg-accent/10"
+        {status === 'ready' && titles.length > 0 ? (
+          <Link
+            to={seeAllHref}
+            onClick={onSeeAll}
+            className="hit-target shrink-0 rounded-pill px-2 text-xs font-medium text-accent hover:bg-accent/10"
           >
-            {expanded ? 'Back to rows' : 'See all'}
-          </button>
+            See all
+          </Link>
         ) : null}
       </div>
 
@@ -716,19 +830,11 @@ function LazyRow({
       ) : null}
 
       {status === 'ready' ? (
-        expanded ? (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-x-3 gap-y-5">
-            {titles.map((title) => (
-              <TitleCard key={title.id} title={title} onOpen={onOpen} fill />
-            ))}
-          </div>
-        ) : (
-          <DiscoverRail label={heading} snap>
-            {titles.map((title) => (
-              <TitleCard key={title.id} title={title} onOpen={onOpen} />
-            ))}
-          </DiscoverRail>
-        )
+        <DiscoverRail label={heading} snap>
+          {titles.map((title) => (
+            <TitleCard key={title.id} title={title} onOpen={onOpen} />
+          ))}
+        </DiscoverRail>
       ) : null}
     </section>
   )
@@ -746,55 +852,6 @@ function RowSkeleton() {
         </div>
       ))}
     </div>
-  )
-}
-
-function TitleCard({
-  title,
-  onOpen,
-  fill = false
-}: {
-  title: DiscoverTitle
-  onOpen: (title: DiscoverTitle) => void
-  /** Grids stretch each card; rails keep the fixed poster width. */
-  fill?: boolean
-}) {
-  return (
-    <button
-      type="button"
-      onClick={() => onOpen(title)}
-      data-testid="discover-card"
-      className={`group relative shrink-0 cursor-pointer snap-start text-left focus:outline-none ${
-        fill ? 'w-full' : 'w-[132px] sm:w-[148px]'
-      }`}
-    >
-      <div className="relative transition-transform duration-200 group-hover:-translate-y-0.5 motion-reduce:transform-none">
-        <GeneratedCover cover={title.cover} url={title.coverUrl ?? null} className="aspect-[2/3] w-full" />
-        {title.adult ? (
-          <span
-            data-testid="adult-badge"
-            className="absolute top-2 left-2 rounded-pill bg-danger/90 px-1.5 py-0.5 text-[0.625rem] font-semibold text-white"
-          >
-            18+
-          </span>
-        ) : null}
-        {title.rating !== null ? (
-          <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-pill bg-black/70 px-1.5 py-0.5 text-[0.625rem] font-semibold text-white backdrop-blur">
-            <Star className="size-2.5 fill-current text-warning" aria-hidden="true" />
-            {title.rating}
-          </span>
-        ) : null}
-        <div className="absolute inset-x-0 bottom-0 flex translate-y-1 flex-col gap-1 overflow-hidden rounded-b-card bg-bg/90 p-2 opacity-0 transition-all group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:transition-none">
-          <span className="rounded-pill bg-accent/20 py-1 text-center text-xs font-semibold text-accent">
-            More info
-          </span>
-        </div>
-      </div>
-      <p className="mt-2 line-clamp-2 text-sm leading-snug font-medium">{title.title}</p>
-      <p className="text-xs text-text-subtle">
-        {title.format} · {title.status}
-      </p>
-    </button>
   )
 }
 

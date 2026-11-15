@@ -80,10 +80,15 @@ export const ALL_FILTERS: DiscoverFilters = { genre: null, origin: 'ALL', adult:
 export interface DiscoveryProvider {
   genres(): Promise<readonly string[]>
   featured(filters: DiscoverFilters): Promise<readonly DiscoverTitle[]>
-  trending(filters: DiscoverFilters): Promise<readonly DiscoverTitle[]>
-  popular(filters: DiscoverFilters): Promise<readonly DiscoverTitle[]>
-  topRated(filters: DiscoverFilters): Promise<readonly DiscoverTitle[]>
-  byGenre(genre: string, filters: DiscoverFilters): Promise<readonly DiscoverTitle[]>
+  /** A 1-based page for listing screens; the rows omit it and get the first page. */
+  trending(filters: DiscoverFilters, page?: number): Promise<readonly DiscoverTitle[]>
+  popular(filters: DiscoverFilters, page?: number): Promise<readonly DiscoverTitle[]>
+  topRated(filters: DiscoverFilters, page?: number): Promise<readonly DiscoverTitle[]>
+  byGenre(
+    genre: string,
+    filters: DiscoverFilters,
+    page?: number
+  ): Promise<readonly DiscoverTitle[]>
   byOrigin(origin: DiscoverOrigin, filters: DiscoverFilters): Promise<readonly DiscoverTitle[]>
   search(term: string, filters: DiscoverFilters): Promise<readonly DiscoverTitle[]>
   /** One title for the title page (FR-DSC-16); null when AniList no longer has it. */
