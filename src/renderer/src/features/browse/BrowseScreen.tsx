@@ -12,7 +12,7 @@ import {
 } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Compass,
   Filter,
@@ -69,6 +69,36 @@ function sameFilterValues(a: Record<string, unknown>, b: Record<string, unknown>
 /** How long the search box waits after the last keystroke before asking the source. */
 const SEARCH_DEBOUNCE_MS = 400
 
+/** Where the sources list remembers its scroll position, so Back from a title lands on the same row. */
+const SOURCES_SCROLL_KEY = 'yomu:sources-scroll'
+
+function readSavedScroll(): number | null {
+  try {
+    const saved = Number(window.sessionStorage.getItem(SOURCES_SCROLL_KEY))
+    return Number.isFinite(saved) && saved > 0 ? saved : null
+  } catch {
+    return null
+  }
+}
+
+function saveScroll(top: number): void {
+  try {
+    window.sessionStorage.setItem(SOURCES_SCROLL_KEY, String(Math.round(top)))
+  } catch {
+    // A scroll position is not worth failing the screen over.
+  }
+}
+
+/**
+ * Save the list's position at the moment a title is opened. Scroll events alone are not enough:
+ * by the time the next screen has shortened the pane the position has already clamped, so the
+ * value is taken here, while the list still has its full height.
+ */
+function rememberListScroll(): void {
+  const scroller = document.querySelector('[data-browse-scroller]')
+  if (scroller instanceof HTMLElement) saveScroll(scroller.scrollTop)
+}
+
 /** Stage 2: Browse / search / latest for one source (FR-BRW-01..05). */
 export function BrowseScreen() {
   const api = window.api
@@ -83,8 +113,39 @@ export function BrowseScreen() {
   const [mode, setMode] = useViewPref('browseView')
   // FR-DSC-01 / D-68: Discover | Sources. The registry remembers the last tab; `sources` is the
   // default, so a profile that has never seen Discover lands on today's screen.
-  const [browseTab, setBrowseTab] = useViewPref('browseTab')
-  const [searchParams] = useSearchParams()
+  //
+  // The tab is also in the URL (`?tab=sources`), because a title page has to be able to name the
+  // tab it was opened from: Back returns to Discover on that tab (owner, 2026-11-15). A missing
+  // parameter falls back to the remembered preference, so every old link still works.
+  const [storedBrowseTab, setStoredBrowseTab] = useViewPref('browseTab')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tabParam = searchParams.get('tab')
+  const browseTab: BrowseTab =
+    tabParam === 'discover' || tabParam === 'sources'
+      ? tabParam
+      : // `?view=all` is the catalogue's See-all page, so it always belongs to the catalogue.
+        searchParams.get('view') === 'all'
+        ? 'discover'
+        : storedBrowseTab
+  const setBrowseTab = useCallback(
+    (next: BrowseTab) => {
+      setStoredBrowseTab(next)
+      // `replace`: a tab is a place, not a step — Back should leave Browse, not replay tab changes.
+      // Leaving the See-all page for the other tab also drops its list, which belongs to Catalogue.
+      setSearchParams(
+        (current) => {
+          const params = new URLSearchParams(current)
+          params.set('tab', next)
+          params.delete('view')
+          params.delete('list')
+          params.delete('genre')
+          return params
+        },
+        { replace: true }
+      )
+    },
+    [setStoredBrowseTab, setSearchParams]
+  )
   const showAdultContent = useSettings((state) => state.showAdultContent)
   const discoveryEnabled = useSettings((state) => state.discoveryEnabled)
   const setDiscoveryEnabled = useSettings((state) => state.setDiscoveryEnabled)
@@ -121,6 +182,8 @@ export function BrowseScreen() {
   const [paging, setPaging] = useViewPref('browsePaging')
   /** The results area is the virtualizer's viewport: this screen scrolls its own pane, not the window. */
   const scrollRef = useRef<HTMLDivElement>(null)
+  /** True while we are writing the saved position back, so our own writes are not saved again. */
+  const restoringScroll = useRef(false)
   const sentinelRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
   const [listWidth, setListWidth] = useState(0)
@@ -134,8 +197,16 @@ export function BrowseScreen() {
   const [showBackToTop, setShowBackToTop] = useState(false)
 
   const handleScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
-    const next = shouldShowBackToTop(event.currentTarget.scrollTop)
+    const element = event.currentTarget
+    const next = shouldShowBackToTop(element.scrollTop)
     setShowBackToTop((current) => (current === next ? current : next))
+    // Remember the position while scrolling, not on unmount: by the time a title page replaces
+    // this screen the pane is already shorter and `scrollTop` has clamped to a value that means
+    // nothing. A pane that can no longer scroll at all is mid-teardown, so it may not overwrite
+    // what the last real screen left behind.
+    if (!restoringScroll.current && element.scrollHeight > element.clientHeight + 8) {
+      saveScroll(element.scrollTop)
+    }
   }, [])
 
   function backToTop(): void {
@@ -148,6 +219,46 @@ export function BrowseScreen() {
   useEffect(() => {
     setShowBackToTop(shouldShowBackToTop(scrollRef.current?.scrollTop ?? 0))
   }, [paging])
+
+  /**
+   * Come back to the row a title was opened from. The list is built page by page, so at mount the
+   * pane is usually too short to hold the saved position: re-apply it frame by frame while the
+   * pages land, and stop as soon as it fits or the reader takes over by scrolling themselves.
+   * Bounded, because a saved position from a longer list may never fit again.
+   */
+  useEffect(() => {
+    if (browseTab !== 'sources') return
+    const saved = readSavedScroll()
+    const scroller = scrollRef.current
+    if (saved === null || scroller === null) return
+
+    restoringScroll.current = true
+    let frame = 0
+    const deadline = window.performance.now() + 4000
+    const release = (): void => {
+      restoringScroll.current = false
+      window.removeEventListener('wheel', release)
+      window.removeEventListener('touchstart', release)
+      window.removeEventListener('keydown', release)
+    }
+    const apply = (): void => {
+      const max = scroller.scrollHeight - scroller.clientHeight
+      scroller.scrollTop = Math.min(saved, max)
+      if (max >= saved || window.performance.now() > deadline) {
+        release()
+        return
+      }
+      frame = window.requestAnimationFrame(apply)
+    }
+    window.addEventListener('wheel', release, { passive: true })
+    window.addEventListener('touchstart', release, { passive: true })
+    window.addEventListener('keydown', release)
+    apply()
+    return () => {
+      window.cancelAnimationFrame(frame)
+      release()
+    }
+  }, [browseTab])
 
   useEffect(() => {
     writeBrowseMemory({ page, query, filterValues, filtersOpen })
@@ -1173,11 +1284,16 @@ function BrowseFrame({
 /** The grid card: cover with the title over it. Used by both paging modes. */
 function MangaTile({ manga }: { manga: BrowseManga }) {
   const navigate = useNavigate()
+  const location = useLocation()
+  const from = `${location.pathname}${location.search}`
   return (
     <button
       type="button"
       data-testid={`browse-open-${manga.id}`}
-      onClick={() => navigate(`/manga/${manga.id}`, { state: { from: '/browse' } })}
+      onClick={() => {
+        rememberListScroll()
+        navigate(`/manga/${manga.id}`, { state: { from } })
+      }}
       className="group relative block w-full cursor-pointer overflow-hidden rounded-card bg-surface-raised text-left transition-transform duration-150 hover:-translate-y-0.5 motion-reduce:hover:translate-y-0"
     >
       <MangaCover src={manga.thumbnailUrl} title={manga.title} className="aspect-[2/3] w-full" />
@@ -1196,6 +1312,8 @@ function MangaTile({ manga }: { manga: BrowseManga }) {
 /** The list row: cover, title, and an explicit Open button. */
 function MangaLine({ manga }: { manga: BrowseManga }) {
   const navigate = useNavigate()
+  const location = useLocation()
+  const from = `${location.pathname}${location.search}`
   return (
     <div className="flex items-center gap-3 rounded-card bg-surface-raised p-3">
       <MangaCover src={manga.thumbnailUrl} title={manga.title} className="h-14 w-10" />
@@ -1212,7 +1330,10 @@ function MangaLine({ manga }: { manga: BrowseManga }) {
       <button
         type="button"
         data-testid={`browse-open-${manga.id}`}
-        onClick={() => navigate(`/manga/${manga.id}`, { state: { from: '/browse' } })}
+        onClick={() => {
+        rememberListScroll()
+        navigate(`/manga/${manga.id}`, { state: { from } })
+      }}
         className="hit-target shrink-0 cursor-pointer rounded-pill border border-accent/60 px-3 text-xs text-accent transition-colors hover:bg-accent/10"
       >
         Open

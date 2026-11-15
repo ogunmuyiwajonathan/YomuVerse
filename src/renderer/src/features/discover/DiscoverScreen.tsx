@@ -165,7 +165,8 @@ export function DiscoverScreen({
       sessionFilters = filters
       rememberScroll()
       navigate(`/discover/${encodeURIComponent(title.id)}`, {
-        state: { title, from: '/browse' }
+        // The catalogue tab, named, so Back cannot land on Sources by accident.
+        state: { title, from: '/browse?tab=discover' }
       })
     },
     [navigate, onOpenTitle, term, filters, rememberScroll]

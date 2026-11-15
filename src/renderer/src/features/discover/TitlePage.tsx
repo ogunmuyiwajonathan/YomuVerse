@@ -10,6 +10,7 @@ import { suggestExtensions, type ExtensionSummary } from '@shared/extensions'
 import { checkOutcome, foundCandidates } from '@shared/discover/panel'
 import { ORIGIN_LABELS, type DiscoverTitle, type SourceCandidate } from '@shared/discover/types'
 import { useSettings } from '@/store/settings'
+import { backTarget } from '@/lib/nav'
 
 import { createCatalogueProvider } from './catalogueProvider'
 import { GeneratedCover } from './GeneratedCover'
@@ -62,10 +63,10 @@ export function TitlePage() {
   // A card opened from the `See all` page records that page (with its sort and filters), so Back
   // returns to the exact list; a card opened from Discover itself returns to the Discover tab.
   const from = (location.state as { from?: string } | null)?.from
-  const back = useCallback(() => {
-    if (typeof from === 'string' && from.startsWith('/')) navigate(from)
-    else navigate('/browse')
-  }, [from, navigate])
+  const back = useCallback(
+    () => navigate(backTarget(from, location.pathname)),
+    [from, navigate, location.pathname]
+  )
 
   /**
    * Item 1 (shared top bar): the same 64 px bar and caption reserve Details uses, so the native
@@ -427,7 +428,12 @@ function ReadAction({ candidate }: { candidate: SourceCandidate }) {
           type="button"
           data-testid="read-on-source"
           onClick={() => {
-            if (mangaId !== undefined) navigate(`/manga/${mangaId}`)
+            if (mangaId !== undefined) {
+              // Back on that details page must return here, not to whatever history holds.
+              navigate(`/manga/${mangaId}`, {
+                state: { from: `${location.pathname}${location.search}` }
+              })
+            }
           }}
           disabled={mangaId === undefined}
           className="hit-target btn-primary cursor-pointer rounded-pill px-3 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-60"

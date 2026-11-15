@@ -22,6 +22,7 @@ import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useSettings } from '@/store/settings'
 import { useViewPref } from '@/lib/useViewPref'
 import { shouldShowBackToTop } from '@/lib/backToTop'
+import { backTarget } from '@/lib/nav'
 import { parseSourceDescription } from '@/lib/parseSourceDescription'
 import { AltTitlesBlock } from './AltTitlesBlock'
 import { CoverGlow } from './CoverGlow'
@@ -98,11 +99,11 @@ export function DetailsScreen() {
       type="button"
       data-testid="details-back"
       onClick={() => {
-        // Return to where the reader came from. `navigate(-1)` alone loses the origin when
-        // the entry was replaced (e.g. a sidebar jump in between).
+        // Owner, 2026-11-15: Back returns to the page this title was opened from — in practice
+        // Discover, on the tab it was left on — and never to an entry that walks in a circle
+        // (details → reader → details). `navigate(-1)` alone is history roulette.
         const origin = (location.state as { from?: string } | null)?.from
-        if (origin) navigate(origin)
-        else navigate(-1)
+        navigate(backTarget(origin, location.pathname))
       }}
       className="-ml-2 inline-flex cursor-pointer items-center gap-0.5 rounded-pill py-1 pl-1 pr-3 text-sm font-medium text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
     >

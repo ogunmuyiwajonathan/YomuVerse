@@ -371,7 +371,8 @@ export function RecentScreen() {
   const open = (entry: RecentEntry, target: ContinueTarget): void => {
     // A removed source has nowhere to read, so the row opens Details' source-removed screen.
     if (isRemoved(entry)) {
-      navigate(`/manga/${entry.mangaId}`)
+      // Back on that page returns to Recent, where it was opened from.
+      navigate(`/manga/${entry.mangaId}`, { state: { from: '/recent' } })
       return
     }
     const sameChapter = entry.chapterId === target.chapterId
