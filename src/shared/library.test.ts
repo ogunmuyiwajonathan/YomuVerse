@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { libraryCountLabel, libraryToggleLabel, LIBRARY_PAGE_SIZE } from './library'
+import {
+  libraryActionLabel,
+  libraryCountLabel,
+  libraryToggleLabel,
+  LIBRARY_PAGE_SIZE
+} from './library'
 
 describe('libraryCountLabel', () => {
   it('says nothing rather than zero', () => {
@@ -24,6 +29,13 @@ describe('libraryToggleLabel', () => {
 
   it('names the state when it is', () => {
     expect(libraryToggleLabel(true)).toBe('In library')
+  })
+})
+
+describe('libraryActionLabel', () => {
+  it('always names what the click does, never the state', () => {
+    expect(libraryActionLabel(false)).toBe('Add to library')
+    expect(libraryActionLabel(true)).toBe('Remove from library')
   })
 })
 

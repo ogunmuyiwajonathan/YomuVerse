@@ -17,6 +17,7 @@ import { scoreOutOfTen } from '@/lib/score'
 
 import { createCatalogueProvider } from './catalogueProvider'
 import { GeneratedCover } from './GeneratedCover'
+import { SourceBookmark } from './SourceBookmark'
 import { useFindInSources } from './useFindInSources'
 import { useWhereToRead } from './useWhereToRead'
 
@@ -533,6 +534,10 @@ function ReadAction({ candidate }: { candidate: SourceCandidate }) {
             </div>
           ) : null}
         </div>
+
+        {mangaId !== undefined ? (
+          <SourceBookmark mangaId={mangaId} title={candidate.title} />
+        ) : null}
 
         <span className="truncate text-xs text-text-subtle">{candidate.title}</span>
       </div>

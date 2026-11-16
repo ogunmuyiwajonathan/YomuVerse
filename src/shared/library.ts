@@ -44,6 +44,14 @@ export function libraryCountLabel(count: number): string {
 }
 
 /**
+ * The action-only label, for controls that show state another way — an icon button with
+ * `aria-pressed`, where "In library" would name the state twice and never say what a click does.
+ */
+export function libraryActionLabel(inLibrary: boolean): string {
+  return inLibrary ? 'Remove from library' : 'Add to library'
+}
+
+/**
  * One label for the Details toggle. The action and the state are different sentences:
  * "Add to library" is what the click will do, "In library" is where the title already is.
  */
