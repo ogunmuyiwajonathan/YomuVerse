@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronLeft, ExternalLink, Loader2, Search, Star } from 'lucide-react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 
@@ -12,6 +12,7 @@ import { hiddenTagCount, visibleTags } from '@shared/discover/tags'
 import { ORIGIN_LABELS, type DiscoverTitle, type SourceCandidate } from '@shared/discover/types'
 import { useSettings } from '@/store/settings'
 import { backTarget } from '@/lib/nav'
+import { usePopover } from '@/lib/popover'
 import { scoreOutOfTen } from '@/lib/score'
 
 import { createCatalogueProvider } from './catalogueProvider'
@@ -435,6 +436,12 @@ function ReadAction({ candidate }: { candidate: SourceCandidate }) {
   const [chapters, setChapters] = useState<readonly DiscoveryChapter[] | null>(null)
   const [failed, setFailed] = useState(false)
   const mangaId = candidate.mangaId
+  const toggleRef = useRef<HTMLButtonElement>(null)
+  const menuRef = usePopover({
+    open,
+    onDismiss: () => setOpen(false),
+    returnFocusTo: toggleRef
+  })
 
   const toggle = () => {
     const next = !open
@@ -474,8 +481,9 @@ function ReadAction({ candidate }: { candidate: SourceCandidate }) {
             : `Continue Ch ${candidate.progressChapter}`}
         </button>
 
-        <div className="relative">
+        <div ref={menuRef} className="relative">
           <button
+            ref={toggleRef}
             type="button"
             data-testid="chapter-menu-toggle"
             aria-expanded={open}
@@ -495,7 +503,7 @@ function ReadAction({ candidate }: { candidate: SourceCandidate }) {
             <div
               role="menu"
               data-testid="chapter-menu"
-              className="absolute left-0 z-30 mt-1 max-h-72 w-64 overflow-y-auto rounded-card border border-border bg-surface-raised p-1 shadow-xl [scrollbar-width:thin]"
+              className="absolute left-0 z-30 mt-1 max-h-72 w-64 animate-[menu-in_120ms_ease-out] overflow-y-auto rounded-card border border-border bg-surface-raised p-1 shadow-xl [scrollbar-width:thin]"
             >
               {chapters === null ? (
                 <p className="px-2 py-1.5 text-xs text-text-subtle">

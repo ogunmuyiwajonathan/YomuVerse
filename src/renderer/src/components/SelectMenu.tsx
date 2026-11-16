@@ -1,5 +1,7 @@
 import { Check, ChevronDown } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useRef, useState, type KeyboardEvent } from 'react'
+
+import { usePopover } from '@/lib/popover'
 
 export interface SelectMenuOption<T extends string> {
   value: T
@@ -53,21 +55,16 @@ export function SelectMenu<T extends string>({
     options.findIndex((option) => option.value === value)
   )
   const [active, setActive] = useState(selectedIndex)
-  const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const rootRef = usePopover({
+    open,
+    onDismiss: () => setOpen(false),
+    returnFocusTo: triggerRef
+  })
   const baseId = useId()
   const listId = `${baseId}-listbox`
   const labelId = `${baseId}-label`
   const current = options[selectedIndex]
-
-  useEffect(() => {
-    if (!open) return
-    function onPointerDown(event: PointerEvent): void {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [open])
 
   function openMenu(): void {
     setActive(selectedIndex)
@@ -115,11 +112,6 @@ export function SelectMenu<T extends string>({
       case ' ':
         event.preventDefault()
         commit(options[active].value)
-        break
-      case 'Escape':
-        event.preventDefault()
-        setOpen(false)
-        triggerRef.current?.focus()
         break
       case 'Tab':
         setOpen(false)

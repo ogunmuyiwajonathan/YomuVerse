@@ -1,0 +1,51 @@
+{
+  "captured": "2026-11-15",
+  "changes": [
+    {
+      "file": "src/renderer/src/lib/popover.ts",
+      "what": "usePopover (outside pointerdown, Escape + focus return) and the one-open-popover slot"
+    },
+    {
+      "file": "src/renderer/src/lib/popover.test.ts",
+      "what": "4 tests: second popover dismisses the first, stale release ignored, release frees slot, no double dismiss"
+    },
+    {
+      "file": "src/renderer/src/components/SelectMenu.tsx",
+      "what": "shared hook replaces the private pointerdown listener; local Escape case removed"
+    },
+    {
+      "file": "src/renderer/src/features/discover/TitlePage.tsx",
+      "what": "Chapters menu wired to the hook (menuRef on trigger+panel wrapper, toggleRef focus return) and menu-in entrance"
+    }
+  ],
+  "probe": {
+    "screen": "#/extensions",
+    "window": "1280x720 CSS, dpr 1.5",
+    "method": "events dispatched in the page; Input.dispatchMouseEvent does not answer on this Electron build",
+    "steps": [
+      { "step": "click A", "open": ["extensions-sort-menu"] },
+      { "step": "Escape", "open": [], "focus": "extensions-sort" },
+      { "step": "reopen A", "open": ["extensions-sort-menu"] },
+      { "step": "outside pointerdown", "open": [], "expanded": "false" },
+      {
+        "step": "open A then B",
+        "open": ["extensions-status-menu"],
+        "aExpanded": "false",
+        "bExpanded": "true"
+      }
+    ]
+  },
+  "notCaptured": {
+    "titlePageChapterMenu": "no catalogue network in this dev pass: Discover rendered 0 cards and #/discover/21 fell back to #/browse"
+  },
+  "feels": {
+    "entrance": "menu-in 120ms ease-out (existing keyframes)",
+    "exit": "none: the panel unmounts on close, because a mounted zero-opacity panel adds its height to scrollable overflow"
+  },
+  "gates": {
+    "typecheck": "clean",
+    "eslint": "0 errors on the four touched files",
+    "tests": "812 passed / 1 skipped (4 new)",
+    "build": "OK"
+  }
+}
