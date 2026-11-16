@@ -16,7 +16,6 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Compass,
   Filter,
-  ArrowUp,
   ChevronLeft,
   ChevronRight,
   LayoutGrid,
@@ -43,7 +42,8 @@ import { PageBanner } from '@/components/PageBanner'
 import { ScreenHeader } from '@/components/ScreenHeader'
 import { ToolbarButton } from '@/components/ToolbarButton'
 import { SelectMenu } from '@/components/SelectMenu'
-import { shouldShowBackToTop } from '@/lib/backToTop'
+import { BackToTop } from '@/components/BackToTop'
+import { scrollToTop, useBackToTop } from '@/lib/backToTop'
 import { TimeoutBoundary } from '@/components/TimeoutBoundary'
 import { WindowBar } from '@/components/WindowBar'
 import { DiscoverAllTitles } from '@/features/discover/DiscoverAllTitles'
@@ -193,13 +193,9 @@ export function BrowseScreen() {
    */
   const [listOffset, setListOffset] = useState(0)
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
-  /** Auto mode can grow without limit, so the way back to the top must not be a scroll marathon. */
-  const [showBackToTop, setShowBackToTop] = useState(false)
 
   const handleScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     const element = event.currentTarget
-    const next = shouldShowBackToTop(element.scrollTop)
-    setShowBackToTop((current) => (current === next ? current : next))
     // Remember the position while scrolling, not on unmount: by the time a title page replaces
     // this screen the pane is already shorter and `scrollTop` has clamped to a value that means
     // nothing. A pane that can no longer scroll at all is mid-teardown, so it may not overwrite
@@ -208,17 +204,6 @@ export function BrowseScreen() {
       saveScroll(element.scrollTop)
     }
   }, [])
-
-  function backToTop(): void {
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    scrollRef.current?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' })
-  }
-
-  // Switching modes does not necessarily scroll, so a hidden button could still be "on" from the
-  // other mode's position. Re-read the pane instead of trusting the last event.
-  useEffect(() => {
-    setShowBackToTop(shouldShowBackToTop(scrollRef.current?.scrollTop ?? 0))
-  }, [paging])
 
   /**
    * Come back to the row a title was opened from. The list is built page by page, so at mount the
@@ -1196,27 +1181,6 @@ export function BrowseScreen() {
           ) : null}
           </TimeoutBoundary>
       </BrowseFrame>
-
-      {/* Auto mode only: pages mode already ends at a known place, so a jump-to-top control would
-          be clutter there. Behind the same 400 px threshold as the extension catalogue. */}
-      {paging === 'auto' ? (
-        <button
-          type="button"
-          data-testid="browse-back-to-top"
-          aria-label="Back to top"
-          title="Back to top"
-          aria-hidden={!showBackToTop}
-          tabIndex={showBackToTop ? 0 : -1}
-          onClick={backToTop}
-          className={`absolute bottom-6 right-6 z-10 grid size-10 cursor-pointer place-items-center rounded-pill border border-border bg-surface-raised text-text-muted shadow-lg transition-all duration-200 hover:border-accent hover:text-text motion-reduce:transition-none ${
-            showBackToTop
-              ? 'translate-y-0 opacity-100'
-              : 'pointer-events-none translate-y-2 opacity-0'
-          }`}
-        >
-          <ArrowUp className="size-4" aria-hidden="true" />
-        </button>
-      ) : null}
     </div>
   )
 }
@@ -1244,11 +1208,28 @@ function BrowseFrame({
   flush?: boolean
   children: ReactNode
 }) {
+  const { visible: showBackToTop, handleScroll } = useBackToTop()
+  const pane = useRef<HTMLDivElement | null>(null)
+  /**
+   * One scroll container serves the whole tab: the sources grid hands its node to the virtualizer,
+   * and this frame needs the same node to take the reader back to the top.
+   */
+  const attachPane = useCallback(
+    (node: HTMLDivElement | null) => {
+      pane.current = node
+      if (scrollRef) scrollRef.current = node
+    },
+    [scrollRef]
+  )
+
   return (
     <div className="relative h-full">
       <div
-        ref={scrollRef}
-        onScroll={onScroll}
+        ref={attachPane}
+        onScroll={(event) => {
+          handleScroll(event)
+          onScroll?.(event)
+        }}
         data-browse-scroller=""
         className="relative isolate h-full overflow-y-auto"
       >
@@ -1277,6 +1258,14 @@ function BrowseFrame({
 
         <div className={`mx-auto w-full max-w-5xl ${flush ? '' : 'px-6 py-6'}`}>{children}</div>
       </div>
+
+      {/* The rows can be twenty screens tall and the See-all page appends pages, so every Browse
+          view gets the same way back, behind the same 400 px threshold as Extensions (owner). */}
+      <BackToTop
+        testid="browse-back-to-top"
+        visible={showBackToTop}
+        onBack={() => scrollToTop(pane.current)}
+      />
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUp, Blocks, LayoutGrid, List, LoaderCircle } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useRef, useState, type UIEvent } from 'react'
+import { Blocks, LayoutGrid, List, LoaderCircle } from 'lucide-react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { ENGINE_BOOT_TIMEOUT_MS, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
@@ -24,7 +24,8 @@ import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useViewPref } from '@/lib/useViewPref'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
-import { shouldShowBackToTop } from '@/lib/backToTop'
+import { BackToTop } from '@/components/BackToTop'
+import { scrollToTop, useBackToTop } from '@/lib/backToTop'
 import { ExtensionIcon } from './ExtensionIcon'
 import { ExtensionsSkeleton } from './ExtensionsSkeleton'
 import { repoState } from './repoStatus'
@@ -85,7 +86,7 @@ export function ExtensionsScreen() {
   const [filter, setFilter] = useState('')
   const [installFilter, setInstallFilter] = useState<InstallFilter>('all')
   const [shown, setShown] = useState(PAGE_SIZE)
-  const [showBackToTop, setShowBackToTop] = useState(false)
+  const { visible: showBackToTop, handleScroll: onPaneScroll } = useBackToTop()
   const scrollRef = useRef<HTMLDivElement>(null)
 
   const [url, setUrl] = useState('')
@@ -168,21 +169,6 @@ export function ExtensionsScreen() {
   }, [matches, sort, installFilter])
 
   const visible = sorted.slice(0, shown)
-
-  /**
-   * The catalogue is its own scroll container, so the way back has to target it — `window` does
-   * not scroll here. State only changes when the threshold is crossed, so a 60-row list is not
-   * re-rendered on every wheel tick.
-   */
-  function handleScroll(event: UIEvent<HTMLDivElement>): void {
-    const next = shouldShowBackToTop(event.currentTarget.scrollTop)
-    setShowBackToTop((current) => (current === next ? current : next))
-  }
-
-  function backToTop(): void {
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    scrollRef.current?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' })
-  }
 
   // A long fetch must look alive: the engine gives no progress, so the screen counts seconds.
   useEffect(() => {
@@ -380,7 +366,7 @@ export function ExtensionsScreen() {
     <div className="relative h-full">
       <div
         ref={scrollRef}
-        onScroll={handleScroll}
+        onScroll={onPaneScroll}
         data-testid="extensions-scroll"
         className="relative isolate h-full overflow-y-auto"
       >
@@ -979,22 +965,11 @@ export function ExtensionsScreen() {
       </div>
 
       {canScroll ? (
-        <button
-          type="button"
-          data-testid="extensions-back-to-top"
-          aria-label="Back to top"
-          title="Back to top"
-          aria-hidden={!showBackToTop}
-          tabIndex={showBackToTop ? 0 : -1}
-          onClick={backToTop}
-          className={`absolute bottom-6 right-6 z-10 grid size-10 cursor-pointer place-items-center rounded-pill border border-border bg-surface-raised text-text-muted shadow-lg transition-all duration-200 hover:border-accent hover:text-text motion-reduce:transition-none ${
-            showBackToTop
-              ? 'translate-y-0 opacity-100'
-              : 'pointer-events-none translate-y-2 opacity-0'
-          }`}
-        >
-          <ArrowUp aria-hidden="true" className="size-4" />
-        </button>
+        <BackToTop
+          testid="extensions-back-to-top"
+          visible={showBackToTop}
+          onBack={() => scrollToTop(scrollRef.current)}
+        />
       ) : null}
 
       <ConfirmDialog
