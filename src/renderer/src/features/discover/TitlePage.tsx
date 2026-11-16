@@ -8,6 +8,7 @@ import { TopBar } from '@/components/TopBar'
 import type { DiscoveryChapter } from '@shared/discovery'
 import { suggestExtensions, type ExtensionSummary } from '@shared/extensions'
 import { checkOutcome, foundCandidates, isLocalSourcePackage, withoutEmptyLocalRows } from '@shared/discover/panel'
+import { hiddenTagCount, visibleTags } from '@shared/discover/tags'
 import { ORIGIN_LABELS, type DiscoverTitle, type SourceCandidate } from '@shared/discover/types'
 import { useSettings } from '@/store/settings'
 import { backTarget } from '@/lib/nav'
@@ -40,6 +41,8 @@ export function TitlePage() {
   )
   const [failure, setFailure] = useState<unknown>(null)
   const [expanded, setExpanded] = useState(false)
+  /** The tag list keeps its first eight until asked; forty chips would bury the synopsis. */
+  const [allTags, setAllTags] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -191,11 +194,22 @@ export function TitlePage() {
                     {genre}
                   </span>
                 ))}
-                {title.tags.map((tag) => (
+                {visibleTags(title.tags, allTags).map((tag) => (
                   <span key={tag} className="rounded-pill px-2 py-1 text-text-subtle">
                     #{tag}
                   </span>
                 ))}
+                {hiddenTagCount(title.tags) > 0 ? (
+                  <button
+                    type="button"
+                    data-testid="title-tags-more"
+                    aria-expanded={allTags}
+                    onClick={() => setAllTags((value) => !value)}
+                    className="cursor-pointer rounded-pill border border-border px-2 py-1 font-medium text-text-muted transition-colors hover:border-accent hover:text-text"
+                  >
+                    {allTags ? 'Show fewer' : `+${hiddenTagCount(title.tags)} more`}
+                  </button>
+                ) : null}
               </div>
 
               {title.synopsis !== '' ? (
