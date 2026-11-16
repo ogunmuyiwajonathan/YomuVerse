@@ -1,0 +1,323 @@
+{
+  "measuredAt": "2026-11-16T06:00:08.460Z",
+  "window": {
+    "innerWidth": 1280,
+    "innerHeight": 720,
+    "dpr": 1.5
+  },
+  "steps": [
+    {
+      "name": "setup",
+      "rail": {
+        "label": "Trending now, 20 titles",
+        "cards": 20,
+        "scrollerTop": 1200
+      }
+    },
+    {
+      "name": "drag",
+      "start": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 760,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "true",
+        "mask": "linear-gradient(to right, rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 24px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "afterStopAtStart": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 608,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 24px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "beforeDrag": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 608,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 24px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "atRelease": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 911.3,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "true",
+        "mask": "linear-gradient(to right, rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 24px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "settled": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 912,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 24px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "draggedPx": 304,
+      "gesturePx": 300,
+      "navigated": false,
+      "draggingCleared": true
+    },
+    {
+      "name": "horizontal wheel",
+      "before": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 912,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 24px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "after": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 2070,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 24px, rgb(0, 0, 0) 100%)"
+      },
+      "railPx": 1158,
+      "pagePx": 0
+    },
+    {
+      "name": "shift + wheel",
+      "before": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 2070,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 24px, rgb(0, 0, 0) 100%)"
+      },
+      "after": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 0,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgb(0, 0, 0) 0px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "railPx": -2070,
+      "pagePx": 0
+    },
+    {
+      "name": "plain wheel",
+      "before": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 0,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgb(0, 0, 0) 0px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "after": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 0,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 0,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgb(0, 0, 0) 0px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "railPx": 0,
+      "pagePx": -574
+    },
+    {
+      "name": "flick",
+      "atRest": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 0,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 0,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgb(0, 0, 0) 0px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "early": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 297.3,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "true",
+        "mask": "linear-gradient(to right, rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 24px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "mid": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 304,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 24px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "end": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 304,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 24px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "gesturePx": 260,
+      "glidePx": 6.7,
+      "momentumPx": 44,
+      "stopped": true
+    },
+    {
+      "name": "past end",
+      "after": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 1520,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 24px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "overrunPx": -550
+    },
+    {
+      "name": "keyboard",
+      "before": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 1520,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 24px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "arrowRight": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 1672,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 24px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "end": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 2070,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 24px, rgb(0, 0, 0) 100%)"
+      },
+      "home": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 0,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgb(0, 0, 0) 0px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "arrowPx": 152,
+      "endAtMax": true,
+      "homeAtStart": true
+    },
+    {
+      "name": "hover arrow",
+      "arrow": {
+        "found": true,
+        "opacity": "1",
+        "pointerEvents": "auto",
+        "x": 1226,
+        "y": 344
+      },
+      "before": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 0,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgb(0, 0, 0) 0px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "after": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 760,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgba(0, 0, 0, 0) 0px, rgb(0, 0, 0) 24px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "px": 760,
+      "viewport": 958
+    },
+    {
+      "name": "4 px wobble click",
+      "card": {
+        "x": 814,
+        "y": 344,
+        "left": 744,
+        "right": 884
+      },
+      "before": "#/browse?tab=discover",
+      "after": null,
+      "navigated": true
+    },
+    {
+      "name": "40 px drag over a card",
+      "card": {
+        "x": 814,
+        "y": 344,
+        "left": 744,
+        "right": 884
+      },
+      "beforeHash": "#/browse?tab=discover",
+      "after": {
+        "label": "Trending now, 20 titles",
+        "hash": "#/browse?tab=discover",
+        "sl": 0,
+        "max": 2070,
+        "cw": 958,
+        "pageTop": 574,
+        "dragging": "false",
+        "mask": "linear-gradient(to right, rgb(0, 0, 0) 0px, rgb(0, 0, 0) calc(100% - 24px), rgba(0, 0, 0, 0) 100%)"
+      },
+      "navigated": false,
+      "railPx": 0
+    }
+  ]
+}
