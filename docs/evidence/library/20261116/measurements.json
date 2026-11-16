@@ -1,0 +1,62 @@
+{
+  "captured": "2026-11-16",
+  "window": "1280x720 CSS, dpr 1.5",
+  "engine": "v2.4.2366",
+  "changes": [
+    { "file": "src/shared/library.ts", "what": "LibraryEntry, LibraryToggleRequest/Result, LIBRARY_PAGE_SIZE=500, libraryCountLabel, libraryToggleLabel" },
+    { "file": "src/shared/library.test.ts", "what": "7 tests: count labels, singular/plural, toggle labels, page size floor" },
+    { "file": "src/shared/discovery.ts", "what": "removed the dead LibraryToggleRequest" },
+    { "file": "src/main/engine/client.ts", "what": "LibraryMangas query (inLibrary, IN_LIBRARY_AT DESC) and UpdateMangaLibrary mutation; libraryMangas(), setMangaInLibrary()" },
+    { "file": "src/main/engine/client.test.ts", "what": "4 tests: query shape + page size, null shelf, single-field patch, nullable payload" },
+    { "file": "src/main/discovery/service.ts", "what": "library(), setLibrary(), toLibraryEntry()" },
+    { "file": "src/main/ipc/index.ts", "what": "library:list / library:set with argument validation" },
+    { "file": "src/preload/index.ts", "what": "libraryList / librarySet bridges" },
+    { "file": "src/shared/api.ts", "what": "AppApi libraryList / librarySet" },
+    { "file": "src/renderer/src/features/details/LibraryToggle.tsx", "what": "the canonical write: engine answer wins, Undo toast, invalidates library + details" },
+    { "file": "src/renderer/src/features/details/DetailsScreen.tsx", "what": "Read + toggle row; static In library chip removed" },
+    { "file": "src/renderer/src/features/library/LibraryScreen.tsx", "what": "real shelf: header count chip, All titles section, 5-column grid, unread pill, skeleton, error, empty; staleTime 0" }
+  ],
+  "writeFlow": {
+    "before": { "label": "Add to library", "ariaPressed": "false", "shelf": 0 },
+    "afterAdd": { "label": "In library", "ariaPressed": "true", "shelf": 1, "toast": "Added to library", "undoOffered": true },
+    "shelfScreen": { "cards": 1, "unreadBadges": 1 },
+    "returnedToDetails": { "label": "In library", "ariaPressed": "true", "shelf": 1, "note": "details cache refreshed, not stale" },
+    "afterRemove": { "label": "Add to library", "ariaPressed": "false", "shelf": 0, "toast": "Removed from library" },
+    "finalShelf": { "cards": 0, "emptyState": true }
+  },
+  "layout": {
+    "frame": { "x": 288, "width": 958 },
+    "columns": 5,
+    "card": { "width": 176, "height": 334, "art": "176x264", "titleBox": 39, "sourceLine": 16 },
+    "gaps": { "column": 20, "row": 32 },
+    "header": { "y": 68, "height": 54, "countChip": true, "subtitle": "Newest additions first." },
+    "section": { "label": "All titles", "rule": "1px", "gridTop": 203 },
+    "badge": { "width": 36, "height": 18, "inset": 8, "cap": "99+", "fullCountInTooltip": true },
+    "rows": [{ "y": 203, "cards": 5 }, { "y": 569, "cards": 2 }],
+    "horizontalOverflow": false
+  },
+  "layoutRules": {
+    "grid": "grid-cols-2 / sm:3 / md:4 / xl:5",
+    "titleClamp": "line-clamp-2 with min-h-[38.5px], the same box Discover posters use",
+    "unreadPlacement": "art top-right pill, never in the title line",
+    "sourceLine": "accent dot + truncating name"
+  },
+  "bugFound": {
+    "symptom": "returning to a title page after adding showed the pre-write state; the next click wrote the same state again",
+    "fix": "invalidate ['details', id] alongside ['library']"
+  },
+  "freshness": {
+    "shelf": "staleTime 0: a snapshot of engine rows that change elsewhere, so every visit asks again",
+    "why": "the global QueryClient window is 30 s"
+  },
+  "notCaptured": {
+    "coversAndTitles": "live check used real data; screenshots are in git-ignored docs/evidence-private/library-20261116 and this record keeps counts and geometry only",
+    "hover": "CSS hover lift/ring reviewed in code, not photographed"
+  },
+  "gates": {
+    "typecheck": "clean",
+    "eslint": "0 errors on touched files",
+    "tests": "822 passed / 1 skipped (7 new)",
+    "build": "OK"
+  }
+}

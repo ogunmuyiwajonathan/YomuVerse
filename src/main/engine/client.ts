@@ -31,6 +31,7 @@
 
 import { ENGINE_READY_TIMEOUT_MS } from '@shared/config'
 import { isRemovedSourceMessage } from '@shared/discovery'
+import { LIBRARY_PAGE_SIZE, type LibraryToggleResult } from '@shared/library'
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -417,6 +418,40 @@ const FETCH_SOURCE_MANGA: Operation = {
 }
 
 /**
+ * The engine's own shelf (FR-LIB-01), newest addition first. `first` is explicit because the
+ * Relay default is not part of the engine's promise; 500 covers a personal library in one answer
+ * and the size lives in `@shared/library` so the renderer and the query cannot disagree.
+ */
+const LIST_LIBRARY: Operation = {
+  name: 'LibraryMangas',
+  document: `
+    query LibraryMangas($first: Int!) {
+      mangas(
+        condition: { inLibrary: true }
+        order: [{ by: IN_LIBRARY_AT, byType: DESC }]
+        first: $first
+      ) {
+        totalCount
+        nodes { id title thumbnailUrl unreadCount sourceId inLibrary source { id name displayName lang } }
+      }
+    }
+  `
+}
+
+/**
+ * FR-DET-10: the only library write in the app. `UpdateMangaPatchInput` accepts exactly one
+ * field — `inLibrary` — so a toggle cannot quietly change anything else about a title.
+ */
+const UPDATE_MANGA_LIBRARY: Operation = {
+  name: 'UpdateMangaLibrary',
+  document: `
+    mutation UpdateMangaLibrary($input: UpdateMangaInput!) {
+      updateManga(input: $input) { manga { id inLibrary } }
+    }
+  `
+}
+
+/**
  * V-11 / D-20: `MangaFilterInput` supports `sourceId` and `url`, so a `manga_key`
  * resolves to an engine numeric id. The base64url route fallback is gone.
  */
@@ -683,6 +718,10 @@ export interface EngineClient {
     fetchManga?: boolean
     fetchChapters?: boolean
   }): Promise<MangaWithChapters>
+  /** FR-LIB-01: the engine's shelf, newest addition first, thumbnails already absolute. */
+  libraryMangas(): Promise<EngineManga[]>
+  /** FR-DET-10: put one title on the shelf or take it off; null when the engine lost the id. */
+  setMangaInLibrary(mangaId: number, inLibrary: boolean): Promise<LibraryToggleResult | null>
   fetchChapterPages(input: { chapterId: number; format?: string }): Promise<ChapterPages>
   /** Absolute URL for an engine-relative page path (SYS-06a: same loopback origin). */
   pageUrl(relativePath: string): string
@@ -984,6 +1023,29 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
             : null
         }
       })
+    },
+
+    async libraryMangas(): Promise<EngineManga[]> {
+      const data = await withRetry<{ mangas: { nodes: EngineManga[] } | null }>(
+        LIST_LIBRARY,
+        { first: LIBRARY_PAGE_SIZE },
+        'library'
+      )
+      return (data.mangas?.nodes ?? []).map((manga) => ({
+        ...manga,
+        thumbnailUrl: imageUrl(manga.thumbnailUrl)
+      }))
+    },
+
+    async setMangaInLibrary(
+      mangaId: number,
+      inLibrary: boolean
+    ): Promise<LibraryToggleResult | null> {
+      const data = await withRetry<{
+        updateManga: { manga: { id: number; inLibrary: boolean } | null } | null
+      }>(UPDATE_MANGA_LIBRARY, { input: { id: mangaId, patch: { inLibrary } } }, String(mangaId))
+      const manga = data.updateManga?.manga
+      return manga ? { mangaId: manga.id, inLibrary: manga.inLibrary === true } : null
     },
 
     async fetchChapterPages(input): Promise<ChapterPages> {

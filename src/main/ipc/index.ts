@@ -33,6 +33,7 @@ import { repoUrlProblem } from '@shared/setup'
 import { failure, type BrowsePage, type BrowseRequest, type DiscoveryResult, type MangaDetails, type DiscoverySource } from '@shared/discovery'
 import { EXTENSION_ACTIONS, type ExtensionAction, type ExtensionsView } from '@shared/extensions'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
+import type { LibraryEntry, LibraryToggleResult } from '@shared/library'
 import { createDiscoveryService, type DiscoveryService } from '@main/discovery/service'
 import { createAniListCatalogue } from '@main/discovery/anilist'
 import { createSourceCheckService, type SourceCheckRequest } from '@main/discovery/sourceCheck'
@@ -619,6 +620,27 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
         throw new Error('discovery:details expects a manga id')
       }
       return discovery.details(mangaId)
+    }
+  )
+
+  // --- Library (Stage 4, FR-LIB-01 / FR-DET-10) -------------------------------------------
+
+  ipcMain.handle('library:list', (): Promise<DiscoveryResult<readonly LibraryEntry[]>> =>
+    discovery.library()
+  )
+
+  ipcMain.handle(
+    'library:set',
+    (_event, request: unknown): Promise<DiscoveryResult<LibraryToggleResult>> => {
+      if (!isPlainObject(request)) throw new Error('library:set expects a request object')
+      const value = request as { mangaId?: unknown; inLibrary?: unknown }
+      if (typeof value.mangaId !== 'number' || !Number.isInteger(value.mangaId) || value.mangaId <= 0) {
+        throw new Error('library:set expects a manga id')
+      }
+      if (typeof value.inLibrary !== 'boolean') {
+        throw new Error('library:set expects inLibrary true or false')
+      }
+      return discovery.setLibrary({ mangaId: value.mangaId, inLibrary: value.inLibrary })
     }
   )
 

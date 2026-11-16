@@ -7,6 +7,7 @@
  * a live round-trip, deferred until the `.jar` bundle exists.
  */
 import { describe, expect, it, vi } from 'vitest'
+import { LIBRARY_PAGE_SIZE } from '@shared/library'
 import {
   createEngineClient,
   EngineError,
@@ -413,6 +414,69 @@ describe('extension stores (SYS-11/SYS-12)', () => {
     }
     expect(body.operationName).toBe('RemoveExtensionStore')
     expect(body.variables.input).toEqual({ indexUrl: STORE_URL })
+  })
+})
+
+describe('library (FR-LIB-01, FR-DET-10)', () => {
+  const SHELF_NODE = {
+    id: 7,
+    title: 'Sample',
+    thumbnailUrl: '/api/v1/manga/7/thumbnail',
+    unreadCount: 3,
+    sourceId: '42',
+    inLibrary: true,
+    source: { id: '42', name: 'en.sample', displayName: 'Sample', lang: 'en' }
+  }
+
+  it('asks for the shelf newest first, with one explicit page size', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({ data: { mangas: { totalCount: 1, nodes: [SHELF_NODE] } } })
+    ])
+
+    const shelf = await api.libraryMangas()
+    const body = JSON.parse(String(calls[0].init.body)) as {
+      operationName: string
+      variables: { first: number }
+      query: string
+    }
+
+    expect(body.operationName).toBe('LibraryMangas')
+    expect(body.variables.first).toBe(LIBRARY_PAGE_SIZE)
+    // The shelf is the engine's own inLibrary list, ordered by when it was added.
+    expect(body.query).toContain('inLibrary: true')
+    expect(body.query).toContain('IN_LIBRARY_AT')
+    expect(shelf).toHaveLength(1)
+    expect(shelf[0].unreadCount).toBe(3)
+    expect(shelf[0].source?.name).toBe('en.sample')
+    expect(shelf[0].thumbnailUrl).toBe(`http://127.0.0.1:${PORT}/api/v1/manga/7/thumbnail`)
+  })
+
+  it('treats a null shelf as empty, not as an error', async () => {
+    const { api } = client({}, [jsonResponse({ data: { mangas: null } })])
+    await expect(api.libraryMangas()).resolves.toEqual([])
+  })
+
+  it('writes the toggle as the only field UpdateMangaPatchInput has', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({ data: { updateManga: { manga: { id: 7, inLibrary: true } } } })
+    ])
+
+    await expect(api.setMangaInLibrary(7, true)).resolves.toEqual({
+      mangaId: 7,
+      inLibrary: true
+    })
+
+    const body = JSON.parse(String(calls[0].init.body)) as {
+      operationName: string
+      variables: { input: Record<string, unknown> }
+    }
+    expect(body.operationName).toBe('UpdateMangaLibrary')
+    expect(body.variables.input).toEqual({ id: 7, patch: { inLibrary: true } })
+  })
+
+  it('reports a nullable payload as unknown rather than guessing the state', async () => {
+    const { api } = client({}, [jsonResponse({ data: { updateManga: { manga: null } } })])
+    await expect(api.setMangaInLibrary(7, false)).resolves.toBeNull()
   })
 })
 

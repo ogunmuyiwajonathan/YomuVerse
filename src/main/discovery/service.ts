@@ -25,6 +25,11 @@ import {
   type EngineSource
 } from '@main/engine/client'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
+import type {
+  LibraryEntry,
+  LibraryToggleRequest,
+  LibraryToggleResult
+} from '@shared/library'
 
 /** The validated engine boundary, injected so this module has no lifecycle knowledge. */
 export interface DiscoveryServiceOptions {
@@ -36,6 +41,8 @@ export interface DiscoveryService {
   browse(request: BrowseRequest): Promise<DiscoveryResult<BrowsePage>>
   details(mangaId: number): Promise<DiscoveryResult<MangaDetails>>
   chapterPages(chapterId: number): Promise<DiscoveryResult<ChapterPageUrls>>
+  library(): Promise<DiscoveryResult<readonly LibraryEntry[]>>
+  setLibrary(request: LibraryToggleRequest): Promise<DiscoveryResult<LibraryToggleResult>>
 }
 
 const CONTENT_WARNINGS: readonly ContentWarning[] = ['SAFE', 'MIXED', 'NSFW']
@@ -178,6 +185,21 @@ function toManga(manga: EngineManga): DiscoveryManga {
 }
 
 /**
+ * The shelf row reduced to what a card prints (FR-LIB-01). `inLibrary` is not repeated: every
+ * row here is on the shelf by construction.
+ */
+export function toLibraryEntry(manga: EngineManga): LibraryEntry {
+  return {
+    id: manga.id,
+    title: manga.title,
+    thumbnailUrl: manga.thumbnailUrl ?? null,
+    unreadCount: manga.unreadCount ?? 0,
+    sourceId: manga.sourceId ?? manga.source?.id ?? null,
+    sourceName: manga.source ? manga.source.displayName || manga.source.name : null
+  }
+}
+
+/**
  * Translate a transport/GraphQL failure into the screen's vocabulary. The one special case is
  * D-22: a resolved-then-uninstalled source gets its own kind so the screen can say exactly one
  * sentence instead of leaking an engine stack trace.
@@ -277,6 +299,37 @@ export function createDiscoveryService(options: DiscoveryServiceOptions): Discov
           }
         })
         return success(result)
+      } catch (error) {
+        return errorOf(error, false)
+      }
+    },
+
+    /**
+     * FR-LIB-01: the shelf, straight from the engine's `inLibrary` rows. There is no second list
+     * in the renderer, so a title read in the reader cannot leave the card showing a stale count.
+     */
+    async library(): Promise<DiscoveryResult<readonly LibraryEntry[]>> {
+      try {
+        const rows = await options.withClient((client) => client.libraryMangas())
+        return success(rows.map(toLibraryEntry))
+      } catch (error) {
+        return errorOf(error, false)
+      }
+    },
+
+    /**
+     * FR-DET-10: the reversible half of the library — the screen answers with an Undo toast
+     * (FR-UI-06), never a dialog, because adding or removing a title loses nothing.
+     */
+    async setLibrary(
+      request: LibraryToggleRequest
+    ): Promise<DiscoveryResult<LibraryToggleResult>> {
+      try {
+        const updated = await options.withClient((client) =>
+          client.setMangaInLibrary(request.mangaId, request.inLibrary)
+        )
+        if (!updated) return failure('not_found', 'That title is no longer available.')
+        return success(updated)
       } catch (error) {
         return errorOf(error, false)
       }

@@ -12,6 +12,11 @@ import type {
 } from '@shared/discovery'
 import type { ExtensionAction, ExtensionsView } from '@shared/extensions'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
+import type {
+  LibraryEntry,
+  LibraryToggleRequest,
+  LibraryToggleResult
+} from '@shared/library'
 import type { CatalogueData, CatalogueRequest } from '@shared/discover/catalogue'
 import type { SourceMatchResult } from '@shared/discover/types'
 
@@ -179,6 +184,21 @@ export interface AppApi {
   discoveryBrowse(request: BrowseRequest): Promise<DiscoveryResult<BrowsePage>>
   /** One title with its chapters (FR-DET-01..06). Ready only; fails `engine_unavailable` before startup. */
   discoveryDetails(mangaId: number): Promise<DiscoveryResult<MangaDetails>>
+
+  // --- Library (Stage 4, FR-LIB-01 / FR-DET-10) -------------------------------------------
+
+  /**
+   * The shelf, newest addition first, read straight from the engine's own library. The engine
+   * owns `inLibrary` and `unreadCount`; nothing is duplicated in the renderer.
+   */
+  libraryList(): Promise<DiscoveryResult<readonly LibraryEntry[]>>
+
+  /**
+   * Put one title on the shelf (or take it off). Resolves with the state the engine confirmed,
+   * so the button never guesses which way a toggle landed. Reversible, so the caller answers
+   * with an Undo toast rather than a dialog (FR-UI-06).
+   */
+  librarySet(request: LibraryToggleRequest): Promise<DiscoveryResult<LibraryToggleResult>>
 
   // --- Reader: chapter pages (Stage 3, FR-RDR-01/02) ---------------------------------------
 

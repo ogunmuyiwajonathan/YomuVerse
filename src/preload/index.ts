@@ -12,6 +12,7 @@ import type {
 } from '@shared/discovery'
 import type { ExtensionAction, ExtensionsView } from '@shared/extensions'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
+import type { LibraryEntry, LibraryToggleRequest, LibraryToggleResult } from '@shared/library'
 import type { CatalogueData, CatalogueRequest } from '@shared/discover/catalogue'
 import type { SourceMatchResult } from '@shared/discover/types'
 
@@ -85,6 +86,10 @@ const api: AppApi = {
     ipcRenderer.invoke('discovery:browse', request) as Promise<DiscoveryResult<BrowsePage>>,
   discoveryDetails: (mangaId: number) =>
     ipcRenderer.invoke('discovery:details', mangaId) as Promise<DiscoveryResult<MangaDetails>>,
+  libraryList: () =>
+    ipcRenderer.invoke('library:list') as Promise<DiscoveryResult<readonly LibraryEntry[]>>,
+  librarySet: (request: LibraryToggleRequest) =>
+    ipcRenderer.invoke('library:set', request) as Promise<DiscoveryResult<LibraryToggleResult>>,
   discoveryCatalogue: (request: CatalogueRequest) =>
     ipcRenderer.invoke('discovery:catalogue', request) as Promise<DiscoveryResult<CatalogueData>>,
   discoveryCheckSource: (request: { sourceId: string; sourceName: string; titles: string[] }) =>

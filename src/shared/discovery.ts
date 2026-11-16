@@ -498,11 +498,6 @@ export function formatChapterGap(gap: ChapterGap): string {
   return gap.from === gap.to ? String(gap.from) : `${gap.from}–${gap.to}`
 }
 
-export interface LibraryToggleRequest {
-  readonly mangaId: number
-  readonly inLibrary: boolean
-}
-
 export interface ChapterReadRequest {
   readonly chapterId: number
   readonly isRead: boolean

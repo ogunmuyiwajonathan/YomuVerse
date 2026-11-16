@@ -13,6 +13,7 @@ import {
   type DiscoveryChapter
 } from '@shared/discovery'
 import { isChapterFinished, restoreProgress } from '@shared/reading'
+import { readButtonState } from '@shared/readButton'
 import { ErrorState } from '@/components/ErrorState'
 import { BackToTop } from '@/components/BackToTop'
 import { scrollToTop, useBackToTop } from '@/lib/backToTop'
@@ -28,7 +29,7 @@ import { AltTitlesBlock } from './AltTitlesBlock'
 import { CoverGlow } from './CoverGlow'
 import { DescriptionBlock } from './DescriptionBlock'
 import { DetailsSkeleton } from './DetailsSkeleton'
-import { readButtonState } from '@shared/readButton'
+import { LibraryToggle } from './LibraryToggle'
 
 /** "30 Oct 2026" — the meta line reads as a sentence, not a table. */
 const UPDATED_FORMAT = new Intl.DateTimeFormat('en-GB', {
@@ -323,9 +324,6 @@ export function DetailsScreen() {
                       {warning === 'NSFW' ? '18+' : 'Mixed'}
                     </span>
                   )}
-                  {manga.inLibrary ? (
-                    <span className="chip px-2 py-0.5 text-[11px] text-accent">In library</span>
-                  ) : null}
                 </div>
 
                 <p
@@ -447,7 +445,7 @@ export function DetailsScreen() {
                     <DescriptionBlock text={parsedDescription.synopsis} />
                   )}
 
-                  <div>
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       data-testid="details-read"
@@ -459,6 +457,7 @@ export function DetailsScreen() {
                     >
                       <Play className="size-4" aria-hidden="true" /> {action.label}
                     </button>
+                    <LibraryToggle key={manga.id} manga={manga} />
                   </div>
 
                   <AltTitlesBlock titles={parsedDescription.altTitles} />
