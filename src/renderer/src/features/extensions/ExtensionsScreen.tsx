@@ -284,7 +284,10 @@ export function ExtensionsScreen() {
     // Browse reads the same view preference, so setting it first means the screen opens on the
     // chosen source instead of briefly rendering whatever was selected last.
     setBrowseSource(sourceId)
-    navigate('/browse')
+    // The Sources tab, not whatever tab the catalogue was left on (owner, 2026-11-15): Visit is
+    // about the source this extension installed. The tab is a URL parameter, so the preference
+    // alone would still land on Discover.
+    navigate('/browse?tab=sources')
   }
 
   /**
