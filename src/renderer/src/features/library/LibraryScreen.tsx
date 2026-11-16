@@ -10,6 +10,7 @@ import { ScreenHeader } from '@/components/ScreenHeader'
 import { Skeleton } from '@/components/Skeleton'
 import { WindowBar } from '@/components/WindowBar'
 import { LIBRARY_EMPTY_STATE } from '@/features/empty-states'
+import { ContinueRow } from '@/features/library/ContinueRow'
 import { libraryCountLabel, type LibraryEntry } from '@shared/library'
 
 /**
@@ -110,22 +111,25 @@ export function LibraryScreen() {
               />
             </div>
           ) : (
-            <section aria-label="All titles" className="mt-8">
-              <div className="flex items-baseline justify-between border-b border-white/5 pb-2">
-                <h2 className="text-sm font-semibold text-text">All titles</h2>
-              </div>
-              <div className={`mt-5 ${SHELF_GRID}`} data-testid="library-grid">
-                {entries.map((entry) => (
-                  <LibraryCard
-                    key={entry.id}
-                    entry={entry}
-                    onOpen={() =>
-                      navigate(`/manga/${entry.id}`, { state: { from: '/library' } })
-                    }
-                  />
-                ))}
-              </div>
-            </section>
+            <>
+              <ContinueRow shelf={entries} />
+              <section aria-label="All titles" className="mt-8">
+                <div className="flex items-baseline justify-between border-b border-white/5 pb-2">
+                  <h2 className="text-sm font-semibold text-text">All titles</h2>
+                </div>
+                <div className={`mt-5 ${SHELF_GRID}`} data-testid="library-grid">
+                  {entries.map((entry) => (
+                    <LibraryCard
+                      key={entry.id}
+                      entry={entry}
+                      onOpen={() =>
+                        navigate(`/manga/${entry.id}`, { state: { from: '/library' } })
+                      }
+                    />
+                  ))}
+                </div>
+              </section>
+            </>
           )}
         </div>
       </div>

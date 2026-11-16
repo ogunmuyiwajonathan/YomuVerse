@@ -1,0 +1,57 @@
+{
+  "captured": "2026-11-16",
+  "window": "1280x720 CSS, dpr 1.5",
+  "engine": "v2.4.2366",
+  "changes": [
+    { "file": "src/shared/libraryContinue.ts", "what": "continueEntries (shelf + reading history join, newest first, one card per engine manga id, limit 5), continueMeta, continuePercent" },
+    { "file": "src/shared/libraryContinue.test.ts", "what": "8 tests: empty shelf, never opened, off-shelf history, in-progress target, finished to next chapter, order + cap, two sources one card, incognito label" },
+    { "file": "src/renderer/src/features/library/ContinueRow.tsx", "what": "the row itself: section + 160 px cards, progress bar, Continue pill, removed-source fallback, hides when empty" },
+    { "file": "src/renderer/src/features/library/LibraryScreen.tsx", "what": "renders ContinueRow above All titles" }
+  ],
+  "join": {
+    "sources": ["engine shelf rows (inLibrary)", "settings.json reading history (lastByManga + chapters)"],
+    "newStorage": "none",
+    "newIpc": "none",
+    "match": "engine manga id",
+    "perTitle": "one card; the most recent read wins when two sources hold progress",
+    "label": "continueState, shared with Recent and Details (FR-RDR-49)",
+    "excluded": "shelved titles that were never opened"
+  },
+  "layout": {
+    "section": { "x": 288, "y": 154, "w": 958, "h": 357 },
+    "cards": { "w": 160, "h": 309, "pitch": 176, "gap": 16, "count": 3 },
+    "gridTop": 592,
+    "header": "Continue reading",
+    "hint": "Pick up where you left off",
+    "art": "aspect 2/3, progress bar 3 px on the foot, Continue pill inset 8 px",
+    "titleBox": 38.5,
+    "meta": "text-xs tabular-nums"
+  },
+  "readings": {
+    "shelf": 4,
+    "cards": 3,
+    "neverOpenedExcluded": true,
+    "sample": [
+      { "title": "Pick Me Up", "pill": "Continue Ch 11", "meta": "Ch 11 · 1 / 12", "barPercent": 8 },
+      { "title": "Murim Login", "pill": "Continue Ch 78", "meta": "Ch 78 · 2 / 12" },
+      { "title": "Overgeared", "pill": "Continue Ch 6", "meta": "Ch 6 · 4 / 6" }
+    ],
+    "click": { "hash": "#/read/<mangaId>?chapter=<id>", "chapterInUrl": 1291, "matchedSavedPointer": true }
+  },
+  "cleanup": {
+    "shelfBefore": 0,
+    "shelfAfter": 0,
+    "readingBefore": { "chapters": 14, "lastByManga": 10 },
+    "readingAfter": { "chapters": 14, "lastByManga": 10 }
+  },
+  "notCaptured": {
+    "coversAndTitles": "live check used real data; the screenshot is in git-ignored docs/evidence-private/library-continue-20261116",
+    "hover": "CSS state reviewed in code"
+  },
+  "gates": {
+    "typecheck": "clean",
+    "eslint": "0 errors on the touched files",
+    "tests": "831 passed / 1 skipped (8 new)",
+    "build": "OK"
+  }
+}
