@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, Search, Star } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Loader2, Search, Star } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 
 import { EmptyState } from '@/components/EmptyState'
@@ -7,8 +7,23 @@ import { ErrorState } from '@/components/ErrorState'
 import { Skeleton } from '@/components/Skeleton'
 import offlineArt from '@/assets/offline.webp'
 import { debounce } from '@shared/discover/debounce'
-import { SEARCH_DEBOUNCE_MS, SEARCH_MIN_LENGTH, shouldSearch } from '@shared/discover/filters'
+import {
+  SEARCH_DEBOUNCE_MS,
+  SEARCH_MIN_LENGTH,
+  normalizeTerm,
+  shouldSearch
+} from '@shared/discover/filters'
 import { splitFeatured } from '@shared/discover/catalogue'
+import {
+  IDLE_ANSWER,
+  keptMatchesLabel,
+  matchesHeading,
+  searchView,
+  searchingLabel,
+  type SearchAnswer,
+  type SearchMatches,
+  type SearchView
+} from '@shared/discover/search'
 import { createFixtureProvider } from '@shared/discover/fixture'
 import {
   ALL_FILTERS,
@@ -99,9 +114,12 @@ export function DiscoverScreen({
   const [term, setTerm] = useState(sessionTerm)
   const [settledTerm, setSettledTerm] = useState(sessionTerm)
   const [rows, setRows] = useState<Rows>(EMPTY_ROWS)
-  const [results, setResults] = useState<readonly DiscoverTitle[]>([])
+  const [searchAnswer, setSearchAnswer] = useState<SearchAnswer>(IDLE_ANSWER)
+  const [searchMatches, setSearchMatches] = useState<SearchMatches | null>(null)
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState<unknown>(null)
+  /** Bumped by Retry: the effect re-runs without touching the term or the chips. */
+  const [attempt, setAttempt] = useState(0)
 
   // A title page is a route, so leaving Discover unmounts it (FR-DSC-16, D-72). Keep the search
   // text and chips for the return trip; a reload legitimately starts clean.
@@ -238,6 +256,7 @@ export function DiscoverScreen({
   useEffect(() => () => settle.cancel(), [settle])
 
   const searching = shouldSearch(settledTerm)
+  const searchTerm = searching ? normalizeTerm(settledTerm) : null
 
   useEffect(() => {
     if (scenario === 'opt-in' || scenario === 'loading' || scenario === 'offline' || scenario === 'down') {
@@ -252,22 +271,31 @@ export function DiscoverScreen({
     const run = async () => {
       try {
         if (searching) {
-          const found = await catalogue.search(settledTerm, activeFilters)
-          if (cancelled) return
-          setFailure(null)
-          setResults(found)
-        } else {
-          // Only what is above the fold ships on first paint: the chip list and the hero. Every
-          // poster row below asks for itself when it comes near the viewport (D-73), so opening
-          // Discover costs two requests instead of five.
-          const [genres, featured] = await Promise.all([
-            catalogue.genres(),
-            activeFilters.genre === null ? catalogue.featured(activeFilters) : Promise.resolve([])
-          ])
-          if (cancelled) return
-          setFailure(null)
-          setRows({ genres, featured })
+          const term = normalizeTerm(settledTerm)
+          try {
+            const found = await catalogue.search(term, activeFilters)
+            if (cancelled) return
+            // The answer carries its term, so a late reply for an older term can never be
+            // shown under the term the reader has since typed.
+            setSearchAnswer({ kind: 'ready', term, results: found })
+            if (found.length > 0) setSearchMatches({ term, results: found })
+          } catch (error) {
+            if (cancelled) return
+            setSearchAnswer({ kind: 'failed', term, error })
+          }
+          setLoading(false)
+          return
         }
+        // Only what is above the fold ships on first paint: the chip list and the hero. Every
+        // poster row below asks for itself when it comes near the viewport (D-73), so opening
+        // Discover costs two requests instead of five.
+        const [genres, featured] = await Promise.all([
+          catalogue.genres(),
+          activeFilters.genre === null ? catalogue.featured(activeFilters) : Promise.resolve([])
+        ])
+        if (cancelled) return
+        setFailure(null)
+        setRows({ genres, featured })
         setLoading(false)
       } catch (error) {
         if (cancelled) return
@@ -280,7 +308,11 @@ export function DiscoverScreen({
     return () => {
       cancelled = true
     }
-  }, [catalogue, activeFilters, searching, settledTerm, scenario])
+  }, [catalogue, activeFilters, searching, settledTerm, scenario, attempt])
+
+  const view = searchView({ term: searchTerm, answer: searchAnswer, matches: searchMatches })
+  const retrySearch = useCallback(() => setAttempt((value) => value + 1), [])
+
 
   const genre = filters.genre
 
@@ -401,39 +433,26 @@ export function DiscoverScreen({
         </div>
       </div>
 
-      {failure !== null ? (
+      {view.kind !== 'idle' ? (
+        <SearchPanel
+          view={view}
+          onRetry={retrySearch}
+          onClear={() => {
+            setTerm('')
+            setSettledTerm('')
+            setFilters(ALL_FILTERS)
+          }}
+          onOpen={open}
+        />
+      ) : failure !== null ? (
         <ErrorState
           title="Discover didn't load"
           message="The catalogue didn't answer."
           cause={failure}
-          onRetry={() => setSettledTerm((value) => `${value} `)}
+          onRetry={retrySearch}
         />
       ) : loading ? (
         <LoadingRows />
-      ) : searching ? (
-        <section aria-live="polite">
-          {results.length === 0 ? (
-            <EmptyState
-              title="No matches"
-              description={`Nothing matched “${settledTerm.trim()}”. Try a shorter word, or clear the filters.`}
-              action={
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTerm('')
-                    setSettledTerm('')
-                    setFilters(ALL_FILTERS)
-                  }}
-                  className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm text-text-muted hover:border-accent hover:text-text"
-                >
-                  Clear search
-                </button>
-              }
-            />
-          ) : (
-            <Row heading={`Results for “${settledTerm.trim()}”`} titles={results} onOpen={open} />
-          )}
-        </section>
       ) : (
         <>
           {genre === null ? (
@@ -753,6 +772,103 @@ function HeroCarousel({
           </>
         ) : null}
       </div>
+    </section>
+  )
+}
+
+/**
+ * The search area, and the one rule it exists for: **a term that has not been answered is never
+ * reported as empty** (FR-DSC-21).
+ *
+ * AniList can take seconds — a busy minute took twelve — so the screen says `Searching AniList for
+ * “overgeared”…` for as long as that is true, and only prints *No matches* when the engine has
+ * actually answered with nothing. If an earlier search already has results, they stay up under
+ * their own heading while the new one runs, so nothing on screen belongs to a term it did not
+ * answer.
+ */
+function SearchPanel({
+  view,
+  onRetry,
+  onClear,
+  onOpen
+}: {
+  view: Exclude<SearchView, { kind: 'idle' }>
+  onRetry: () => void
+  onClear: () => void
+  onOpen: (title: DiscoverTitle) => void
+}) {
+  if (view.kind === 'searching') {
+    return (
+      <section
+        aria-live="polite"
+        aria-busy="true"
+        data-testid="discover-searching"
+        className="space-y-5"
+      >
+        <p role="status" className="flex items-center gap-2 text-sm text-text-muted">
+          <Loader2 className="size-4 animate-spin text-accent" aria-hidden="true" />
+          {searchingLabel(view.term)}
+        </p>
+        {view.matches !== null ? (
+          <>
+            <Row
+              heading={matchesHeading(view.matches.term)}
+              titles={view.matches.results}
+              onOpen={onOpen}
+            />
+            <p className="text-xs text-text-subtle">{keptMatchesLabel(view.matches.term)}</p>
+          </>
+        ) : (
+          <div
+            aria-hidden="true"
+            data-testid="discover-searching-placeholders"
+            className="flex gap-5"
+          >
+            {Array.from({ length: 4 }, (_, index) => (
+              <div key={index} style={{ width: TITLE_CARD_WIDTH_PX }} className="shrink-0">
+                <Skeleton className="aspect-[2/3] w-full" height="auto" radius="card" />
+                <Skeleton className="mt-3 w-4/5" height={12} />
+                <Skeleton className="mt-2 w-2/5" height={10} />
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    )
+  }
+
+  if (view.kind === 'failed') {
+    return (
+      <ErrorState
+        title="Search didn't finish"
+        message={`AniList didn't answer for “${view.term}”. Nothing was lost — try again.`}
+        cause={view.error}
+        onRetry={onRetry}
+      />
+    )
+  }
+
+  if (view.kind === 'empty') {
+    return (
+      <EmptyState
+        title="No matches"
+        description={`Nothing matched “${view.term}”. Try a shorter word, or clear the filters.`}
+        action={
+          <button
+            type="button"
+            onClick={onClear}
+            className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm text-text-muted hover:border-accent hover:text-text"
+          >
+            Clear search
+          </button>
+        }
+      />
+    )
+  }
+
+  return (
+    <section aria-live="polite" data-testid="discover-results">
+      <Row heading={matchesHeading(view.term)} titles={view.results} onOpen={onOpen} />
     </section>
   )
 }
