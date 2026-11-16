@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/Skeleton'
 import { TopBar } from '@/components/TopBar'
 import type { DiscoveryChapter } from '@shared/discovery'
 import { suggestExtensions, type ExtensionSummary } from '@shared/extensions'
-import { checkOutcome, foundCandidates } from '@shared/discover/panel'
+import { checkOutcome, foundCandidates, isLocalSourcePackage, withoutEmptyLocalRows } from '@shared/discover/panel'
 import { ORIGIN_LABELS, type DiscoverTitle, type SourceCandidate } from '@shared/discover/types'
 import { useSettings } from '@/store/settings'
 import { backTarget } from '@/lib/nav'
@@ -141,6 +141,7 @@ export function TitlePage() {
               cover={title.cover}
               url={title.coverUrl ?? null}
               width={440}
+              emphasis="hero"
               className="aspect-[2/3] w-48 shrink-0"
             />
             <div className="min-w-64 flex-1 space-y-3">
@@ -280,10 +281,25 @@ function WhereToRead({
   adult: boolean
   onAddSource: () => void
 }) {
-  const { state, sourcesState, retry } = useWhereToRead(title, adult)
+  const { state, sources, sourcesState, retry } = useWhereToRead(title, adult)
   const outcome = checkOutcome(state)
   const candidates = foundCandidates(state)
   const pending = state.pending
+  /**
+   * The local library answers every catalogue check with "not in this source", which is true and
+   * useless; a row that offers nothing is left out (owner, 2026-11-15). A title the user filed
+   * locally still shows its Read button, because that row has a candidate.
+   */
+  const localIds = useMemo(
+    () =>
+      new Set(
+        sources
+          .filter((source) => isLocalSourcePackage(source.extension.pkgName))
+          .map((source) => source.id)
+      ),
+    [sources]
+  )
+  const rows = withoutEmptyLocalRows(state.results, localIds)
 
   return (
     <section
@@ -326,7 +342,7 @@ function WhereToRead({
         </div>
       ) : (
         <div className="mt-3 space-y-2">
-          {state.results.map((result) => (
+          {rows.map((result) => (
             <div
               key={result.sourceId}
               data-testid="source-result"

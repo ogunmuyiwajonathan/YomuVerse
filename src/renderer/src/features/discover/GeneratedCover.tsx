@@ -25,11 +25,18 @@ export function GeneratedCover({
   cover,
   url = null,
   width = 320,
+  emphasis = 'card',
   className = ''
 }: {
   cover: CoverArt
   url?: string | null
   width?: number
+  /**
+   * `hero` is the title page's standing cover, seen at 192 x 288 rather than on a 140 px card:
+   * the same fallback, with the glyph centred and stronger so an art-less title reads as a cover
+   * instead of an empty panel (owner, 2026-11-15).
+   */
+  emphasis?: 'card' | 'hero'
   className?: string
 }) {
   const [src, setSrc] = useState<string | null>(null)
@@ -94,7 +101,13 @@ export function GeneratedCover({
       data-testid="generated-cover"
       className={`relative overflow-hidden rounded-card border border-border bg-linear-to-br ${TONE_CLASS[cover.tone]} via-surface-raised to-bg select-none ${className}`}
     >
-      <span className="absolute inset-x-0 bottom-3 text-center font-mono text-3xl font-semibold text-text/25">
+      <span
+        className={
+          emphasis === 'hero'
+            ? 'absolute inset-0 grid place-items-center font-mono text-6xl font-semibold text-text/45 select-none'
+            : 'absolute inset-x-0 bottom-3 text-center font-mono text-3xl font-semibold text-text/25'
+        }
+      >
         {cover.glyph}
       </span>
       {url === null ? (

@@ -64,3 +64,26 @@ export function foundCandidates(state: CheckState) {
     result.status === 'found' ? result.candidates : []
   )
 }
+
+/**
+ * The engine always lists its own local library as a source (id `"0"`, package
+ * `eu.kanade.tachiyomi.source.local`). It only holds the user's own files, so a catalogue check on
+ * it answers "not in this source" for almost every title - a row that says nothing.
+ */
+export function isLocalSourcePackage(pkgName: string): boolean {
+  return pkgName === 'eu.kanade.tachiyomi.source.local' || pkgName.endsWith('.source.local')
+}
+
+/**
+ * Drop a local-library row that has no candidates (owner, 2026-11-15). It is filtered rather than
+ * never asked: a title the user put in the local source themselves must still show its Read button,
+ * and every other source's row stays, so "Not in this source" still tells the user something.
+ */
+export function withoutEmptyLocalRows(
+  results: readonly SourceMatchResult[],
+  localSourceIds: ReadonlySet<string>
+): SourceMatchResult[] {
+  return results.filter(
+    (result) => result.candidates.length > 0 || !localSourceIds.has(result.sourceId)
+  )
+}

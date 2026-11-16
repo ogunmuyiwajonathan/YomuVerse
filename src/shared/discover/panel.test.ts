@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { applyResult, cancelCheck, checkOutcome, foundCandidates, startCheck } from './panel'
+import {
+  applyResult,
+  cancelCheck,
+  checkOutcome,
+  foundCandidates,
+  isLocalSourcePackage,
+  startCheck,
+  withoutEmptyLocalRows
+} from './panel'
 import type { SourceMatchResult } from './types'
 
 const FOUND: SourceMatchResult = {
@@ -95,5 +103,28 @@ describe('the where-to-read check', () => {
     expect(state.status).toBe('done')
     expect(state.pending).toBe(0)
     expect(state.results).toEqual([])
+  })
+})
+
+describe('local library rows', () => {
+  it('recognises the engine local source package', () => {
+    expect(isLocalSourcePackage('eu.kanade.tachiyomi.source.local')).toBe(true)
+    expect(isLocalSourcePackage('eu.kanade.tachiyomi.extension.en.asurascans')).toBe(false)
+  })
+
+  it('hides an empty local row and keeps every other row', () => {
+    const localEmpty: SourceMatchResult = { ...EMPTY, sourceId: '0', sourceName: 'Local source' }
+    const visible = withoutEmptyLocalRows([FOUND, EMPTY, localEmpty], new Set(['0']))
+    expect(visible.map((result) => result.sourceId)).toEqual(['s1', 's2'])
+  })
+
+  it('keeps a local row that has a candidate', () => {
+    const localFound: SourceMatchResult = {
+      ...FOUND,
+      sourceId: '0',
+      sourceName: 'Local source'
+    }
+    const visible = withoutEmptyLocalRows([localFound], new Set(['0']))
+    expect(visible).toHaveLength(1)
   })
 })
