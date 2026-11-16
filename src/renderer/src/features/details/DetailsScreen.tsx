@@ -1,9 +1,27 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ExternalLink, LibraryBig, Play, Star } from 'lucide-react'
+import {
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
+  ChevronLeft,
+  ExternalLink,
+  LibraryBig,
+  Play,
+  Star
+} from 'lucide-react'
 
 import { ENGINE_BOOT_TIMEOUT_MS, SCREEN_LOAD_TIMEOUT_MS } from '@shared/config'
+import {
+  CHAPTER_FILTERS,
+  chapterFilterLabel,
+  filterChapterRows,
+  filterCount,
+  findChapterByNumber,
+  markChaptersRead,
+  previousChapters,
+  type ChapterFilter
+} from '@shared/chapterTools'
 import {
   externalSiteUrl,
   formatChapterGap,
@@ -12,7 +30,7 @@ import {
   sortChapters,
   type DiscoveryChapter
 } from '@shared/discovery'
-import { isChapterFinished, restoreProgress } from '@shared/reading'
+import { MAX_CHAPTERS, isChapterFinished, restoreProgress } from '@shared/reading'
 import { readButtonState } from '@shared/readButton'
 import { ErrorState } from '@/components/ErrorState'
 import { BackToTop } from '@/components/BackToTop'
@@ -22,10 +40,12 @@ import { TimeoutBoundary } from '@/components/TimeoutBoundary'
 import { TopBar } from '@/components/TopBar'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useSettings } from '@/store/settings'
+import { toast } from '@/store/toasts'
 import { useViewPref } from '@/lib/useViewPref'
 import { backTarget } from '@/lib/nav'
 import { parseSourceDescription } from '@/lib/parseSourceDescription'
 import { AltTitlesBlock } from './AltTitlesBlock'
+import { ChapterMenu } from './ChapterMenu'
 import { CoverGlow } from './CoverGlow'
 import { DescriptionBlock } from './DescriptionBlock'
 import { DetailsSkeleton } from './DetailsSkeleton'
@@ -49,8 +69,17 @@ export function DetailsScreen() {
   const reading = useSettings((state) => state.reading)
   const incognito = useSettings((state) => state.incognito)
   const refreshReading = useSettings((state) => state.refreshReading)
+  const replaceReading = useSettings((state) => state.replaceReading)
   const [chapterSort, setChapterSort] = useViewPref('detailsChapterSort')
   const [, setBrowseSource] = useViewPref('browseSource')
+  /**
+   * FR-DET-11. The filter is component state on purpose: `uiPrefs` remembers layout choices and
+   * says in its own comment that "a filter form" is transient (FR-UI-04).
+   */
+  const [chapterFilter, setChapterFilter] = useState<ChapterFilter>('all')
+  const [jumpValue, setJumpValue] = useState('')
+  /** The row a jump landed on, flashed for a moment so the eye can find it. */
+  const [jumpFlash, setJumpFlash] = useState<number | null>(null)
 
   const details = useQuery({
     queryKey: ['details', mangaId],
@@ -131,7 +160,51 @@ export function DetailsScreen() {
   // A title can carry hundreds of chapters, so the way back up sits behind the same 400 px
   // threshold as Browse and the extension catalogue.
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const listRef = useRef<HTMLUListElement | null>(null)
   const { visible: showBackToTop, handleScroll } = useBackToTop()
+
+  /**
+   * A jump is a scroll, not a filter: the reader asked to *see* chapter 240, so the full list stays
+   * and the row is centred and ringed for a couple of seconds.
+   *
+   * The scroll is set directly rather than via `scrollIntoView`, for a reason the measurement
+   * caught: rows above the target leave `content-visibility` as they come into view, and that
+   * relayout cancels a smooth scroll before it starts (the list stayed at scrollTop 0 for half a
+   * second and the reader saw nothing move). Assigning `scrollTop` lands immediately, and one
+   * animation frame later the position is recomputed, so a row that rendered taller or shorter
+   * than its intrinsic size still ends up centred.
+   */
+  useEffect(() => {
+    if (jumpFlash === null) return
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-chapter-id="${jumpFlash}"]`)
+    if (row === undefined || row === null) return
+
+    let box: HTMLElement | null = row.parentElement
+    while (
+      box !== null &&
+      !(
+        /(auto|scroll)/.test(getComputedStyle(box).overflowY) &&
+        box.scrollHeight > box.clientHeight
+      )
+    ) {
+      box = box.parentElement
+    }
+
+    const place = (): void => {
+      if (box === null) return
+      const top =
+        row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
+      box.scrollTop = Math.max(0, top - (box.clientHeight - row.offsetHeight) / 2)
+    }
+
+    place()
+    const frame = requestAnimationFrame(place)
+    const timer = window.setTimeout(() => setJumpFlash(null), 2400)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+    }
+  }, [jumpFlash])
 
   if (warming) {
     return (
@@ -249,6 +322,64 @@ export function DetailsScreen() {
       }
     })
   }
+  /**
+   * FR-DET-11: the rows carry what the filter needs, computed once. `read` is the same answer the
+   * dimmed row and the Read chip already used — engine flag or the local finished entry.
+   */
+  const chapterRows = orderedChapters.map((chapter) => ({
+    chapter,
+    read: chapter.isRead || isChapterFinished(reading, sourceId, mangaId, chapter.id)
+  }))
+  const visibleRows = filterChapterRows(chapterRows, chapterFilter)
+  const unreadCount = filterCount(chapterRows, 'unread')
+  const downloadedCount = filterCount(chapterRows, 'downloaded')
+  /**
+   * How many chapters precede each row in reading order — computed once for the whole list.
+   * Asking `previousChapters` inside the map would re-sort 1,500 chapters per row.
+   */
+  const previousCountById = new Map<number, number>(
+    sortChapters(chapters, 'asc').map((chapter, index) => [chapter.id, index])
+  )
+
+  function jumpToChapter(raw: string): void {
+    const target = findChapterByNumber(chapters, raw)
+    if (target === null) {
+      toast.info(
+        'No chapter with that number',
+        'Type a chapter number — 12, or 12.5 for a bonus chapter.'
+      )
+      return
+    }
+    // The jump must land even when the current filter hides the row; showing the list is the
+    // honest answer to "where is chapter 240", and the chips make the switch visible.
+    if (!visibleRows.some((row) => row.chapter.id === target.id)) setChapterFilter('all')
+    setJumpValue('')
+    setJumpFlash(target.id)
+  }
+
+  /**
+   * "Mark previous as read" is one write, not one per chapter: the history is a single value, and
+   * an undo has to restore exactly what was there before. Marks are explicit clicks, so a failure
+   * to persist is only ever the settings write — the toast is where that would show.
+   */
+  function markPrevious(target: DiscoveryChapter): void {
+    const previous = previousChapters(chapters, target.id)
+    const result = markChaptersRead(reading, { sourceId, mangaId, chapters: previous })
+    if (result.marked === 0 && result.skipped === 0) {
+      toast.info('Nothing to mark', `Every chapter before ${target.name} is already read.`)
+      return
+    }
+    const before = reading
+    void replaceReading(result.state)
+    toast.success(
+      result.marked === 1 ? '1 chapter marked read' : `${result.marked} chapters marked read`,
+      result.skipped > 0
+        ? `${result.skipped} older chapters stay unread — the history keeps the newest ${MAX_CHAPTERS}.`
+        : `Everything before ${target.name}.`,
+      { label: 'Undo', run: () => void replaceReading(before) }
+    )
+  }
+
   const gaps = missingChapterRanges(chapters)
   // The engine has no "last update" field, so the newest chapter date is the honest answer.
   const updatedAt = chapters.reduce<number | null>(
@@ -467,32 +598,94 @@ export function DetailsScreen() {
 
             {/* Chapters ----------------------------------------------------------------- */}
             <section className="mt-10" aria-label="Chapters">
-              <div className="sticky top-0 z-10 -mx-6 flex items-center justify-between gap-2 border-b border-white/5 bg-bg/90 px-6 py-3 backdrop-blur">
+              <div className="sticky top-0 z-10 -mx-6 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-white/5 bg-bg/90 px-6 py-3 backdrop-blur">
                 <div className="flex items-baseline gap-2">
                   <h2 className="text-base font-semibold">Chapters</h2>
                   <span className="text-xs text-text-subtle" data-testid="details-chapter-count">
-                    {chapters.length}
+                    {visibleRows.length === chapterRows.length
+                      ? chapters.length
+                      : `${visibleRows.length} of ${chapters.length}`}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  data-testid="details-chapter-sort"
-                  onClick={() => setChapterSort(chapterSort === 'desc' ? 'asc' : 'desc')}
-                  title={
-                    chapterSort === 'desc'
-                      ? 'Newest chapter first — switch to oldest first'
-                      : 'Oldest chapter first — switch to newest first'
-                  }
-                  aria-label={chapterSort === 'desc' ? 'Sort oldest first' : 'Sort newest first'}
-                  className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill border border-border px-3 py-1 text-xs text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
-                >
-                  {chapterSort === 'desc' ? (
-                    <ArrowDownWideNarrow className="size-3.5" aria-hidden="true" />
-                  ) : (
-                    <ArrowUpNarrowWide className="size-3.5" aria-hidden="true" />
-                  )}
-                  {chapterSort === 'desc' ? 'Newest' : 'Oldest'}
-                </button>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* FR-DET-11: jump by number. Nearest chapter wins, so 240 finds 239.5. */}
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault()
+                      jumpToChapter(jumpValue)
+                    }}
+                    className="flex items-center"
+                  >
+                    <input
+                      value={jumpValue}
+                      onChange={(event) => setJumpValue(event.target.value)}
+                      inputMode="decimal"
+                      placeholder="Go to ch."
+                      aria-label="Jump to chapter number"
+                      data-testid="details-chapter-jump"
+                      className="h-7 w-24 rounded-pill border border-border bg-transparent px-3 text-xs text-text placeholder:text-text-subtle focus-visible:border-accent focus-visible:outline-none"
+                    />
+                  </form>
+
+                  <div
+                    role="group"
+                    aria-label="Filter chapters"
+                    data-testid="details-chapter-filters"
+                    className="inline-flex items-center rounded-pill border border-border p-0.5"
+                  >
+                    {CHAPTER_FILTERS.map((filter) => {
+                      // Downloaded is inert until Stage 5 owns downloads (FR-DET-11), and says so
+                      // on the button rather than pretending the filter works.
+                      const inert = filter === 'downloaded'
+                      const count =
+                        filter === 'all'
+                          ? chapterRows.length
+                          : filter === 'unread'
+                            ? unreadCount
+                            : downloadedCount
+                      return (
+                        <button
+                          key={filter}
+                          type="button"
+                          data-testid={`details-chapter-filter-${filter}`}
+                          disabled={inert}
+                          aria-pressed={!inert && chapterFilter === filter}
+                          title={inert ? 'Downloads arrive in Stage 5' : undefined}
+                          onClick={() => setChapterFilter(filter)}
+                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-pill px-2.5 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                            chapterFilter === filter && !inert
+                              ? 'bg-accent/15 text-accent'
+                              : 'text-text-muted hover:text-text'
+                          }`}
+                        >
+                          {chapterFilterLabel(filter)}
+                          <span className="tabular-nums opacity-70">{count}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="details-chapter-sort"
+                    onClick={() => setChapterSort(chapterSort === 'desc' ? 'asc' : 'desc')}
+                    title={
+                      chapterSort === 'desc'
+                        ? 'Newest chapter first — switch to oldest first'
+                        : 'Oldest chapter first — switch to newest first'
+                    }
+                    aria-label={chapterSort === 'desc' ? 'Sort oldest first' : 'Sort newest first'}
+                    className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill border border-border px-3 py-1 text-xs text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
+                  >
+                    {chapterSort === 'desc' ? (
+                      <ArrowDownWideNarrow className="size-3.5" aria-hidden="true" />
+                    ) : (
+                      <ArrowUpNarrowWide className="size-3.5" aria-hidden="true" />
+                    )}
+                    {chapterSort === 'desc' ? 'Newest' : 'Oldest'}
+                  </button>
+                </div>
               </div>
 
               {gaps.length > 0 && (
@@ -511,20 +704,48 @@ export function DetailsScreen() {
                 </p>
               ) : null}
 
-              <ul className="mt-1 space-y-1">
-                {orderedChapters.map((chapter) => {
+              {/* A filter that hides everything is not a missing title: say so and offer the way
+                  back, instead of a blank gap under a count that still reads "0 of 349". */}
+              {chapterRows.length > 0 && visibleRows.length === 0 ? (
+                <div
+                  data-testid="details-chapter-filter-empty"
+                  className="mt-1 flex flex-wrap items-center gap-3 rounded-card border border-dashed border-border px-4 py-6 text-sm text-text-muted"
+                >
+                  <span>
+                    {chapterFilter === 'unread'
+                      ? 'Every chapter here is read.'
+                      : 'No downloaded chapters yet.'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setChapterFilter('all')}
+                    className="hit-target cursor-pointer rounded-pill border border-border px-3 py-1 text-xs text-text-muted transition-colors hover:border-accent hover:text-text"
+                  >
+                    Show all chapters
+                  </button>
+                </div>
+              ) : null}
+
+              <ul ref={listRef} className="mt-1 space-y-1">
+                {visibleRows.map(({ chapter, read }) => {
                   const progress = restoreProgress(reading, sourceId, mangaId, chapter.id)
-                  const read =
-                    chapter.isRead || isChapterFinished(reading, sourceId, mangaId, chapter.id)
+                  const previousCount = previousCountById.get(chapter.id) ?? 0
                   return (
                   <li
                     key={chapter.id}
                     data-testid={`details-chapter-${chapter.id}`}
+                    data-chapter-id={chapter.id}
                     // FR-DET-04 allows a 1,500-chapter list. The DOM stays (search, selection and
                     // find-in-page still see every row) but offscreen rows skip layout and paint,
-                    // which is what makes the scroll smooth; 68px is the row's steady height.
-                    style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 68px' }}
-                    className={`group relative flex items-center justify-between gap-3 rounded-card bg-surface-raised px-3 py-3 transition-colors hover:bg-hover-tint ${read ? 'opacity-60' : ''}`}
+                    // which is what makes the scroll smooth.
+                    //
+                    // 38px is the row's *content* height — title line plus meta line. The hint is a
+                    // content-box size and Chromium adds the 12px padding on each side, so anything
+                    // larger makes a skipped row taller than a rendered one (68px measured 92px
+                    // against 62px, and the list slid under the pointer on every scroll). `auto`
+                    // keeps the browser's remembered size once a row has actually been laid out.
+                    style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 38px' }}
+                    className={`group relative flex items-center justify-between gap-3 rounded-card bg-surface-raised px-3 py-3 transition-colors hover:bg-hover-tint ${read ? 'opacity-60' : ''} ${jumpFlash === chapter.id ? 'ring-2 ring-accent' : ''}`}
                   >
                     {/* The whole row reads; the visible button stays as the obvious affordance. */}
                     <button
@@ -566,6 +787,11 @@ export function DetailsScreen() {
                     >
                       Read
                     </button>
+                    <ChapterMenu
+                      chapterName={chapter.name}
+                      previousCount={previousCount}
+                      onMarkPrevious={() => markPrevious(chapter)}
+                    />
                   </li>
                   )
                 })}
