@@ -6,6 +6,8 @@
  * `inLibraryAt` and `unreadCount`, and a local copy would drift the moment a chapter is read.
  */
 
+import type { MangaStatus } from './discovery'
+
 /** One title on the shelf, already reduced to what a card prints. */
 export interface LibraryEntry {
   /** The engine's numeric manga id — the `/manga/:id` route takes exactly this. */
@@ -16,6 +18,18 @@ export interface LibraryEntry {
   readonly unreadCount: number
   readonly sourceId: string | null
   readonly sourceName: string | null
+  /**
+   * The source's own series state (`COMPLETED` only when it says so, never inferred from how much
+   * the reader has read). FR-LIB-13's Completed filter reads exactly this.
+   */
+  readonly status: MangaStatus
+  /**
+   * When the title was added to the shelf, in epoch milliseconds, or null when the engine did not
+   * say. FR-LIB-13's "Date added" sort needs this on the row: the query's order is not enough once
+   * the user picks a different sort and switches back. The engine stores seconds; the service
+   * converts, so every screen sees one unit.
+   */
+  readonly inLibraryAt: number | null
 }
 
 /** What `librarySet` takes: the id and the state it should end in. */

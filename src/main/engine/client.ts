@@ -232,6 +232,8 @@ export interface EngineManga {
   readonly status?: string | null
   readonly genre?: readonly string[] | null
   readonly inLibrary?: boolean
+  /** `LongString` on the engine: epoch milliseconds as a string, or null. */
+  readonly inLibraryAt?: string | null
   readonly unreadCount?: number
   readonly source?:
     | {
@@ -432,7 +434,7 @@ const LIST_LIBRARY: Operation = {
         first: $first
       ) {
         totalCount
-        nodes { id title thumbnailUrl unreadCount sourceId inLibrary source { id name displayName lang } }
+        nodes { id title thumbnailUrl unreadCount sourceId inLibrary inLibraryAt status source { id name displayName lang } }
       }
     }
   `

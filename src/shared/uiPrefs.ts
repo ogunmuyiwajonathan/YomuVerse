@@ -37,7 +37,15 @@ export const VIEW_PREF_CHOICES = {
    */
   browsePaging: ['pages', 'auto'],
   /** Details lists chapters by number, so the direction is a user choice like the view mode. */
-  detailsChapterSort: ['desc', 'asc']
+  detailsChapterSort: ['desc', 'asc'],
+  /**
+   * FR-LIB-13: the shelf's sort, filter and grid size are layout choices, so they survive a
+   * restart. `downloaded` is deliberately not a stored filter — the chip is inert until Stage 5
+   * owns the download store, so a stale value could only ever hide the whole shelf.
+   */
+  librarySort: ['added', 'title', 'lastRead', 'unread'],
+  libraryFilter: ['all', 'unread', 'completed'],
+  libraryGridSize: ['2', '3', '4', '5', '6']
 } as const satisfies Record<string, readonly string[]>
 
 /** Keys whose value is free text, but still bounded. */
@@ -69,6 +77,9 @@ export const DEFAULT_VIEW_PREFS: { readonly [K in ViewPrefKey]: ViewPrefValues[K
   browseView: 'grid',
   browsePaging: 'pages',
   detailsChapterSort: 'desc',
+  librarySort: 'added',
+  libraryFilter: 'all',
+  libraryGridSize: '6',
   browseSource: ''
 }
 

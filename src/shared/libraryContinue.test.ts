@@ -10,7 +10,9 @@ const shelfRow = (id: number, title: string): LibraryEntry => ({
   thumbnailUrl: null,
   unreadCount: 0,
   sourceId: 'src-1',
-  sourceName: 'Source One'
+  sourceName: 'Source One',
+  status: 'ONGOING',
+  inLibraryAt: null
 })
 
 /** Saves one chapter read, which is how a real title reaches Recent and this row. */

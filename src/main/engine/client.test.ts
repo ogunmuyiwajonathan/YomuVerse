@@ -425,6 +425,7 @@ describe('library (FR-LIB-01, FR-DET-10)', () => {
     unreadCount: 3,
     sourceId: '42',
     inLibrary: true,
+    inLibraryAt: '1763200000000',
     source: { id: '42', name: 'en.sample', displayName: 'Sample', lang: 'en' }
   }
 
@@ -445,8 +446,11 @@ describe('library (FR-LIB-01, FR-DET-10)', () => {
     // The shelf is the engine's own inLibrary list, ordered by when it was added.
     expect(body.query).toContain('inLibrary: true')
     expect(body.query).toContain('IN_LIBRARY_AT')
+    // FR-LIB-13's "Date added" sort needs the stamp on each row, not only in the order.
+    expect(body.query).toContain('inLibraryAt')
     expect(shelf).toHaveLength(1)
     expect(shelf[0].unreadCount).toBe(3)
+    expect(shelf[0].inLibraryAt).toBe('1763200000000')
     expect(shelf[0].source?.name).toBe('en.sample')
     expect(shelf[0].thumbnailUrl).toBe(`http://127.0.0.1:${PORT}/api/v1/manga/7/thumbnail`)
   })

@@ -1,0 +1,113 @@
+{
+  "captured": "2026-11-16",
+  "requirement": "FR-LIB-13",
+  "window": "1280x720 CSS, dpr 1.5",
+  "engine": "v2.4.2366",
+  "source": "Asura Scans",
+  "shelf": [
+    { "engineId": 1416, "unread": 349, "status": "UNKNOWN", "inLibraryAt": 1794910102000 },
+    { "engineId": 1415, "unread": 286, "status": "ONGOING", "inLibraryAt": 1794910091000 },
+    { "engineId": 1801, "unread": 201, "status": "COMPLETED", "inLibraryAt": 1794910091000 },
+    { "engineId": 1764, "unread": 282, "status": "UNKNOWN", "inLibraryAt": 1794843398000 }
+  ],
+  "change": [
+    {
+      "file": "src/shared/libraryView.ts",
+      "what": "LibrarySort (added/title/lastRead/unread) + LIBRARY_SORT_OPTIONS; LibraryFilter (all/unread/completed/downloaded) + LIBRARY_FILTERS with hints; sortLibraryEntries (numeric-aware title compare, never-read last-read titles by date added, unread high to low); filterLibraryEntries (unread = engine unreadCount > 0, completed = source status COMPLETED, downloaded = none); filterCounts; libraryFilterHeading; libraryFilterEmptyCopy; five grid sizes with 88/102/119/143/168px widths against a 960px reference and libraryGridColumns for the slider text"
+    },
+    {
+      "file": "src/shared/libraryView.test.ts",
+      "what": "22 tests: every sort order and tie-break, all four filters and their counts, heading/empty copy, the 9/8/7/6/5 ladder at both 960px and the measured 968px, and the repo's own size guard"
+    },
+    {
+      "file": "src/shared/library.ts",
+      "what": "LibraryEntry gains status: MangaStatus and inLibraryAt: number | null (epoch ms, converted by the service)"
+    },
+    {
+      "file": "src/main/engine/client.ts",
+      "what": "shelf query selects inLibraryAt and status; EngineManga types inLibraryAt as LongString"
+    },
+    {
+      "file": "src/main/discovery/service.ts",
+      "what": "toLibraryEntry maps status via statusOf and normalises inLibraryAt through libraryStamp (seconds -> ms, garbage -> null)"
+    },
+    {
+      "file": "src/shared/uiPrefs.ts",
+      "what": "registers librarySort, libraryFilter and libraryGridSize (defaults added/all/6)"
+    },
+    {
+      "file": "src/renderer/src/features/library/LibraryControls.tsx",
+      "what": "filter chips with counts and aria-pressed, the disabled Downloaded chip with its Stage-5 tooltip, the card-size range input with aria-valuetext, and the sort SelectMenu"
+    },
+    {
+      "file": "src/renderer/src/features/library/LibraryScreen.tsx",
+      "what": "reads the three view prefs, builds the newest-read map from recentEntries, sorts and filters the engine shelf, renders the inline auto-fill grid, heading/count/subtitle that follow the state, the filtered-empty card with Show all, and hides the continue row while a filter is active"
+    }
+  ],
+  "sorts": {
+    "added": [1416, 1801, 1415, 1764],
+    "title": [1416, 1801, 1415, 1764],
+    "unread": [1416, 1415, 1764, 1801],
+    "lastReadNothingRead": [1416, 1801, 1415, 1764],
+    "lastReadAfterReading1415": [1415, 1416, 1801, 1764],
+    "subtitle": "Sorted by date added. / title / unread count / last read."
+  },
+  "filters": {
+    "all": { "cards": 4, "heading": "All titles", "count": "4 titles" },
+    "unread": { "cards": 4, "heading": "Unread titles", "count": "4 of 4" },
+    "completed": { "cards": [1801], "heading": "Completed titles", "count": "1 of 4" },
+    "downloaded": { "cards": [], "disabled": true, "count": "0", "tooltip": "Downloads arrive in Stage 5" }
+  },
+  "grid": {
+    "gridWidth": 968,
+    "gap": 20,
+    "defaultSize": "6",
+    "steps": [
+      { "size": "2", "tracks": 9, "cardWidth": 90, "valuetext": "9 covers per row on a wide window" },
+      { "size": "3", "tracks": 8, "cardWidth": 104, "valuetext": "8 covers per row on a wide window" },
+      { "size": "4", "tracks": 7, "cardWidth": 121, "valuetext": "7 covers per row on a wide window" },
+      { "size": "5", "tracks": 6, "cardWidth": 145, "valuetext": "6 covers per row on a wide window" },
+      { "size": "6", "tracks": 5, "cardWidth": 178, "valuetext": "5 covers per row on a wide window" }
+    ],
+    "firstLadderBeforeFix": {
+      "widths": [90, 104, 122, 146, 168],
+      "referenceWidth": 976,
+      "tracksRendered": [8, 7, 6, 5, 5],
+      "problem": "the grid measures 968px once the scrollbar gutter is out of the content box, so the aria text promised a column the CSS did not draw"
+    }
+  },
+  "persistence": {
+    "set": { "sort": "unread", "filter": "unread", "size": "3" },
+    "stored": { "librarySort": "unread", "libraryFilter": "unread", "libraryGridSize": "3" },
+    "afterReload": {
+      "sort": "unread",
+      "pressed": ["unread"],
+      "size": "3",
+      "tracks": 8,
+      "heading": "Unread titles",
+      "order": [1416, 1415, 1764, 1801]
+    }
+  },
+  "findings": [
+    "inLibraryAt is epoch seconds on the wire (1794910091); the service converts to ms so the sort and any date text share one unit.",
+    "The engine never writes chapter-read state: discoveryDetails(1416) reported unreadCount 349 and 0 isRead chapters after local reads, and there is no updateChapter mutation in the client. Completed therefore reads the source's series status, not a reading state.",
+    "A filtered grid kept the continue row above it, showing a title the filter excluded; the row now renders only under All."
+  ],
+  "notMeasured": {
+    "readingCompletedState": "unreachable until the engine chapter-read write exists",
+    "nullInLibraryAt": "unit-tested only; the engine returned the field on every live row",
+    "downloadedFilter": "no download store until Stage 5"
+  },
+  "stateAfter": {
+    "shelf": [1764],
+    "note": "1415, 1416 and 1801 were probe additions and were removed; 1764 predates this pass",
+    "reading": { "chapters": 15, "pointers": 10 },
+    "prefs": { "librarySort": "added", "libraryFilter": "all", "libraryGridSize": "6" }
+  },
+  "gates": {
+    "typecheck": "clean",
+    "eslint": "0 errors on the ten touched files",
+    "tests": "876 total, 1 skipped, 1 failure in the working copy only (DiscoverRail.test.tsx asserts [scrollbar-width:none] against an uncommitted owner edit that now uses scrollbar-none); excluding that file 870 passed / 1 skipped, 22 of them new",
+    "build": "OK"
+  }
+}

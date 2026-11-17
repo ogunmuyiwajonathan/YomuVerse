@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { LibraryBig } from 'lucide-react'
+import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { EmptyState } from '@/components/EmptyState'
@@ -11,30 +12,49 @@ import { Skeleton } from '@/components/Skeleton'
 import { WindowBar } from '@/components/WindowBar'
 import { LIBRARY_EMPTY_STATE } from '@/features/empty-states'
 import { ContinueRow } from '@/features/library/ContinueRow'
+import { LibraryControls } from '@/features/library/LibraryControls'
+import { useViewPref } from '@/lib/useViewPref'
+import { useSettings } from '@/store/settings'
 import { libraryCountLabel, type LibraryEntry } from '@shared/library'
+import {
+  LIBRARY_SORT_OPTIONS,
+  filterLibraryEntries,
+  libraryFilterCount,
+  libraryFilterEmptyCopy,
+  libraryFilterHeading,
+  libraryGridMinWidth,
+  sortLibraryEntries,
+  type LibraryFilter
+} from '@shared/libraryView'
+import { recentEntries } from '@shared/recent'
 
 /**
- * One shelf grid at every width: two columns on a narrow pane, five on a wide one. The card
- * widths that produces (≈150–180 px) are the same family as Discover's posters, so the shelf
- * reads as part of the app rather than a second, denser list.
+ * The shelf grid is `auto-fill` from the chosen card width, not a fixed column count: the slider
+ * sets how large a cover is, and the pane decides how many fit. `gap-x-5` / `gap-y-8` match the
+ * 2026-11 shelf, so the default five columns look unchanged.
  */
-const SHELF_GRID =
-  'grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5'
+const SHELF_GRID = 'grid gap-x-5 gap-y-8'
 
 /**
- * Stage 4: the shelf (FR-LIB-01, FR-LIB-10).
+ * Stage 4: the shelf (FR-LIB-01, FR-LIB-10, FR-LIB-13).
  *
  * The rows are the engine's own `inLibrary` titles, so the screen has nothing to keep in sync:
  * adding from Details, reading a chapter or removing a title all change the same rows the next
  * visit asks for. Loading, failure and empty are three different screens — an empty shelf is
  * never an error, and an error never pretends the shelf is empty.
  *
- * The arrangement follows Recent: a banner header with the count beside the title, one named
- * section, and cards big enough to read a title and its source at a glance.
+ * Sort, filter and card size are layout choices, so they go through the FR-UI-04 registry rather
+ * than component state: navigating away and back should not reset how the shelf was arranged.
+ * "Last read" is joined from the reading history the reader already writes; nothing new is stored.
  */
 export function LibraryScreen() {
   const api = window.api
   const navigate = useNavigate()
+  const [sort, setSort] = useViewPref('librarySort')
+  const [filter, setFilter] = useViewPref('libraryFilter')
+  const [gridSize, setGridSize] = useViewPref('libraryGridSize')
+  const reading = useSettings((state) => state.reading)
+
   const library = useQuery({
     queryKey: ['library'],
     queryFn: () => api.libraryList(),
@@ -45,8 +65,43 @@ export function LibraryScreen() {
   })
 
   const result = library.data
-  const entries = result?.ok ? result.data : []
+  const entries = useMemo(() => (result?.ok ? result.data : []), [result])
   const failed = library.isError || (result !== undefined && !result.ok)
+
+  // One timestamp per title: the newest read wins when two sources have progress for the same id.
+  const lastReadByManga = useMemo(() => {
+    const map = new Map<number, string>()
+    for (const row of recentEntries(reading, 500)) {
+      if (row.updatedAt !== null && !map.has(row.mangaId)) map.set(row.mangaId, row.updatedAt)
+    }
+    return map
+  }, [reading])
+
+  const visible = useMemo(
+    () => sortLibraryEntries(filterLibraryEntries(entries, filter), sort, lastReadByManga),
+    [entries, filter, sort, lastReadByManga]
+  )
+
+  const counts = useMemo(
+    () => ({
+      all: entries.length,
+      unread: libraryFilterCount(entries, 'unread'),
+      completed: libraryFilterCount(entries, 'completed'),
+      downloaded: libraryFilterCount(entries, 'downloaded')
+    }),
+    [entries]
+  )
+
+  const gridStyle = useMemo(
+    () => ({
+      gridTemplateColumns: `repeat(auto-fill, minmax(${libraryGridMinWidth(gridSize)}px, 1fr))`
+    }),
+    [gridSize]
+  )
+
+  const heading = libraryFilterHeading(filter)
+  const sortLabel =
+    LIBRARY_SORT_OPTIONS.find((option) => option.value === sort)?.label.toLowerCase() ?? 'date added'
 
   return (
     <div className="relative h-full">
@@ -65,18 +120,25 @@ export function LibraryScreen() {
             title="Library"
             titleAccessory={
               entries.length > 0 ? (
-                <span className="rounded-pill border border-border/70 bg-surface/70 px-2.5 py-0.5 text-xs font-medium text-text-muted tabular-nums">
-                  {libraryCountLabel(entries.length)}
+                <span
+                  data-testid="library-count"
+                  className="rounded-pill border border-border/70 bg-surface/70 px-2.5 py-0.5 text-xs font-medium text-text-muted tabular-nums"
+                >
+                  {filter === 'all'
+                    ? libraryCountLabel(entries.length)
+                    : `${visible.length} of ${entries.length}`}
                 </span>
               ) : undefined
             }
             subtitle={
-              entries.length > 0 ? 'Newest additions first.' : 'Your shelf, ready when you are.'
+              entries.length > 0
+                ? `Sorted by ${sortLabel}.`
+                : 'Your shelf, ready when you are.'
             }
           />
 
           {library.isPending ? (
-            <LibrarySkeleton />
+            <LibrarySkeleton gridStyle={gridStyle} />
           ) : failed ? (
             <div className="mt-8">
               {result !== undefined && !result.ok ? (
@@ -112,27 +174,93 @@ export function LibraryScreen() {
             </div>
           ) : (
             <>
-              <ContinueRow shelf={entries} />
-              <section aria-label="All titles" className="mt-8">
+              {/* The continue row answers "pick up where I left off"; a filter is a question about the
+                  shelf, so the row would sit above an Unread/Completed grid with a title that is not in
+                  it. It comes back with All. */}
+              {filter === 'all' ? <ContinueRow shelf={entries} /> : null}
+              <section
+                aria-label={heading}
+                data-testid="library-section"
+                data-filter={filter}
+                className="mt-8"
+              >
                 <div className="flex items-baseline justify-between border-b border-white/5 pb-2">
-                  <h2 className="text-sm font-semibold text-text">All titles</h2>
+                  <h2 className="text-sm font-semibold text-text">{heading}</h2>
+                  <span className="text-xs text-text-subtle tabular-nums">
+                    {visible.length === entries.length
+                      ? libraryCountLabel(entries.length)
+                      : `${visible.length} of ${entries.length}`}
+                  </span>
                 </div>
-                <div className={`mt-5 ${SHELF_GRID}`} data-testid="library-grid">
-                  {entries.map((entry) => (
-                    <LibraryCard
-                      key={entry.id}
-                      entry={entry}
-                      onOpen={() =>
-                        navigate(`/manga/${entry.id}`, { state: { from: '/library' } })
-                      }
-                    />
-                  ))}
-                </div>
+
+                <LibraryControls
+                  filter={filter}
+                  onFilter={(next: LibraryFilter) => {
+                    // Downloaded is inert until Stage 5; a click can never store it.
+                    if (next !== 'downloaded') setFilter(next)
+                  }}
+                  sort={sort}
+                  onSort={setSort}
+                  gridSize={gridSize}
+                  onGridSize={setGridSize}
+                  counts={counts}
+                />
+
+                {visible.length === 0 ? (
+                  <FilteredEmpty
+                    filter={filter}
+                    onShowAll={() => setFilter('all')}
+                  />
+                ) : (
+                  <div
+                    className={`mt-5 ${SHELF_GRID}`}
+                    style={gridStyle}
+                    data-testid="library-grid"
+                    data-grid-size={gridSize}
+                  >
+                    {visible.map((entry) => (
+                      <LibraryCard
+                        key={entry.id}
+                        entry={entry}
+                        onOpen={() =>
+                          navigate(`/manga/${entry.id}`, { state: { from: '/library' } })
+                        }
+                      />
+                    ))}
+                  </div>
+                )}
               </section>
             </>
           )}
         </div>
       </div>
+    </div>
+  )
+}
+
+/**
+ * A filter that matches nothing is not an empty library: the way out is one click, and the card
+ * says which filter is hiding the rows instead of asking the reader to work it out.
+ */
+function FilteredEmpty({ filter, onShowAll }: { filter: LibraryFilter; onShowAll: () => void }) {
+  const copy = libraryFilterEmptyCopy(filter)
+  return (
+    <div data-testid="library-filter-empty" className="mt-4 rounded-card border border-border/60">
+      <EmptyState
+        title={copy.title}
+        description={copy.description}
+        glyph={<LibraryBig aria-hidden="true" className="size-7" />}
+        action={
+          <button
+            type="button"
+            data-testid="library-show-all"
+            onClick={onShowAll}
+            className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm font-medium text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
+          >
+            Show all titles
+          </button>
+        }
+      />
     </div>
   )
 }
@@ -188,13 +316,13 @@ function LibraryCard({ entry, onOpen }: { entry: LibraryEntry; onOpen: () => voi
 }
 
 /** The same card geometry, so the shelf does not jump when the rows arrive. */
-function LibrarySkeleton() {
+function LibrarySkeleton({ gridStyle }: { gridStyle: { gridTemplateColumns: string } }) {
   return (
     <section aria-label="All titles" className="mt-8" data-testid="library-loading">
       <div className="flex items-baseline justify-between border-b border-white/5 pb-2">
         <h2 className="text-sm font-semibold text-text">All titles</h2>
       </div>
-      <div className={`mt-5 ${SHELF_GRID}`}>
+      <div className={`mt-5 ${SHELF_GRID}`} style={gridStyle}>
         {Array.from({ length: 10 }, (_, index) => (
           <div key={index}>
             <Skeleton className="aspect-[2/3] w-full" height="auto" radius="card" />

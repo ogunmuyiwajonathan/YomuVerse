@@ -195,8 +195,23 @@ export function toLibraryEntry(manga: EngineManga): LibraryEntry {
     thumbnailUrl: manga.thumbnailUrl ?? null,
     unreadCount: manga.unreadCount ?? 0,
     sourceId: manga.sourceId ?? manga.source?.id ?? null,
-    sourceName: manga.source ? manga.source.displayName || manga.source.name : null
+    sourceName: manga.source ? manga.source.displayName || manga.source.name : null,
+    status: statusOf(manga.status),
+    inLibraryAt: libraryStamp(manga.inLibraryAt)
   }
+}
+
+/**
+ * `inLibraryAt` is a `LongString` of **epoch seconds** (measured 2026-11-16: Overgeared's row read
+ * `1794910102` for 17 Nov 2026). `LibraryEntry` carries milliseconds so a screen never has to know
+ * that, and a value that already looks like milliseconds is passed through rather than multiplied
+ * into the year 58000.
+ */
+function libraryStamp(raw: string | null | undefined): number | null {
+  if (raw === null || raw === undefined || raw === '') return null
+  const value = Number(raw)
+  if (!Number.isFinite(value) || value <= 0) return null
+  return value < 1_000_000_000_000 ? value * 1000 : value
 }
 
 /**
