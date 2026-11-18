@@ -1,0 +1,173 @@
+/**
+ * Novels data model (FR-NOV-01..12, Stage A).
+ *
+ * Pure data and pure helpers only: no Node, no DOM, no engine calls. Everything here crosses
+ * the IPC boundary unchanged and can be unit-tested without a window or the engine.
+ *
+ * Novels live in their own tables in the same `yomuverse.db` (migration v2). Nothing touches
+ * manga tables, manga queries, or the Suwayomi engine. A novel's id is its own numeric id,
+ * unique across sources — never a `manga_key` or `chapter_key` in a URL.
+ */
+
+export type NovelStatus =
+  | 'UNKNOWN'
+  | 'ONGOING'
+  | 'COMPLETED'
+  | 'LICENSED'
+  | 'PUBLISHING_FINISHED'
+  | 'CANCELLED'
+  | 'ON_HIATUS'
+
+export type NovelSourceKind = 'local' | 'plugin'
+
+/** One novel on the shelf, reduced to what a card prints. */
+export interface NovelEntry {
+  /** The novel's own numeric id, unique across sources. `/novels/novel/:id` takes this. */
+  readonly id: number
+  /** 'local' for an EPUB/TXT import, or a plugin repo id. */
+  readonly source: string
+  readonly title: string
+  readonly author: string | null
+  /** Cover path or URL. */
+  readonly thumbnail: string | null
+  readonly status: NovelStatus
+  /** Comma-joined category ids; empty when uncategorised. */
+  readonly categoryIds: string
+  readonly addedAt: number
+  readonly updatedAt: number
+}
+
+/** One chapter of a novel. */
+export interface NovelChapter {
+  readonly id: number
+  readonly novelId: number
+  /** Chapter number (1, 2, …). */
+  readonly number: number
+  readonly title: string | null
+  /** Local file path (import) or plugin path. */
+  readonly path: string
+  readonly wordCount: number | null
+  readonly updatedAt: number
+}
+
+/** Resume position for one chapter of one novel. */
+export interface NovelHistory {
+  readonly novelId: number
+  readonly chapterId: number
+  /** 1-based page/scroll index within the chapter. */
+  readonly pageIndex: number
+  readonly totalPages: number
+  readonly updatedAt: string
+  readonly finished: boolean
+}
+
+/** One row of the cross-novel reading history (History tab): history joined with
+ *  the novel and chapter it belongs to, newest first. */
+export interface NovelHistorySummary {
+  readonly novelId: number
+  readonly chapterId: number
+  readonly novelTitle: string
+  readonly thumbnail: string | null
+  readonly chapterNumber: number | null
+  readonly chapterTitle: string | null
+  readonly pageIndex: number
+  readonly totalPages: number
+  readonly updatedAt: string
+  readonly finished: boolean
+}
+
+/** A source of novels: local import or a plugin repo. */
+export interface NovelSource {
+  readonly id: string
+  readonly name: string
+  readonly kind: NovelSourceKind
+  readonly enabled: boolean
+}
+
+/** A user category novels can be filed under. */
+export interface NovelCategory {
+  readonly id: number
+  readonly name: string
+  readonly color: string | null
+}
+
+/** What `novels:create` takes for a local import. */
+export interface NovelCreateRequest {
+  readonly source: string
+  readonly title: string
+  readonly author: string | null
+  readonly thumbnail: string | null
+  readonly status: NovelStatus
+  readonly categoryIds: string
+  readonly addedAt: number
+  readonly updatedAt: number
+}
+
+/** What `novel:chapter` takes to record a resume position. */
+export interface NovelChapterProgressRequest {
+  readonly novelId: number
+  readonly chapterId: number
+  readonly pageIndex: number
+  readonly totalPages: number
+  readonly updatedAt: string
+  readonly finished: boolean
+}
+
+/** Progress pushed on `novels:import:progress` while an import runs. */
+export interface NovelImportProgress {
+  readonly kind: 'started' | 'file-started' | 'file-progress' | 'file-done' | 'done' | 'error'
+  readonly file?: string
+  readonly fileName?: string
+  readonly index?: number
+  readonly total?: number
+  readonly message?: string
+  readonly chapters?: number
+}
+
+/** What `novels:import:start` takes: explicit file paths, or a folder to scan. */
+export interface NovelImportRequest {
+  readonly paths?: readonly string[]
+  readonly folder?: string
+}
+
+/** One file's worth of import outcome. */
+export interface NovelImportOutcome {
+  readonly novelId: number
+  readonly title: string
+  readonly chapters: number
+}
+
+/** What `novels:metadata:edit` takes. Every field except `id` is optional. */
+export interface NovelMetadataEditRequest {
+  readonly id: number
+  readonly title?: string
+  readonly author?: string | null
+  readonly status?: NovelStatus
+  readonly thumbnail?: string | null
+}
+
+/** Failure shape shared with the renderer; IPC cannot preserve custom Error classes. */
+export type NovelFailureKind =
+  | 'not_found'
+  | 'failed'
+  | 'storage_unavailable'
+
+export interface NovelFailure {
+  readonly kind: NovelFailureKind
+  readonly message: string
+}
+
+export type NovelResult<T> =
+  | { readonly ok: true; readonly data: T }
+  | { readonly ok: false; readonly error: NovelFailure }
+
+export function novelFailure(kind: NovelFailureKind, message: string): {
+  ok: false
+  error: NovelFailure
+} {
+  return { ok: false, error: { kind, message } }
+}
+
+export function novelSuccess<T>(data: T): { ok: true; data: T } {
+  return { ok: true, data }
+}

@@ -69,11 +69,57 @@ const SCHEMA_V1: readonly string[] = [
    )`
 ]
 
-export const MIGRATIONS: readonly Migration[] = [
-  { version: 1, name: 'initial schema', statements: SCHEMA_V1 }
+/** Stage A: novel tables, local-first and manga-independent. */
+export const SCHEMA_V2: readonly string[] = [
+  `CREATE TABLE novels (
+     id          INTEGER PRIMARY KEY,
+     source      TEXT NOT NULL,
+     title       TEXT NOT NULL,
+     author      TEXT,
+     thumbnail   TEXT,
+     status      TEXT,
+     categoryIds TEXT,
+     addedAt     INTEGER NOT NULL,
+     updatedAt   INTEGER NOT NULL
+   )`,
+  `CREATE TABLE novel_chapters (
+     id          INTEGER PRIMARY KEY AUTOINCREMENT,
+     novelId     INTEGER NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+     number      INTEGER NOT NULL,
+     title       TEXT,
+     path        TEXT NOT NULL,
+     wordCount   INTEGER,
+     updatedAt   INTEGER NOT NULL
+   )`,
+  `CREATE INDEX idx_novel_chapters_novel ON novel_chapters(novelId)`,
+  `CREATE TABLE novel_history (
+     novelId    INTEGER NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+     chapterId  INTEGER NOT NULL,
+     pageIndex  INTEGER NOT NULL DEFAULT 0,
+     totalPages INTEGER NOT NULL DEFAULT 1,
+     updatedAt  TEXT NOT NULL,
+     finished   INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (novelId, chapterId)
+   )`,
+  `CREATE TABLE novel_categories (
+     id    INTEGER PRIMARY KEY AUTOINCREMENT,
+     name  TEXT NOT NULL,
+     color TEXT
+   )`,
+  `CREATE TABLE novel_sources (
+     id      TEXT PRIMARY KEY,
+     name    TEXT NOT NULL,
+     kind    TEXT NOT NULL,
+     enabled INTEGER NOT NULL DEFAULT 1
+   )`
 ]
 
-export const CURRENT_SCHEMA_VERSION = 1
+export const MIGRATIONS: readonly Migration[] = [
+  { version: 1, name: 'initial schema', statements: SCHEMA_V1 },
+  { version: 2, name: 'novels section', statements: SCHEMA_V2 }
+]
+
+export const CURRENT_SCHEMA_VERSION = 2
 
 /** Every table the app expects to exist once migrations have run. */
 export const EXPECTED_TABLES: readonly string[] = [
@@ -82,7 +128,12 @@ export const EXPECTED_TABLES: readonly string[] = [
   'bookmarks',
   'reader_prefs',
   'events',
-  'reading_time'
+  'reading_time',
+  'novels',
+  'novel_chapters',
+  'novel_history',
+  'novel_categories',
+  'novel_sources'
 ]
 
 export interface RunMigrationsOptions {

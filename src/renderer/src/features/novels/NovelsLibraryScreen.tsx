@@ -1,0 +1,420 @@
+/**
+ * Novels Library (FR-NOV-01).
+ *
+ * The content pane under the shared Novels header: a slim toolbar (search, sort,
+ * grid/list, category chips) and the novel card grid / list. No banner and no
+ * header of its own — the layout owns those — and no Import button: the primary
+ * action lives in the header's right slot on this tab.
+ * Novel cards follow the manga card geometry so the shelf feels like part of the app.
+ */
+
+import { LayoutGrid, List, Plus, Search } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+
+import { EmptyState } from '@/components/EmptyState'
+import { MangaCover } from '@/components/MangaCover'
+import { Skeleton } from '@/components/Skeleton'
+import { useSettings } from '@/store/settings'
+import { toast } from '@/store/toasts'
+import type { NovelCategory, NovelEntry } from '@shared/novel'
+
+const SHELF_GRID = 'grid gap-x-5 gap-y-8'
+
+/** Five columns on a wide window; the pane decides how many fit, matching the manga shelf. */
+const GRID_MIN_WIDTH_PX = 168
+
+type SortKey = 'added' | 'title' | 'updated'
+type ViewMode = 'grid' | 'list'
+
+const SORTS: readonly { key: SortKey; label: string }[] = [
+  { key: 'added', label: 'Recently added' },
+  { key: 'title', label: 'Title A–Z' },
+  { key: 'updated', label: 'Recently updated' }
+]
+
+export function NovelsLibraryScreen() {
+  const novelsEnabled = useSettings((state) => state.novelsEnabled)
+  const [novels, setNovels] = useState<NovelEntry[]>([])
+  const [categories, setCategories] = useState<NovelCategory[]>([])
+  const [loading, setLoading] = useState(true)
+  const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<SortKey>('added')
+  const [view, setView] = useState<ViewMode>('grid')
+  const [category, setCategory] = useState<number | null>(null)
+  const gridRef = useRef<HTMLDivElement>(null)
+
+  const refresh = async (): Promise<void> => {
+    try {
+      const result = await window.api.novelsList()
+      if (result.ok) setNovels([...result.data])
+      else toast.error('Your novels didn’t load', result.error.message)
+    } catch (error) {
+      toast.error('Your novels didn’t load', error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+    ;(async () => {
+      try {
+        const result = await window.api.novelsList()
+        if (!active) return
+        if (result.ok) {
+          setNovels([...result.data])
+        } else {
+          toast.error('Your novels didn’t load', result.error.message)
+        }
+      } catch (error) {
+        if (!active) return
+        toast.error('Your novels didn’t load', error instanceof Error ? error.message : String(error))
+      } finally {
+        if (active) setLoading(false)
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // Category chips: a failed load just leaves the chip row empty.
+  useEffect(() => {
+    let active = true
+    ;(async () => {
+      try {
+        const result = await window.api.novelsCategories()
+        if (active && result.ok) setCategories([...result.data])
+      } catch {
+        // chips are optional decoration; ignore
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // The header owns the import button; this screen just refreshes when one finishes.
+  useEffect(() => {
+    const unsubscribe = window.api.onNovelsImportProgress((progress) => {
+      if (progress.kind === 'done') void refresh()
+    })
+    return unsubscribe
+  }, [])
+
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    let list = novels
+    if (needle.length > 0) {
+      list = list.filter(
+        (entry) =>
+          entry.title.toLowerCase().includes(needle) ||
+          (entry.author !== null && entry.author.toLowerCase().includes(needle))
+      )
+    }
+    if (category !== null) {
+      const wanted = String(category)
+      list = list.filter((entry) => entry.categoryIds.split(',').includes(wanted))
+    }
+    const sorted = [...list]
+    if (sort === 'title') sorted.sort((a, b) => a.title.localeCompare(b.title))
+    else if (sort === 'updated') sorted.sort((a, b) => b.updatedAt - a.updatedAt)
+    else sorted.sort((a, b) => b.addedAt - a.addedAt)
+    return sorted
+  }, [novels, query, sort, category])
+
+  if (!novelsEnabled) {
+    return (
+      <div className="pb-10">
+        <EmptyState
+          title="Novels are turned off"
+          description="Turn on “Enable Novels” in Settings → Content to see your novels library."
+          glyph={<Plus aria-hidden="true" className="size-7" />}
+        />
+      </div>
+    )
+  }
+
+  return (
+    <div className="pb-10" data-testid="novels-library">
+      {/* Slim toolbar — the header above owns the banner and the Import action. */}
+      <div
+        className="flex flex-wrap items-center gap-2 border-b border-white/5 pb-3"
+        data-testid="novels-toolbar"
+      >
+        <label className="sr-only" htmlFor="novels-search">
+          Search novels
+        </label>
+        <div className="relative min-w-0 flex-1 sm:max-w-64">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-text-subtle"
+          />
+          <input
+            id="novels-search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search novels…"
+            className="w-full rounded-pill border border-border bg-surface py-1.5 pr-3 pl-9 text-sm text-text focus:border-accent focus:outline-none"
+          />
+        </div>
+
+        <label className="sr-only" htmlFor="novels-sort">
+          Sort novels
+        </label>
+        <select
+          id="novels-sort"
+          value={sort}
+          onChange={(e) => setSort(e.target.value as SortKey)}
+          className="hit-target cursor-pointer rounded-pill border border-border bg-surface px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
+        >
+          {SORTS.map((option) => (
+            <option key={option.key} value={option.key}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+
+        <div
+          role="group"
+          aria-label="View mode"
+          className="flex items-center rounded-pill border border-border bg-surface p-0.5"
+        >
+          <button
+            type="button"
+            aria-label="Grid view"
+            aria-pressed={view === 'grid'}
+            data-testid="novels-view-grid"
+            onClick={() => setView('grid')}
+            className={`hit-target grid size-7 cursor-pointer place-items-center rounded-pill transition-colors ${
+              view === 'grid' ? 'bg-accent text-bg' : 'text-text-muted hover:text-text'
+            }`}
+          >
+            <LayoutGrid aria-hidden="true" className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="List view"
+            aria-pressed={view === 'list'}
+            data-testid="novels-view-list"
+            onClick={() => setView('list')}
+            className={`hit-target grid size-7 cursor-pointer place-items-center rounded-pill transition-colors ${
+              view === 'list' ? 'bg-accent text-bg' : 'text-text-muted hover:text-text'
+            }`}
+          >
+            <List aria-hidden="true" className="size-4" />
+          </button>
+        </div>
+
+        {categories.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5" data-testid="novels-category-chips">
+            <CategoryChip
+              label="All"
+              selected={category === null}
+              onClick={() => setCategory(null)}
+            />
+            {categories.map((entry) => (
+              <CategoryChip
+                key={entry.id}
+                label={entry.name}
+                color={entry.color}
+                selected={category === entry.id}
+                onClick={() => setCategory(category === entry.id ? null : entry.id)}
+              />
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      {loading ? (
+        <LibrarySkeleton view={view} />
+      ) : novels.length === 0 ? (
+        <div className="mt-10">
+          <EmptyState
+            title="Your novels library is empty"
+            description="Import an EPUB, TXT, Markdown, HTML or DOCX file, or drop it here."
+            glyph={<Plus aria-hidden="true" className="size-7" />}
+          />
+        </div>
+      ) : visible.length === 0 ? (
+        <div className="mt-10">
+          <EmptyState
+            title="No novels match"
+            description="Try a different search or clear the category filter."
+            glyph={<Search aria-hidden="true" className="size-7" />}
+          />
+        </div>
+      ) : (
+        <section aria-label="All novels" className="mt-6">
+          <div className="flex items-baseline justify-between border-b border-white/5 pb-2">
+            <h2 className="text-sm font-semibold text-text">All novels</h2>
+            <span className="text-xs text-text-subtle tabular-nums">
+              {visible.length === 1 ? '1 novel' : `${visible.length} novels`}
+            </span>
+          </div>
+          {view === 'grid' ? (
+            <div
+              ref={gridRef}
+              className={`mt-5 ${SHELF_GRID} select-none`}
+              style={{
+                gridTemplateColumns: `repeat(auto-fill, minmax(${GRID_MIN_WIDTH_PX}px, 1fr))`
+              }}
+              data-testid="novels-grid"
+            >
+              {visible.map((entry) => (
+                <NovelCard key={entry.id} entry={entry} />
+              ))}
+            </div>
+          ) : (
+            <div className="mt-3 flex flex-col" data-testid="novels-list">
+              {visible.map((entry) => (
+                <NovelRow key={entry.id} entry={entry} />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  )
+}
+
+function CategoryChip({
+  label,
+  color,
+  selected,
+  onClick
+}: {
+  label: string
+  color?: string | null
+  selected: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+      className={`hit-target cursor-pointer rounded-pill border px-3 py-1 text-xs transition-colors ${
+        selected
+          ? 'border-accent bg-accent/15 text-accent'
+          : 'border-border bg-surface text-text-muted hover:text-text'
+      }`}
+    >
+      {color !== null && color !== undefined ? (
+        <span
+          aria-hidden="true"
+          className="mr-1.5 inline-block size-2 rounded-full align-middle"
+          style={{ backgroundColor: color }}
+        />
+      ) : null}
+      {label}
+    </button>
+  )
+}
+
+function NovelCard({ entry }: { entry: NovelEntry }) {
+  const navigate = useNavigate()
+  return (
+    <button
+      type="button"
+      data-testid={`novel-open-${entry.id}`}
+      onClick={() => navigate(`/novels/novel/${entry.id}`)}
+      className="group block w-full cursor-pointer text-left"
+    >
+      <span className="relative block overflow-hidden rounded-card bg-surface-raised ring-1 ring-white/5 transition duration-200 group-hover:-translate-y-1 group-hover:shadow-lg group-hover:ring-accent/40 motion-reduce:group-hover:translate-y-0">
+        <MangaCover
+          src={entry.thumbnail}
+          title={entry.title}
+          width={360}
+          className="aspect-[2/3] w-full"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/35 to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+        />
+      </span>
+      <span className="mt-3 block">
+        <span className="line-clamp-2 min-h-[38.5px] text-sm font-medium leading-snug text-text">
+          {entry.title}
+        </span>
+        {entry.author !== null ? (
+          <span className="mt-1 flex items-center gap-1.5 text-xs text-text-subtle">
+            <span aria-hidden="true" className="size-1 shrink-0 rounded-full bg-accent/70" />
+            <span className="truncate">{entry.author}</span>
+          </span>
+        ) : null}
+        <span className="mt-1 flex items-center gap-1.5 text-xs text-text-subtle">
+          <span className="rounded-full bg-accent/70 px-1.5 py-0 text-[10px] font-semibold text-bg">
+            {entry.source}
+          </span>
+        </span>
+      </span>
+    </button>
+  )
+}
+
+function NovelRow({ entry }: { entry: NovelEntry }) {
+  const navigate = useNavigate()
+  return (
+    <button
+      type="button"
+      data-testid={`novel-open-${entry.id}`}
+      onClick={() => navigate(`/novels/novel/${entry.id}`)}
+      className="group flex w-full cursor-pointer items-center gap-4 border-b border-white/5 px-1 py-3 text-left transition-colors hover:bg-white/5"
+    >
+      <span className="w-10 shrink-0 overflow-hidden rounded-card bg-surface-raised ring-1 ring-white/5">
+        <MangaCover
+          src={entry.thumbnail}
+          title={entry.title}
+          width={120}
+          className="aspect-[2/3] w-full"
+        />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-text">{entry.title}</span>
+        {entry.author !== null ? (
+          <span className="mt-0.5 block truncate text-xs text-text-subtle">{entry.author}</span>
+        ) : null}
+      </span>
+      <span className="hidden shrink-0 rounded-full bg-accent/70 px-2 py-0.5 text-[10px] font-semibold text-bg sm:block">
+        {entry.source}
+      </span>
+      <span className="hidden w-28 shrink-0 text-right text-xs text-text-subtle md:block">
+        {entry.status === 'UNKNOWN' ? '—' : entry.status.replaceAll('_', ' ').toLowerCase()}
+      </span>
+    </button>
+  )
+}
+
+function LibrarySkeleton({ view }: { view: ViewMode }) {
+  if (view === 'list') {
+    return (
+      <section aria-label="All novels" className="mt-6" data-testid="novels-loading">
+        {Array.from({ length: 6 }, (_, index) => (
+          <div key={index} className="flex items-center gap-4 border-b border-white/5 px-1 py-3">
+            <Skeleton className="w-10 shrink-0" height={60} radius="card" />
+            <div className="flex-1">
+              <Skeleton className="w-1/3" height={14} />
+              <Skeleton className="mt-2 w-1/5" height={10} />
+            </div>
+          </div>
+        ))}
+      </section>
+    )
+  }
+  return (
+    <section aria-label="All novels" className="mt-6" data-testid="novels-loading">
+      <div className="flex items-baseline justify-between border-b border-white/5 pb-2">
+        <h2 className="text-sm font-semibold text-text">All novels</h2>
+      </div>
+      <div className={`mt-5 ${SHELF_GRID}`}>
+        {Array.from({ length: 10 }, (_, index) => (
+          <div key={index}>
+            <Skeleton className="aspect-[2/3] w-full" height="auto" radius="card" />
+            <Skeleton className="mt-3 w-4/5" height={14} />
+            <Skeleton className="mt-2 w-2/5" height={10} />
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}

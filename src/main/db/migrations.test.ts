@@ -39,7 +39,7 @@ describe('v1 schema', () => {
 
     expect(result.from).toBe(0)
     expect(result.to).toBe(CURRENT_SCHEMA_VERSION)
-    expect(result.applied).toHaveLength(1)
+    expect(result.applied).toHaveLength(2)
     expect(currentVersion(db)).toBe(CURRENT_SCHEMA_VERSION)
     db.close()
   })
@@ -268,7 +268,7 @@ describe('openDatabase', () => {
   it('defaults to the real migration list', async () => {
     const db = await openDatabase(dir)
     expect(currentVersion(db)).toBe(CURRENT_SCHEMA_VERSION)
-    expect(MIGRATIONS).toHaveLength(1)
+    expect(MIGRATIONS).toHaveLength(2)
     db.close()
   })
 })

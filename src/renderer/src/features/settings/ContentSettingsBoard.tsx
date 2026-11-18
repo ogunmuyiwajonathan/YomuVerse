@@ -24,6 +24,8 @@ export function ContentSettingsBoard() {
   const setShowAdultContent = useSettings((state) => state.setShowAdultContent)
   const discoveryEnabled = useSettings((state) => state.discoveryEnabled)
   const setDiscoveryEnabled = useSettings((state) => state.setDiscoveryEnabled)
+  const novelsEnabled = useSettings((state) => state.novelsEnabled)
+  const setNovelsEnabled = useSettings((state) => state.setNovelsEnabled)
   const [confirming, setConfirming] = useState(false)
 
   const confirmedDate = adultConfirmedAt ? new Date(adultConfirmedAt) : null
@@ -100,6 +102,25 @@ export function ContentSettingsBoard() {
         Blurring 18+ covers and starting in Incognito are listed for a later build. They are not
         shown here yet because neither one is applied by the screens that would use it.
       </p>
+
+      <div className="rounded-card bg-surface-raised p-4" data-testid="settings-novels-section">
+        <label className="flex cursor-pointer items-start gap-3">
+          <input
+            data-testid="settings-novels-toggle"
+            type="checkbox"
+            checked={novelsEnabled}
+            onChange={(event) => void setNovelsEnabled(event.target.checked)}
+            className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+          />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium">Enable Novels</span>
+            <span className="mt-1 block text-xs text-text-muted">
+              Shows the Novels rail item and the Novels section. Imported EPUB, TXT, Markdown,
+              HTML and DOCX novels appear in Library once turned on.
+            </span>
+          </span>
+        </label>
+      </div>
 
       <ConfirmDialog
         open={confirming}

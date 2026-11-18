@@ -1,0 +1,389 @@
+/**
+ * Novel storage (FR-NOV-01..12, Stage A).
+ *
+ * Pure SQLite operations over the same `yomuverse.db` the app already opens (migration v2 adds
+ * the novel tables). Nothing touches manga tables, manga queries, or the Suwayomi engine.
+ *
+ * All paths live under `<Data folder>/novels/` so a backup or a folder move carries novels with
+ * the rest of the app's data (FR-DATA-06).
+ */
+
+import Database from 'better-sqlite3'
+import { novelFailure, novelSuccess, type NovelSourceKind } from '@shared/novel'
+import type {
+  NovelCreateRequest,
+  NovelEntry,
+  NovelChapter,
+  NovelHistory,
+  NovelHistorySummary,
+  NovelChapterProgressRequest,
+  NovelResult,
+  NovelSource,
+  NovelCategory,
+} from '@shared/novel'
+
+/**
+ * The novels storage folder sits next to the engine inside the Data folder, so a backup or a
+ * folder move carries imported books with everything else.
+ */
+export const NOVELS_STORAGE_SUBDIR = 'novels'
+
+/** Novel sources known to the app. The "local" source is always present. */
+export const NOVEL_SOURCE_LOCAL = 'local'
+
+interface NovelServiceDeps {
+  db: Database.Database
+  novelsDir: string
+}
+
+export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
+  /** Ensure the novels storage directory exists. */
+  async function ensureStorageDir(): Promise<void> {
+    const { mkdir } = await import('node:fs/promises')
+    await mkdir(novelsDir, { recursive: true })
+  }
+
+  /** List every novel, newest first. */
+  function listNovels(): NovelEntry[] {
+    const rows = db
+      .prepare(
+        `SELECT id, source, title, author, thumbnail, status, categoryIds, addedAt, updatedAt
+         FROM novels ORDER BY addedAt DESC`
+      )
+      .all() as NovelEntry[]
+    return rows
+  }
+
+  /** Get one novel by id. */
+  function getNovel(id: number): NovelEntry | undefined {
+    return db
+      .prepare(
+        `SELECT id, source, title, author, thumbnail, status, categoryIds, addedAt, updatedAt
+         FROM novels WHERE id = ?`
+      )
+      .get(id) as NovelEntry | undefined
+  }
+
+  /** Create a novel from a local import. Returns the new row. */
+  function createNovel(request: NovelCreateRequest): NovelResult<NovelEntry> {
+    try {
+      const result = db
+        .prepare(
+          `INSERT INTO novels (source, title, author, thumbnail, status, categoryIds, addedAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          request.source,
+          request.title,
+          request.author ?? null,
+          request.thumbnail ?? null,
+          request.status,
+          request.categoryIds,
+          request.addedAt,
+          request.updatedAt
+        )
+      const entry: NovelEntry = {
+        id: Number(result.lastInsertRowid),
+        source: request.source,
+        title: request.title,
+        author: request.author ?? null,
+        thumbnail: request.thumbnail ?? null,
+        status: request.status,
+        categoryIds: request.categoryIds,
+        addedAt: request.addedAt,
+        updatedAt: request.updatedAt,
+      }
+      return novelSuccess(entry)
+    } catch (error) {
+      return novelFailure(
+        'failed',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  }
+
+  /** Update a novel's editable metadata (title, author, status, thumbnail). */
+  function updateNovel(
+    id: number,
+    patch: { title?: string; author?: string | null; status?: NovelEntry['status']; thumbnail?: string | null }
+  ): NovelResult<NovelEntry> {
+    try {
+      const existing = getNovel(id)
+      if (!existing) return novelFailure('not_found', 'That novel no longer exists')
+      const title = patch.title?.trim() ? patch.title.trim() : existing.title
+      const author = patch.author !== undefined ? patch.author : existing.author
+      const status = patch.status ?? existing.status
+      const thumbnail = patch.thumbnail !== undefined ? patch.thumbnail : existing.thumbnail
+      const updatedAt = Date.now()
+      db.prepare(
+        `UPDATE novels SET title = ?, author = ?, status = ?, thumbnail = ?, updatedAt = ? WHERE id = ?`
+      ).run(title, author, status, thumbnail, updatedAt, id)
+      const entry = getNovel(id)
+      if (!entry) return novelFailure('not_found', 'That novel no longer exists')
+      return novelSuccess(entry)
+    } catch (error) {
+      return novelFailure(
+        'failed',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  }
+
+  /** Delete a novel and all of its chapters and history. */
+  function deleteNovel(id: number): NovelResult<void> {
+    try {
+      db.prepare('DELETE FROM novels WHERE id = ?').run(id)
+      return novelSuccess(undefined)
+    } catch (error) {
+      return novelFailure(
+        'failed',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  }
+
+  /** List chapters for one novel, ordered by number. */
+  function listChapters(novelId: number): NovelChapter[] {
+    return db
+      .prepare(
+        `SELECT id, novelId, number, title, path, wordCount, updatedAt
+         FROM novel_chapters WHERE novelId = ? ORDER BY number ASC`
+      )
+      .all(novelId) as NovelChapter[]
+  }
+
+  /** Get one chapter by id. */
+  function getChapter(id: number): NovelChapter | undefined {
+    return db
+      .prepare(`SELECT id, novelId, number, title, path, wordCount, updatedAt FROM novel_chapters WHERE id = ?`)
+      .get(id) as NovelChapter | undefined
+  }
+
+  /** Insert one chapter. */
+  function createChapter(novelId: number, chapter: {
+    readonly number: number
+    readonly title: string | null
+    readonly path: string
+    readonly wordCount: number | null
+    readonly updatedAt: number
+  }): NovelResult<NovelChapter> {
+    try {
+      const result = db
+        .prepare(
+          `INSERT INTO novel_chapters (novelId, number, title, path, wordCount, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          novelId,
+          chapter.number,
+          chapter.title,
+          chapter.path,
+          chapter.wordCount ?? null,
+          chapter.updatedAt
+        )
+      const entry: NovelChapter = {
+        id: Number(result.lastInsertRowid),
+        novelId,
+        number: chapter.number,
+        title: chapter.title,
+        path: chapter.path,
+        wordCount: chapter.wordCount,
+        updatedAt: chapter.updatedAt,
+      }
+      return novelSuccess(entry)
+    } catch (error) {
+      return novelFailure(
+        'failed',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  }
+
+  /** Replace all chapters for a novel (used on re-import / re-split). */
+  function replaceChapters(
+    novelId: number,
+    chapters: ReadonlyArray<{
+      readonly number: number
+      readonly title: string | null
+      readonly path: string
+      readonly wordCount: number | null
+      readonly updatedAt: number
+    }>
+  ): NovelResult<void> {
+    try {
+      db.exec('BEGIN')
+      try {
+        db.prepare('DELETE FROM novel_chapters WHERE novelId = ?').run(novelId)
+        const insert = db.prepare(
+          `INSERT INTO novel_chapters (novelId, number, title, path, wordCount, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        for (const chapter of chapters) {
+          insert.run(
+            novelId,
+            chapter.number,
+            chapter.title,
+            chapter.path,
+            chapter.wordCount ?? null,
+            chapter.updatedAt
+          )
+        }
+        db.exec('COMMIT')
+        return novelSuccess(undefined)
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
+    } catch (error) {
+      return novelFailure(
+        'failed',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  }
+
+  /** Read a resume position for one chapter of one novel. */
+  function getHistory(novelId: number, chapterId: number): NovelHistory | undefined {
+    return db
+      .prepare(
+        `SELECT novelId, chapterId, pageIndex, totalPages, updatedAt, finished
+         FROM novel_history WHERE novelId = ? AND chapterId = ?`
+      )
+      .get(novelId, chapterId) as NovelHistory | undefined
+  }
+
+  /** Every history row for one novel, so the chapter list can mark read/resume state. */
+  function listHistory(novelId: number): NovelHistory[] {
+    return db
+      .prepare(
+        `SELECT novelId, chapterId, pageIndex, totalPages, updatedAt, finished
+         FROM novel_history WHERE novelId = ?`
+      )
+      .all(novelId) as NovelHistory[]
+  }
+
+  /** Cross-novel history for the History tab, newest first (limit keeps the list bounded). */
+  function listAllHistory(limit = 200): NovelHistorySummary[] {
+    const rows = db
+      .prepare(
+        `SELECT h.novelId, h.chapterId, n.title AS novelTitle, n.thumbnail,
+                c.number AS chapterNumber, c.title AS chapterTitle,
+                h.pageIndex, h.totalPages, h.updatedAt, h.finished
+         FROM novel_history h
+         JOIN novels n ON n.id = h.novelId
+         LEFT JOIN novel_chapters c ON c.id = h.chapterId
+         ORDER BY h.updatedAt DESC
+         LIMIT ?`
+      )
+      .all(limit) as readonly (Omit<NovelHistorySummary, 'finished'> & { finished: number })[]
+    return rows.map((row) => ({ ...row, finished: row.finished === 1 }))
+  }
+
+  /** Save or update a resume position. */
+  function setHistory(request: NovelChapterProgressRequest): NovelResult<void> {
+    try {
+      const existing = getHistory(request.novelId, request.chapterId)
+      if (existing) {
+        db.prepare(
+          `UPDATE novel_history SET pageIndex = ?, totalPages = ?, updatedAt = ?, finished = ?
+           WHERE novelId = ? AND chapterId = ?`
+        ).run(
+          request.pageIndex,
+          request.totalPages,
+          request.updatedAt,
+          request.finished ? 1 : 0,
+          request.novelId,
+          request.chapterId
+        )
+      } else {
+        db.prepare(
+          `INSERT INTO novel_history (novelId, chapterId, pageIndex, totalPages, updatedAt, finished)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        ).run(
+          request.novelId,
+          request.chapterId,
+          request.pageIndex,
+          request.totalPages,
+          request.updatedAt,
+          request.finished ? 1 : 0
+        )
+      }
+      return novelSuccess(undefined)
+    } catch (error) {
+      return novelFailure(
+        'failed',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  }
+
+  /** List known novel sources. The "local" source is always present. */
+  function listSources(): NovelSource[] {
+    const rows = db
+      .prepare(`SELECT id, name, kind, enabled FROM novel_sources ORDER BY name ASC`)
+      .all() as { id: string; name: string; kind: string; enabled: number }[]
+    const local: NovelSource = {
+      id: NOVEL_SOURCE_LOCAL,
+      name: 'Local',
+      kind: 'local',
+      enabled: true,
+    }
+    const hasLocal = rows.some((row) => row.id === NOVEL_SOURCE_LOCAL)
+    const sources: NovelSource[] = rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      kind: row.kind as NovelSourceKind,
+      enabled: row.enabled === 1,
+    }))
+    return hasLocal ? sources : [local, ...sources]
+  }
+
+  /** List user categories. */
+  function listCategories(): NovelCategory[] {
+    return db
+      .prepare(`SELECT id, name, color FROM novel_categories ORDER BY name ASC`)
+      .all() as NovelCategory[]
+  }
+
+  /** Create a category. */
+  function createCategory(name: string, color: string | null): NovelResult<NovelCategory> {
+    try {
+      const result = db
+        .prepare(`INSERT INTO novel_categories (name, color) VALUES (?, ?)`)
+        .run(name, color)
+      return novelSuccess({
+        id: Number(result.lastInsertRowid),
+        name,
+        color,
+      })
+    } catch (error) {
+      return novelFailure(
+        'failed',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  }
+
+  return {
+    ensureStorageDir,
+    listNovels,
+    getNovel,
+    createNovel,
+    updateNovel,
+    deleteNovel,
+    listChapters,
+    getChapter,
+    createChapter,
+    replaceChapters,
+    getHistory,
+    listHistory,
+    listAllHistory,
+    setHistory,
+    listSources,
+    listCategories,
+    createCategory,
+    novelsDir
+  }
+}
+
+export type NovelService = ReturnType<typeof createNovelService>

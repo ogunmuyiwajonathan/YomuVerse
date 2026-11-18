@@ -20,6 +20,7 @@ export const GLOBAL_SHORTCUTS: readonly Shortcut[] = [
   { id: 'nav.recent', label: 'Ctrl+4', ctrl: true, shift: false, alt: false, key: '4' },
   { id: 'nav.downloads', label: 'Ctrl+5', ctrl: true, shift: false, alt: false, key: '5' },
   { id: 'nav.extensions', label: 'Ctrl+6', ctrl: true, shift: false, alt: false, key: '6' },
+  { id: 'nav.novels', label: 'Ctrl+7', ctrl: true, shift: false, alt: false, key: '7' },
   { id: 'nav.settings', label: 'Ctrl+,', ctrl: true, shift: false, alt: false, key: ',' },
   { id: 'nav.quickSearch', label: 'Ctrl+K', ctrl: true, shift: false, alt: false, key: 'k' },
   { id: 'nav.toggleSidebar', label: 'Ctrl+B', ctrl: true, shift: false, alt: false, key: 'b' }

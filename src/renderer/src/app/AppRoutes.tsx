@@ -18,6 +18,14 @@ import { SettingsScreen } from '@/features/settings/SettingsScreen'
 import { StatisticsScreen } from '@/features/statistics/StatisticsScreen'
 import { StorageScreen } from '@/features/storage/StorageScreen'
 import { UpdatesScreen } from '@/features/updates/UpdatesScreen'
+import { NovelsLibraryScreen } from '@/features/novels/NovelsLibraryScreen'
+import { NovelBrowseScreen } from '@/features/novels/NovelBrowseScreen'
+import { NovelDetailsScreen } from '@/features/novels/NovelDetailsScreen'
+import { NovelReader } from '@/features/novels/NovelReader'
+import { NovelsUpdatesScreen } from '@/features/novels/NovelsUpdatesScreen'
+import { NovelsHistoryScreen } from '@/features/novels/NovelsHistoryScreen'
+import { NovelsSourcesScreen } from '@/features/novels/NovelsSourcesScreen'
+import { NovelsLayout } from '@/features/novels/NovelsLayout'
 
 /**
  * Routes per SRS §10. `:id` segments carry the ENGINE's numeric ids only —
@@ -54,6 +62,19 @@ export function AppRoutes({ version }: { version: string }) {
 
         {/* FR-NAV-06: the reader takes the full window — the layout hides the sidebar here. */}
         <Route path="/read/:id" element={<Reader />} />
+
+        {/* Novels section (Stage A): shell with Library + reader; the rest of the tabs are
+              reserved for Stage B/C and render a "not in this build" state for now. */}
+        <Route path="/novels" element={<NovelsLayout />}>
+          <Route index element={<Navigate to="/novels/library" replace />} />
+          <Route path="library" element={<NovelsLibraryScreen />} />
+          <Route path="browse/:source" element={<NovelBrowseScreen />} />
+          <Route path="novel/:id" element={<NovelDetailsScreen />} />
+          <Route path="read/:chapterId" element={<NovelReader />} />
+          <Route path="updates" element={<NovelsUpdatesScreen />} />
+          <Route path="history" element={<NovelsHistoryScreen />} />
+          <Route path="sources" element={<NovelsSourcesScreen />} />
+        </Route>
 
         <Route path="/downloads" element={<DownloadsScreen />} />
         <Route path="/extensions" element={<ExtensionsScreen />} />
