@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { DEFAULT_BACK_TARGET, backTarget } from './nav'
+import { DEFAULT_BACK_TARGET, backDestination, backTarget } from './nav'
+import { rememberRoute } from './routeMemory'
 
 /**
  * The owner's rule (2026-11-15): Back returns to the page the screen was opened from — in practice
@@ -43,5 +44,58 @@ describe('backTarget', () => {
 
   it('keeps the caller-supplied fallback', () => {
     expect(backTarget(undefined, '/read/12', '/manga/12')).toBe('/manga/12')
+  })
+})
+
+function fakeStorage(): Storage {
+  const map = new Map<string, string>()
+  return {
+    get length() {
+      return map.size
+    },
+    clear: () => map.clear(),
+    getItem: (key: string) => map.get(key) ?? null,
+    key: (index: number) => [...map.keys()][index] ?? null,
+    removeItem: (key: string) => void map.delete(key),
+    setItem: (key: string, value: string) => void map.set(key, value)
+  }
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+/**
+ * The owner's report (2026-11-17): "I was in library, opened a manga, and when I came back it moved
+ * to the source page". No opener record is needed — the screen the reader last stood on answers.
+ */
+describe('backDestination', () => {
+  it('returns to the screen the reader last stood on when nothing was recorded', () => {
+    vi.stubGlobal('sessionStorage', fakeStorage())
+    rememberRoute('/library')
+    expect(backDestination(undefined, '/manga/1416')).toBe('/library')
+  })
+
+  it('keeps the opener record when it is usable', () => {
+    vi.stubGlobal('sessionStorage', fakeStorage())
+    rememberRoute('/library')
+    expect(backDestination('/recent', '/manga/1416')).toBe('/recent')
+  })
+
+  it('answers Discover when the session remembers nothing', () => {
+    vi.stubGlobal('sessionStorage', fakeStorage())
+    expect(backDestination(undefined, '/manga/1416')).toBe(DEFAULT_BACK_TARGET)
+  })
+
+  it('never falls back to the screen it is already on', () => {
+    vi.stubGlobal('sessionStorage', fakeStorage())
+    rememberRoute('/browse?tab=sources')
+    expect(backDestination(undefined, '/browse')).toBe(DEFAULT_BACK_TARGET)
+  })
+
+  it('honours the remembered tab over the plain path', () => {
+    vi.stubGlobal('sessionStorage', fakeStorage())
+    rememberRoute('/browse?tab=sources')
+    expect(backDestination(undefined, '/manga/1416')).toBe('/browse?tab=sources')
   })
 })

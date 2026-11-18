@@ -10,8 +10,11 @@ import {
   Puzzle,
   RefreshCw,
   Settings,
+  Book,
   type LucideIcon
 } from 'lucide-react'
+
+import { lastScreen } from './routeMemory'
 
 export interface NavItem {
   readonly id: string
@@ -36,6 +39,9 @@ export const NAV_GROUPS: readonly (readonly NavItem[])[] = [
     { id: 'recent', label: 'Recent', path: '/recent', icon: Clock, shortcut: 'Ctrl+4' }
   ],
   [
+    { id: 'novels', label: 'Novels', path: '/novels', icon: Book, shortcut: 'Ctrl+7' }
+  ],
+  [
     { id: 'downloads', label: 'Downloads', path: '/downloads', icon: Download, shortcut: 'Ctrl+5', badge: 0 },
     { id: 'extensions', label: 'Extensions', path: '/extensions', icon: Puzzle, shortcut: 'Ctrl+6' },
     { id: 'categories', label: 'Categories', path: '/categories', icon: FolderOpen },
@@ -56,7 +62,7 @@ export const NAV_GROUPS: readonly (readonly NavItem[])[] = [
 export const SIDEBAR_EXPANDED_REM = '16.5rem'
 export const SIDEBAR_COLLAPSED_REM = '4.5rem'
 
-/** Where a Back control is allowed to go, when the route that opened the screen does not say. */
+/** Where a Back control is allowed to go, when neither the opener nor the session knows better. */
 export const DEFAULT_BACK_TARGET = '/browse'
 
 /**
@@ -88,4 +94,24 @@ export function backTarget(from: unknown, current: string, fallback = DEFAULT_BA
   if (here !== null && there !== null && here[1] === there[1]) return fallback
 
   return target
+}
+
+/**
+ * Where a Back control actually goes (owner, 2026-11-17).
+ *
+ * `backTarget` answers "can the opener's record be trusted". This adds the answer for when there is
+ * no record — the reader's hop, a reload, a deep link, an opener that forgot to pass `from` — and
+ * uses the screen the user last stood on instead of Discover. Library stays Library, Recent stays
+ * Recent, and Discover stays on its tab, without any screen needing to know about the others.
+ */
+export function backDestination(from: unknown, current: string): string {
+  const remembered = lastScreen()
+  const here = routePath(current)
+  const fallback =
+    remembered !== null && routePath(remembered) !== here ? remembered : DEFAULT_BACK_TARGET
+  return backTarget(from, current, fallback)
+}
+
+function routePath(route: string): string {
+  return route.split(/[?#]/, 1)[0] ?? ''
 }

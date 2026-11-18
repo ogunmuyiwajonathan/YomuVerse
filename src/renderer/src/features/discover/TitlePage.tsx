@@ -11,7 +11,7 @@ import { checkOutcome, foundCandidates, isLocalSourcePackage, withoutEmptyLocalR
 import { hiddenTagCount, visibleTags } from '@shared/discover/tags'
 import { ORIGIN_LABELS, type DiscoverTitle, type SourceCandidate } from '@shared/discover/types'
 import { useSettings } from '@/store/settings'
-import { backTarget } from '@/lib/nav'
+import { backDestination } from '@/lib/nav'
 import { usePopover } from '@/lib/popover'
 import { scoreOutOfTen } from '@/lib/score'
 
@@ -70,7 +70,7 @@ export function TitlePage() {
   // returns to the exact list; a card opened from Discover itself returns to the Discover tab.
   const from = (location.state as { from?: string } | null)?.from
   const back = useCallback(
-    () => navigate(backTarget(from, location.pathname)),
+    () => navigate(backDestination(from, location.pathname)),
     [from, navigate, location.pathname]
   )
 

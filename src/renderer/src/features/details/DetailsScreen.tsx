@@ -42,7 +42,7 @@ import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
 import { useViewPref } from '@/lib/useViewPref'
-import { backTarget } from '@/lib/nav'
+import { backDestination } from '@/lib/nav'
 import { parseSourceDescription } from '@/lib/parseSourceDescription'
 import { AltTitlesBlock } from './AltTitlesBlock'
 import { ChapterMenu } from './ChapterMenu'
@@ -133,7 +133,7 @@ export function DetailsScreen() {
         // Discover, on the tab it was left on — and never to an entry that walks in a circle
         // (details → reader → details). `navigate(-1)` alone is history roulette.
         const origin = (location.state as { from?: string } | null)?.from
-        navigate(backTarget(origin, location.pathname))
+        navigate(backDestination(origin, location.pathname))
       }}
       className="-ml-2 inline-flex cursor-pointer items-center gap-0.5 rounded-pill py-1 pl-1 pr-3 text-sm font-medium text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
     >
