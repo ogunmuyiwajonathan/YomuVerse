@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { TopBar } from '@/components/TopBar'
 
 import { AdvancedSettingsBoard } from './AdvancedSettingsBoard'
+import { AppearanceSettingsBoard } from './AppearanceSettingsBoard'
 import { ContentSettingsBoard } from './ContentSettingsBoard'
 import { NotInBuildBoard } from './NotInBuildBoard'
 import { ReaderSettingsBoard } from './ReaderSettingsBoard'
@@ -22,13 +23,7 @@ function Board({ section }: { readonly section: SettingsSectionId }) {
     case 'advanced':
       return <AdvancedSettingsBoard />
     case 'appearance':
-      return (
-        <NotInBuildBoard
-          title="Appearance"
-          description="Theme, accent colour and text size for the whole app."
-          planned="The app ships one dark palette, and every screen is drawn against it. Light, System, a custom accent and a font-size scale are listed in FR-SET-01 and arrive with the theme refactor; until then there is nothing here that would change what you see."
-        />
-      )
+      return <AppearanceSettingsBoard />
     case 'shortcuts':
       return (
         <NotInBuildBoard

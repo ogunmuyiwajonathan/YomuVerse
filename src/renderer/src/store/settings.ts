@@ -44,6 +44,10 @@ interface SettingsState {
    * second toggle with its own storage.
    */
   showAdultContent: boolean
+  /** FR-NOV-01: the Novels section shell; hidden in the sidebar and Settings until turned on. */
+  novelsEnabled: boolean
+  /** FR-NAV-09: the rail slides in on hover instead of holding its column. Off by default. */
+  sidebarAutoHide: boolean
   /** When the owner confirmed the 18+ notice, or null if they never did. */
   adultConfirmedAt: string | null
   /**
@@ -73,6 +77,7 @@ interface SettingsState {
   discoveryEnabled: boolean
   load: () => Promise<void>
   setSidebarCollapsed: (collapsed: boolean) => Promise<void>
+  setSidebarAutoHide: (on: boolean) => Promise<void>
   setAutoCollapsed: (auto: boolean) => void
   setViewPref: <K extends ViewPrefKey>(key: K, value: ViewPrefValues[K]) => Promise<void>
   setReader: (patch: Partial<ReaderSettings>) => Promise<void>
@@ -96,6 +101,8 @@ interface SettingsState {
   setShowAdultContent: (on: boolean) => Promise<void>
   /** FR-DSC-02: turn online discovery on or off; the one-time card and the Settings row both use it. */
   setDiscoveryEnabled: (on: boolean) => Promise<void>
+  /** FR-NOV-01: turn the Novels section on or off. */
+  setNovelsEnabled: (on: boolean) => Promise<void>
 }
 
 /**
@@ -108,6 +115,8 @@ export const useSettings = create<SettingsState>((set, get) => ({
   sidebarCollapsed: null,
   loaded: false,
   showAdultContent: false,
+  novelsEnabled: false,
+  sidebarAutoHide: false,
   adultConfirmedAt: null,
   autoCollapsed: false,
   viewPrefs: {},
@@ -124,6 +133,8 @@ export const useSettings = create<SettingsState>((set, get) => ({
         sidebarCollapsed: collapsed,
         loaded: true,
         showAdultContent: stored.showAdultContent === true,
+        novelsEnabled: stored.novelsEnabled === true,
+        sidebarAutoHide: stored.sidebarAutoHide === true,
         adultConfirmedAt: stored.adultConfirmedAt ?? null,
         viewPrefs: stored.ui?.viewPrefs ?? {},
         reader: stored.reader,
@@ -138,6 +149,8 @@ export const useSettings = create<SettingsState>((set, get) => ({
         sidebarCollapsed: false,
         loaded: true,
         showAdultContent: false,
+        novelsEnabled: false,
+        sidebarAutoHide: false,
         adultConfirmedAt: null,
         viewPrefs: {},
         incognito: false,
@@ -247,6 +260,26 @@ export const useSettings = create<SettingsState>((set, get) => ({
       await window.api.settingsSet({ discoveryEnabled: on })
     } catch (cause) {
       reportFailure('settings:discoveryEnabled', cause)
+    }
+  },
+
+  setNovelsEnabled: async (on: boolean) => {
+    // Paint first: the sidebar item appears/disappears on the same frame.
+    set({ novelsEnabled: on })
+    try {
+      await window.api.settingsSet({ novelsEnabled: on })
+    } catch (cause) {
+      reportFailure('settings:novelsEnabled', cause)
+    }
+  },
+
+  setSidebarAutoHide: async (on: boolean) => {
+    // Paint first: the rail's hover behaviour is read on the next pointer move, not next launch.
+    set({ sidebarAutoHide: on })
+    try {
+      await window.api.settingsSet({ sidebarAutoHide: on })
+    } catch (cause) {
+      reportFailure('settings:sidebarAutoHide', cause)
     }
   }
 }))

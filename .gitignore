@@ -33,6 +33,11 @@ docs/spike-*
 # Dry-run wiring scratch stays local; real (non-dry) spike runs are committed.
 docs/evidence/spike/*-dry/
 
+# ---- Screenshots that carry real titles and covers ----
+# Evidence under docs/evidence/ names engine ids and counts only; a full-window capture of a real
+# shelf belongs here, on this machine, and never in a commit.
+docs/evidence-private/
+
 # ---- Test output ----
 coverage/
 .nyc_output/

@@ -75,6 +75,13 @@ export interface Settings {
   version: 1
   sidebarCollapsed: boolean
   /**
+   * FR-NAV-09 (owner ask 2026-11-18): the rail is unpinned. It rests as the icon rail and expands
+   * over the content when the pointer reaches it or the keyboard focuses into it. Off by default —
+   * a rail that moves is a choice, not a surprise — and it has nothing to do with the collapsed
+   * icon rail, which is already small.
+   */
+  sidebarAutoHide: boolean
+  /**
    * FR-UI-04: per-screen layout choices (list/grid, sort, tab, selected source). A validated
    * string map keyed by the registry in `uiPrefs.ts`; never component state, never localStorage.
    */
@@ -89,6 +96,8 @@ export interface Settings {
   uiZoom: number
   /** FR-DSC-02: the one-time Discover opt-in. No AniList request happens while this is false. */
   discoveryEnabled: boolean
+  /** FR-NOV-01: the Novels section shell; hidden in the sidebar and Settings until turned on. */
+  novelsEnabled: boolean
   showAdultContent: boolean
   adultConfirmedAt: string | null
   blurAdultCovers: boolean
@@ -114,12 +123,14 @@ export const SETTINGS_FILE = 'settings.json'
 export const DEFAULT_SETTINGS: Settings = {
   version: 1,
   sidebarCollapsed: false,
+  sidebarAutoHide: false,
   ui: { viewPrefs: {} },
   theme: 'dark',
   accent: 'blue',
   fontScale: 1.0,
   uiZoom: 1,
   discoveryEnabled: false,
+  novelsEnabled: true,
   showAdultContent: false,
   adultConfirmedAt: null,
   blurAdultCovers: true,
@@ -272,12 +283,14 @@ export function validateSettings(parsed: unknown): Settings {
   return {
     version: 1,
     sidebarCollapsed: pickBoolean(parsed['sidebarCollapsed'], d.sidebarCollapsed),
+    sidebarAutoHide: pickBoolean(parsed['sidebarAutoHide'], d.sidebarAutoHide),
     ui: { viewPrefs: validateViewPrefs(ui['viewPrefs']) },
     theme: pickOneOf(parsed['theme'], ['dark', 'light', 'system'] as const, d.theme),
     accent: pickString(parsed['accent'], d.accent),
     fontScale: pickNumber(parsed['fontScale'], d.fontScale),
     uiZoom: clampUiZoom(pickNumber(parsed['uiZoom'], d.uiZoom)),
     discoveryEnabled: pickBoolean(parsed['discoveryEnabled'], d.discoveryEnabled),
+    novelsEnabled: pickBoolean(parsed['novelsEnabled'], d.novelsEnabled),
     showAdultContent: pickBoolean(parsed['showAdultContent'], d.showAdultContent),
     adultConfirmedAt: typeof adultAt === 'string' || adultAt === null ? adultAt : d.adultConfirmedAt,
     blurAdultCovers: pickBoolean(parsed['blurAdultCovers'], d.blurAdultCovers),

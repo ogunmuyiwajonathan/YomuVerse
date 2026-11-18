@@ -22,6 +22,21 @@ describe('validateSettings — reader mode', () => {
     expect(validateSettings(null)).toEqual(DEFAULT_SETTINGS)
   })
 
+  it('turns Novels on for a fresh profile, and leaves it alone afterwards', () => {
+    // Owner ask 2026-11-18: the section is on when you first start, then it is the reader's switch.
+    expect(DEFAULT_SETTINGS.novelsEnabled).toBe(true)
+    expect(validateSettings(null).novelsEnabled).toBe(true)
+    expect(validateSettings({ novelsEnabled: false }).novelsEnabled).toBe(false)
+  })
+
+  it('keeps the sidebar pinned by default and honours an explicit auto-hide', () => {
+    // FR-NAV-09: a rail that hides itself is a choice, so a fresh profile never starts hidden.
+    expect(DEFAULT_SETTINGS.sidebarAutoHide).toBe(false)
+    expect(validateSettings(null).sidebarAutoHide).toBe(false)
+    expect(validateSettings({ sidebarAutoHide: true }).sidebarAutoHide).toBe(true)
+    expect(validateSettings({ sidebarAutoHide: 'yes' }).sidebarAutoHide).toBe(false)
+  })
+
   it('opens the reader at 1:1 on a fresh profile', () => {
     expect(validateSettings(null).reader.fit).toBe('original')
     expect(DEFAULT_SETTINGS.reader.fit).toBe('original')
