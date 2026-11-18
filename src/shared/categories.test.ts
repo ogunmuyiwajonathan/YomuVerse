@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  categoryTabs,
+  formatCategoryOrder,
+  MIN_CATEGORY_TABS,
+  moveCategoryTab,
+  normalizeCategoryOrder,
+  parseCategoryOrder,
+  resolveCategory,
+  shelfCategories,
+  shelfForCategory,
+  tabMoveTarget
+} from './categories'
+import type { LibraryEntry } from './library'
+
+function entry(
+  id: number,
+  categories: ReadonlyArray<{ id: number; name: string }> = []
+): LibraryEntry {
+  return {
+    id,
+    title: `Title ${id}`,
+    thumbnailUrl: null,
+    unreadCount: 0,
+    sourceId: '42',
+    sourceName: 'Source',
+    status: 'ONGOING',
+    inLibraryAt: 1_700_000_000_000 + id,
+    categories
+  }
+}
+
+const reading = { id: 7, name: 'Reading' }
+const favourites = { id: 9, name: 'Favourites' }
+const later = { id: 11, name: 'Later' }
+
+describe('shelfCategories', () => {
+  it('lists each category once, in shelf order, ignoring titles filed nowhere', () => {
+    const shelf = [entry(1, [reading]), entry(2), entry(3, [favourites, reading])]
+    expect(shelfCategories(shelf)).toEqual([reading, favourites])
+  })
+
+  it('puts the reader’s arrangement first and appends the rest at the end', () => {
+    const shelf = [entry(1, [reading]), entry(2, [favourites]), entry(3, [later])]
+    // Favourites was dragged in front; Later has never been placed, so it follows the shelf.
+    expect(shelfCategories(shelf, [9])).toEqual([favourites, reading, later])
+  })
+
+  it('ignores an arranged id the shelf no longer uses', () => {
+    const shelf = [entry(1, [reading])]
+    expect(shelfCategories(shelf, [404, 7])).toEqual([reading])
+  })
+
+  it('is empty for a shelf with no categories', () => {
+    expect(shelfCategories([entry(1), entry(2)])).toEqual([])
+  })
+})
+
+describe('categoryTabs', () => {
+  it('leads with All counting every title, then one chip per category', () => {
+    const shelf = [entry(1, [reading]), entry(2, [reading, favourites]), entry(3)]
+    expect(categoryTabs(shelf)).toEqual([
+      { id: 'all', label: 'All', count: 3 },
+      { id: 7, label: 'Reading', count: 2 },
+      { id: 9, label: 'Favourites', count: 1 }
+    ])
+  })
+
+  it('counts a title in every category it is filed under', () => {
+    const shelf = [entry(1, [reading, favourites]), entry(2, [favourites])]
+    const tabs = categoryTabs(shelf)
+    expect(tabs.find((tab) => tab.id === 7)?.count).toBe(1)
+    expect(tabs.find((tab) => tab.id === 9)?.count).toBe(2)
+  })
+
+  it('is just All when nothing is filed, so the strip stays hidden', () => {
+    const tabs = categoryTabs([entry(1), entry(2)])
+    expect(tabs).toHaveLength(1)
+    expect(tabs.length).toBeLessThan(MIN_CATEGORY_TABS)
+  })
+
+  it('follows the arranged order', () => {
+    const shelf = [entry(1, [reading]), entry(2, [favourites])]
+    expect(categoryTabs(shelf, [9, 7]).map((tab) => tab.label)).toEqual([
+      'All',
+      'Favourites',
+      'Reading'
+    ])
+  })
+})
+
+describe('shelfForCategory', () => {
+  const shelf = [entry(1, [reading]), entry(2, [favourites]), entry(3)]
+
+  it('returns the whole shelf for All, unfiled titles included', () => {
+    expect(shelfForCategory(shelf, 'all').map((row) => row.id)).toEqual([1, 2, 3])
+  })
+
+  it('returns only the titles filed under one category', () => {
+    expect(shelfForCategory(shelf, 9).map((row) => row.id)).toEqual([2])
+  })
+
+  it('returns nothing for a category no title carries', () => {
+    expect(shelfForCategory(shelf, 404)).toEqual([])
+  })
+})
+
+describe('resolveCategory', () => {
+  it('keeps a selection that still exists', () => {
+    expect(resolveCategory(9, [reading, favourites])).toBe(9)
+  })
+
+  it('falls back to All when the category is gone', () => {
+    expect(resolveCategory(404, [reading])).toBe('all')
+  })
+
+  it('keeps All as All', () => {
+    expect(resolveCategory('all', [reading])).toBe('all')
+  })
+})
+
+describe('the stored category order', () => {
+  it('parses and formats the same way the shelf order does', () => {
+    expect(parseCategoryOrder('9,7,11')).toEqual([9, 7, 11])
+    expect(formatCategoryOrder([9, 7, 11])).toBe('9,7,11')
+  })
+
+  it('drops malformed tokens instead of repairing them', () => {
+    expect(parseCategoryOrder('9, x, 7,,7')).toEqual([9, 7])
+    expect(parseCategoryOrder(undefined)).toEqual([])
+  })
+
+  it('normalises by dropping gone categories and appending new ones', () => {
+    expect(normalizeCategoryOrder([11, 404, 9], [reading, favourites, later])).toEqual([
+      11,
+      9,
+      7
+    ])
+  })
+
+  it('moves a tab within the normalised order', () => {
+    expect(moveCategoryTab([9], [reading, favourites, later], 2, 0)).toEqual([11, 9, 7])
+  })
+})
+
+describe('tabMoveTarget', () => {
+  it('steps one tab at a time and stops at the ends', () => {
+    expect(tabMoveTarget(1, 3, 'left')).toBe(0)
+    expect(tabMoveTarget(1, 3, 'right')).toBe(2)
+    expect(tabMoveTarget(0, 3, 'left')).toBeNull()
+    expect(tabMoveTarget(2, 3, 'right')).toBeNull()
+  })
+
+  it('jumps to the first and last tab', () => {
+    expect(tabMoveTarget(2, 3, 'top')).toBe(0)
+    expect(tabMoveTarget(0, 3, 'end')).toBe(2)
+    expect(tabMoveTarget(0, 3, 'top')).toBeNull()
+    expect(tabMoveTarget(2, 3, 'end')).toBeNull()
+  })
+
+  it('rejects an index outside the strip', () => {
+    expect(tabMoveTarget(3, 3, 'left')).toBeNull()
+    expect(tabMoveTarget(-1, 3, 'left')).toBeNull()
+  })
+})

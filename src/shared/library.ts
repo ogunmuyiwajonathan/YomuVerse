@@ -8,6 +8,15 @@
 
 import type { MangaStatus } from './discovery'
 
+/**
+ * A shelf grouping as the engine already holds it (FR-LIB-14). FR-LIB-14 only reads these — the
+ * Library's tabs are the engine's own categories, never a second list kept in the renderer.
+ */
+export interface LibraryCategory {
+  readonly id: number
+  readonly name: string
+}
+
 /** One title on the shelf, already reduced to what a card prints. */
 export interface LibraryEntry {
   /** The engine's numeric manga id — the `/manga/:id` route takes exactly this. */
@@ -30,6 +39,12 @@ export interface LibraryEntry {
    * converts, so every screen sees one unit.
    */
   readonly inLibraryAt: number | null
+  /**
+   * The engine categories this title is filed under (FR-LIB-14), in engine order. Most titles have
+   * none — the engine only files a title when the reader does — so an empty list is normal and is
+   * what keeps the Library's tab strip hidden until there is something to tab between.
+   */
+  readonly categories: readonly LibraryCategory[]
 }
 
 /** What `librarySet` takes: the id and the state it should end in. */

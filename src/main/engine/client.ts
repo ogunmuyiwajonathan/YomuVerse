@@ -235,6 +235,17 @@ export interface EngineManga {
   /** `LongString` on the engine: epoch milliseconds as a string, or null. */
   readonly inLibraryAt?: string | null
   readonly unreadCount?: number
+  /**
+   * FR-LIB-14: the engine's own groupings for this title. Requested on the shelf query only, so a
+   * tab count needs no second round trip.
+   */
+  readonly categories?: {
+    readonly nodes?: ReadonlyArray<{
+      readonly id?: number
+      readonly name?: string
+      readonly order?: number
+    }>
+  } | null
   readonly source?:
     | {
         readonly id: string
@@ -434,7 +445,7 @@ const LIST_LIBRARY: Operation = {
         first: $first
       ) {
         totalCount
-        nodes { id title thumbnailUrl unreadCount sourceId inLibrary inLibraryAt status source { id name displayName lang } }
+        nodes { id title thumbnailUrl unreadCount sourceId inLibrary inLibraryAt status source { id name displayName lang } categories { nodes { id name order } } }
       }
     }
   `

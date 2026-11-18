@@ -1,0 +1,172 @@
+/**
+ * The Library's category tabs (FR-LIB-14).
+ *
+ * The categories are the engine's own groupings — the shelf query already answers them per title,
+ * so a tab strip with counts costs no second request and no local copy of the catalogue. This
+ * module only decides what the strip says and what a tab shows.
+ *
+ * Tab **order** is stored locally, and that is a deliberate limitation rather than an oversight:
+ * the engine's `UpdateCategoryPatchInput` accepts `name`, `default`, `includeInUpdate` and
+ * `includeInDownload` — but **no `order`**, and there is no separate reorder mutation. A drag here
+ * therefore cannot be saved engine-side, and pretending otherwise (calling `updateCategory` with an
+ * ignored field) would look like it worked while silently resetting. So the arrangement lives in
+ * `uiPrefs.libraryCategoryOrder`, exactly like the shelf's own card order, and the engine's idea of
+ * the order is what a fresh profile and a second device see.
+ */
+
+import type { LibraryCategory, LibraryEntry } from './library'
+import { formatCardOrder, moveItem, parseCardOrder } from './libraryOrder'
+
+/** Which tab the grid is showing. `all` is always first and is never reordered. */
+export type CategoryTabId = 'all' | number
+
+export interface CategoryTab {
+  readonly id: CategoryTabId
+  readonly label: string
+  /** Titles carrying this category — the number the tab prints. */
+  readonly count: number
+}
+
+/** A tab strip with only `All` is a label, not a choice; below two the screen hides it. */
+export const MIN_CATEGORY_TABS = 2
+
+/**
+ * The categories the shelf actually uses, distinct by id.
+ *
+ * Order: the reader's own arrangement first (ids it names, in that order), then the rest in the
+ * order the shelf arrived in — that is date added, so a new category appears at the end and never
+ * inside an arrangement the reader built.
+ */
+export function shelfCategories(
+  shelf: readonly LibraryEntry[],
+  order: readonly number[] = []
+): LibraryCategory[] {
+  const byId = new Map<number, LibraryCategory>()
+  const seen: number[] = []
+  for (const entry of shelf) {
+    for (const category of entry.categories) {
+      if (byId.has(category.id)) continue
+      byId.set(category.id, category)
+      seen.push(category.id)
+    }
+  }
+
+  const arranged: LibraryCategory[] = []
+  const placed = new Set<number>()
+  for (const id of order) {
+    const category = byId.get(id)
+    if (category === undefined || placed.has(id)) continue
+    placed.add(id)
+    arranged.push(category)
+  }
+  for (const id of seen) {
+    if (placed.has(id)) continue
+    const category = byId.get(id)
+    if (category !== undefined) arranged.push(category)
+  }
+  return arranged
+}
+
+/**
+ * The strip: `All` with the shelf size, then one chip per category with the number of titles in
+ * it. `All` counts every title, including the ones filed nowhere.
+ */
+export function categoryTabs(
+  shelf: readonly LibraryEntry[],
+  order: readonly number[] = []
+): CategoryTab[] {
+  const counts = new Map<number, number>()
+  for (const entry of shelf) {
+    for (const category of entry.categories) {
+      counts.set(category.id, (counts.get(category.id) ?? 0) + 1)
+    }
+  }
+  const tabs: CategoryTab[] = [{ id: 'all', label: 'All', count: shelf.length }]
+  for (const category of shelfCategories(shelf, order)) {
+    tabs.push({ id: category.id, label: category.name, count: counts.get(category.id) ?? 0 })
+  }
+  return tabs
+}
+
+/** The rows a tab shows. `all` is the shelf unchanged — an unfiled title belongs to no other tab. */
+export function shelfForCategory(
+  shelf: readonly LibraryEntry[],
+  selected: CategoryTabId
+): LibraryEntry[] {
+  if (selected === 'all') return [...shelf]
+  return shelf.filter((entry) => entry.categories.some((category) => category.id === selected))
+}
+
+/**
+ * Resolve a stored or clicked selection against the categories that exist right now.
+ *
+ * A category the engine no longer has would otherwise leave the grid empty with no chip pressed,
+ * which reads as a broken shelf rather than a removed grouping. The fallback is `All`.
+ */
+export function resolveCategory(
+  selected: CategoryTabId,
+  categories: readonly LibraryCategory[]
+): CategoryTabId {
+  if (selected === 'all') return 'all'
+  return categories.some((category) => category.id === selected) ? selected : 'all'
+}
+
+/** The stored `uiPrefs` string, parsed with the same rules as the shelf's card order. */
+export function parseCategoryOrder(raw: string | null | undefined): number[] {
+  return parseCardOrder(raw)
+}
+
+export function formatCategoryOrder(order: readonly number[]): string {
+  return formatCardOrder(order)
+}
+
+/** The stored order with categories that no longer exist dropped and new ones appended. */
+export function normalizeCategoryOrder(
+  order: readonly number[],
+  categories: readonly LibraryCategory[]
+): number[] {
+  const present = new Set(categories.map((category) => category.id))
+  const kept: number[] = []
+  const seen = new Set<number>()
+  for (const id of order) {
+    if (!present.has(id) || seen.has(id)) continue
+    seen.add(id)
+    kept.push(id)
+  }
+  for (const category of categories) {
+    if (seen.has(category.id)) continue
+    seen.add(category.id)
+    kept.push(category.id)
+  }
+  return kept
+}
+
+/** The whole category order with the tab at `from` moved to `to`. */
+export function moveCategoryTab(
+  order: readonly number[],
+  categories: readonly LibraryCategory[],
+  from: number,
+  to: number
+): number[] {
+  return moveItem(normalizeCategoryOrder(order, categories), from, to)
+}
+
+/** Directions a single row of tabs can travel. */
+export type TabMove = 'left' | 'right' | 'top' | 'end'
+
+/** Where a tab move lands, or null at the edge — a disabled menu item, not a silent no-op. */
+export function tabMoveTarget(index: number, count: number, move: TabMove): number | null {
+  if (!Number.isInteger(index) || index < 0 || index >= count) return null
+  switch (move) {
+    case 'top':
+      return index > 0 ? 0 : null
+    case 'end':
+      return index < count - 1 ? count - 1 : null
+    case 'left':
+      return index > 0 ? index - 1 : null
+    case 'right':
+      return index < count - 1 ? index + 1 : null
+    default:
+      return null
+  }
+}

@@ -11,9 +11,13 @@
  */
 
 import type { LibraryEntry } from './library'
+import { orderedEntries } from './libraryOrder'
 
-/** How the shelf is ordered. `added` is the engine's own order. */
-export type LibrarySort = 'added' | 'title' | 'lastRead' | 'unread'
+/**
+ * How the shelf is ordered. `added` is the engine's own order, `manual` is the arrangement the
+ * reader built by dragging cards (FR-LIB-15).
+ */
+export type LibrarySort = 'added' | 'title' | 'lastRead' | 'unread' | 'manual'
 
 /** What the grid shows. `downloaded` stays inert until Stage 5 owns the download store. */
 export type LibraryFilter = 'all' | 'unread' | 'completed' | 'downloaded'
@@ -34,7 +38,8 @@ export const LIBRARY_SORT_OPTIONS: readonly LibrarySortOption[] = [
   { value: 'added', label: 'Date added' },
   { value: 'title', label: 'Title' },
   { value: 'lastRead', label: 'Last read' },
-  { value: 'unread', label: 'Unread count' }
+  { value: 'unread', label: 'Unread count' },
+  { value: 'manual', label: 'My order' }
 ]
 
 export const LIBRARY_FILTERS: readonly LibraryFilterOption[] = [
@@ -157,9 +162,14 @@ export function libraryFilterEmptyCopy(filter: LibraryFilter): { title: string; 
 export function sortLibraryEntries(
   entries: readonly LibraryEntry[],
   sort: LibrarySort,
-  lastReadByManga: ReadonlyMap<number, string> = new Map()
+  lastReadByManga: ReadonlyMap<number, string> = new Map(),
+  cardOrder: readonly number[] = []
 ): LibraryEntry[] {
   const rows = [...entries]
+
+  // FR-LIB-15: the arrangement the reader built. Ids the arrangement has never seen keep their
+  // engine order after it, so a newly added title lands at the end instead of inside the shelf.
+  if (sort === 'manual') return orderedEntries(entries, cardOrder)
 
   if (sort === 'title') {
     rows.sort(titleOrder)

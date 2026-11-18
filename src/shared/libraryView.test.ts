@@ -26,6 +26,7 @@ function entry(id: number, overrides: Partial<LibraryEntry> = {}): LibraryEntry 
     sourceName: 'Source',
     status: 'ONGOING',
     inLibraryAt: 1_700_000_000_000 + id,
+    categories: [],
     ...overrides
   }
 }
@@ -223,7 +224,43 @@ describe('filter copy', () => {
       'Date added',
       'Title',
       'Last read',
-      'Unread count'
+      'Unread count',
+      'My order'
     ])
+  })
+})
+
+describe('the hand arrangement (FR-LIB-15)', () => {
+  const rows = [entry(1), entry(2), entry(3), entry(4)]
+
+  it('puts the stored arrangement first, and new titles after it in engine order', () => {
+    const order = [4, 1]
+    expect(sortLibraryEntries(rows, 'manual', new Map(), order).map((row) => row.id)).toEqual([
+      4, 1, 2, 3
+    ])
+  })
+
+  it('behaves like date added when no arrangement has been made yet', () => {
+    // The shelf arrives from the engine newest-added first; with nothing stored, that order is it.
+    const dated = [
+      entry(1, { inLibraryAt: 300 }),
+      entry(3, { inLibraryAt: 200 }),
+      entry(2, { inLibraryAt: 100 })
+    ]
+    expect(sortLibraryEntries(dated, 'manual', new Map(), []).map((row) => row.id)).toEqual([
+      1, 3, 2
+    ])
+  })
+
+  it('never mutates the rows or the arrangement', () => {
+    const order = [4, 2, 1, 3]
+    const before = rows.map((row) => row.id)
+    sortLibraryEntries(rows, 'manual', new Map(), order)
+    expect(rows.map((row) => row.id)).toEqual(before)
+    expect(order).toEqual([4, 2, 1, 3])
+  })
+
+  it('is a sort the registry stores, so the arrangement survives a restart', () => {
+    expect(LIBRARY_SORT_OPTIONS.some((option) => option.value === 'manual')).toBe(true)
   })
 })

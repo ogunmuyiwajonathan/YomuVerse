@@ -42,8 +42,10 @@ export const VIEW_PREF_CHOICES = {
    * FR-LIB-13: the shelf's sort, filter and grid size are layout choices, so they survive a
    * restart. `downloaded` is deliberately not a stored filter — the chip is inert until Stage 5
    * owns the download store, so a stale value could only ever hide the whole shelf.
+   *
+   * `manual` (FR-LIB-15) is the reader's own arrangement; dragging a card selects it.
    */
-  librarySort: ['added', 'title', 'lastRead', 'unread'],
+  librarySort: ['added', 'title', 'lastRead', 'unread', 'manual'],
   libraryFilter: ['all', 'unread', 'completed'],
   libraryGridSize: ['2', '3', '4', '5', '6']
 } as const satisfies Record<string, readonly string[]>
@@ -51,13 +53,26 @@ export const VIEW_PREF_CHOICES = {
 /** Keys whose value is free text, but still bounded. */
 export const VIEW_PREF_FREE_TEXT = ['browseSource'] as const
 
+/**
+ * Keys whose value is a comma-separated list of engine ids (FR-LIB-15).
+ *
+ * The hand arrangement can hold hundreds of ids, so it cannot share the 200-character cap that
+ * suits a single source id. It still gets a ceiling, and the shape is checked: digits joined by
+ * commas, or nothing at all.
+ */
+export const VIEW_PREF_ID_LISTS = ['libraryCardOrder', 'libraryCategoryOrder'] as const
+
+/** Roughly 600 ids: more than `LIBRARY_PAGE_SIZE`, and small enough for a settings line. */
+const ID_LIST_MAX = 8000
+
 type ChoiceKey = keyof typeof VIEW_PREF_CHOICES
 type FreeTextKey = (typeof VIEW_PREF_FREE_TEXT)[number]
+type IdListKey = (typeof VIEW_PREF_ID_LISTS)[number]
 
 /** The typed shape of a preference, derived from the registry above. */
 export type ViewPrefValues = { [K in ChoiceKey]: (typeof VIEW_PREF_CHOICES)[K][number] } & {
   [K in FreeTextKey]: string
-}
+} & { [K in IdListKey]: string }
 
 export type ViewPrefKey = keyof ViewPrefValues
 
@@ -80,11 +95,17 @@ export const DEFAULT_VIEW_PREFS: { readonly [K in ViewPrefKey]: ViewPrefValues[K
   librarySort: 'added',
   libraryFilter: 'all',
   libraryGridSize: '6',
+  libraryCardOrder: '',
+  libraryCategoryOrder: '',
   browseSource: ''
 }
 
 export function isViewPrefKey(key: string): key is ViewPrefKey {
-  return key in VIEW_PREF_CHOICES || (VIEW_PREF_FREE_TEXT as readonly string[]).includes(key)
+  return (
+    key in VIEW_PREF_CHOICES ||
+    (VIEW_PREF_FREE_TEXT as readonly string[]).includes(key) ||
+    (VIEW_PREF_ID_LISTS as readonly string[]).includes(key)
+  )
 }
 
 /** True when `value` is acceptable for `key`. Unknown keys are never acceptable. */
@@ -92,6 +113,9 @@ export function isValidViewPref(key: string, value: unknown): boolean {
   if (typeof value !== 'string') return false
   if ((VIEW_PREF_FREE_TEXT as readonly string[]).includes(key)) {
     return value.length <= FREE_TEXT_MAX
+  }
+  if ((VIEW_PREF_ID_LISTS as readonly string[]).includes(key)) {
+    return value.length <= ID_LIST_MAX && (value === '' || /^\d+(,\d+)*$/.test(value))
   }
   if (!isViewPrefKey(key)) return false
   const choices = (VIEW_PREF_CHOICES as Record<string, readonly string[]>)[key]

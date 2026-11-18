@@ -13,7 +13,8 @@ import {
   isValidViewPref,
   validateViewPrefs,
   VIEW_PREF_CHOICES,
-  VIEW_PREF_FREE_TEXT
+  VIEW_PREF_FREE_TEXT,
+  VIEW_PREF_ID_LISTS
 } from './uiPrefs.js'
 
 describe('validateViewPrefs', () => {
@@ -63,6 +64,9 @@ describe('the registry and the schema agree', () => {
     for (const key of VIEW_PREF_FREE_TEXT) {
       expect(DEFAULT_VIEW_PREFS).toHaveProperty(key)
     }
+    for (const key of VIEW_PREF_ID_LISTS) {
+      expect(DEFAULT_VIEW_PREFS).toHaveProperty(key)
+    }
   })
 
   it('defaults are themselves valid', () => {
@@ -101,5 +105,39 @@ describe('the Browse tab preference (Stage 4.5, D-68)', () => {
     expect(validateViewPrefs({ browseTab: 'gone', browseKind: 'LATEST' })).toEqual({
       browseKind: 'LATEST'
     })
+  })
+})
+
+describe('the hand arrangement (FR-LIB-15)', () => {
+  it('stores the shelf order as comma-separated ids, including the empty arrangement', () => {
+    expect(validateViewPrefs({ libraryCardOrder: '18,11,22' })).toEqual({
+      libraryCardOrder: '18,11,22'
+    })
+    expect(validateViewPrefs({ libraryCardOrder: '' })).toEqual({ libraryCardOrder: '' })
+    expect(DEFAULT_VIEW_PREFS.libraryCardOrder).toBe('')
+  })
+
+  it('drops anything that is not ids joined by commas', () => {
+    for (const bad of ['a,1', '1,,2', '1, 2', '-3', '1.5', '1;2', ' 1']) {
+      expect(isValidViewPref('libraryCardOrder', bad)).toBe(false)
+    }
+  })
+
+  it('bounds the list so a hand-edited file cannot grow without limit', () => {
+    expect(isValidViewPref('libraryCardOrder', '1'.repeat(8001))).toBe(false)
+    expect(isValidViewPref('libraryCardOrder', '1'.repeat(8000))).toBe(true)
+    expect(
+      isValidViewPref('libraryCardOrder', Array.from({ length: 400 }, (_, i) => i + 1).join(','))
+    ).toBe(true)
+  })
+
+  it('accepts My order as a stored sort', () => {
+    expect(validateViewPrefs({ librarySort: 'manual' })).toEqual({ librarySort: 'manual' })
+    expect(DEFAULT_VIEW_PREFS.librarySort).toBe('added')
+  })
+
+  it('never mistakes a list for a choice', () => {
+    expect(VIEW_PREF_CHOICES).not.toHaveProperty('libraryCardOrder')
+    expect(isValidViewPref('libraryCardOrder', 12)).toBe(false)
   })
 })

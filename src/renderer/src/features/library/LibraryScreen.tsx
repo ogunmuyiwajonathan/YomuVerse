@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { LibraryBig } from 'lucide-react'
-import { useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { EmptyState } from '@/components/EmptyState'
@@ -12,10 +12,32 @@ import { Skeleton } from '@/components/Skeleton'
 import { WindowBar } from '@/components/WindowBar'
 import { LIBRARY_EMPTY_STATE } from '@/features/empty-states'
 import { ContinueRow } from '@/features/library/ContinueRow'
+import { CategoryTabs } from '@/features/library/CategoryTabs'
 import { LibraryControls } from '@/features/library/LibraryControls'
+import { ShelfCardMenu } from '@/features/library/ShelfCardMenu'
+import { useShelfReorder } from '@/features/library/useShelfReorder'
 import { useViewPref } from '@/lib/useViewPref'
 import { useSettings } from '@/store/settings'
+import { toast } from '@/store/toasts'
 import { libraryCountLabel, type LibraryEntry } from '@shared/library'
+import {
+  MIN_CATEGORY_TABS,
+  categoryTabs,
+  formatCategoryOrder,
+  moveCategoryTab,
+  parseCategoryOrder,
+  resolveCategory,
+  shelfCategories,
+  shelfForCategory,
+  type CategoryTabId
+} from '@shared/categories'
+import {
+  cardMoveTarget,
+  formatCardOrder,
+  normalizeCardOrder,
+  parseCardOrder,
+  reorderShelfOrder
+} from '@shared/libraryOrder'
 import {
   LIBRARY_SORT_OPTIONS,
   filterLibraryEntries,
@@ -50,10 +72,24 @@ const SHELF_GRID = 'grid gap-x-5 gap-y-8'
 export function LibraryScreen() {
   const api = window.api
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const [sort, setSort] = useViewPref('librarySort')
   const [filter, setFilter] = useViewPref('libraryFilter')
   const [gridSize, setGridSize] = useViewPref('libraryGridSize')
+  // FR-LIB-15: the arrangement the reader built by dragging, stored like the other view choices.
+  const [cardOrderRaw, setCardOrder] = useViewPref('libraryCardOrder')
+  // FR-LIB-14: the category strip is component state, not a stored pref — a category id the engine
+  // later deletes must not come back as an empty shelf on the next launch.
+  const [category, setCategory] = useState<CategoryTabId>('all')
+  const [categoryOrderRaw, setCategoryOrder] = useViewPref('libraryCategoryOrder')
   const reading = useSettings((state) => state.reading)
+  const gridRef = useRef<HTMLDivElement>(null)
+  const [menu, setMenu] = useState<{
+    entry: LibraryEntry
+    index: number
+    point: { x: number; y: number }
+    trigger: HTMLElement
+  } | null>(null)
 
   const library = useQuery({
     queryKey: ['library'],
@@ -77,19 +113,38 @@ export function LibraryScreen() {
     return map
   }, [reading])
 
-  const visible = useMemo(
-    () => sortLibraryEntries(filterLibraryEntries(entries, filter), sort, lastReadByManga),
-    [entries, filter, sort, lastReadByManga]
+  // FR-LIB-14: the strip is built from the shelf itself, so a tab count never needs a second
+  // request and can never disagree with the grid it filters.
+  const categories = useMemo(
+    () => shelfCategories(entries, parseCategoryOrder(categoryOrderRaw)),
+    [entries, categoryOrderRaw]
   )
+  const tabs = useMemo(
+    () => categoryTabs(entries, parseCategoryOrder(categoryOrderRaw)),
+    [entries, categoryOrderRaw]
+  )
+  // A category the engine removed while the strip was open falls back to All, not to no rows.
+  const activeCategory = resolveCategory(category, categories)
+  const tabbed = useMemo(() => shelfForCategory(entries, activeCategory), [entries, activeCategory])
+
+  // The sort runs over the whole tab and the filter runs second: a filtered grid shows the chosen
+  // order with holes in it, never an order of its own.
+  const ordered = useMemo(
+    () => sortLibraryEntries(tabbed, sort, lastReadByManga, parseCardOrder(cardOrderRaw)),
+    [tabbed, sort, lastReadByManga, cardOrderRaw]
+  )
+
+  const visible = useMemo(() => filterLibraryEntries(ordered, filter), [ordered, filter])
+  const narrowed = filter !== 'all' || activeCategory !== 'all'
 
   const counts = useMemo(
     () => ({
-      all: entries.length,
-      unread: libraryFilterCount(entries, 'unread'),
-      completed: libraryFilterCount(entries, 'completed'),
-      downloaded: libraryFilterCount(entries, 'downloaded')
+      all: tabbed.length,
+      unread: libraryFilterCount(tabbed, 'unread'),
+      completed: libraryFilterCount(tabbed, 'completed'),
+      downloaded: libraryFilterCount(tabbed, 'downloaded')
     }),
-    [entries]
+    [tabbed]
   )
 
   const gridStyle = useMemo(
@@ -99,7 +154,102 @@ export function LibraryScreen() {
     [gridSize]
   )
 
-  const heading = libraryFilterHeading(filter)
+  /** The columns the grid actually drew — an up/down move needs that number, not the slider step. */
+  const columnCountRef = useRef(1)
+  const [columnCount, setColumnCount] = useState(1)
+  const columnsForMove = useCallback((): number => columnCountRef.current, [])
+
+  useEffect(() => {
+    const node = gridRef.current
+    if (node === null) return
+    const measure = (): void => {
+      const tracks = getComputedStyle(node).gridTemplateColumns
+      const count = tracks.split(' ').filter((part) => part !== '').length || 1
+      columnCountRef.current = count
+      setColumnCount(count)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [gridSize, visible.length])
+
+  const moveVisible = useCallback(
+    (from: number, to: number) => {
+      const next = normalizeCardOrder(
+        reorderShelfOrder({
+          allIds: ordered.map((row) => row.id),
+          visibleIds: visible.map((row) => row.id),
+          from,
+          to
+        }),
+        entries
+      )
+      setCardOrder(formatCardOrder(next))
+      // A hand arrangement is not the automatic sort any more, and the menu has to say so.
+      if (sort !== 'manual') setSort('manual')
+    },
+    [entries, ordered, visible, setCardOrder, setSort, sort]
+  )
+
+  const openMenu = useCallback(
+    (index: number, point: { x: number; y: number }, trigger: HTMLElement) => {
+      const entry = visible[index]
+      if (entry === undefined) return
+      setMenu({ entry, index, point, trigger })
+    },
+    [visible]
+  )
+
+  const closeMenu = useCallback(() => setMenu(null), [])
+
+  /** A tab drag is stored locally: the engine's category patch has no `order` field to call. */
+  const reorderTabs = useCallback(
+    (from: number, to: number) => {
+      const next = moveCategoryTab(parseCategoryOrder(categoryOrderRaw), categories, from, to)
+      setCategoryOrder(formatCategoryOrder(next))
+    },
+    [categories, categoryOrderRaw, setCategoryOrder]
+  )
+
+  const reorder = useShelfReorder({
+    visibleIds: useMemo(() => visible.map((row) => row.id), [visible]),
+    columns: columnsForMove,
+    onMove: moveVisible,
+    onMenu: openMenu
+  })
+
+  const removeTitle = useCallback(
+    async (entry: LibraryEntry) => {
+      const removed = await api.librarySet({ mangaId: entry.id, inLibrary: false })
+      if (!removed.ok) {
+        toast.error('Could not remove that title', removed.error.message)
+        return
+      }
+      void queryClient.invalidateQueries({ queryKey: ['library'] })
+      if (cardOrderRaw !== '') {
+        setCardOrder(
+          formatCardOrder(parseCardOrder(cardOrderRaw).filter((id) => id !== entry.id))
+        )
+      }
+      toast.success('Removed from library', entry.title, {
+        label: 'Undo',
+        run: () => {
+          void (async () => {
+            const restored = await api.librarySet({ mangaId: entry.id, inLibrary: true })
+            if (restored.ok) void queryClient.invalidateQueries({ queryKey: ['library'] })
+            else toast.error('Could not put that title back', restored.error.message)
+          })()
+        }
+      })
+    },
+    [api, cardOrderRaw, queryClient, setCardOrder]
+  )
+
+  const heading =
+    activeCategory === 'all'
+      ? libraryFilterHeading(filter)
+      : (categories.find((row) => row.id === activeCategory)?.name ?? libraryFilterHeading(filter))
   const sortLabel =
     LIBRARY_SORT_OPTIONS.find((option) => option.value === sort)?.label.toLowerCase() ?? 'date added'
 
@@ -124,9 +274,9 @@ export function LibraryScreen() {
                   data-testid="library-count"
                   className="rounded-pill border border-border/70 bg-surface/70 px-2.5 py-0.5 text-xs font-medium text-text-muted tabular-nums"
                 >
-                  {filter === 'all'
-                    ? libraryCountLabel(entries.length)
-                    : `${visible.length} of ${entries.length}`}
+                  {narrowed
+                    ? `${visible.length} of ${tabbed.length}`
+                    : libraryCountLabel(entries.length)}
                 </span>
               ) : undefined
             }
@@ -174,22 +324,31 @@ export function LibraryScreen() {
             </div>
           ) : (
             <>
-              {/* The continue row answers "pick up where I left off"; a filter is a question about the
-                  shelf, so the row would sit above an Unread/Completed grid with a title that is not in
-                  it. It comes back with All. */}
-              {filter === 'all' ? <ContinueRow shelf={entries} /> : null}
+              {/* The continue row answers "pick up where I left off"; a filter or a category is a
+                  question about the shelf, so the row would sit above a grid with a title that is
+                  not in it. It comes back with All on both. */}
+              {tabs.length >= MIN_CATEGORY_TABS ? (
+                <CategoryTabs
+                  tabs={tabs}
+                  active={activeCategory}
+                  onSelect={setCategory}
+                  onReorder={reorderTabs}
+                />
+              ) : null}
+              {filter === 'all' && activeCategory === 'all' ? <ContinueRow shelf={entries} /> : null}
               <section
                 aria-label={heading}
                 data-testid="library-section"
                 data-filter={filter}
+                data-category={activeCategory}
                 className="mt-8"
               >
                 <div className="flex items-baseline justify-between border-b border-white/5 pb-2">
                   <h2 className="text-sm font-semibold text-text">{heading}</h2>
                   <span className="text-xs text-text-subtle tabular-nums">
-                    {visible.length === entries.length
-                      ? libraryCountLabel(entries.length)
-                      : `${visible.length} of ${entries.length}`}
+                    {narrowed
+                      ? `${visible.length} of ${tabbed.length}`
+                      : libraryCountLabel(tabbed.length)}
                   </span>
                 </div>
 
@@ -213,22 +372,42 @@ export function LibraryScreen() {
                   />
                 ) : (
                   <div
-                    className={`mt-5 ${SHELF_GRID}`}
+                    ref={gridRef}
+                    className={`mt-5 select-none ${SHELF_GRID}`}
                     style={gridStyle}
                     data-testid="library-grid"
                     data-grid-size={gridSize}
+                    data-dragging={reorder.dragging}
                   >
-                    {visible.map((entry) => (
-                      <LibraryCard
-                        key={entry.id}
-                        entry={entry}
-                        onOpen={() =>
-                          navigate(`/manga/${entry.id}`, { state: { from: '/library' } })
-                        }
-                      />
+                    {visible.map((entry, index) => (
+                      <div key={entry.id} className="min-w-0" {...reorder.slotProps(index)}>
+                        <LibraryCard
+                          entry={entry}
+                          onOpen={() =>
+                            navigate(`/manga/${entry.id}`, { state: { from: '/library' } })
+                          }
+                        />
+                      </div>
                     ))}
                   </div>
                 )}
+
+                {menu !== null ? (
+                  <ShelfCardMenu
+                    title={menu.entry.title}
+                    index={menu.index}
+                    count={visible.length}
+                    columns={columnCount}
+                    point={menu.point}
+                    trigger={menu.trigger}
+                    onMove={(move) => {
+                      const to = cardMoveTarget(menu.index, visible.length, columnCount, move)
+                      if (to !== null) moveVisible(menu.index, to)
+                    }}
+                    onRemove={() => void removeTitle(menu.entry)}
+                    onClose={closeMenu}
+                  />
+                ) : null}
               </section>
             </>
           )}

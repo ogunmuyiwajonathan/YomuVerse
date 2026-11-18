@@ -26,6 +26,7 @@ import {
 } from '@main/engine/client'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
 import type {
+  LibraryCategory,
   LibraryEntry,
   LibraryToggleRequest,
   LibraryToggleResult
@@ -197,8 +198,29 @@ export function toLibraryEntry(manga: EngineManga): LibraryEntry {
     sourceId: manga.sourceId ?? manga.source?.id ?? null,
     sourceName: manga.source ? manga.source.displayName || manga.source.name : null,
     status: statusOf(manga.status),
-    inLibraryAt: libraryStamp(manga.inLibraryAt)
+    inLibraryAt: libraryStamp(manga.inLibraryAt),
+    categories: libraryCategories(manga.categories?.nodes)
   }
+}
+
+/**
+ * FR-LIB-14: the engine returns a category node per grouping, sometimes without a name. A node
+ * that cannot name itself is dropped rather than shown as an empty tab, and the name is trimmed
+ * because the engine stores whatever the source typed.
+ */
+function libraryCategories(
+  nodes: ReadonlyArray<{ readonly id?: number; readonly name?: string }> | undefined
+): LibraryCategory[] {
+  const out: LibraryCategory[] = []
+  const seen = new Set<number>()
+  for (const node of nodes ?? []) {
+    if (node.id === undefined || !Number.isSafeInteger(node.id) || seen.has(node.id)) continue
+    const name = node.name?.trim() ?? ''
+    if (name === '') continue
+    seen.add(node.id)
+    out.push({ id: node.id, name })
+  }
+  return out
 }
 
 /**
