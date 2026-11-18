@@ -102,10 +102,25 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
     }
   }
 
-  /** Update a novel's editable metadata (title, author, status, thumbnail). */
+  /** `"3,1,x,1"` → `"1,3"` — digits only, deduped, numeric sort; junk tokens dropped. */
+  function normalizeCategoryIds(value: string): string {
+    const ids = value
+      .split(',')
+      .map((token) => token.trim())
+      .filter((token) => /^\d+$/.test(token) && Number(token) > 0)
+    return [...new Set(ids.map(Number))].sort((a, b) => a - b).join(',')
+  }
+
+  /** Update a novel's editable metadata (title, author, status, thumbnail, categories). */
   function updateNovel(
     id: number,
-    patch: { title?: string; author?: string | null; status?: NovelEntry['status']; thumbnail?: string | null }
+    patch: {
+      title?: string
+      author?: string | null
+      status?: NovelEntry['status']
+      thumbnail?: string | null
+      categoryIds?: string
+    }
   ): NovelResult<NovelEntry> {
     try {
       const existing = getNovel(id)
@@ -114,10 +129,12 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
       const author = patch.author !== undefined ? patch.author : existing.author
       const status = patch.status ?? existing.status
       const thumbnail = patch.thumbnail !== undefined ? patch.thumbnail : existing.thumbnail
+      const categoryIds =
+        patch.categoryIds !== undefined ? normalizeCategoryIds(patch.categoryIds) : existing.categoryIds
       const updatedAt = Date.now()
       db.prepare(
-        `UPDATE novels SET title = ?, author = ?, status = ?, thumbnail = ?, updatedAt = ? WHERE id = ?`
-      ).run(title, author, status, thumbnail, updatedAt, id)
+        `UPDATE novels SET title = ?, author = ?, status = ?, thumbnail = ?, categoryIds = ?, updatedAt = ? WHERE id = ?`
+      ).run(title, author, status, thumbnail, categoryIds, updatedAt, id)
       const entry = getNovel(id)
       if (!entry) return novelFailure('not_found', 'That novel no longer exists')
       return novelSuccess(entry)

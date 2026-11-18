@@ -2,7 +2,7 @@
  * Novel Details (FR-NOV-04, Stage A).
  *
  * Cover, author/status line, Start/Continue into the reader, chapter list with
- * read/resume markers, and inline metadata editing (title/author/status).
+ * read/resume markers, and inline metadata editing (title/author/status/categories).
  * Back returns to the library.
  */
 
@@ -13,7 +13,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { EmptyState } from '@/components/EmptyState'
 import { MangaCover } from '@/components/MangaCover'
 import { toast } from '@/store/toasts'
-import type { NovelChapter, NovelEntry, NovelHistory, NovelStatus } from '@shared/novel'
+import type { NovelCategory, NovelChapter, NovelEntry, NovelHistory, NovelStatus } from '@shared/novel'
 
 const STATUS_LABELS: Record<NovelStatus, string> = {
   UNKNOWN: 'Unknown',
@@ -38,6 +38,9 @@ export function NovelDetailsScreen() {
   const [editTitle, setEditTitle] = useState('')
   const [editAuthor, setEditAuthor] = useState('')
   const [editStatus, setEditStatus] = useState<NovelStatus>('UNKNOWN')
+  const [categories, setCategories] = useState<NovelCategory[]>([])
+  const [editCategoryIds, setEditCategoryIds] = useState('')
+  const [newCategoryName, setNewCategoryName] = useState('')
 
   useEffect(() => {
     let active = true
@@ -47,10 +50,11 @@ export function NovelDetailsScreen() {
         return
       }
       try {
-        const [novelResult, chaptersResult, historyResult] = await Promise.all([
+        const [novelResult, chaptersResult, historyResult, categoriesResult] = await Promise.all([
           window.api.novelsGet(novelId),
           window.api.novelChapters(novelId),
-          window.api.novelHistoryList(novelId)
+          window.api.novelHistoryList(novelId),
+          window.api.novelsCategories()
         ])
         if (!active) return
         if (novelResult.ok && novelResult.data) {
@@ -58,9 +62,11 @@ export function NovelDetailsScreen() {
           setEditTitle(novelResult.data.title)
           setEditAuthor(novelResult.data.author ?? '')
           setEditStatus(novelResult.data.status)
+          setEditCategoryIds(novelResult.data.categoryIds ?? '')
         }
         if (chaptersResult.ok) setChapters([...chaptersResult.data])
         if (historyResult.ok) setHistory([...historyResult.data])
+        if (categoriesResult.ok) setCategories([...categoriesResult.data])
         if (!novelResult.ok) toast.error('That novel didn’t load', novelResult.error.message)
       } catch (error) {
         if (!active) return
@@ -76,6 +82,8 @@ export function NovelDetailsScreen() {
 
   const historyByChapter = new Map(history.map((h) => [h.chapterId, h]))
   const finished = new Set(history.filter((h) => h.finished).map((h) => h.chapterId))
+  const assignedCategoryIds = new Set((novel?.categoryIds ?? '').split(',').filter(Boolean))
+  const assignedCategories = categories.filter((c) => assignedCategoryIds.has(String(c.id)))
 
   // Continue = most recently opened unfinished chapter, else first unread, else chapter 1.
   const continueChapter = (() => {
@@ -101,7 +109,8 @@ export function NovelDetailsScreen() {
       id: novelId,
       title: editTitle,
       author: editAuthor.trim() === '' ? null : editAuthor,
-      status: editStatus
+      status: editStatus,
+      categoryIds: editCategoryIds
     })
     if (!result.ok) {
       toast.error('Changes didn’t save', result.error.message)
@@ -110,6 +119,32 @@ export function NovelDetailsScreen() {
     setNovel(result.data)
     setEditing(false)
     toast.success('Details saved')
+  }
+
+  const toggleCategory = (categoryId: number): void => {
+    setEditCategoryIds((prev) => {
+      const ids = new Set(prev.split(',').filter(Boolean))
+      const key = String(categoryId)
+      if (ids.has(key)) ids.delete(key)
+      else ids.add(key)
+      return [...ids].join(',')
+    })
+  }
+
+  const addCategory = async (): Promise<void> => {
+    const name = newCategoryName.trim()
+    if (name === '') return
+    const result = await window.api.novelCategoryCreate({ name, color: null })
+    if (!result.ok) {
+      toast.error('Category wasn’t created', result.error.message)
+      return
+    }
+    setCategories((prev) => [...prev, result.data].sort((a, b) => a.name.localeCompare(b.name)))
+    setEditCategoryIds((prev) =>
+      [...new Set([...prev.split(',').filter(Boolean), String(result.data.id)])].join(',')
+    )
+    setNewCategoryName('')
+    toast.success(`Category “${result.data.name}” added`)
   }
 
   if (loading) {
@@ -200,6 +235,56 @@ export function NovelDetailsScreen() {
                   ))}
                 </select>
               </label>
+              <div className="flex flex-col gap-1 text-xs text-text-subtle">
+                <span>Categories</span>
+                <div className="flex flex-wrap gap-1.5" data-testid="novel-edit-categories">
+                  {categories.length === 0 && (
+                    <span className="text-text-subtle">None yet — add one below.</span>
+                  )}
+                  {categories.map((category) => {
+                    const selected = editCategoryIds.split(',').includes(String(category.id))
+                    return (
+                      <button
+                        key={category.id}
+                        type="button"
+                        onClick={() => toggleCategory(category.id)}
+                        aria-pressed={selected}
+                        data-testid={`novel-edit-category-${category.id}`}
+                        className={`hit-target cursor-pointer rounded-pill px-2.5 py-1 text-xs transition-colors ${
+                          selected
+                            ? 'bg-accent/70 font-semibold text-bg'
+                            : 'bg-white/10 text-text-subtle hover:bg-white/15 hover:text-text'
+                        }`}
+                      >
+                        {category.name}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      void addCategory()
+                    }
+                  }}
+                  placeholder="New category name"
+                  className="hit-target min-w-0 flex-1 rounded-md bg-bg px-3 py-2 text-sm text-text ring-1 ring-white/10 focus:outline-none focus:ring-accent/60"
+                  data-testid="novel-edit-new-category"
+                />
+                <button
+                  type="button"
+                  onClick={() => void addCategory()}
+                  className="hit-target cursor-pointer rounded-pill px-3 py-1.5 text-xs text-text-muted ring-1 ring-white/10 transition-colors hover:bg-white/5 hover:text-text"
+                  data-testid="novel-edit-add-category"
+                >
+                  Add
+                </button>
+              </div>
               <div className="mt-1 flex gap-2">
                 <button
                   type="button"
@@ -248,6 +333,18 @@ export function NovelDetailsScreen() {
                 <span className="rounded-full bg-white/10 px-2 py-0.5 text-text-subtle">
                   {novel.source === 'local' ? 'Imported' : novel.source}
                 </span>
+                {assignedCategories.map((category) => (
+                  <span
+                    key={category.id}
+                    data-testid={`novel-details-category-${category.id}`}
+                    className={`rounded-full px-2 py-0.5 ${
+                      category.color ? 'text-bg' : 'bg-white/10 text-text-subtle'
+                    }`}
+                    style={category.color ? { backgroundColor: category.color } : undefined}
+                  >
+                    {category.name}
+                  </span>
+                ))}
               </div>
             </>
           )}

@@ -137,13 +137,15 @@ export interface NovelImportOutcome {
   readonly chapters: number
 }
 
-/** What `novels:metadata:edit` takes. Every field except `id` is optional. */
+/** What `novels:metadata:edit` takes. Every field except `id` is optional.
+ *  `categoryIds` is the comma-separated id string stored on the novel row. */
 export interface NovelMetadataEditRequest {
   readonly id: number
   readonly title?: string
   readonly author?: string | null
   readonly status?: NovelStatus
   readonly thumbnail?: string | null
+  readonly categoryIds?: string
 }
 
 /** Failure shape shared with the renderer; IPC cannot preserve custom Error classes. */
