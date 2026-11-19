@@ -13,6 +13,7 @@
 import { validateViewPrefs } from './uiPrefs'
 import { EMPTY_READING, validateReading, type ReadingState } from './reading'
 import { clampBrightness } from './reader/brightness'
+import { clampControlsAlpha } from './reader/controlsAlpha'
 import {
   DEFAULT_CUSTOM_BACKGROUND,
   READER_BACKGROUNDS,
@@ -69,6 +70,12 @@ export interface ReaderSettings {
   topBar: 'always' | 'auto'
   /** FR-RDR-38: Off removes the scrubber and its listeners. */
   scrubber: 'off' | 'auto' | 'always'
+  /**
+   * FR-RDR-52: how much of the page reads through the chrome that floats over it — the top bar,
+   * the scrubber and its bubble, the counter and the status pills. One of 100 / 85 / 70 / 50;
+   * 100 is the shipped surface. The drawer and the chapter list never fade.
+   */
+  controlsAlpha: number
 }
 
 export interface Settings {
@@ -157,7 +164,8 @@ export const DEFAULT_SETTINGS: Settings = {
     maxPageWidth: 100,
     clickZones: true,
     topBar: 'always',
-    scrubber: 'auto'
+    scrubber: 'auto',
+    controlsAlpha: 100
   },
   reading: EMPTY_READING,
   updates: { intervalHours: 12, skipCompleted: true, notify: true },
@@ -263,7 +271,9 @@ function validateReader(value: unknown): ReaderSettings {
     maxPageWidth: clampMaxPageWidth(pickNumber(value['maxPageWidth'], d.maxPageWidth)),
     clickZones: pickBoolean(value['clickZones'], d.clickZones),
     topBar: pickOneOf(value['topBar'], ['always', 'auto'] as const, d.topBar),
-    scrubber: pickOneOf(value['scrubber'], ['off', 'auto', 'always'] as const, d.scrubber)
+    scrubber: pickOneOf(value['scrubber'], ['off', 'auto', 'always'] as const, d.scrubber),
+    // FR-RDR-52: a hand-edited value snaps to the nearest step; the ladder is the setting.
+    controlsAlpha: clampControlsAlpha(pickNumber(value['controlsAlpha'], d.controlsAlpha))
   }
 }
 

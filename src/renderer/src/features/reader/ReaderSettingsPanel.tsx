@@ -8,6 +8,7 @@ import {
   ChevronsDown,
   Gauge,
   Keyboard,
+  Layers,
   Lightbulb,
   Maximize2,
   Monitor,
@@ -25,6 +26,10 @@ import {
   READER_BRIGHTNESS_MIN,
   clampBrightness
 } from '@shared/reader/brightness'
+import {
+  CONTROLS_ALPHA_STEPS,
+  clampControlsAlpha
+} from '@shared/reader/controlsAlpha'
 import {
   VIEW_OPTIONS,
   type ReaderView,
@@ -71,6 +76,9 @@ export interface ReaderSettingsPanelProps {
   /** FR-RDR-06a: 30..100, persisted globally. */
   readonly brightness: number
   readonly onBrightnessChange: (value: number) => void
+  /** FR-RDR-52: 100 / 85 / 70 / 50, one alpha for the chrome over the pages. 100 is shipped. */
+  readonly controlsAlpha: number
+  readonly onControlsAlphaChange: (value: number) => void
   /** The surface behind the pages: themed default, three presets, or a validated custom colour. */
   readonly background: ReaderBackground
   readonly backgroundCustom: string
@@ -138,6 +146,8 @@ export function ReaderSettingsPanel({
   onToggleAutoScroll,
   brightness,
   onBrightnessChange,
+  controlsAlpha,
+  onControlsAlphaChange,
   background,
   backgroundCustom,
   onBackgroundChange,
@@ -409,6 +419,43 @@ export function ReaderSettingsPanel({
             />
             <p className="text-[11px] text-text-subtle">
               Dims the pages only — the bar and scrubber stay readable. 100% is full brightness.
+            </p>
+          </div>
+          {/*
+            FR-RDR-52: one alpha for everything that floats over the page. The ladder is four
+            steps because each one has to stay legible over a white page; the blur rises as the
+            fill drops, which is what keeps 50 % readable instead of just see-through.
+          */}
+          <div className={`${ROW} flex-col items-stretch gap-1.5`}>
+            <div className="flex items-center justify-between text-xs text-text-muted">
+              <span className="flex items-center gap-2.5">
+                <Layers className={ICON} />
+                Controls
+              </span>
+              <span
+                className="font-mono tabular-nums"
+                data-testid="reader-settings-controls-value"
+              >
+                {controlsAlpha}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={CONTROLS_ALPHA_STEPS[CONTROLS_ALPHA_STEPS.length - 1]}
+              max={CONTROLS_ALPHA_STEPS[0]}
+              step={5}
+              value={controlsAlpha}
+              aria-label="Controls opacity"
+              aria-valuetext={`${controlsAlpha} percent`}
+              data-testid="reader-settings-controls"
+              onChange={(event) =>
+                onControlsAlphaChange(clampControlsAlpha(Number(event.target.value)))
+              }
+              className="w-full accent-accent"
+            />
+            <p className="text-[11px] text-text-subtle">
+              100% is the shipped bar. Below it the page reads through and the bar blurs more, so
+              it stays legible. This panel never fades.
             </p>
           </div>
           {/* The surface behind the pages: themed default, three presets, or a custom colour. */}

@@ -53,6 +53,17 @@ describe('validateSettings — reader mode', () => {
     expect(validateSettings({ reader: { brightness: 'dim' } }).reader.brightness).toBe(100)
   })
 
+  it('defaults the reader chrome to the shipped surface and snaps to the ladder (FR-RDR-52)', () => {
+    expect(validateSettings(null).reader.controlsAlpha).toBe(100)
+    expect(DEFAULT_SETTINGS.reader.controlsAlpha).toBe(100)
+    expect(validateSettings({ reader: { controlsAlpha: 70 } }).reader.controlsAlpha).toBe(70)
+    // A hand-edited value becomes the nearest step rather than an opacity nothing can draw.
+    expect(validateSettings({ reader: { controlsAlpha: 91 } }).reader.controlsAlpha).toBe(85)
+    expect(validateSettings({ reader: { controlsAlpha: 12 } }).reader.controlsAlpha).toBe(50)
+    expect(validateSettings({ reader: { controlsAlpha: 400 } }).reader.controlsAlpha).toBe(100)
+    expect(validateSettings({ reader: { controlsAlpha: 'ghost' } }).reader.controlsAlpha).toBe(100)
+  })
+
   it('keeps the screen awake by default and accepts an explicit off', () => {
     expect(validateSettings(null).reader.keepAwake).toBe(true)
     expect(validateSettings({ reader: { keepAwake: false } }).reader.keepAwake).toBe(false)

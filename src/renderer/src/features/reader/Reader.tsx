@@ -8,6 +8,7 @@ import { ErrorState } from '@/components/ErrorState'
 import { TOP_BAR_PX } from '@shared/config'
 import { restoreProgress } from '@shared/reading'
 import { describeFailure, reportFailure } from '@/lib/errors'
+import { readerChromeFill, readerChromeStyle } from '@/lib/readerChrome'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import {
   DEFAULT_FIT,
@@ -361,6 +362,14 @@ export function Reader({ fixture }: ReaderProps = {}) {
   /** FR-RDR-23: pages decoded ahead of the viewport, 1..6. */
   /** FR-RDR-39: hold the display awake while this screen is open. Global, default on. */
   const keepAwake = useSettings((state) => state.reader.keepAwake)
+  /**
+   * FR-RDR-52: how much of the page reads through the chrome that floats over it. One alpha for
+   * the bar, the scrubber, its bubble and the status pills; the drawer and the chapter list are
+   * excluded on purpose, because a setting has to stay readable while it is being changed.
+   */
+  const controlsAlpha = useSettings((state) => state.reader.controlsAlpha)
+  const chromeStyle = useMemo(() => readerChromeStyle(controlsAlpha), [controlsAlpha])
+  const chromeFillStyle = useMemo(() => readerChromeFill(controlsAlpha), [controlsAlpha])
   /**
    * The engine outlives the window but boots after it. A chapter deep link used to fetch while
    * the engine was still starting and landed on the chapter error screen with no retry.
@@ -1878,9 +1887,10 @@ export function Reader({ fixture }: ReaderProps = {}) {
                 title={label}
                 data-testid={`reader-edge-${side}`}
                 onClick={() => navigatePage(action === 'next' ? 'next' : 'previous')}
-                className={`pointer-events-auto flex size-12 items-center justify-center rounded-full border border-border/70 bg-surface-raised/85 text-text shadow-lg backdrop-blur transition hover:border-accent hover:text-text active:scale-95 ${
+                className={`pointer-events-auto flex size-12 items-center justify-center rounded-full border border-border/70 text-text shadow-lg transition hover:border-accent hover:text-text active:scale-95 ${
                   atEdge ? 'cursor-not-allowed opacity-35 hover:border-border/70' : ''
                 }`}
+                style={chromeFillStyle}
               >
                 {side === 'left' ? (
                   <ChevronLeft className="size-7" aria-hidden="true" />
@@ -1895,8 +1905,10 @@ export function Reader({ fixture }: ReaderProps = {}) {
 
       {!focusMode ? (
       <header
-        className={`app-drag absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 border-b border-border bg-surface/90 pl-4 backdrop-blur ${CAPTION_RESERVE_CLASS}`}
+        className={`app-drag absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 border-b border-border pl-4 ${CAPTION_RESERVE_CLASS}`}
+        style={chromeStyle}
         data-testid="reader-bar"
+        data-chrome-alpha={controlsAlpha}
       >
         <button
           type="button"
@@ -2207,7 +2219,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
           data-testid="reader-focus-exit"
           onClick={leaveFullscreen}
           title="Show controls (F)"
-          className="absolute left-1/2 top-4 z-30 -translate-x-1/2 rounded-pill border border-border bg-surface-raised/90 px-3 py-1 text-xs text-text-muted shadow-lg backdrop-blur transition-colors hover:border-accent hover:text-text"
+          style={chromeFillStyle}
+          className="absolute left-1/2 top-4 z-30 -translate-x-1/2 rounded-pill border border-border px-3 py-1 text-xs text-text-muted shadow-lg transition-colors hover:border-accent hover:text-text"
         >
           Show controls
         </button>
@@ -2221,7 +2234,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
           title="Reset zoom to 100%"
           aria-label={`Zoom ${zoomLabel}. Reset to 100%`}
           onClick={() => changeLayout({ zoom: DEFAULT_ZOOM })}
-          className="absolute bottom-8 right-4 z-20 rounded-pill border border-border bg-surface-raised/90 px-2.5 py-1 font-mono text-xs tabular-nums text-text-muted shadow-lg backdrop-blur transition-colors hover:border-accent hover:text-text"
+          style={chromeFillStyle}
+          className="absolute bottom-8 right-4 z-20 rounded-pill border border-border px-2.5 py-1 font-mono text-xs tabular-nums text-text-muted shadow-lg transition-colors hover:border-accent hover:text-text"
         >
           {zoomLabel}
         </button>
@@ -2245,7 +2259,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
       */}
       {auto.running ? (
         <div
-          className="pointer-events-none absolute bottom-8 left-4 z-20 rounded-pill border border-border bg-surface-raised/90 px-3 py-1 font-mono text-xs tabular-nums text-text-muted shadow-lg"
+          style={chromeFillStyle}
+          className="pointer-events-none absolute bottom-8 left-4 z-20 rounded-pill border border-border px-3 py-1 font-mono text-xs tabular-nums text-text-muted shadow-lg"
           data-testid="reader-autoscroll-status"
         >
           {auto.moving
@@ -2299,8 +2314,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
               style={{ width: `${sliderValue(spans, scrub) * 100}%` }}
             />
             {scrubbing ? (
-              <span className="pointer-events-none absolute bottom-full mb-2 -translate-x-1/2 rounded-md bg-surface-raised px-2 py-0.5 font-mono text-[11px] tabular-nums text-text shadow-lg ring-1 ring-border/60"
-                style={{ left: `${sliderValue(spans, scrub) * 100}%` }}
+              <span className="pointer-events-none absolute bottom-full mb-2 -translate-x-1/2 rounded-md px-2 py-0.5 font-mono text-[11px] tabular-nums text-text shadow-lg ring-1 ring-border/60"
+                style={{ ...chromeFillStyle, left: `${sliderValue(spans, scrub) * 100}%` }}
               >
                 {scrubberLabel(spans, scrub)}
               </span>
@@ -2325,6 +2340,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
           onToggleAutoScroll={auto.toggle}
           brightness={brightness}
           onBrightnessChange={(value) => void setReader({ brightness: value })}
+          controlsAlpha={controlsAlpha}
+          onControlsAlphaChange={(value) => void setReader({ controlsAlpha: value })}
           background={background}
           backgroundCustom={backgroundCustom}
           onBackgroundChange={(value) => void setReader({ background: value })}
