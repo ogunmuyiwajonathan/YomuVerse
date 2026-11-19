@@ -49,6 +49,7 @@ import { ChapterMenu } from './ChapterMenu'
 import { CoverGlow } from './CoverGlow'
 import { DescriptionBlock } from './DescriptionBlock'
 import { DetailsSkeleton } from './DetailsSkeleton'
+import { CategoryPicker } from './CategoryPicker'
 import { LibraryToggle } from './LibraryToggle'
 
 /** "30 Oct 2026" — the meta line reads as a sentence, not a table. */
@@ -590,6 +591,9 @@ export function DetailsScreen() {
                     </button>
                     <LibraryToggle key={manga.id} manga={manga} />
                   </div>
+
+                  {/* FR-LIB-14: file the title; the Library's tabs count what this writes. */}
+                  <CategoryPicker key={`categories-${manga.id}`} manga={manga} />
 
                   <AltTitlesBlock titles={parsedDescription.altTitles} />
                 </div>

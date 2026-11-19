@@ -12,9 +12,35 @@ import type {
 } from '@shared/discovery'
 import type { ExtensionAction, ExtensionsView } from '@shared/extensions'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
-import type { LibraryEntry, LibraryToggleRequest, LibraryToggleResult } from '@shared/library'
+import type {
+  CategoryAssignRequest,
+  CategoryAssignResult,
+  CategoryCreateRequest,
+  CategoryCreateResult,
+  CategoryDeleteRequest,
+  CategoryDeleteResult,
+  LibraryCategory,
+  LibraryEntry,
+  LibraryToggleRequest,
+  LibraryToggleResult
+} from '@shared/library'
 import type { CatalogueData, CatalogueRequest } from '@shared/discover/catalogue'
 import type { SourceMatchResult } from '@shared/discover/types'
+import type {
+  NovelCreateRequest,
+  NovelChapterProgressRequest,
+  NovelEntry,
+  NovelChapter,
+  NovelHistory,
+  NovelHistorySummary,
+  NovelResult,
+  NovelSource,
+  NovelCategory,
+  NovelImportRequest,
+  NovelImportProgress,
+  NovelImportOutcome,
+  NovelMetadataEditRequest,
+} from '@shared/novel'
 
 /**
  * The only surface the renderer gets (SYS-07). Every call is a named, validated channel —
@@ -90,12 +116,79 @@ const api: AppApi = {
     ipcRenderer.invoke('library:list') as Promise<DiscoveryResult<readonly LibraryEntry[]>>,
   librarySet: (request: LibraryToggleRequest) =>
     ipcRenderer.invoke('library:set', request) as Promise<DiscoveryResult<LibraryToggleResult>>,
+  categoriesList: () =>
+    ipcRenderer.invoke('categories:list') as Promise<DiscoveryResult<readonly LibraryCategory[]>>,
+  categoriesCreate: (request: CategoryCreateRequest) =>
+    ipcRenderer.invoke('categories:create', request) as Promise<
+      DiscoveryResult<CategoryCreateResult>
+    >,
+  categoriesSet: (request: CategoryAssignRequest) =>
+    ipcRenderer.invoke('categories:set', request) as Promise<DiscoveryResult<CategoryAssignResult>>,
+  categoriesDelete: (request: CategoryDeleteRequest) =>
+    ipcRenderer.invoke('categories:delete', request) as Promise<DiscoveryResult<CategoryDeleteResult>>,
   discoveryCatalogue: (request: CatalogueRequest) =>
     ipcRenderer.invoke('discovery:catalogue', request) as Promise<DiscoveryResult<CatalogueData>>,
   discoveryCheckSource: (request: { sourceId: string; sourceName: string; titles: string[] }) =>
     ipcRenderer.invoke('discovery:checkSource', request) as Promise<DiscoveryResult<SourceMatchResult>>,
   readerChapterPages: (chapterId: number) =>
     ipcRenderer.invoke('reader:chapterPages', chapterId) as Promise<DiscoveryResult<ChapterPageUrls>>,
+  novelsList: () =>
+    ipcRenderer.invoke('novels:list') as Promise<NovelResult<readonly NovelEntry[]>>,
+  novelsGet: (id: number) =>
+    ipcRenderer.invoke('novels:get', id) as Promise<NovelResult<NovelEntry | null>>,
+  novelsCreate: (request: NovelCreateRequest) =>
+    ipcRenderer.invoke('novels:create', request) as Promise<NovelResult<NovelEntry>>,
+  novelsDelete: (id: number) =>
+    ipcRenderer.invoke('novels:delete', id) as Promise<NovelResult<void>>,
+  novelChapters: (novelId: number) =>
+    ipcRenderer.invoke('novel:chapters', novelId) as Promise<NovelResult<readonly NovelChapter[]>>,
+  novelChapter: (chapterId: number) =>
+    ipcRenderer.invoke('novel:chapter', chapterId) as Promise<NovelResult<NovelChapter | null>>,
+  novelChaptersReplace: (request: {
+    novelId: number
+    chapters: ReadonlyArray<{
+      readonly number: number
+      readonly title: string | null
+      readonly path: string
+      readonly wordCount: number | null
+      readonly updatedAt: number
+    }>
+  }) =>
+    ipcRenderer.invoke('novel:chapters:replace', request) as Promise<NovelResult<void>>,
+  novelHistoryGet: (request: { novelId: number; chapterId: number }) =>
+    ipcRenderer.invoke('novel:history', request) as Promise<NovelResult<NovelHistory | null>>,
+  novelHistorySet: (request: NovelChapterProgressRequest) =>
+    ipcRenderer.invoke('novel:history:set', request) as Promise<NovelResult<void>>,
+  novelHistoryList: (novelId: number) =>
+    ipcRenderer.invoke('novel:history:list', novelId) as Promise<NovelResult<readonly NovelHistory[]>>,
+  novelHistoryListAll: () =>
+    ipcRenderer.invoke('novel:history:list-all') as Promise<
+      NovelResult<readonly NovelHistorySummary[]>
+    >,
+  novelChapterContent: (chapterId: number) =>
+    ipcRenderer.invoke('novel:chapter:content', chapterId) as Promise<
+      NovelResult<{ html: string; title: string | null; number: number }>
+    >,
+  novelsImportStart: (request: NovelImportRequest) =>
+    ipcRenderer.invoke('novels:import:start', request) as Promise<
+      NovelResult<readonly NovelImportOutcome[]>
+    >,
+  onNovelsImportProgress: (listener: (progress: NovelImportProgress) => void) => {
+    const handler = (_event: IpcRendererEvent, progress: NovelImportProgress): void =>
+      listener(progress)
+    ipcRenderer.on('novels:import:progress', handler)
+    return () => {
+      ipcRenderer.removeListener('novels:import:progress', handler)
+    }
+  },
+  novelsMetadataEdit: (request: NovelMetadataEditRequest) =>
+    ipcRenderer.invoke('novels:metadata:edit', request) as Promise<NovelResult<NovelEntry>>,
+  novelsSources: () =>
+    ipcRenderer.invoke('novels:sources') as Promise<NovelResult<readonly NovelSource[]>>,
+  novelsCategories: () =>
+    ipcRenderer.invoke('novels:categories') as Promise<NovelResult<readonly NovelCategory[]>>,
+  novelCategoryCreate: (request: { name: string; color: string | null }) =>
+    ipcRenderer.invoke('novel:category:create', request) as Promise<NovelResult<NovelCategory>>,
   onEngineStatus: (listener: (view: EngineStatusView) => void) => {
     // The handler is wrapped so the renderer never receives the Electron event object, and the
     // returned function removes exactly this listener (no blanket removeAllListeners).

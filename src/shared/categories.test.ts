@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  categoryDiff,
+  categoryNameError,
   categoryTabs,
   formatCategoryOrder,
+  MAX_CATEGORY_NAME,
   MIN_CATEGORY_TABS,
   moveCategoryTab,
   normalizeCategoryOrder,
   parseCategoryOrder,
   resolveCategory,
+  sameCategorySet,
   shelfCategories,
   shelfForCategory,
   tabMoveTarget
@@ -162,5 +166,56 @@ describe('tabMoveTarget', () => {
   it('rejects an index outside the strip', () => {
     expect(tabMoveTarget(3, 3, 'left')).toBeNull()
     expect(tabMoveTarget(-1, 3, 'left')).toBeNull()
+  })
+})
+
+describe('categoryDiff', () => {
+  it('sends only what the click changed', () => {
+    expect(categoryDiff([1, 2], [1, 3])).toEqual({ add: [3], remove: [2] })
+  })
+
+  it('is empty when nothing changed, so a click cannot write for nothing', () => {
+    expect(categoryDiff([1, 2], [2, 1])).toEqual({ add: [], remove: [] })
+    expect(categoryDiff([], [])).toEqual({ add: [], remove: [] })
+  })
+
+  it('sorts and de-duplicates, so the same edit always sends the same request', () => {
+    expect(categoryDiff([], [5, 3, 5, 3])).toEqual({ add: [3, 5], remove: [] })
+    expect(categoryDiff([5, 3], [])).toEqual({ add: [], remove: [3, 5] })
+  })
+
+  it('adds only, removes only, and clears by removing everything', () => {
+    expect(categoryDiff([], [7])).toEqual({ add: [7], remove: [] })
+    expect(categoryDiff([7], [])).toEqual({ add: [], remove: [7] })
+  })
+})
+
+describe('categoryNameError', () => {
+  it('accepts a normal name', () => {
+    expect(categoryNameError('Favourites')).toBeNull()
+    expect(categoryNameError('  Spaced  ')).toBeNull()
+  })
+
+  it('refuses a name that would draw an empty chip', () => {
+    expect(categoryNameError('')).not.toBeNull()
+    expect(categoryNameError('   ')).not.toBeNull()
+  })
+
+  it('refuses a name past the limit, and accepts exactly the limit', () => {
+    expect(categoryNameError('a'.repeat(MAX_CATEGORY_NAME))).toBeNull()
+    expect(categoryNameError('a'.repeat(MAX_CATEGORY_NAME + 1))).not.toBeNull()
+  })
+})
+
+describe('sameCategorySet', () => {
+  it('ignores order and duplicates', () => {
+    expect(sameCategorySet([2, 1], [1, 2, 2])).toBe(true)
+    expect(sameCategorySet([], [])).toBe(true)
+  })
+
+  it('is false when the engine kept a different set, which is how a refused Default add shows up', () => {
+    expect(sameCategorySet([], [0])).toBe(false)
+    expect(sameCategorySet([1], [1, 2])).toBe(false)
+    expect(sameCategorySet([1, 2], [1])).toBe(false)
   })
 })

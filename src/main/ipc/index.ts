@@ -33,7 +33,14 @@ import { repoUrlProblem } from '@shared/setup'
 import { failure, type BrowsePage, type BrowseRequest, type DiscoveryResult, type MangaDetails, type DiscoverySource } from '@shared/discovery'
 import { EXTENSION_ACTIONS, type ExtensionAction, type ExtensionsView } from '@shared/extensions'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
-import type { LibraryEntry, LibraryToggleResult } from '@shared/library'
+import type {
+  CategoryAssignResult,
+  CategoryCreateResult,
+  CategoryDeleteResult,
+  LibraryCategory,
+  LibraryEntry,
+  LibraryToggleResult
+} from '@shared/library'
 import { createDiscoveryService, type DiscoveryService } from '@main/discovery/service'
 import { createAniListCatalogue } from '@main/discovery/anilist'
 import { createSourceCheckService, type SourceCheckRequest } from '@main/discovery/sourceCheck'
@@ -43,6 +50,20 @@ import { createCoverCache, type CoverCache } from '@main/images/covers'
 import { resizeCoverToJpeg } from '@main/images/resize'
 import { createExtensionsService, type ExtensionsService } from '@main/extensions/service'
 import { createKeepAwake } from '@main/power/keepAwake'
+import { createNovelService, type NovelService, NOVELS_STORAGE_SUBDIR } from '@main/novels/service'
+import { appDb } from '@main/index'
+import { novelFailure, novelSuccess } from '@shared/novel'
+import type {
+  NovelCreateRequest,
+  NovelChapterProgressRequest,
+  NovelEntry,
+  NovelChapter,
+  NovelHistory,
+  NovelHistorySummary,
+  NovelResult,
+  NovelSource,
+  NovelCategory,
+} from '@shared/novel'
 
 /**
  * Every channel is registered here and validated there (SYS-07).
@@ -134,6 +155,19 @@ export interface RestoreResult {
 let settings: SettingsService | null = null
 let storageMeter: StorageMeter | null = null
 let backupScheduler: BackupScheduler | null = null
+let novelService: NovelService | null = null
+
+function novelsDir(): string {
+  return join(app.getPath('userData'), NOVELS_STORAGE_SUBDIR)
+}
+
+function novelServiceInstance(): NovelService {
+  if (novelService === null) {
+    if (appDb === null) throw new Error('the app database is not open yet')
+    novelService = createNovelService({ db: appDb, novelsDir: novelsDir() })
+  }
+  return novelService
+}
 
 export function setBackupScheduler(scheduler: BackupScheduler): void {
   backupScheduler = scheduler
@@ -641,6 +675,494 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
         throw new Error('library:set expects inLibrary true or false')
       }
       return discovery.setLibrary({ mangaId: value.mangaId, inLibrary: value.inLibrary })
+    }
+  )
+
+  // --- Categories (Stage 4, FR-LIB-14) -----------------------------------------------------
+
+  ipcMain.handle('categories:list', (): Promise<DiscoveryResult<readonly LibraryCategory[]>> =>
+    discovery.categories()
+  )
+
+  ipcMain.handle(
+    'categories:create',
+    (_event, request: unknown): Promise<DiscoveryResult<CategoryCreateResult>> => {
+      if (!isPlainObject(request)) throw new Error('categories:create expects a request object')
+      const name = (request as { name?: unknown }).name
+      if (typeof name !== 'string') throw new Error('categories:create expects a name')
+      return discovery.createCategory({ name })
+    }
+  )
+
+  ipcMain.handle(
+    'categories:set',
+    (_event, request: unknown): Promise<DiscoveryResult<CategoryAssignResult>> => {
+      if (!isPlainObject(request)) throw new Error('categories:set expects a request object')
+      const value = request as { mangaId?: unknown; add?: unknown; remove?: unknown }
+      if (typeof value.mangaId !== 'number' || !Number.isInteger(value.mangaId) || value.mangaId <= 0) {
+        throw new Error('categories:set expects a manga id')
+      }
+      const ids = (input: unknown, field: string): number[] => {
+        if (input === undefined) return []
+        // `>= 0`, not `> 0`: the engine's default grouping has id 0 and is a legitimate target.
+        if (
+          !Array.isArray(input) ||
+          input.some((id) => typeof id !== 'number' || !Number.isInteger(id) || id < 0)
+        ) {
+          throw new Error(`categories:set expects ${field} to be a list of category ids`)
+        }
+        return input as number[]
+      }
+      return discovery.setCategories({
+        mangaId: value.mangaId,
+        add: ids(value.add, 'add'),
+        remove: ids(value.remove, 'remove')
+      })
+    }
+  )
+
+  ipcMain.handle(
+    'categories:delete',
+    (_event, request: unknown): Promise<DiscoveryResult<CategoryDeleteResult>> => {
+      if (!isPlainObject(request)) throw new Error('categories:delete expects a request object')
+      const categoryId = (request as { categoryId?: unknown }).categoryId
+      // Non-negative: category 0 is the engine's own "Default" grouping, not an invalid id.
+      if (typeof categoryId !== 'number' || !Number.isInteger(categoryId) || categoryId < 0) {
+        throw new Error('categories:delete expects a category id')
+      }
+      return discovery.deleteCategory({ categoryId })
+    }
+  )
+
+  // --- Novels (Stage A, FR-NOV-01..12) -----------------------------------------------------
+
+  ipcMain.handle(
+    'novels:list',
+    async (): Promise<NovelResult<readonly NovelEntry[]>> => {
+      try {
+        const data = novelServiceInstance().listNovels()
+        return novelSuccess(data)
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novels:get',
+    async (_event, id: unknown): Promise<NovelResult<NovelEntry | null>> => {
+      if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
+        throw new Error('novels:get expects a novel id')
+      }
+      try {
+        const data = novelServiceInstance().getNovel(id) ?? null
+        return novelSuccess(data)
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novels:create',
+    async (_event, request: unknown): Promise<NovelResult<NovelEntry>> => {
+      if (!isPlainObject(request)) throw new Error('novels:create expects a request object')
+      const value = request as unknown as NovelCreateRequest
+      if (typeof value.source !== 'string' || value.source.trim() === '') {
+        throw new Error('novels:create expects a source')
+      }
+      if (typeof value.title !== 'string' || value.title.trim() === '') {
+        throw new Error('novels:create expects a title')
+      }
+      try {
+        await novelServiceInstance().ensureStorageDir()
+        return novelServiceInstance().createNovel(value)
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novels:delete',
+    async (_event, id: unknown): Promise<NovelResult<void>> => {
+      if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
+        throw new Error('novels:delete expects a novel id')
+      }
+      try {
+        return novelServiceInstance().deleteNovel(id)
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:chapters',
+    async (_event, novelId: unknown): Promise<NovelResult<readonly NovelChapter[]>> => {
+      if (typeof novelId !== 'number' || !Number.isInteger(novelId) || novelId <= 0) {
+        throw new Error('novel:chapters expects a novel id')
+      }
+      try {
+        const data = novelServiceInstance().listChapters(novelId)
+        return novelSuccess(data)
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:chapter',
+    async (_event, chapterId: unknown): Promise<NovelResult<NovelChapter | null>> => {
+      if (typeof chapterId !== 'number' || !Number.isInteger(chapterId) || chapterId <= 0) {
+        throw new Error('novel:chapter expects a chapter id')
+      }
+      try {
+        const data = novelServiceInstance().getChapter(chapterId) ?? null
+        return novelSuccess(data)
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:chapters:replace',
+    async (_event, request: unknown): Promise<NovelResult<void>> => {
+      if (!isPlainObject(request)) throw new Error('novel:chapters:replace expects a request object')
+      const value = request as { novelId?: unknown; chapters?: unknown }
+      if (typeof value.novelId !== 'number' || !Number.isInteger(value.novelId) || value.novelId <= 0) {
+        throw new Error('novel:chapters:replace expects a novel id')
+      }
+      if (!Array.isArray(value.chapters)) {
+        throw new Error('novel:chapters:replace expects a chapters array')
+      }
+      try {
+        return novelServiceInstance().replaceChapters(
+          value.novelId,
+          value.chapters as unknown as ReadonlyArray<{
+            readonly number: number
+            readonly title: string | null
+            readonly path: string
+            readonly wordCount: number | null
+            readonly updatedAt: number
+          }>
+        )
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:history',
+    async (_event, request: unknown): Promise<NovelResult<NovelHistory | null>> => {
+      if (!isPlainObject(request)) throw new Error('novel:history expects a request object')
+      const value = request as { novelId?: unknown; chapterId?: unknown }
+      if (typeof value.novelId !== 'number' || !Number.isInteger(value.novelId) || value.novelId <= 0) {
+        throw new Error('novel:history expects a novel id')
+      }
+      if (typeof value.chapterId !== 'number' || !Number.isInteger(value.chapterId) || value.chapterId <= 0) {
+        throw new Error('novel:history expects a chapter id')
+      }
+      try {
+        const data = novelServiceInstance().getHistory(value.novelId, value.chapterId) ?? null
+        return novelSuccess(data)
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:history:set',
+    async (_event, request: unknown): Promise<NovelResult<void>> => {
+      if (!isPlainObject(request)) throw new Error('novel:history:set expects a request object')
+      const value = request as unknown as NovelChapterProgressRequest
+      if (typeof value.novelId !== 'number' || !Number.isInteger(value.novelId) || value.novelId <= 0) {
+        throw new Error('novel:history:set expects a novel id')
+      }
+      if (typeof value.chapterId !== 'number' || !Number.isInteger(value.chapterId) || value.chapterId <= 0) {
+        throw new Error('novel:history:set expects a chapter id')
+      }
+      if (typeof value.pageIndex !== 'number' || !Number.isInteger(value.pageIndex) || value.pageIndex < 0) {
+        throw new Error('novel:history:set expects a page index')
+      }
+      if (typeof value.totalPages !== 'number' || !Number.isInteger(value.totalPages) || value.totalPages < 1) {
+        throw new Error('novel:history:set expects total pages')
+      }
+      if (typeof value.updatedAt !== 'string') {
+        throw new Error('novel:history:set expects an updatedAt timestamp')
+      }
+      if (typeof value.finished !== 'boolean') {
+        throw new Error('novel:history:set expects a finished flag')
+      }
+      try {
+        return novelServiceInstance().setHistory(value)
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:history:list',
+    async (_event, novelId: unknown): Promise<NovelResult<readonly NovelHistory[]>> => {
+      if (typeof novelId !== 'number' || !Number.isInteger(novelId) || novelId <= 0) {
+        throw new Error('novel:history:list expects a novel id')
+      }
+      try {
+        return novelSuccess(novelServiceInstance().listHistory(novelId))
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  // History tab: every novel's resume rows, newest first.
+  ipcMain.handle(
+    'novel:history:list-all',
+    async (): Promise<NovelResult<readonly NovelHistorySummary[]>> => {
+      try {
+        return novelSuccess(novelServiceInstance().listAllHistory())
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  // The reader gets sanitized chapter HTML from disk. The path must resolve inside the
+  // novels storage dir — never an arbitrary renderer-supplied file.
+  ipcMain.handle(
+    'novel:chapter:content',
+    async (_event, chapterId: unknown): Promise<NovelResult<{ html: string; title: string | null; number: number }>> => {
+      if (typeof chapterId !== 'number' || !Number.isInteger(chapterId) || chapterId <= 0) {
+        throw new Error('novel:chapter:content expects a chapter id')
+      }
+      try {
+        const chapter = novelServiceInstance().getChapter(chapterId)
+        if (!chapter) return novelFailure('not_found', 'That chapter no longer exists')
+        const { resolve, sep } = await import('node:path')
+        const root = resolve(novelsDir())
+        const full = resolve(chapter.path)
+        if (full !== root && !full.startsWith(root + sep)) {
+          return novelFailure('failed', 'Chapter file is outside the novels folder')
+        }
+        const html = await readFile(full, 'utf8')
+        return novelSuccess({ html, title: chapter.title, number: chapter.number })
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novels:sources',
+    async (): Promise<NovelResult<readonly NovelSource[]>> => {
+      try {
+        const data = novelServiceInstance().listSources()
+        return novelSuccess(data)
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novels:categories',
+    async (): Promise<NovelResult<readonly NovelCategory[]>> => {
+      try {
+        const data = novelServiceInstance().listCategories()
+        return novelSuccess(data)
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:category:create',
+    async (_event, request: unknown): Promise<NovelResult<NovelCategory>> => {
+      if (!isPlainObject(request)) throw new Error('novel:category:create expects a request object')
+      const value = request as { name?: unknown; color?: unknown }
+      if (typeof value.name !== 'string' || value.name.trim() === '') {
+        throw new Error('novel:category:create expects a name')
+      }
+      try {
+        return novelServiceInstance().createCategory(
+          value.name,
+          typeof value.color === 'string' ? value.color : null
+        )
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novels:metadata:edit',
+    async (_event, request: unknown): Promise<NovelResult<NovelEntry>> => {
+      if (!isPlainObject(request)) throw new Error('novels:metadata:edit expects a request object')
+      const value = request as {
+        id?: unknown
+        title?: unknown
+        author?: unknown
+        status?: unknown
+        thumbnail?: unknown
+        categoryIds?: unknown
+      }
+      if (typeof value.id !== 'number' || !Number.isInteger(value.id) || value.id <= 0) {
+        throw new Error('novels:metadata:edit expects a novel id')
+      }
+      const patch: {
+        title?: string
+        author?: string | null
+        status?: NovelEntry['status']
+        thumbnail?: string | null
+        categoryIds?: string
+      } = {}
+      if (value.title !== undefined) {
+        if (typeof value.title !== 'string') throw new Error('novels:metadata:edit title must be a string')
+        patch.title = value.title
+      }
+      if (value.author !== undefined) {
+        if (value.author !== null && typeof value.author !== 'string') {
+          throw new Error('novels:metadata:edit author must be a string or null')
+        }
+        patch.author = value.author as string | null
+      }
+      if (value.status !== undefined) {
+        if (typeof value.status !== 'string') throw new Error('novels:metadata:edit status must be a string')
+        patch.status = value.status as NovelEntry['status']
+      }
+      if (value.thumbnail !== undefined) {
+        if (value.thumbnail !== null && typeof value.thumbnail !== 'string') {
+          throw new Error('novels:metadata:edit thumbnail must be a string or null')
+        }
+        patch.thumbnail = value.thumbnail as string | null
+      }
+      if (value.categoryIds !== undefined) {
+        if (typeof value.categoryIds !== 'string') {
+          throw new Error('novels:metadata:edit categoryIds must be a comma-separated id string')
+        }
+        patch.categoryIds = value.categoryIds
+      }
+      try {
+        return novelServiceInstance().updateNovel(value.id, patch)
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  // Import runs in main; progress is pushed to the originating window on 'novels:import:progress'.
+  // The renderer only ever passes file paths it picked through a main-owned dialog.
+  ipcMain.handle(
+    'novels:import:start',
+    async (event, request: unknown): Promise<NovelResult<readonly { novelId: number; title: string; chapters: number; wasDuplicate: boolean }[]>> => {
+      if (!isPlainObject(request)) throw new Error('novels:import:start expects a request object')
+      const value = request as { paths?: unknown; folder?: unknown }
+      let paths: string[]
+      if (Array.isArray(value.paths)) {
+        paths = value.paths.filter((p): p is string => typeof p === 'string')
+      } else {
+        paths = []
+      }
+
+      // Pick files through a main-owned dialog when no paths were supplied.
+      if (paths.length === 0 && typeof value.folder !== 'string') {
+        const picked = await dialog.showOpenDialog({
+          title: 'Import novels',
+          properties: ['openFile', 'multiSelections'],
+          filters: [
+            { name: 'Novel files', extensions: ['epub', 'txt', 'md', 'html', 'htm', 'docx'] },
+            { name: 'All files', extensions: ['*'] }
+          ]
+        })
+        if (picked.canceled || picked.filePaths.length === 0) {
+          return novelSuccess([])
+        }
+        paths = picked.filePaths
+      }
+
+      if (typeof value.folder === 'string') {
+        const { scanFolder } = await import('@main/novels/import')
+        paths = await scanFolder(value.folder)
+      }
+
+      if (paths.length === 0) return novelSuccess([])
+
+      const { importNovelFiles } = await import('@main/novels/import')
+      const win = BrowserWindow.fromWebContents(event.sender)
+      const send = (payload: unknown): void => {
+        if (win && !win.isDestroyed()) win.webContents.send('novels:import:progress', payload)
+      }
+
+      try {
+        const results = await importNovelFiles(paths, novelServiceInstance(), send)
+        return novelSuccess(
+          results.map((r) => ({
+            novelId: r.novelId,
+            title: r.title,
+            chapters: r.chapters,
+            wasDuplicate: r.wasDuplicate
+          }))
+        )
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
     }
   )
 

@@ -220,6 +220,24 @@ export interface SourceMangaPage {
   readonly mangas: readonly EngineSourceManga[]
 }
 
+/**
+ * FR-LIB-14: one engine grouping. `name` is optional because the engine can hand back a node it
+ * cannot name, and `order` is the engine's own arrangement — the renderer's drag order is local
+ * (D-89), so this value is never written back.
+ */
+export interface EngineCategory {
+  readonly id: number
+  readonly name?: string
+  readonly order?: number
+  /**
+   * Measured 2026-11-18: the engine's `Default` grouping (id 0) is **virtual**. It reports
+   * `default: true`, and `addToCategories: [0]` is accepted and then stores nothing, so a picker
+   * that offered it would claim a filing the engine never made.
+   */
+  readonly default?: boolean
+  readonly isDefaultCategory?: boolean
+}
+
 export interface EngineManga {
   readonly id: number
   readonly title: string
@@ -236,8 +254,9 @@ export interface EngineManga {
   readonly inLibraryAt?: string | null
   readonly unreadCount?: number
   /**
-   * FR-LIB-14: the engine's own groupings for this title. Requested on the shelf query only, so a
-   * tab count needs no second round trip.
+   * FR-LIB-14: the engine's own groupings for this title. Requested on the shelf query and on the
+   * details query — the shelf because a tab count must cost no second round trip, details because
+   * the picker has to show what this title is already filed under.
    */
   readonly categories?: {
     readonly nodes?: ReadonlyArray<{
@@ -465,6 +484,59 @@ const UPDATE_MANGA_LIBRARY: Operation = {
 }
 
 /**
+ * FR-LIB-14: the engine's own groupings. The shelf query already carries each title's categories,
+ * so this list exists for the picker — it needs the categories a title is *not* in.
+ */
+const LIST_CATEGORIES: Operation = {
+  name: 'LibraryCategories',
+  document: `
+    query LibraryCategories {
+      categories { nodes { id name order default isDefaultCategory } }
+    }
+  `
+}
+
+const CREATE_CATEGORY: Operation = {
+  name: 'CreateLibraryCategory',
+  document: `
+    mutation CreateLibraryCategory($input: CreateCategoryInput!) {
+      createCategory(input: $input) { category { id name order } }
+    }
+  `
+}
+
+/**
+ * The engine's patch is three fields — `addToCategories`, `removeFromCategories`,
+ * `clearCategories` — and this client only ever sends the first two. A clear from a stale
+ * snapshot would empty every grouping a title has; adding and removing are idempotent and
+ * converge instead.
+ */
+const SET_MANGA_CATEGORIES: Operation = {
+  name: 'SetMangaCategories',
+  document: `
+    mutation SetMangaCategories($input: UpdateMangaCategoriesInput!) {
+      updateMangaCategories(input: $input) {
+        manga { id categories { nodes { id name order } } }
+      }
+    }
+  `
+}
+
+/**
+ * Deleting a grouping is the only way to undo a typo, and the only way to remove a probe. The
+ * titles inside it stay on the shelf — the engine drops the membership, not the manga — but the
+ * grouping itself is gone, so the picker asks first.
+ */
+const DELETE_CATEGORY: Operation = {
+  name: 'DeleteLibraryCategory',
+  document: `
+    mutation DeleteLibraryCategory($input: DeleteCategoryInput!) {
+      deleteCategory(input: $input) { category { id } }
+    }
+  `
+}
+
+/**
  * V-11 / D-20: `MangaFilterInput` supports `sourceId` and `url`, so a `manga_key`
  * resolves to an engine numeric id. The base64url route fallback is gone.
  */
@@ -496,6 +568,7 @@ const FETCH_MANGA_AND_CHAPTERS: Operation = {
           genre
           inLibrary
           unreadCount
+          categories { nodes { id name order } }
           source { id name displayName lang contentWarning homeUrl }
         }
         chapters {
@@ -735,6 +808,21 @@ export interface EngineClient {
   libraryMangas(): Promise<EngineManga[]>
   /** FR-DET-10: put one title on the shelf or take it off; null when the engine lost the id. */
   setMangaInLibrary(mangaId: number, inLibrary: boolean): Promise<LibraryToggleResult | null>
+  /** FR-LIB-14: every grouping the engine holds, in its own order. */
+  libraryCategories(): Promise<EngineCategory[]>
+  /** FR-LIB-14: a new grouping; null when the engine answered without one. */
+  createLibraryCategory(name: string): Promise<EngineCategory | null>
+  /**
+   * FR-LIB-14: file one title into and out of groupings. Sends only the two set operations, so a
+   * stale screen cannot clear a grouping it never saw. Null when the engine lost the id.
+   */
+  setMangaCategories(input: {
+    mangaId: number
+    add: readonly number[]
+    remove: readonly number[]
+  }): Promise<{ mangaId: number; categories: readonly EngineCategory[] } | null>
+  /** FR-LIB-14: delete a grouping; true when the engine accepted the id. */
+  deleteLibraryCategory(categoryId: number): Promise<boolean>
   fetchChapterPages(input: { chapterId: number; format?: string }): Promise<ChapterPages>
   /** Absolute URL for an engine-relative page path (SYS-06a: same loopback origin). */
   pageUrl(relativePath: string): string
@@ -1059,6 +1147,53 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
       }>(UPDATE_MANGA_LIBRARY, { input: { id: mangaId, patch: { inLibrary } } }, String(mangaId))
       const manga = data.updateManga?.manga
       return manga ? { mangaId: manga.id, inLibrary: manga.inLibrary === true } : null
+    },
+
+    async libraryCategories(): Promise<EngineCategory[]> {
+      const data = await withRetry<{
+        categories: { nodes: readonly EngineCategory[] } | null
+      }>(LIST_CATEGORIES, {}, 'categories')
+      return [...(data.categories?.nodes ?? [])]
+    },
+
+    async createLibraryCategory(name: string): Promise<EngineCategory | null> {
+      const data = await withRetry<{
+        createCategory: { category: EngineCategory | null } | null
+      }>(CREATE_CATEGORY, { input: { name } }, `category:${name}`)
+      return data.createCategory?.category ?? null
+    },
+
+    async setMangaCategories(input): Promise<{
+      mangaId: number
+      categories: readonly EngineCategory[]
+    } | null> {
+      const data = await withRetry<{
+        updateMangaCategories: {
+          manga: { id: number; categories?: { nodes?: readonly EngineCategory[] } | null } | null
+        } | null
+      }>(
+        SET_MANGA_CATEGORIES,
+        {
+          input: {
+            id: input.mangaId,
+            patch: {
+              addToCategories: [...input.add],
+              removeFromCategories: [...input.remove]
+            }
+          }
+        },
+        String(input.mangaId)
+      )
+      const manga = data.updateMangaCategories?.manga
+      if (!manga) return null
+      return { mangaId: manga.id, categories: [...(manga.categories?.nodes ?? [])] }
+    },
+
+    async deleteLibraryCategory(categoryId: number): Promise<boolean> {
+      const data = await withRetry<{
+        deleteCategory: { category: { id: number } | null } | null
+      }>(DELETE_CATEGORY, { input: { categoryId } }, `category:${categoryId}`)
+      return data.deleteCategory?.category?.id === categoryId
     },
 
     async fetchChapterPages(input): Promise<ChapterPages> {

@@ -13,12 +13,34 @@ import type {
 import type { ExtensionAction, ExtensionsView } from '@shared/extensions'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
 import type {
+  CategoryAssignRequest,
+  CategoryAssignResult,
+  CategoryCreateRequest,
+  CategoryCreateResult,
+  CategoryDeleteRequest,
+  CategoryDeleteResult,
+  LibraryCategory,
   LibraryEntry,
   LibraryToggleRequest,
   LibraryToggleResult
 } from '@shared/library'
 import type { CatalogueData, CatalogueRequest } from '@shared/discover/catalogue'
 import type { SourceMatchResult } from '@shared/discover/types'
+import type {
+  NovelCreateRequest,
+  NovelChapterProgressRequest,
+  NovelEntry,
+  NovelChapter,
+  NovelHistory,
+  NovelHistorySummary,
+  NovelResult,
+  NovelSource,
+  NovelCategory,
+  NovelImportRequest,
+  NovelImportProgress,
+  NovelImportOutcome,
+  NovelMetadataEditRequest,
+} from '@shared/novel'
 
 export type PickedFolder =
   | { readonly kind: 'picked'; readonly path: string }
@@ -200,6 +222,29 @@ export interface AppApi {
    */
   librarySet(request: LibraryToggleRequest): Promise<DiscoveryResult<LibraryToggleResult>>
 
+  // --- Categories (Stage 4, FR-LIB-14) -----------------------------------------------------
+
+  /** Every grouping the engine holds. The picker offers these; the shelf tabs count them. */
+  categoriesList(): Promise<DiscoveryResult<readonly LibraryCategory[]>>
+
+  /**
+   * Create a grouping. The name is trimmed in the main process before it reaches the engine, so a
+   * trailing space cannot produce two categories that look identical on the strip.
+   */
+  categoriesCreate(request: CategoryCreateRequest): Promise<DiscoveryResult<CategoryCreateResult>>
+
+  /**
+   * File one title into and out of groupings. Sends set operations rather than a replacement list,
+   * and resolves with the title's categories after the write — the state the screen adopts.
+   */
+  categoriesSet(request: CategoryAssignRequest): Promise<DiscoveryResult<CategoryAssignResult>>
+
+  /**
+   * Delete a grouping. Its titles stay on the shelf and become unfiled — the engine drops the
+   * membership, not the manga — which is why the picker confirms before it calls this.
+   */
+  categoriesDelete(request: CategoryDeleteRequest): Promise<DiscoveryResult<CategoryDeleteResult>>
+
   // --- Reader: chapter pages (Stage 3, FR-RDR-01/02) ---------------------------------------
 
   /**
@@ -209,6 +254,71 @@ export interface AppApi {
    * `file://` and widen the CSP, so the main process resolves them before they cross IPC.
    */
   readerChapterPages(chapterId: number): Promise<DiscoveryResult<ChapterPageUrls>>
+
+  // --- Novels (Stage A, FR-NOV-01..12) -----------------------------------------------------
+
+  /** List every imported novel, newest first. */
+  novelsList(): Promise<NovelResult<readonly NovelEntry[]>>
+
+  /** Get one novel by id, or null when it does not exist. */
+  novelsGet(id: number): Promise<NovelResult<NovelEntry | null>>
+
+  /** Create a novel from a local import. Resolves with the confirmed row. */
+  novelsCreate(request: NovelCreateRequest): Promise<NovelResult<NovelEntry>>
+
+  /** Delete a novel and all of its chapters and history. */
+  novelsDelete(id: number): Promise<NovelResult<void>>
+
+  /** List chapters for one novel, ordered by number. */
+  novelChapters(novelId: number): Promise<NovelResult<readonly NovelChapter[]>>
+
+  /** Get one chapter by id, or null when it does not exist. */
+  novelChapter(chapterId: number): Promise<NovelResult<NovelChapter | null>>
+
+  /** Replace all chapters for a novel (re-import / re-split). */
+  novelChaptersReplace(request: {
+    novelId: number
+    chapters: ReadonlyArray<{
+      readonly number: number
+      readonly title: string | null
+      readonly path: string
+      readonly wordCount: number | null
+      readonly updatedAt: number
+    }>
+  }): Promise<NovelResult<void>>
+
+  /** Read the resume position for one chapter of one novel. */
+  novelHistoryGet(request: { novelId: number; chapterId: number }): Promise<NovelResult<NovelHistory | null>>
+
+  /** Save or update a resume position. */
+  novelHistorySet(request: NovelChapterProgressRequest): Promise<NovelResult<void>>
+
+  /** Every history row for one novel (chapter-list read/resume markers). */
+  novelHistoryList(novelId: number): Promise<NovelResult<readonly NovelHistory[]>>
+
+  /** Cross-novel reading history for the History tab, newest first. */
+  novelHistoryListAll(): Promise<NovelResult<readonly NovelHistorySummary[]>>
+
+  /** Sanitized chapter HTML for the reader. */
+  novelChapterContent(chapterId: number): Promise<NovelResult<{ html: string; title: string | null; number: number }>>
+
+  /** Import local novel files (or scan a folder). Progress arrives on `onNovelsImportProgress`. */
+  novelsImportStart(request: NovelImportRequest): Promise<NovelResult<readonly NovelImportOutcome[]>>
+
+  /** Subscribe to import progress; returns the unsubscribe function. */
+  onNovelsImportProgress(listener: (progress: NovelImportProgress) => void): () => void
+
+  /** Edit a novel's metadata (title, author, status, thumbnail). */
+  novelsMetadataEdit(request: NovelMetadataEditRequest): Promise<NovelResult<NovelEntry>>
+
+  /** List known novel sources (the "local" source is always present). */
+  novelsSources(): Promise<NovelResult<readonly NovelSource[]>>
+
+  /** List user categories. */
+  novelsCategories(): Promise<NovelResult<readonly NovelCategory[]>>
+
+  /** Create a user category. */
+  novelCategoryCreate(request: { name: string; color: string | null }): Promise<NovelResult<NovelCategory>>
 
   // --- Discover catalogue (Stage 4.5, FR-DSC-01..22) ---------------------------------------
 

@@ -154,6 +154,55 @@ export function moveCategoryTab(
 /** Directions a single row of tabs can travel. */
 export type TabMove = 'left' | 'right' | 'top' | 'end'
 
+/** The longest name the picker accepts; the engine stores whatever it is given. */
+export const MAX_CATEGORY_NAME = 64
+
+/**
+ * The `add` / `remove` pair that turns `current` into `next`.
+ *
+ * Set arithmetic, not a replacement list: the engine's patch is two idempotent set operations and
+ * has no "these are now all my categories" form that would be safe to send from a screen holding a
+ * snapshot. Ids are sorted so the same edit always produces the same request.
+ */
+export function categoryDiff(
+  current: readonly number[],
+  next: readonly number[]
+): { add: number[]; remove: number[] } {
+  const before = new Set(current)
+  const after = new Set(next)
+  const add = [...after].filter((id) => !before.has(id)).sort((a, b) => a - b)
+  const remove = [...before].filter((id) => !after.has(id)).sort((a, b) => a - b)
+  return { add, remove }
+}
+
+/**
+ * Whether two id lists name the same set, ignoring order and duplicates.
+ *
+ * The renderer uses it to compare what it asked the engine for with the categories the engine
+ * answered with: the engine can accept a patch and store nothing (its virtual `Default` grouping
+ * does exactly that), and a toast must not claim a filing that did not happen.
+ */
+export function sameCategorySet(a: readonly number[], b: readonly number[]): boolean {
+  const left = new Set(a)
+  const right = new Set(b)
+  if (left.size !== right.size) return false
+  for (const id of left) if (!right.has(id)) return false
+  return true
+}
+
+/**
+ * Why a typed name cannot be a category, or null when it can.
+ *
+ * A blank chip is indistinguishable from a rendering bug, so the picker refuses before it writes
+ * and says which rule it broke rather than disabling its own button with no explanation.
+ */
+export function categoryNameError(raw: string): string | null {
+  const name = raw.trim()
+  if (name === '') return 'Give the category a name.'
+  if (name.length > MAX_CATEGORY_NAME) return `Keep it under ${MAX_CATEGORY_NAME} characters.`
+  return null
+}
+
 /** Where a tab move lands, or null at the edge — a disabled menu item, not a silent no-op. */
 export function tabMoveTarget(index: number, count: number, move: TabMove): number | null {
   if (!Number.isInteger(index) || index < 0 || index >= count) return null

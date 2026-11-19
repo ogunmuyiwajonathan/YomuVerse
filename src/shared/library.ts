@@ -59,6 +59,51 @@ export interface LibraryToggleResult {
   readonly inLibrary: boolean
 }
 
+/**
+ * FR-LIB-14: filing one title into categories.
+ *
+ * The engine's `UpdateMangaCategoriesPatchInput` is a pair of set operations — `addToCategories`
+ * and `removeFromCategories`, both idempotent — so the renderer sends the difference it wants rather
+ * than a replacement list. `clearCategories` is deliberately never sent: a bug in a diff would then
+ * empty every grouping a title has instead of doing nothing.
+ */
+export interface CategoryAssignRequest {
+  readonly mangaId: number
+  readonly add: readonly number[]
+  readonly remove: readonly number[]
+}
+
+/** The title's categories after the write, in engine order — the authority the screen adopts. */
+export interface CategoryAssignResult {
+  readonly mangaId: number
+  readonly categories: readonly LibraryCategory[]
+}
+
+/** A new grouping. The engine trims nothing, so the service trims before it writes. */
+export interface CategoryCreateRequest {
+  readonly name: string
+}
+
+export interface CategoryCreateResult {
+  readonly category: LibraryCategory
+}
+
+/**
+ * Deleting a grouping. The titles inside it stay on the shelf and become unfiled — the engine
+ * drops the membership, not the manga — so this is permanent only for the grouping itself, which is
+ * still enough to ask first.
+ */
+export interface CategoryDeleteRequest {
+  readonly categoryId: number
+}
+
+export interface CategoryDeleteResult {
+  readonly categoryId: number
+}
+
+/** What `categoriesSet` writes at most in one call; longer than any shelf would ever need. */
+export const MAX_CATEGORY_FLIP = 64
+
 /** Date added, newest first, is the engine's `IN_LIBRARY_AT DESC` order. */
 export const LIBRARY_PAGE_SIZE = 500
 

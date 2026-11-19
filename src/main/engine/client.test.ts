@@ -482,6 +482,90 @@ describe('library (FR-LIB-01, FR-DET-10)', () => {
     const { api } = client({}, [jsonResponse({ data: { updateManga: { manga: null } } })])
     await expect(api.setMangaInLibrary(7, false)).resolves.toBeNull()
   })
+
+  it('lists the engine categories, and reads a null list as none', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({ data: { categories: { nodes: [{ id: 3, name: 'Favourites', order: 0 }] } } })
+    ])
+    await expect(api.libraryCategories()).resolves.toEqual([
+      { id: 3, name: 'Favourites', order: 0 }
+    ])
+    const body = JSON.parse(String(calls[0].init.body)) as { operationName: string }
+    expect(body.operationName).toBe('LibraryCategories')
+
+    const empty = client({}, [jsonResponse({ data: { categories: null } })])
+    await expect(empty.api.libraryCategories()).resolves.toEqual([])
+  })
+
+  it('creates a category with the name and nothing else', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({ data: { createCategory: { category: { id: 9, name: 'Winter', order: 1 } } } })
+    ])
+    await expect(api.createLibraryCategory('Winter')).resolves.toEqual({
+      id: 9,
+      name: 'Winter',
+      order: 1
+    })
+
+    const body = JSON.parse(String(calls[0].init.body)) as {
+      operationName: string
+      variables: { input: Record<string, unknown> }
+    }
+    expect(body.operationName).toBe('CreateLibraryCategory')
+    expect(body.variables.input).toEqual({ name: 'Winter' })
+  })
+
+  it('files a title with set operations and never sends a clear', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({
+        data: {
+          updateMangaCategories: {
+            manga: { id: 7, categories: { nodes: [{ id: 3, name: 'Favourites', order: 0 }] } }
+          }
+        }
+      })
+    ])
+
+    await expect(
+      api.setMangaCategories({ mangaId: 7, add: [3], remove: [5] })
+    ).resolves.toEqual({ mangaId: 7, categories: [{ id: 3, name: 'Favourites', order: 0 }] })
+
+    const body = JSON.parse(String(calls[0].init.body)) as {
+      operationName: string
+      variables: { input: { id: number; patch: Record<string, unknown> } }
+    }
+    expect(body.operationName).toBe('SetMangaCategories')
+    expect(body.variables.input).toEqual({
+      id: 7,
+      patch: { addToCategories: [3], removeFromCategories: [5] }
+    })
+    expect(body.variables.input.patch).not.toHaveProperty('clearCategories')
+  })
+
+  it('reports a lost title when the category write answers nothing', async () => {
+    const { api } = client({}, [
+      jsonResponse({ data: { updateMangaCategories: { manga: null } } })
+    ])
+    await expect(api.setMangaCategories({ mangaId: 7, add: [3], remove: [] })).resolves.toBeNull()
+  })
+
+  it('deletes a grouping by id and refuses to claim it when the engine answers nothing', async () => {
+    const { api, calls } = client(
+      {},
+      [jsonResponse({ data: { deleteCategory: { category: { id: 4 } } } })]
+    )
+    await expect(api.deleteLibraryCategory(4)).resolves.toBe(true)
+
+    const body = JSON.parse(String(calls[0].init.body)) as {
+      operationName: string
+      variables: { input: { categoryId: number } }
+    }
+    expect(body.operationName).toBe('DeleteLibraryCategory')
+    expect(body.variables.input).toEqual({ categoryId: 4 })
+
+    const lost = client({}, [jsonResponse({ data: { deleteCategory: { category: null } } })])
+    await expect(lost.api.deleteLibraryCategory(4)).resolves.toBe(false)
+  })
 })
 
 describe('error taxonomy', () => {

@@ -25,11 +25,19 @@ import {
   type EngineSource
 } from '@main/engine/client'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
-import type {
-  LibraryCategory,
-  LibraryEntry,
-  LibraryToggleRequest,
-  LibraryToggleResult
+import { MAX_CATEGORY_NAME } from '@shared/categories'
+import {
+  MAX_CATEGORY_FLIP,
+  type CategoryAssignRequest,
+  type CategoryAssignResult,
+  type CategoryCreateRequest,
+  type CategoryCreateResult,
+  type CategoryDeleteRequest,
+  type CategoryDeleteResult,
+  type LibraryCategory,
+  type LibraryEntry,
+  type LibraryToggleRequest,
+  type LibraryToggleResult
 } from '@shared/library'
 
 /** The validated engine boundary, injected so this module has no lifecycle knowledge. */
@@ -44,6 +52,11 @@ export interface DiscoveryService {
   chapterPages(chapterId: number): Promise<DiscoveryResult<ChapterPageUrls>>
   library(): Promise<DiscoveryResult<readonly LibraryEntry[]>>
   setLibrary(request: LibraryToggleRequest): Promise<DiscoveryResult<LibraryToggleResult>>
+  /** FR-LIB-14: the engine's groupings, named and trimmed, for the picker. */
+  categories(): Promise<DiscoveryResult<readonly LibraryCategory[]>>
+  createCategory(request: CategoryCreateRequest): Promise<DiscoveryResult<CategoryCreateResult>>
+  setCategories(request: CategoryAssignRequest): Promise<DiscoveryResult<CategoryAssignResult>>
+  deleteCategory(request: CategoryDeleteRequest): Promise<DiscoveryResult<CategoryDeleteResult>>
 }
 
 const CONTENT_WARNINGS: readonly ContentWarning[] = ['SAFE', 'MIXED', 'NSFW']
@@ -172,6 +185,7 @@ function toManga(manga: EngineManga): DiscoveryManga {
     genre: manga.genre ?? [],
     inLibrary: manga.inLibrary === true,
     unreadCount: manga.unreadCount ?? 0,
+    categories: libraryCategories(manga.categories?.nodes),
     source: source
       ? {
           id: source.id,
@@ -367,6 +381,105 @@ export function createDiscoveryService(options: DiscoveryServiceOptions): Discov
         )
         if (!updated) return failure('not_found', 'That title is no longer available.')
         return success(updated)
+      } catch (error) {
+        return errorOf(error, false)
+      }
+    },
+
+    /**
+     * FR-LIB-14: every grouping a title can actually be filed into, for the picker to offer.
+     * Reduced with the same rule as a shelf row, so the picker and the tab strip cannot disagree
+     * about what a category is called.
+     *
+     * The engine's virtual `Default` grouping is left out. Measured on v2.4.2366: it answers
+     * `default: true`, and adding a title to it is accepted and then stores nothing — offering it
+     * would put a checkbox in the picker that reports a filing the engine never made.
+     */
+    async categories(): Promise<DiscoveryResult<readonly LibraryCategory[]>> {
+      try {
+        const rows = await options.withClient((client) => client.libraryCategories())
+        const fileable = rows.filter(
+          (category) => category.default !== true && category.isDefaultCategory !== true
+        )
+        return success(libraryCategories(fileable))
+      } catch (error) {
+        return errorOf(error, false)
+      }
+    },
+
+    /**
+     * FR-LIB-14: a new grouping. The name is the only thing a reader types, so it is trimmed here
+     * rather than trusted — the engine stores exactly what it is given, and a trailing space would
+     * make two categories that look identical on the strip.
+     */
+    async createCategory(
+      request: CategoryCreateRequest
+    ): Promise<DiscoveryResult<CategoryCreateResult>> {
+      const name = request.name.trim()
+      if (name === '') return failure('failed', 'Give the category a name.')
+      if (name.length > MAX_CATEGORY_NAME) {
+        return failure('failed', `Keep it under ${MAX_CATEGORY_NAME} characters.`)
+      }
+      try {
+        const created = await options.withClient((client) => client.createLibraryCategory(name))
+        if (!created) return failure('failed', 'The engine did not create that category.')
+        const [category] = libraryCategories([created])
+        if (!category) return failure('failed', 'The engine did not create that category.')
+        return success({ category })
+      } catch (error) {
+        return errorOf(error, false)
+      }
+    },
+
+    /**
+     * FR-LIB-14: file a title into and out of groupings. The engine answers with the title's
+     * categories after the write, and that answer is what the screen adopts — a stale picker
+     * therefore cannot keep claiming a state the engine refused.
+     */
+    async setCategories(
+      request: CategoryAssignRequest
+    ): Promise<DiscoveryResult<CategoryAssignResult>> {
+      // Engine ids are non-negative: category **0 is real** — it is the engine's own "Default"
+      // grouping, and rejecting it would silently drop the one category every profile starts with.
+      const clean = (ids: readonly number[]): number[] => [
+        ...new Set(ids.filter((id) => Number.isSafeInteger(id) && id >= 0))
+      ]
+      const add = clean(request.add)
+      const remove = clean(request.remove)
+      if (add.length > MAX_CATEGORY_FLIP || remove.length > MAX_CATEGORY_FLIP) {
+        return failure('failed', 'That is more categories than one title can change at once.')
+      }
+      if (add.length === 0 && remove.length === 0) {
+        return failure('failed', 'Nothing to change.')
+      }
+      try {
+        const updated = await options.withClient((client) =>
+          client.setMangaCategories({ mangaId: request.mangaId, add, remove })
+        )
+        if (!updated) return failure('not_found', 'That title is no longer available.')
+        return success({ mangaId: updated.mangaId, categories: libraryCategories(updated.categories) })
+      } catch (error) {
+        return errorOf(error, false)
+      }
+    },
+
+    /**
+     * FR-LIB-14: remove a grouping. The engine takes the membership with it and leaves every title
+     * on the shelf, unfiled — so this asks first (FR-UI-06) rather than offering Undo, because the
+     * titles that were in it are exactly what an Undo would have to remember.
+     */
+    async deleteCategory(
+      request: CategoryDeleteRequest
+    ): Promise<DiscoveryResult<CategoryDeleteResult>> {
+      if (!Number.isSafeInteger(request.categoryId) || request.categoryId < 0) {
+        return failure('failed', 'That is not a category.')
+      }
+      try {
+        const deleted = await options.withClient((client) =>
+          client.deleteLibraryCategory(request.categoryId)
+        )
+        if (!deleted) return failure('not_found', 'That category is no longer there.')
+        return success({ categoryId: request.categoryId })
       } catch (error) {
         return errorOf(error, false)
       }

@@ -10,6 +10,12 @@
  * engine does not provide one, and inventing one would misrepresent the source.
  */
 
+/**
+ * Only a type, so the pair with `library.ts` (which imports `MangaStatus` from here) is erased at
+ * build time and never becomes a runtime cycle (SYS-07).
+ */
+import type { LibraryCategory } from './library'
+
 export type ContentWarning = 'SAFE' | 'MIXED' | 'NSFW'
 
 export type MangaStatus =
@@ -391,6 +397,11 @@ export interface DiscoveryManga {
   readonly genre: readonly string[]
   readonly inLibrary: boolean
   readonly unreadCount: number
+  /**
+   * FR-LIB-14: the engine groupings this title is filed under, in engine order. Empty for a title
+   * that is not on the shelf and for one filed nowhere, which is most of them.
+   */
+  readonly categories: readonly LibraryCategory[]
   readonly source: {
     readonly id: string
     readonly name: string
