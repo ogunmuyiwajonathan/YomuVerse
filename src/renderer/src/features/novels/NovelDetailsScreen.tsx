@@ -3,17 +3,27 @@
  *
  * Cover, author/status line, Start/Continue into the reader, chapter list with
  * read/resume markers, and inline metadata editing (title/author/status/categories).
+ * Categories can be renamed (validates empty/duplicate) and deleted (Undo toast
+ * restores the category and its shelf assignments — no novel is ever deleted).
  * Back returns to the library.
  */
 
-import { ArrowLeft, BookOpen, Pencil, Check } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { ArrowLeft, BookOpen, Pencil, Check, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
 import { EmptyState } from '@/components/EmptyState'
 import { MangaCover } from '@/components/MangaCover'
 import { toast } from '@/store/toasts'
-import type { NovelCategory, NovelChapter, NovelEntry, NovelHistory, NovelStatus } from '@shared/novel'
+import type {
+  NovelCategory,
+  NovelCategoryDeleteResult,
+  NovelChapter,
+  NovelEntry,
+  NovelHistory,
+  NovelResult,
+  NovelStatus
+} from '@shared/novel'
 
 const STATUS_LABELS: Record<NovelStatus, string> = {
   UNKNOWN: 'Unknown',
@@ -41,6 +51,12 @@ export function NovelDetailsScreen() {
   const [categories, setCategories] = useState<NovelCategory[]>([])
   const [editCategoryIds, setEditCategoryIds] = useState('')
   const [newCategoryName, setNewCategoryName] = useState('')
+  const [deletePending, setDeletePending] = useState<{
+    category: NovelCategory
+    result: NovelResult<NovelCategoryDeleteResult>
+  } | null>(null)
+  const [renamingId, setRenamingId] = useState<number | null>(null)
+  const [renameName, setRenameName] = useState('')
 
   useEffect(() => {
     let active = true
@@ -147,6 +163,75 @@ export function NovelDetailsScreen() {
     toast.success(`Category “${result.data.name}” added`)
   }
 
+  const deleteCategory = async (category: NovelCategory): Promise<void> => {
+    const result = await window.api.novelCategoryDelete({ id: category.id })
+    if (!result.ok) {
+      toast.error("Category wasn't removed", result.error.message)
+      return
+    }
+    setEditCategoryIds((prev) =>
+      prev.split(',').filter(Boolean).filter((id) => id !== String(category.id)).join(',')
+    )
+    setCategories((prev) => prev.filter((c) => c.id !== category.id))
+    setDeletePending({ category, result })
+    toast.info(`Removed “${category.name}”`, undefined, {
+      label: 'Undo',
+      run: () => void restorePendingCategory()
+    })
+    const timer = window.setTimeout(() => {
+      setDeletePending(null)
+      if (deletePendingRef.current === timer) deletePendingRef.current = null
+    }, 5000)
+    deletePendingRef.current = timer
+  }
+
+  const restorePendingCategory = async (): Promise<void> => {
+    if (!deletePending) return
+    if (!deletePending.result.ok) {
+      toast.error("Category wasn't restored", deletePending.result.error.message)
+      return
+    }
+    const result = await window.api.novelCategoryRestore({
+      id: deletePending.category.id,
+      name: deletePending.category.name,
+      color: deletePending.category.color,
+      removedFromNovels: deletePending.result.data.removedFromNovels
+    })
+    if (!result.ok) {
+      toast.error("Category wasn't restored", result.error.message)
+      return
+    }
+    setCategories((prev) => [...prev, deletePending.category].sort((a, b) => a.name.localeCompare(b.name)))
+    setEditCategoryIds((prev) =>
+      [...new Set([...prev.split(',').filter(Boolean), String(deletePending.category.id)])].join(',')
+    )
+    setDeletePending(null)
+    if (deletePendingRef.current) window.clearTimeout(deletePendingRef.current)
+    deletePendingRef.current = null
+    toast.success(`Category “${deletePending.category.name}” restored`)
+  }
+
+  const renameCategory = async (category: NovelCategory): Promise<void> => {
+    const name = renameName.trim()
+    if (name === '') {
+      toast.error("Category name can't be empty")
+      return
+    }
+    const result = await window.api.novelCategoryRename({ id: category.id, name })
+    if (!result.ok) {
+      toast.error('Category wasn’t renamed', result.error.message)
+      return
+    }
+    setCategories((prev) =>
+      prev.map((c) => (c.id === category.id ? { ...c, name } : c)).sort((a, b) => a.name.localeCompare(b.name))
+    )
+    setRenamingId(null)
+    setRenameName('')
+    toast.success(`Renamed to “${name}”`)
+  }
+
+  const deletePendingRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24 text-sm text-text-subtle" data-testid="novel-details-loading">
@@ -243,21 +328,83 @@ export function NovelDetailsScreen() {
                   )}
                   {categories.map((category) => {
                     const selected = editCategoryIds.split(',').includes(String(category.id))
+                    const isRenaming = renamingId === category.id
                     return (
-                      <button
+                      <div
                         key={category.id}
-                        type="button"
-                        onClick={() => toggleCategory(category.id)}
-                        aria-pressed={selected}
-                        data-testid={`novel-edit-category-${category.id}`}
-                        className={`hit-target cursor-pointer rounded-pill px-2.5 py-1 text-xs transition-colors ${
-                          selected
-                            ? 'bg-accent/70 font-semibold text-bg'
-                            : 'bg-white/10 text-text-subtle hover:bg-white/15 hover:text-text'
-                        }`}
+                        className="flex items-center gap-1"
                       >
-                        {category.name}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleCategory(category.id)}
+                          aria-pressed={selected}
+                          data-testid={`novel-edit-category-${category.id}`}
+                          className={`hit-target cursor-pointer rounded-pill px-2.5 py-1 text-xs transition-colors ${
+                            selected
+                              ? 'bg-accent/70 font-semibold text-bg'
+                              : 'bg-white/10 text-text-subtle hover:bg-white/15 hover:text-text'
+                          }`}
+                        >
+                          {category.name}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRenamingId(category.id)
+                            setRenameName(category.name)
+                          }}
+                          aria-label={`Rename ${category.name}`}
+                          className="hit-target cursor-pointer rounded p-1 text-text-muted hover:bg-white/5 hover:text-text"
+                          data-testid={`novel-edit-category-rename-${category.id}`}
+                        >
+                          <Pencil aria-hidden="true" className="size-3.5" />
+                        </button>
+                        {isRenaming ? (
+                          <>
+                            <input
+                              value={renameName}
+                              onChange={(e) => setRenameName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault()
+                                  void renameCategory(category)
+                                }
+                              }}
+                              className="hit-target rounded-md bg-bg px-2 py-1 text-xs text-text ring-1 ring-white/10 focus:outline-none focus:ring-accent/60"
+                              data-testid={`novel-edit-category-rename-input-${category.id}`}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void renameCategory(category)}
+                              className="hit-target cursor-pointer rounded-md py-1 px-2 text-xs ring-1 ring-white/10 transition-colors hover:bg-white/5 hover:text-text"
+                              data-testid={`novel-edit-category-rename-done-${category.id}`}
+                            >
+                              Rename
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRenamingId(null)
+                                setRenameName('')
+                              }}
+                              className="hit-target cursor-pointer rounded p-1 text-text-muted hover:bg-white/5 hover:text-text"
+                              data-testid={`novel-edit-category-rename-cancel-${category.id}`}
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void deleteCategory(category)}
+                            aria-label={`Delete ${category.name}`}
+                            className="hit-target cursor-pointer rounded p-1 text-red-400 hover:bg-red-400/10 hover:text-red-400"
+                            data-testid={`novel-edit-category-delete-${category.id}`}
+                          >
+                            <Trash2 aria-hidden="true" className="size-3.5" />
+                          </button>
+                        )}
+                      </div>
                     )
                   })}
                 </div>

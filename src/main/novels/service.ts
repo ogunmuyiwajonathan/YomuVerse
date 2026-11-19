@@ -20,6 +20,8 @@ import type {
   NovelResult,
   NovelSource,
   NovelCategory,
+  NovelCategoryDeleteResult,
+  NovelCategoryRestoreRequest,
 } from '@shared/novel'
 
 /**
@@ -393,6 +395,88 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
     }
   }
 
+  /** Rename a category. Rejects empty names and names another category already uses. */
+  function renameCategory(id: number, name: string): NovelResult<NovelCategory> {
+    try {
+      const trimmed = name.trim()
+      if (trimmed === '') return novelFailure('failed', "Category name can't be empty")
+      const existing = db
+        .prepare(`SELECT id, name, color FROM novel_categories WHERE id = ?`)
+        .get(id) as { id: number; name: string; color: string | null } | undefined
+      if (!existing) return novelFailure('not_found', 'That category no longer exists')
+      const duplicate = db
+        .prepare(`SELECT id FROM novel_categories WHERE LOWER(TRIM(name)) = LOWER(?) AND id <> ?`)
+        .get(trimmed, id)
+      if (duplicate) return novelFailure('failed', 'A category with that name already exists')
+      db.prepare(`UPDATE novel_categories SET name = ? WHERE id = ?`).run(trimmed, id)
+      return novelSuccess({ id, name: trimmed, color: existing.color })
+    } catch (error) {
+      return novelFailure(
+        'failed',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  }
+
+  /** Delete a category. Clears the shelf assignment from novels that had it — no novel is deleted.
+   *  Returns enough detail to undo the removal. */
+  function deleteCategory(id: number): NovelResult<NovelCategoryDeleteResult> {
+    try {
+      const category = db
+        .prepare(`SELECT id, name, color FROM novel_categories WHERE id = ?`)
+        .get(id) as { id: number; name: string; color: string | null } | undefined
+      if (!category) return novelFailure('not_found', 'That category no longer exists')
+      const novels = db
+        .prepare(`SELECT id, categoryIds FROM novels`)
+        .all() as Array<{ id: number; categoryIds: string }>
+      const removedFromNovels: Array<{ novelId: number; oldCategoryIds: string }> = []
+      for (const novel of novels) {
+        const tokens = novel.categoryIds.split(',').filter(Boolean)
+        const kept = tokens.filter((token) => Number(token) !== id)
+        if (kept.length !== tokens.length) {
+          removedFromNovels.push({ novelId: novel.id, oldCategoryIds: novel.categoryIds })
+          db.prepare(
+            `UPDATE novels SET categoryIds = ?, updatedAt = ? WHERE id = ?`
+          ).run(kept.join(','), Date.now(), novel.id)
+        }
+      }
+      db.prepare(`DELETE FROM novel_categories WHERE id = ?`).run(id)
+      return novelSuccess({
+        id: category.id,
+        name: category.name,
+        color: category.color,
+        removedFromNovels
+      })
+    } catch (error) {
+      return novelFailure(
+        'failed',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  }
+
+  /** Undo deleteCategory: re-inserts the category with its original id and restores shelf assignments. */
+  function restoreCategory(request: NovelCategoryRestoreRequest): NovelResult<void> {
+    try {
+      db.prepare(`INSERT INTO novel_categories (id, name, color) VALUES (?, ?, ?)`).run(
+        request.id,
+        request.name,
+        request.color
+      )
+      for (const { novelId, oldCategoryIds } of request.removedFromNovels) {
+        db.prepare(
+          `UPDATE novels SET categoryIds = ?, updatedAt = ? WHERE id = ?`
+        ).run(oldCategoryIds, Date.now(), novelId)
+      }
+      return novelSuccess(undefined)
+    } catch (error) {
+      return novelFailure(
+        'failed',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  }
+
   return {
     ensureStorageDir,
     listNovels,
@@ -412,6 +496,9 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
     listSources,
     listCategories,
     createCategory,
+    renameCategory,
+    deleteCategory,
+    restoreCategory,
     novelsDir
   }
 }

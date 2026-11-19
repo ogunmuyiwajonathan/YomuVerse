@@ -93,6 +93,34 @@ export interface NovelCategory {
   readonly color: string | null
 }
 
+/** What `novel:category:rename` takes. */
+export interface NovelCategoryRenameRequest {
+  readonly id: number
+  readonly name: string
+}
+
+/** What `novel:category:delete` takes. */
+export interface NovelCategoryDeleteRequest {
+  readonly id: number
+}
+
+/** What `novel:category:delete` returns — enough to undo the removal. */
+export interface NovelCategoryDeleteResult {
+  readonly id: number
+  readonly name: string
+  readonly color: string | null
+  /** Novels that had this category; their shelf assignment was cleared (no novel was deleted). */
+  readonly removedFromNovels: readonly { readonly novelId: number; readonly oldCategoryIds: string }[]
+}
+
+/** What `novel:category:restore` takes — undoes a category delete. */
+export interface NovelCategoryRestoreRequest {
+  readonly id: number
+  readonly name: string
+  readonly color: string | null
+  readonly removedFromNovels: readonly { readonly novelId: number; readonly oldCategoryIds: string }[]
+}
+
 /** What `novels:create` takes for a local import. */
 export interface NovelCreateRequest {
   readonly source: string
