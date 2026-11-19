@@ -114,12 +114,20 @@ export const SCHEMA_V2: readonly string[] = [
    )`
 ]
 
-export const MIGRATIONS: readonly Migration[] = [
-  { version: 1, name: 'initial schema', statements: SCHEMA_V1 },
-  { version: 2, name: 'novels section', statements: SCHEMA_V2 }
+/** v3: import dedupe — remember each imported file's SHA-256 (NOVEL.md open question 5).
+ *  NULL for rows imported before v3, so they simply never match a hash lookup. */
+export const SCHEMA_V3: readonly string[] = [
+  'ALTER TABLE novels ADD COLUMN source_hash TEXT',
+  'CREATE INDEX idx_novels_source_hash ON novels(source_hash)'
 ]
 
-export const CURRENT_SCHEMA_VERSION = 2
+export const MIGRATIONS: readonly Migration[] = [
+  { version: 1, name: 'initial schema', statements: SCHEMA_V1 },
+  { version: 2, name: 'novels section', statements: SCHEMA_V2 },
+  { version: 3, name: 'novel import dedupe', statements: SCHEMA_V3 }
+]
+
+export const CURRENT_SCHEMA_VERSION = 3
 
 /** Every table the app expects to exist once migrations have run. */
 export const EXPECTED_TABLES: readonly string[] = [

@@ -33,6 +33,8 @@ export interface NovelEntry {
   readonly status: NovelStatus
   /** Comma-joined category ids; empty when uncategorised. */
   readonly categoryIds: string
+  /** SHA-256 of the imported file (v3+); null for rows imported before dedupe existed. */
+  readonly sourceHash: string | null
   readonly addedAt: number
   readonly updatedAt: number
 }
@@ -99,6 +101,8 @@ export interface NovelCreateRequest {
   readonly thumbnail: string | null
   readonly status: NovelStatus
   readonly categoryIds: string
+  /** SHA-256 of the original file, used to skip re-imports of the same bytes. */
+  readonly sourceHash?: string | null
   readonly addedAt: number
   readonly updatedAt: number
 }
@@ -135,6 +139,8 @@ export interface NovelImportOutcome {
   readonly novelId: number
   readonly title: string
   readonly chapters: number
+  /** True when the bytes were already in the library — nothing new was added. */
+  readonly wasDuplicate: boolean
 }
 
 /** What `novels:metadata:edit` takes. Every field except `id` is optional.

@@ -47,7 +47,7 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
   function listNovels(): NovelEntry[] {
     const rows = db
       .prepare(
-        `SELECT id, source, title, author, thumbnail, status, categoryIds, addedAt, updatedAt
+        `SELECT id, source, title, author, thumbnail, status, categoryIds, source_hash AS sourceHash, addedAt, updatedAt
          FROM novels ORDER BY addedAt DESC`
       )
       .all() as NovelEntry[]
@@ -58,7 +58,7 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
   function getNovel(id: number): NovelEntry | undefined {
     return db
       .prepare(
-        `SELECT id, source, title, author, thumbnail, status, categoryIds, addedAt, updatedAt
+        `SELECT id, source, title, author, thumbnail, status, categoryIds, source_hash AS sourceHash, addedAt, updatedAt
          FROM novels WHERE id = ?`
       )
       .get(id) as NovelEntry | undefined
@@ -69,8 +69,8 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
     try {
       const result = db
         .prepare(
-          `INSERT INTO novels (source, title, author, thumbnail, status, categoryIds, addedAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO novels (source, title, author, thumbnail, status, categoryIds, source_hash, addedAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           request.source,
@@ -79,6 +79,7 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
           request.thumbnail ?? null,
           request.status,
           request.categoryIds,
+          request.sourceHash ?? null,
           request.addedAt,
           request.updatedAt
         )
@@ -90,6 +91,7 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
         thumbnail: request.thumbnail ?? null,
         status: request.status,
         categoryIds: request.categoryIds,
+        sourceHash: request.sourceHash ?? null,
         addedAt: request.addedAt,
         updatedAt: request.updatedAt,
       }
@@ -100,6 +102,16 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
         error instanceof Error ? error.message : String(error)
       )
     }
+  }
+
+  /** The novel (if any) that already holds these exact bytes — the dedupe lookup. */
+  function findBySourceHash(hash: string): NovelEntry | undefined {
+    return db
+      .prepare(
+        `SELECT id, source, title, author, thumbnail, status, categoryIds, source_hash AS sourceHash, addedAt, updatedAt
+         FROM novels WHERE source_hash = ? LIMIT 1`
+      )
+      .get(hash) as NovelEntry | undefined
   }
 
   /** `"3,1,x,1"` → `"1,3"` — digits only, deduped, numeric sort; junk tokens dropped. */
@@ -396,6 +408,7 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
     listHistory,
     listAllHistory,
     setHistory,
+    findBySourceHash,
     listSources,
     listCategories,
     createCategory,

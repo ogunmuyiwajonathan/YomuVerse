@@ -63,6 +63,26 @@ export async function importNovelFile(
   const hash = await fileHash(filePath)
   progress({ kind: 'file-progress', file: filePath, fileName, message: 'Checking for duplicates…' })
 
+  // 1b. Same bytes already in the library (NOVEL.md open question 5): skip parse/copy
+  //     entirely and report the existing row so the UI can say "already in your library".
+  const existing = service.findBySourceHash(hash)
+  if (existing) {
+    const existingChapters = service.listChapters(existing.id).length
+    progress({
+      kind: 'file-done',
+      file: filePath,
+      fileName,
+      chapters: existingChapters,
+      message: 'Already in your library'
+    })
+    return {
+      novelId: existing.id,
+      title: existing.title,
+      chapters: existingChapters,
+      wasDuplicate: true
+    }
+  }
+
   // 2. Copy original to storage folder (the imports/ subdirectory must exist first).
   const now = Date.now()
   const storageFileName = `${hash}${ext}`
@@ -139,6 +159,7 @@ export async function importNovelFile(
     thumbnail: parsed.cover ?? null,
     status: 'UNKNOWN',
     categoryIds: '',
+    sourceHash: hash,
     addedAt,
     updatedAt
   })

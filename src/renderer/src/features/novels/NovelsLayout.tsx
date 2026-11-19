@@ -58,10 +58,25 @@ export function NovelsLayout() {
         return
       }
       setImporting(null)
-      const count = result.data.length
+      const fresh = result.data.filter((r) => !r.wasDuplicate)
+      const duplicates = result.data.filter((r) => r.wasDuplicate)
+      const titles = (rows: readonly { title: string }[]): string =>
+        rows.map((r) => r.title).slice(0, 3).join(', ')
+      if (fresh.length === 0) {
+        // Every picked file was already in the library — nothing was added.
+        toast.info('Already in your library', `${titles(duplicates)} — nothing was added.`)
+        return
+      }
+      if (duplicates.length > 0) {
+        toast.success(
+          fresh.length === 1 ? 'Novel imported' : `${fresh.length} novels imported`,
+          `${titles(fresh)} · ${duplicates.length} already in your library`
+        )
+        return
+      }
       toast.success(
-        count === 1 ? 'Novel imported' : `${count} novels imported`,
-        result.data.map((r) => r.title).slice(0, 3).join(', ')
+        fresh.length === 1 ? 'Novel imported' : `${fresh.length} novels imported`,
+        titles(fresh)
       )
     } catch (error) {
       setImporting(null)
