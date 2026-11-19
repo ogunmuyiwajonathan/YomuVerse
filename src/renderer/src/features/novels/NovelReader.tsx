@@ -1,7 +1,7 @@
 /**
  * Novel Reader (FR-NOV-05, Stage A).
  *
- * Renders sanitized chapter HTML with font/theme/line-height/margin controls,
+ * Renders sanitized chapter HTML with font/theme/line-height/margin/width controls,
  * Space auto-scroll, [ ] chapter nav, F fullscreen, resume position, and a
  * page indicator. Progress saves to novel_history; finishing a chapter marks it read.
  *
@@ -21,6 +21,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 
 import { toast } from '@/store/toasts'
 import type { NovelChapter } from '@shared/novel'
+import { pageFromScroll, pageTotal, scrollTopForPage } from './readerProgress'
 
 type ReaderTheme = 'light' | 'sepia' | 'dark' | 'black'
 
@@ -35,6 +36,9 @@ const FONT_SIZES = [15, 16, 17, 18, 20, 22]
 const LINE_HEIGHTS = [1.5, 1.6, 1.75, 1.9] as const
 const MARGIN_LEVELS = [0, 1, 2] as const
 const MARGIN_PX = [8, 32, 72] as const
+/** Reading-column widths; literals are kept in source so Tailwind can see them. */
+const WIDTH_LEVELS = [0, 1, 2] as const
+const WIDTH_CLASSES = ['max-w-[34rem]', 'max-w-[42rem]', 'max-w-[56rem]'] as const
 
 const STORAGE_KEY = 'novelReaderPrefs'
 
@@ -43,13 +47,15 @@ interface ReaderPrefs {
   fontSize: number
   lineHeight: number
   marginLevel: (typeof MARGIN_LEVELS)[number]
+  widthLevel: (typeof WIDTH_LEVELS)[number]
 }
 
 const DEFAULT_PREFS: ReaderPrefs = {
   theme: 'dark',
   fontSize: 17,
   lineHeight: 1.75,
-  marginLevel: 1
+  marginLevel: 1,
+  widthLevel: 1
 }
 
 function loadPrefs(): ReaderPrefs {
@@ -64,7 +70,10 @@ function loadPrefs(): ReaderPrefs {
         typeof parsed.lineHeight === 'number' ? parsed.lineHeight : DEFAULT_PREFS.lineHeight,
       marginLevel: MARGIN_LEVELS.includes(parsed.marginLevel as never)
         ? (parsed.marginLevel as ReaderPrefs['marginLevel'])
-        : DEFAULT_PREFS.marginLevel
+        : DEFAULT_PREFS.marginLevel,
+      widthLevel: WIDTH_LEVELS.includes(parsed.widthLevel as never)
+        ? (parsed.widthLevel as ReaderPrefs['widthLevel'])
+        : DEFAULT_PREFS.widthLevel
     }
   } catch {
     return DEFAULT_PREFS
@@ -91,6 +100,8 @@ export function NovelReader() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const autoscrollRef = useRef<number | null>(null)
+  /** Live page/total, readable without re-creating the autosave interval every scroll. */
+  const progressRef = useRef({ page: 1, total: 1 })
 
   // Load the chapter, its HTML, and sibling ids for prev/next navigation.
   useEffect(() => {
@@ -145,22 +156,22 @@ export function NovelReader() {
     (finished: boolean) => {
       if (novelId === null || !chapter) return
       const container = scrollRef.current
-      const total = Math.max(1, container?.scrollHeight ?? 1)
-      const scrolled = container?.scrollTop ?? 0
-      const page = Math.min(
-        progress.total,
-        Math.max(1, Math.round((scrolled / total) * progress.total) || 1)
-      )
+      const { total } = progressRef.current
+      // Same formula as the scroll handler (pageFromScroll), so what we save
+      // is exactly what resume restores.
+      const page = container
+        ? pageFromScroll(container.scrollTop, container.scrollHeight, container.clientHeight, total)
+        : 1
       void window.api.novelHistorySet({
         novelId,
         chapterId: chapter.id,
-        pageIndex: finished ? progress.total : page,
-        totalPages: progress.total,
+        pageIndex: finished ? total : page,
+        totalPages: total,
         updatedAt: new Date().toISOString(),
         finished
       }).catch(() => undefined)
     },
-    [novelId, chapter, progress]
+    [novelId, chapter]
   )
 
   // Resume: restore scroll position once the content has rendered.
@@ -175,9 +186,14 @@ export function NovelReader() {
       if (cancelled || !result.ok || !result.data || result.data.finished) return
       const container = scrollRef.current
       if (!container) return
-      const ratio = result.data.totalPages > 1 ? result.data.pageIndex / result.data.totalPages : 0
+      const target = scrollTopForPage(
+        result.data.pageIndex,
+        result.data.totalPages,
+        container.scrollHeight,
+        container.clientHeight
+      )
       requestAnimationFrame(() => {
-        container.scrollTop = ratio * (container.scrollHeight - container.clientHeight)
+        container.scrollTop = target
       })
     })()
     return () => {
@@ -193,10 +209,15 @@ export function NovelReader() {
     const onScroll = (): void => {
       cancelAnimationFrame(raf)
       raf = requestAnimationFrame(() => {
-        const max = container.scrollHeight - container.clientHeight
-        const ratio = max > 0 ? container.scrollTop / max : 0
-        const total = Math.max(1, Math.ceil(container.clientHeight > 0 ? max / container.clientHeight + 1 : 1))
-        setProgress({ page: Math.min(total, Math.floor(ratio * total) + 1), total })
+        const total = pageTotal(container.scrollHeight, container.clientHeight)
+        const page = pageFromScroll(
+          container.scrollTop,
+          container.scrollHeight,
+          container.clientHeight,
+          total
+        )
+        progressRef.current = { page, total }
+        setProgress({ page, total })
       })
     }
     container.addEventListener('scroll', onScroll, { passive: true })
@@ -403,6 +424,25 @@ export function NovelReader() {
             </div>
           </fieldset>
 
+          <fieldset className="mb-3">
+            <legend className="mb-1.5 text-xs text-text-subtle">Width</legend>
+            <div className="flex gap-1.5">
+              {WIDTH_LEVELS.map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  onClick={() => setPrefs((p) => ({ ...p, widthLevel: level }))}
+                  className={`hit-target flex-1 cursor-pointer rounded-md py-1.5 text-xs ring-1 transition-colors ${
+                    prefs.widthLevel === level ? 'bg-accent/20 ring-accent text-text' : 'ring-white/10 text-text-muted hover:text-text'
+                  }`}
+                  data-testid={`reader-width-${level}`}
+                >
+                  {['Narrow', 'Normal', 'Wide'][level]}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
           <fieldset>
             <legend className="mb-1.5 text-xs text-text-subtle">Margins</legend>
             <div className="flex gap-1.5">
@@ -433,7 +473,7 @@ export function NovelReader() {
       >
         <div
           ref={contentRef}
-          className="mx-auto w-full max-w-[42rem] px-6 py-8"
+          className={`mx-auto w-full ${WIDTH_CLASSES[prefs.widthLevel]} px-6 py-8`}
           style={{
             paddingLeft: marginPx + 24,
             paddingRight: marginPx + 24,

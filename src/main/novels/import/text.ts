@@ -40,21 +40,47 @@ const CHAPTER_PATTERNS: RegExp[] = [
   /^([ivxlcdm]+\.\s+.+)/i
 ]
 
-/** Try UTF-8 first; fall back to Latin-1 for bytes that aren't valid UTF-8. */
+/** Bytes 0x80–0x9F in Windows-1252 differ from Latin-1 (curly quotes, dashes, €). */
+const CP1252_HIGH =
+  '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008DŽ\u008F\u0090‘’“”•–—˜™š›œ\u009DžŸ'
+
+/** Decode as Windows-1252: the code page real "ANSI" TXT files were saved in. */
+function decodeCp1252(bytes: Buffer): string {
+  let out = ''
+  for (const byte of bytes) {
+    out += byte >= 0x80 && byte <= 0x9f ? CP1252_HIGH[byte - 0x80] : String.fromCharCode(byte)
+  }
+  return out
+}
+
+/**
+ * Detect encoding from BOM, then fall back UTF-8 → Windows-1252.
+ * `Buffer.toString('utf8')` never throws — it silently turns bad bytes into
+ * U+FFFD — so invalid-UTF-8 detection must use a fatal decoder instead.
+ */
 function decodeText(bytes: Buffer): string {
-  // UTF-16 LE detection via BOM.
-  if (bytes.length >= 2) {
-    if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString('utf16le')
+  // UTF-16 BE BOM: swap byte pairs, then read as UTF-16LE.
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    const body = bytes.subarray(2)
+    const swapped = Buffer.alloc(body.length - (body.length % 2))
+    for (let i = 0; i + 1 < body.length; i += 2) {
+      swapped[i] = body[i + 1]
+      swapped[i + 1] = body[i]
+    }
+    return swapped.toString('utf16le')
+  }
+  // UTF-16 LE BOM.
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return bytes.subarray(2).toString('utf16le')
   }
   // UTF-8 BOM.
   if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
     return bytes.subarray(3).toString('utf8')
   }
-  // Try UTF-8 first; fall back to Latin-1 for bytes that aren't valid UTF-8.
   try {
-    return bytes.toString('utf8')
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
-    return bytes.toString('latin1')
+    return decodeCp1252(bytes)
   }
 }
 
@@ -78,16 +104,21 @@ function isChapterHeading(line: string): { isHeading: boolean; title: string } |
   return null
 }
 
+/** Characters before a heading-less file is split into named Parts. */
+const PART_SPLIT_THRESHOLD = 40_000
+
 /** Parse plain text into chapters. */
 export function parseText(text: string, fileName: string): ParsedText {
   const lines = text.split(/\r?\n/)
   const chapters: ParsedChapter[] = []
   let currentChapter: { number: number; title: string | null; lines: string[] } | null = null
   let chapterNumber = 0
+  let sawHeading = false
 
   for (const line of lines) {
     const heading = isChapterHeading(line)
     if (heading) {
+      sawHeading = true
       if (currentChapter) {
         chapters.push(buildChapter(currentChapter))
       }
@@ -109,10 +140,20 @@ export function parseText(text: string, fileName: string): ParsedText {
     chapters.push(buildChapter(currentChapter))
   }
 
+  // No headings anywhere: honour the "splits by size into named Parts" promise
+  // for long files, so a huge chapter-less TXT still reads in chunks.
+  if (!sawHeading && chapters.length === 1 && chapters[0].textContent.length > PART_SPLIT_THRESHOLD) {
+    const parts = splitIntoParts(chapters[0].textContent)
+    if (parts.length > 1) {
+      chapters.length = 0
+      chapters.push(...parts)
+    }
+  }
+
   // If we found headings but some chapters have no title, give them generic names.
   const finalChapters = chapters.map((chapter) => ({
     ...chapter,
-    title: chapter.title ?? `Chapter ${chapter.number}`
+    title: (chapter.title ?? `Chapter ${chapter.number}`).replace(/^#{1,6}\s*/, '')
   }))
 
   return {
@@ -123,6 +164,34 @@ export function parseText(text: string, fileName: string): ParsedText {
     cover: null,
     chapters: finalChapters
   }
+}
+
+/** Split a heading-less document into "Part N" chapters at paragraph boundaries. */
+function splitIntoParts(text: string): ParsedChapter[] {
+  const paragraphs = text.split(/\n\s*\n/).filter((p) => p.trim().length > 0)
+  const groups: string[][] = []
+  let current: string[] = []
+  let currentLength = 0
+
+  for (const paragraph of paragraphs) {
+    // Always take at least one paragraph so an over-long paragraph still advances.
+    if (current.length > 0 && currentLength + paragraph.length > PART_SPLIT_THRESHOLD) {
+      groups.push(current)
+      current = []
+      currentLength = 0
+    }
+    current.push(paragraph)
+    currentLength += paragraph.length + 2
+  }
+  if (current.length > 0) groups.push(current)
+
+  return groups.map((group, index) =>
+    buildChapter({
+      number: index + 1,
+      title: `Part ${index + 1}`,
+      lines: [group.join('\n\n')]
+    })
+  )
 }
 
 /** Build a ParsedChapter from accumulated lines. */
