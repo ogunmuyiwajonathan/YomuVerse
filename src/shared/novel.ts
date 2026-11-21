@@ -207,3 +207,41 @@ export function novelFailure(kind: NovelFailureKind, message: string): {
 export function novelSuccess<T>(data: T): { ok: true; data: T } {
   return { ok: true, data }
 }
+
+/** A plugin repository added as a novel source (LNReader-compatible). */
+export interface NovelPlugin {
+  readonly id: string
+  readonly name: string
+  readonly repo: string        // 'user/repo' on GitHub
+  readonly tag: string         // release tag, e.g. 'v1.0.0'
+  readonly enabled: boolean
+  readonly version: string | null
+}
+
+/** What `novel:plugin:add` takes. */
+export interface NovelPluginAddRequest {
+  readonly id: string
+  readonly name: string
+  readonly repo: string
+  readonly tag: string
+}
+
+/** What `novel:plugin:toggle` takes. */
+export interface NovelPluginToggleRequest {
+  readonly id: string
+  readonly enabled: boolean
+}
+
+/** Result of running a plugin method inside the VM sandbox. */
+export interface PluginRunResult<T = unknown> {
+  readonly ok: boolean
+  readonly data?: T
+  readonly error?: NovelFailure
+}
+
+/** What `novel:plugin:run` takes. */
+export interface NovelPluginRunRequest {
+  readonly pluginId: string
+  readonly method: 'popularNovels' | 'searchNovels' | 'parseNovel' | 'parseChapter'
+  readonly args: readonly unknown[]
+}
