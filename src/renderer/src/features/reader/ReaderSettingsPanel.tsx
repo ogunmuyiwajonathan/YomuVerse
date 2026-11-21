@@ -6,6 +6,7 @@ import {
   BookOpen,
   ChevronDown,
   ChevronsDown,
+  Contrast,
   Gauge,
   Keyboard,
   Layers,
@@ -30,6 +31,7 @@ import {
   CONTROLS_ALPHA_STEPS,
   clampControlsAlpha
 } from '@shared/reader/controlsAlpha'
+import { type ColourFilter } from '@shared/reader/colourFilters'
 import {
   VIEW_OPTIONS,
   type ReaderView,
@@ -76,6 +78,9 @@ export interface ReaderSettingsPanelProps {
   /** FR-RDR-06a: 30..100, persisted globally. */
   readonly brightness: number
   readonly onBrightnessChange: (value: number) => void
+  /** FR-RDR-46: none / gray / invert / night, painted on the page images only. */
+  readonly colourFilter: ColourFilter
+  readonly onColourFilterChange: (value: ColourFilter) => void
   /** FR-RDR-52: 100 / 85 / 70 / 50, one alpha for the chrome over the pages. 100 is shipped. */
   readonly controlsAlpha: number
   readonly onControlsAlphaChange: (value: number) => void
@@ -108,6 +113,14 @@ const FIT_CHOICES: ReadonlyArray<{ value: FitMode; label: string; hint: string }
   { value: 'width', label: 'Width', hint: 'Fills the window left to right' },
   { value: 'height', label: 'Height', hint: 'The whole page height at once' },
   { value: 'original', label: '1:1', hint: 'One image pixel per screen pixel' }
+]
+
+/** FR-RDR-46: the four treatments, exclusive — one look at a time, applied to the pages only. */
+const COLOUR_CHOICES: ReadonlyArray<{ value: ColourFilter; label: string; hint: string }> = [
+  { value: 'none', label: 'None', hint: 'The colours the site sent' },
+  { value: 'gray', label: 'Gray', hint: 'Black and white, contrast untouched' },
+  { value: 'invert', label: 'Invert', hint: 'White pages go black, hues kept' },
+  { value: 'night', label: 'Night', hint: 'A warm, slightly dimmed page' }
 ]
 
 /** Default carries no colour: the reader keeps its themed `bg-bg` surface. */
@@ -146,6 +159,8 @@ export function ReaderSettingsPanel({
   onToggleAutoScroll,
   brightness,
   onBrightnessChange,
+  colourFilter,
+  onColourFilterChange,
   controlsAlpha,
   onControlsAlphaChange,
   background,
@@ -419,6 +434,45 @@ export function ReaderSettingsPanel({
             />
             <p className="text-[11px] text-text-subtle">
               Dims the pages only — the bar and scrubber stay readable. 100% is full brightness.
+            </p>
+          </div>
+          {/*
+            FR-RDR-46: colour treatments, next to brightness because both change the page and
+            neither touches the chrome. Exclusive: `invert` already rotates the hue back, so
+            stacking grayscale under it would only wash the result out.
+          */}
+          <div className={`${ROW} flex-col items-stretch gap-1.5`}>
+            <span className="flex items-center gap-2.5 text-xs text-text-muted">
+              <Contrast className={ICON} />
+              Colour
+            </span>
+            <div
+              className="grid grid-cols-4 gap-1"
+              role="group"
+              aria-label="Page colour"
+              data-testid="reader-settings-filter"
+            >
+              {COLOUR_CHOICES.map((choice) => (
+                <button
+                  key={choice.value}
+                  type="button"
+                  aria-pressed={colourFilter === choice.value}
+                  title={choice.hint}
+                  data-testid={`reader-settings-filter-${choice.value}`}
+                  onClick={() => onColourFilterChange(choice.value)}
+                  className={`rounded-md border px-2 py-1.5 text-xs transition-colors ${
+                    colourFilter === choice.value
+                      ? 'border-accent bg-accent/15 text-text'
+                      : 'border-border text-text-muted hover:border-accent/60 hover:bg-hover-tint hover:text-text'
+                  }`}
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-text-subtle">
+              {COLOUR_CHOICES.find((choice) => choice.value === colourFilter)?.hint}. The pages only
+              — this panel and the bar keep their colours.
             </p>
           </div>
           {/*

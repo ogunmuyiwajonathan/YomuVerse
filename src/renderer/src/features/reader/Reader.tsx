@@ -26,6 +26,7 @@ import {
   type PageSize
 } from '@shared/reader/fit'
 import { dimOpacity } from '@shared/reader/brightness'
+import { colourFilterCss } from '@shared/reader/colourFilters'
 import {
   actionForSide,
   type ReaderView,
@@ -355,6 +356,13 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const autoScrollSpeed = useSettings((state) => state.reader.autoScrollSpeed)
   /** FR-RDR-06a: dim the pages without touching the chrome. */
   const brightness = useSettings((state) => state.reader.brightness)
+  /**
+   * FR-RDR-46: the colour treatment for the artwork. Resolved once here to a CSS string (or
+   * `undefined` for `none`) so every page image shares the same value and the unfiltered case sets
+   * no `filter` property at all.
+   */
+  const pageFilterValue = useSettings((state) => state.reader.colourFilter)
+  const pageFilter = colourFilterCss(pageFilterValue)
   /** The surface behind the pages: themed default, a fixed preset, or a validated custom colour. */
   const background = useSettings((state) => state.reader.background)
   const backgroundCustom = useSettings((state) => state.reader.backgroundCustom)
@@ -1702,6 +1710,12 @@ export function Reader({ fixture }: ReaderProps = {}) {
                       className={`h-full w-full object-cover transition-opacity duration-200 ${
                         status === 'loaded' ? 'opacity-100' : 'opacity-0'
                       }`}
+                      /*
+                        FR-RDR-46: the colour treatment goes on the artwork and nothing else. The
+                        slot's number chip, the loading ring and the broken tile stay unfiltered,
+                        and `none` leaves `filter` unset rather than writing `none`.
+                      */
+                      style={pageFilter ? { filter: pageFilter } : undefined}
                       draggable={false}
                       decoding="async"
                       onLoad={(event) => handlePageLoad(index, event)}
@@ -2340,6 +2354,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
           onToggleAutoScroll={auto.toggle}
           brightness={brightness}
           onBrightnessChange={(value) => void setReader({ brightness: value })}
+          colourFilter={pageFilterValue}
+          onColourFilterChange={(value) => void setReader({ colourFilter: value })}
           controlsAlpha={controlsAlpha}
           onControlsAlphaChange={(value) => void setReader({ controlsAlpha: value })}
           background={background}

@@ -64,6 +64,18 @@ describe('validateSettings — reader mode', () => {
     expect(validateSettings({ reader: { controlsAlpha: 'ghost' } }).reader.controlsAlpha).toBe(100)
   })
 
+  it('defaults the pages to their own colours and only accepts a known filter (FR-RDR-46)', () => {
+    expect(validateSettings(null).reader.colourFilter).toBe('none')
+    expect(DEFAULT_SETTINGS.reader.colourFilter).toBe('none')
+    for (const value of ['gray', 'invert', 'night']) {
+      expect(validateSettings({ reader: { colourFilter: value } }).reader.colourFilter).toBe(value)
+    }
+    // A typo must not leave the reader on a filter nobody chose.
+    expect(validateSettings({ reader: { colourFilter: 'grayscale' } }).reader.colourFilter).toBe('none')
+    expect(validateSettings({ reader: { colourFilter: 7 } }).reader.colourFilter).toBe('none')
+    expect(validateSettings({ reader: { colourFilter: null } }).reader.colourFilter).toBe('none')
+  })
+
   it('keeps the screen awake by default and accepts an explicit off', () => {
     expect(validateSettings(null).reader.keepAwake).toBe(true)
     expect(validateSettings({ reader: { keepAwake: false } }).reader.keepAwake).toBe(false)

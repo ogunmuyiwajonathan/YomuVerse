@@ -14,6 +14,7 @@ import { validateViewPrefs } from './uiPrefs'
 import { EMPTY_READING, validateReading, type ReadingState } from './reading'
 import { clampBrightness } from './reader/brightness'
 import { clampControlsAlpha } from './reader/controlsAlpha'
+import { COLOUR_FILTER_DEFAULT, clampColourFilter, type ColourFilter } from './reader/colourFilters'
 import {
   DEFAULT_CUSTOM_BACKGROUND,
   READER_BACKGROUNDS,
@@ -56,6 +57,11 @@ export interface ReaderSettings {
   backgroundCustom: string
   /** FR-RDR-06a: 30..100, 100 = no dim; a black scrim over the pages only. */
   brightness: number
+  /**
+   * FR-RDR-46: a treatment for the artwork — `gray`, `invert` or a warm `night` tint. `none` keeps
+   * the colours the site sent. Applied to the page images only, never the bar or the drawer.
+   */
+  colourFilter: ColourFilter
   /** FR-RDR-39: hold the display awake while the Reader is open. Default on. */
   keepAwake: boolean
   autoScrollSpeed: number
@@ -156,6 +162,7 @@ export const DEFAULT_SETTINGS: Settings = {
     background: 'default',
     backgroundCustom: DEFAULT_CUSTOM_BACKGROUND,
     brightness: 100,
+    colourFilter: COLOUR_FILTER_DEFAULT,
     keepAwake: true,
     autoScrollSpeed: 4,
     pauseOnBlur: true,
@@ -262,6 +269,8 @@ function validateReader(value: unknown): ReaderSettings {
       d.backgroundCustom,
     // FR-RDR-06a: below 30 % the page stops being readable, above 100 it would be a brightener.
     brightness: clampBrightness(pickNumber(value['brightness'], d.brightness)),
+    // FR-RDR-46: an unrecognised treatment is the shipped look, never a half-applied filter.
+    colourFilter: clampColourFilter(value['colourFilter']),
     // FR-RDR-39: default on; only an explicit false turns it off.
     keepAwake: pickBoolean(value['keepAwake'], d.keepAwake),
     autoScrollSpeed: pickNumber(value['autoScrollSpeed'], d.autoScrollSpeed),
