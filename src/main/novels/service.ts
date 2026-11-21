@@ -369,6 +369,21 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
     return hasLocal ? sources : [local, ...sources]
   }
 
+  /** Enable or disable a source (plugin repos can be turned off; Local stays on). */
+  function setSourceEnabled(id: string, enabled: boolean): NovelResult<void> {
+    try {
+      if (id === NOVEL_SOURCE_LOCAL) return novelFailure('failed', "The 'Local' source can't be disabled")
+      const result = db.prepare(`UPDATE novel_sources SET enabled = ? WHERE id = ?`).run(enabled ? 1 : 0, id)
+      if (result.changes === 0) return novelFailure('not_found', 'That source no longer exists')
+      return novelSuccess(undefined)
+    } catch (error) {
+      return novelFailure(
+        'failed',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  }
+
   /** List user categories. */
   function listCategories(): NovelCategory[] {
     return db
@@ -494,6 +509,7 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
     setHistory,
     findBySourceHash,
     listSources,
+    setSourceEnabled,
     listCategories,
     createCategory,
     renameCategory,

@@ -42,7 +42,15 @@ interface ImportFileResult {
 type ProgressCallback = (event: ImportProgressEvent) => void
 
 /** Supported import extensions. */
-const SUPPORTED_EXTENSIONS = new Set(['.epub', '.txt', '.md', '.html', '.htm', '.docx'])
+const SUPPORTED_EXTENSIONS = new Set([
+  '.epub',
+  '.txt',
+  '.md',
+  '.markdown',
+  '.html',
+  '.htm',
+  '.docx'
+])
 
 /** Import one file with a pre-configured NovelService. */
 export async function importNovelFile(

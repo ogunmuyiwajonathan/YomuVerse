@@ -13,19 +13,21 @@
 
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Book } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { PageBanner } from '@/components/PageBanner'
 import { ScreenHeader } from '@/components/ScreenHeader'
 import { WindowBar } from '@/components/WindowBar'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
+import { importFiles } from './importFiles'
 
 export function NovelsLayout() {
   const location = useLocation()
   const active = location.pathname.replace('/novels', '') || '/library'
   const novelsEnabled = useSettings((state) => state.novelsEnabled)
   const [importing, setImporting] = useState<string | null>(null)
+  const importFileRef = useRef<HTMLInputElement>(null)
 
   // Progress events arrive on their own channel while main parses each file.
   useEffect(() => {
@@ -44,50 +46,27 @@ export function NovelsLayout() {
     return unsubscribe
   }, [])
 
-  const startImport = async (): Promise<void> => {
-    setImporting('Choosing files…')
-    try {
-      const result = await window.api.novelsImportStart({})
-      if (!result.ok) {
-        setImporting(null)
-        toast.error('Import failed', result.error.message)
-        return
-      }
-      if (result.data.length === 0) {
-        setImporting(null)
-        return
-      }
-      setImporting(null)
-      const fresh = result.data.filter((r) => !r.wasDuplicate)
-      const duplicates = result.data.filter((r) => r.wasDuplicate)
-      const titles = (rows: readonly { title: string }[]): string =>
-        rows.map((r) => r.title).slice(0, 3).join(', ')
-      if (fresh.length === 0) {
-        // Every picked file was already in the library — nothing was added.
-        toast.info('Already in your library', `${titles(duplicates)} — nothing was added.`)
-        return
-      }
-      if (duplicates.length > 0) {
-        toast.success(
-          fresh.length === 1 ? 'Novel imported' : `${fresh.length} novels imported`,
-          `${titles(fresh)} · ${duplicates.length} already in your library`
-        )
-        return
-      }
-      toast.success(
-        fresh.length === 1 ? 'Novel imported' : `${fresh.length} novels imported`,
-        titles(fresh)
-      )
-    } catch (error) {
-      setImporting(null)
-      toast.error('Import failed', error instanceof Error ? error.message : String(error))
-    }
+  const startImport = (): void => {
+    importFileRef.current?.click()
   }
 
   const onLibrary = active === '/library'
 
   return (
     <div className="relative h-full">
+      {/* Hidden file input backing the top-right Import button (renderer picker). */}
+      <input
+        ref={importFileRef}
+        type="file"
+        multiple
+        accept=".epub,.txt,.md,.markdown,.html,.htm,.docx"
+        className="hidden"
+        onChange={(event) => {
+          const files = event.target.files
+          if (files) void importFiles(Array.from(files))
+          event.target.value = ''
+        }}
+      />
       <div className="relative isolate h-full overflow-y-auto">
         <PageBanner heightClassName="h-[190px]" />
         {/* No title bar here any more, but the frameless window still needs a drag strip. */}

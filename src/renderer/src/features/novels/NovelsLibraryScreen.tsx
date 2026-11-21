@@ -17,6 +17,7 @@ import { MangaCover } from '@/components/MangaCover'
 import { Skeleton } from '@/components/Skeleton'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
+import { importFiles } from './importFiles'
 import type { NovelCategory, NovelEntry } from '@shared/novel'
 
 const SHELF_GRID = 'grid gap-x-5 gap-y-8'
@@ -43,6 +44,10 @@ export function NovelsLibraryScreen() {
   const [view, setView] = useState<ViewMode>('grid')
   const [category, setCategory] = useState<number | null>(null)
   const gridRef = useRef<HTMLDivElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  /** Count of nested drag-enter events; > 0 means files are being dragged over the library. */
+  const [dragCount, setDragCount] = useState(0)
+  const dragging = dragCount > 0
 
   const refresh = async (): Promise<void> => {
     try {
@@ -101,6 +106,18 @@ export function NovelsLibraryScreen() {
     return unsubscribe
   }, [])
 
+  // Never let a file dropped anywhere in the window navigate the app away.
+  useEffect(() => {
+    const onDragOver = (event: DragEvent): void => event.preventDefault()
+    const onDrop = (event: DragEvent): void => event.preventDefault()
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [])
+
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase()
     let list = novels
@@ -122,6 +139,39 @@ export function NovelsLibraryScreen() {
     return sorted
   }, [novels, query, sort, category])
 
+  const pickFiles = (): void => {
+    fileInputRef.current?.click()
+  }
+
+  const onFileInputChange = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const files = event.target.files
+    if (files) {
+      void importFiles(Array.from(files))
+    }
+    event.target.value = ''
+  }
+
+  const onDragEnter = (event: React.DragEvent): void => {
+    event.preventDefault()
+    if (event.dataTransfer.types.includes('Files')) {
+      setDragCount((count) => count + 1)
+    }
+  }
+
+  const onDragLeave = (event: React.DragEvent): void => {
+    event.preventDefault()
+    setDragCount((count) => Math.max(0, count - 1))
+  }
+
+  const onDrop = async (event: React.DragEvent): Promise<void> => {
+    event.preventDefault()
+    setDragCount(0)
+    const files = event.dataTransfer.files
+    if (files.length > 0) {
+      void importFiles(Array.from(files))
+    }
+  }
+
   if (!novelsEnabled) {
     return (
       <div className="pb-10">
@@ -135,7 +185,36 @@ export function NovelsLibraryScreen() {
   }
 
   return (
-    <div className="pb-10" data-testid="novels-library">
+    <div
+      className="pb-10 relative"
+      data-testid="novels-library"
+      onDragEnter={onDragEnter}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
+      {/* Hidden file input backing the "+" button and drag-and-drop. */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept=".epub,.txt,.md,.markdown,.html,.htm,.docx"
+        className="hidden"
+        onChange={onFileInputChange}
+      />
+      {dragging && (
+        <div
+          className="absolute inset-0 z-10 flex flex-col items-center justify-center pointer-events-none"
+          aria-label="Drop to import"
+          aria-live="polite"
+        >
+          <div
+            className="border-2 border-dashed border-accent rounded-card bg-accent/5 p-12 flex flex-col items-center gap-2"
+            aria-hidden="true"
+          >
+            <span className="text-accent font-semibold text-sm">Drop to import</span>
+          </div>
+        </div>
+      )}
       {/* Slim toolbar — the header above owns the banner and the Import action. */}
       <div
         className="flex flex-wrap items-center gap-2 border-b border-white/5 pb-3"
@@ -233,6 +312,18 @@ export function NovelsLibraryScreen() {
             title="Your novels library is empty"
             description="Import an EPUB, TXT, Markdown, HTML or DOCX file, or drop it here."
             glyph={<Plus aria-hidden="true" className="size-7" />}
+            action={
+              <button
+                type="button"
+                aria-label="Import novels"
+                onClick={() => void pickFiles()}
+                className="mt-6 hit-target inline-flex cursor-pointer items-center justify-center size-10 rounded-full bg-accent text-bg hover:bg-accent/90 focus:outline-none focus:ring-2 focus:ring-accent/50 transition-colors"
+                data-testid="novels-library-import-button"
+              >
+                <Plus aria-hidden="true" className="size-5" />
+                <span className="sr-only">Import novels</span>
+              </button>
+            }
           />
         </div>
       ) : visible.length === 0 ? (
