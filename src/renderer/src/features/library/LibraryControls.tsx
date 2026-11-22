@@ -20,6 +20,9 @@ interface LibraryControlsProps {
   readonly onGridSize: (next: LibraryGridSize) => void
   /** How many titles each chip would show, so a filter never hides rows without warning. */
   readonly counts: Readonly<Record<LibraryFilter, number>>
+  /** FR-LIB-08: the shelf's own incognito switch, and whether it is currently on. */
+  readonly incognito: boolean
+  readonly onIncognito: (on: boolean) => void
 }
 
 const SORT_OPTIONS = LIBRARY_SORT_OPTIONS.map((option) => ({
@@ -41,7 +44,9 @@ export function LibraryControls({
   onSort,
   gridSize,
   onGridSize,
-  counts
+  counts,
+  incognito,
+  onIncognito
 }: LibraryControlsProps) {
   return (
     <div
@@ -101,6 +106,29 @@ export function LibraryControls({
             className="w-24 cursor-pointer accent-[var(--color-accent)]"
           />
         </label>
+
+        <button
+          type="button"
+          aria-pressed={incognito}
+          data-testid="library-incognito"
+          title={
+            incognito
+              ? 'Incognito is on: reading writes no progress, Recent entry or statistics'
+              : 'Read incognito: no progress, Recent entry or statistics is written'
+          }
+          onClick={() => onIncognito(!incognito)}
+          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-pill border px-2.5 py-1 text-xs transition-colors ${
+            incognito
+              ? 'border-accent/50 bg-accent/15 text-accent'
+              : 'border-border text-text-muted hover:text-text'
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className={`size-1.5 rounded-full ${incognito ? 'bg-accent' : 'bg-text-subtle/60'}`}
+          />
+          Incognito
+        </button>
 
         <SelectMenu
           value={sort}

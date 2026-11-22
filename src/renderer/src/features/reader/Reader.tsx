@@ -323,6 +323,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const setReader = useSettings((state) => state.setReader)
   const saveReading = useSettings((state) => state.saveReading)
   const finishReading = useSettings((state) => state.finishReading)
+  const incognito = useSettings((state) => state.incognito)
   /** FR-RDR-49: auto-scroll lives in the vertical strip only and its speed is global. */
   const readerMode = useSettings((state) => state.reader.mode)
   const readerDirection = useSettings((state) => state.reader.direction)
@@ -972,6 +973,12 @@ export function Reader({ fixture }: ReaderProps = {}) {
     if (spans.length === 0) return
     const el = scrollerRef.current
     if (!el) return
+    // FR-LIB-08: incognito restores nothing. The chapter opens at its first page, the stored
+    // position is left exactly as it was, and nothing about this session is written back.
+    if (incognito) {
+      restoredForRef.current = engineChapterId
+      return
+    }
     // A deep link can mount before `settings.json` finished loading; try again next render.
     if (!useSettings.getState().loaded) return
     restoredForRef.current = engineChapterId
@@ -994,6 +1001,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
     spans,
     mangaId,
     routeSourceId,
+    incognito,
     computeWindow
   ])
   /**
@@ -1002,8 +1010,16 @@ export function Reader({ fixture }: ReaderProps = {}) {
    * absent on deep links and reloads, so a missing field keeps whatever is already stored).
    */
   const saveCurrentPage = useCallback(() => {
+    // FR-LIB-08 / DAT-02: incognito writes no progress, so no Recent row and no statistics row
+    // can appear from it. Checked live, not from a closure: the chip can flip mid-chapter.
+    if (useSettings.getState().incognito) return
     const target = progressRef.current
     if (target === null) return
+    // FR-RDR-25: wait for the resume decision before writing anything. Pages lay out only after
+    // the chapter's images arrive, so a mount-time save would stamp page 1 over the saved page
+    // and the restore effect would then "restore" to it. `restoredForRef` is set once per
+    // chapter, immediately before the saved position is applied (or when there is none).
+    if (restoredForRef.current !== target.chapterId) return
     if (!Number.isFinite(mangaId) || mangaId <= 0) return
     const page = pageRef.current
     if (page < 1 || page > target.totalPages) return
@@ -1046,6 +1062,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
     pageRef.current = page
     const target = progressRef.current
     if (target === null || loadState !== 'ready') return
+    // Incognito: no finish mark either. The page still turns; nothing is recorded.
+    if (incognito) return
     if (page >= target.totalPages) {
       // Reaching the last page finishes the chapter: keep the row marked read, stop resuming.
       if (savedFiredRef.current !== `${target.chapterId}:done`) {
@@ -1056,7 +1074,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
     }
     const timer = window.setTimeout(saveCurrentPage, 500)
     return () => window.clearTimeout(timer)
-  }, [pageLabel, loadState, mangaId, finishReading, saveCurrentPage])
+  }, [pageLabel, loadState, mangaId, incognito, finishReading, saveCurrentPage])
 
   // Back, Esc and unmount all pass through here; a window close fires beforeunload.
   useEffect(() => {
@@ -1993,10 +2011,23 @@ export function Reader({ fixture }: ReaderProps = {}) {
           ) : null}
         </div>
 
+        {incognito ? (
+          <span
+            data-testid="reader-incognito-pill"
+            title="Incognito reading: nothing is saved"
+            className="app-no-drag inline-flex shrink-0 items-center gap-1.5 rounded-pill border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold tracking-[0.12em] text-accent uppercase"
+          >
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />
+            Incognito
+          </span>
+        ) : null}
+
         {/*
           Cinema mode: the owner asked for a Full screen button in the empty gap between the
           title and the centred page group. It is the same action as `F` — real window fullscreen
           with the bar hidden — so the two can never disagree about what "full screen" means.
+          The label is just `F`: the page group is pinned to the bar's centre, and a spelled-out
+          "Full screen" ran into it once the incognito pill took its own space.
         */}
         <button
           type="button"
@@ -2005,7 +2036,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
           title={fullscreen ? 'Exit full screen (F)' : 'Full screen (F)'}
           data-testid="reader-fullscreen"
           onClick={toggleFullscreen}
-          className={`app-no-drag mx-auto flex shrink-0 items-center gap-1.5 rounded-pill border px-3 py-1.5 text-xs font-medium transition duration-100 ease-out active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+          className={`app-no-drag flex shrink-0 items-center gap-1 rounded-pill border px-2.5 py-1.5 text-xs font-medium transition duration-100 ease-out active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
             fullscreen
               ? 'border-transparent nav-active text-white hover:brightness-110'
               : 'border-border bg-surface-raised/70 text-text-muted shadow-sm hover:border-accent hover:bg-hover-tint hover:text-text'
@@ -2016,7 +2047,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
           ) : (
             <Maximize2 className="size-3.5" aria-hidden="true" />
           )}
-          <span>{fullscreen ? 'Exit full screen' : 'Full screen'}</span>
+          <span aria-hidden="true">F</span>
         </button>
 
         <div

@@ -69,8 +69,10 @@ interface SettingsState {
   /** Per-chapter resume points and the last chapter read per manga. */
   reading: ReadingState
   /**
-   * FR-RDR-49 rule 5: while incognito is on, the read button never prints a chapter number. The
-   * flag lives in `settings.json`; the UI toggle arrives with the rest of the privacy work.
+   * FR-LIB-08 / FR-RDR-49 rule 5: while incognito is on the reader neither reads saved
+   * progress nor writes any: no resume point, no Recent entry, no statistics. The flag lives in
+   * `settings.json`, so it survives a restart; the Library chip and the Settings switch both
+   * flip it, and the reader shows a pill while it is on.
    */
   incognito: boolean
   /** FR-DSC-02: the Discover opt-in. False means the catalogue makes no request at all. */
@@ -103,6 +105,12 @@ interface SettingsState {
   setDiscoveryEnabled: (on: boolean) => Promise<void>
   /** FR-NOV-01: turn the Novels section on or off. */
   setNovelsEnabled: (on: boolean) => Promise<void>
+  /**
+   * FR-LIB-08: incognito reading. While on, the reader restores nothing and writes nothing —
+   * no resume point, no Recent row, no statistics — and both the Library chip and the Settings
+   * switch show it.
+   */
+  setIncognito: (on: boolean) => Promise<void>
 }
 
 /**
@@ -270,6 +278,16 @@ export const useSettings = create<SettingsState>((set, get) => ({
       await window.api.settingsSet({ novelsEnabled: on })
     } catch (cause) {
       reportFailure('settings:novelsEnabled', cause)
+    }
+  },
+
+  setIncognito: async (on: boolean) => {
+    // Paint first: the chip, the pill and the very next page turn all read this boolean.
+    set({ incognito: on })
+    try {
+      await window.api.settingsSet({ incognito: on })
+    } catch (cause) {
+      reportFailure('settings:incognito', cause)
     }
   },
 

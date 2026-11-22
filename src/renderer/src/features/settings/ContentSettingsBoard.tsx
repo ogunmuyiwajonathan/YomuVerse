@@ -10,9 +10,10 @@ import { SettingsBoard } from './SettingsBoard'
  *
  * Stage 2 needed exactly one thing here: the place the 18+ gate points at. The Details screen
  * tells a locked title to turn "Show adult content" on in Setup or Settings, so Settings has to
- * offer it. It is the part of this board that has a shipped consumer today; blur-18+-covers and
- * an Incognito default are named in FR-SET-05 but neither is wired, so they are not shown as
- * switches that would do nothing.
+ * offer it. It is the part of this board that has a shipped consumer today; blur-18+-covers is
+ * named in FR-SET-05 but is not wired, so it is not shown as a switch that would do nothing.
+ * Incognito reading, unlike that, is wired end to end (FR-LIB-08): the switch here, the chip on
+ * the Library and the pill in the reader all read and write the same flag.
  *
  * The lock is deliberately asymmetric: turning the setting ON asks for confirmation, turning it
  * OFF is one click with no dialog. A confirmation on the way out would make re-locking harder
@@ -26,6 +27,8 @@ export function ContentSettingsBoard() {
   const setDiscoveryEnabled = useSettings((state) => state.setDiscoveryEnabled)
   const novelsEnabled = useSettings((state) => state.novelsEnabled)
   const setNovelsEnabled = useSettings((state) => state.setNovelsEnabled)
+  const incognito = useSettings((state) => state.incognito)
+  const setIncognito = useSettings((state) => state.setIncognito)
   const [confirming, setConfirming] = useState(false)
 
   const confirmedDate = adultConfirmedAt ? new Date(adultConfirmedAt) : null
@@ -98,9 +101,29 @@ export function ContentSettingsBoard() {
         ) : null}
       </div>
 
+      <div className="rounded-card bg-surface-raised p-4" data-testid="settings-incognito-section">
+        <label className="flex cursor-pointer items-start gap-3">
+          <input
+            data-testid="settings-incognito-toggle"
+            type="checkbox"
+            checked={incognito}
+            onChange={(event) => void setIncognito(event.target.checked)}
+            className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+          />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium">Incognito reading</span>
+            <span className="mt-1 block text-xs text-text-muted">
+              While on, the reader keeps nothing: no resume point, no Recent entry and no
+              statistics. The Library chip shows the same switch, and a pill marks the reader
+              while it is on.
+            </span>
+          </span>
+        </label>
+      </div>
+
       <p className="text-xs text-text-muted">
-        Blurring 18+ covers and starting in Incognito are listed for a later build. They are not
-        shown here yet because neither one is applied by the screens that would use it.
+        Blurring 18+ covers is listed for a later build and is not shown here yet because it is
+        not applied by the screens that would use it.
       </p>
 
       <div className="rounded-card bg-surface-raised p-4" data-testid="settings-novels-section">

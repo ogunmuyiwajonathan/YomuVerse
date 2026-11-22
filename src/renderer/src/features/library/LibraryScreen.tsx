@@ -83,6 +83,8 @@ export function LibraryScreen() {
   const [category, setCategory] = useState<CategoryTabId>('all')
   const [categoryOrderRaw, setCategoryOrder] = useViewPref('libraryCategoryOrder')
   const reading = useSettings((state) => state.reading)
+  const incognito = useSettings((state) => state.incognito)
+  const setIncognito = useSettings((state) => state.setIncognito)
   const gridRef = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<{
     entry: LibraryEntry
@@ -363,6 +365,8 @@ export function LibraryScreen() {
                   gridSize={gridSize}
                   onGridSize={setGridSize}
                   counts={counts}
+                  incognito={incognito}
+                  onIncognito={(on) => void setIncognito(on)}
                 />
 
                 {visible.length === 0 ? (
