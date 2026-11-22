@@ -11,10 +11,12 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { EmptyState } from '@/components/EmptyState'
-import { MangaCover } from '@/components/MangaCover'
+import { NovelCover } from './NovelCover'
 import { Skeleton } from '@/components/Skeleton'
 import { toast } from '@/store/toasts'
 import type { NovelHistorySummary } from '@shared/novel'
+
+import { historyProgressLabel } from './readerProgress'
 
 export function NovelsHistoryScreen() {
   const navigate = useNavigate()
@@ -83,11 +85,7 @@ export function NovelsHistoryScreen() {
           const chapterLabel =
             row.chapterTitle ??
             (row.chapterNumber !== null ? `Chapter ${row.chapterNumber}` : 'Chapter')
-          const progress = row.finished
-            ? 'Finished'
-            : row.totalPages > 0
-              ? `Page ${Math.min(row.pageIndex + 1, row.totalPages)} of ${row.totalPages}`
-              : 'In progress'
+          const progress = row.finished ? 'Finished' : historyProgressLabel(row.ratio, row.pageIndex, row.totalPages)
           return (
             <button
               key={`${row.novelId}-${row.chapterId}`}
@@ -97,10 +95,9 @@ export function NovelsHistoryScreen() {
               className="group flex w-full cursor-pointer items-center gap-4 border-b border-white/5 px-1 py-3 text-left transition-colors hover:bg-white/5"
             >
               <span className="w-10 shrink-0 overflow-hidden rounded-card bg-surface-raised ring-1 ring-white/5">
-                <MangaCover
+                <NovelCover
                   src={row.thumbnail}
                   title={row.novelTitle}
-                  width={120}
                   className="aspect-[2/3] w-full"
                 />
               </span>

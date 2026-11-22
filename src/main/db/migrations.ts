@@ -121,13 +121,22 @@ export const SCHEMA_V3: readonly string[] = [
   'CREATE INDEX idx_novels_source_hash ON novels(source_hash)'
 ]
 
+/** v4: reader position — a scroll ratio plus the first visible paragraph index
+ *  (FR-NOV-07). `pageIndex`/`totalPages` stay for rows written before v4 and for
+ *  the history screen's legacy fallback; the reader no longer writes them. */
+export const SCHEMA_V4: readonly string[] = [
+  'ALTER TABLE novel_history ADD COLUMN ratio REAL NOT NULL DEFAULT 0',
+  'ALTER TABLE novel_history ADD COLUMN paragraphIndex INTEGER NOT NULL DEFAULT -1'
+]
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', statements: SCHEMA_V1 },
   { version: 2, name: 'novels section', statements: SCHEMA_V2 },
-  { version: 3, name: 'novel import dedupe', statements: SCHEMA_V3 }
+  { version: 3, name: 'novel import dedupe', statements: SCHEMA_V3 },
+  { version: 4, name: 'novel reader position', statements: SCHEMA_V4 }
 ]
 
-export const CURRENT_SCHEMA_VERSION = 3
+export const CURRENT_SCHEMA_VERSION = 4
 
 /** Every table the app expects to exist once migrations have run. */
 export const EXPECTED_TABLES: readonly string[] = [

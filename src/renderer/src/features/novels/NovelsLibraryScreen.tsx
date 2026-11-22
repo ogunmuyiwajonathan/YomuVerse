@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { EmptyState } from '@/components/EmptyState'
-import { MangaCover } from '@/components/MangaCover'
+import { NovelCover } from './NovelCover'
 import { Skeleton } from '@/components/Skeleton'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
@@ -412,10 +412,10 @@ function NovelCard({ entry }: { entry: NovelEntry }) {
       className="group block w-full cursor-pointer text-left"
     >
       <span className="relative block overflow-hidden rounded-card bg-surface-raised ring-1 ring-white/5 transition duration-200 group-hover:-translate-y-1 group-hover:shadow-lg group-hover:ring-accent/40 motion-reduce:group-hover:translate-y-0">
-        <MangaCover
+        <NovelCover
           src={entry.thumbnail}
           title={entry.title}
-          width={360}
+          author={entry.author}
           className="aspect-[2/3] w-full"
         />
         <span
@@ -453,10 +453,10 @@ function NovelRow({ entry }: { entry: NovelEntry }) {
       className="group flex w-full cursor-pointer items-center gap-4 border-b border-white/5 px-1 py-3 text-left transition-colors hover:bg-white/5"
     >
       <span className="w-10 shrink-0 overflow-hidden rounded-card bg-surface-raised ring-1 ring-white/5">
-        <MangaCover
+        <NovelCover
           src={entry.thumbnail}
           title={entry.title}
-          width={120}
+          author={entry.author}
           className="aspect-[2/3] w-full"
         />
       </span>

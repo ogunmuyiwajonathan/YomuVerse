@@ -277,7 +277,7 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
   function getHistory(novelId: number, chapterId: number): NovelHistory | undefined {
     return db
       .prepare(
-        `SELECT novelId, chapterId, pageIndex, totalPages, updatedAt, finished
+        `SELECT novelId, chapterId, ratio, paragraphIndex, pageIndex, totalPages, updatedAt, finished
          FROM novel_history WHERE novelId = ? AND chapterId = ?`
       )
       .get(novelId, chapterId) as NovelHistory | undefined
@@ -287,7 +287,7 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
   function listHistory(novelId: number): NovelHistory[] {
     return db
       .prepare(
-        `SELECT novelId, chapterId, pageIndex, totalPages, updatedAt, finished
+        `SELECT novelId, chapterId, ratio, paragraphIndex, pageIndex, totalPages, updatedAt, finished
          FROM novel_history WHERE novelId = ?`
       )
       .all(novelId) as NovelHistory[]
@@ -299,7 +299,7 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
       .prepare(
         `SELECT h.novelId, h.chapterId, n.title AS novelTitle, n.thumbnail,
                 c.number AS chapterNumber, c.title AS chapterTitle,
-                h.pageIndex, h.totalPages, h.updatedAt, h.finished
+                h.ratio, h.paragraphIndex, h.pageIndex, h.totalPages, h.updatedAt, h.finished
          FROM novel_history h
          JOIN novels n ON n.id = h.novelId
          LEFT JOIN novel_chapters c ON c.id = h.chapterId
@@ -310,17 +310,18 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
     return rows.map((row) => ({ ...row, finished: row.finished === 1 }))
   }
 
-  /** Save or update a resume position. */
+  /** Save or update a resume position (schema v4: ratio + paragraph index). */
   function setHistory(request: NovelChapterProgressRequest): NovelResult<void> {
     try {
       const existing = getHistory(request.novelId, request.chapterId)
+      const ratio = Math.min(1, Math.max(0, request.ratio))
       if (existing) {
         db.prepare(
-          `UPDATE novel_history SET pageIndex = ?, totalPages = ?, updatedAt = ?, finished = ?
+          `UPDATE novel_history SET ratio = ?, paragraphIndex = ?, updatedAt = ?, finished = ?
            WHERE novelId = ? AND chapterId = ?`
         ).run(
-          request.pageIndex,
-          request.totalPages,
+          ratio,
+          request.paragraphIndex,
           request.updatedAt,
           request.finished ? 1 : 0,
           request.novelId,
@@ -328,13 +329,13 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
         )
       } else {
         db.prepare(
-          `INSERT INTO novel_history (novelId, chapterId, pageIndex, totalPages, updatedAt, finished)
+          `INSERT INTO novel_history (novelId, chapterId, ratio, paragraphIndex, updatedAt, finished)
            VALUES (?, ?, ?, ?, ?, ?)`
         ).run(
           request.novelId,
           request.chapterId,
-          request.pageIndex,
-          request.totalPages,
+          ratio,
+          request.paragraphIndex,
           request.updatedAt,
           request.finished ? 1 : 0
         )

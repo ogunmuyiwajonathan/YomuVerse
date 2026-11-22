@@ -1,48 +1,84 @@
 /**
- * Pure page/resume math for the Novel Reader (FR-NOV-05).
+ * Pure scroll-position maths for the Novel Reader (FR-NOV-07, schema v4).
  *
- * One pair of formulas backs BOTH saving and restoring position, so a page
- * saved is exactly the page resumed — the old code used different maths for
- * each (scrollTop/scrollHeight vs ratio of max scroll) and drifted.
- * Kept free of DOM types so it is testable under the node vitest environment.
+ * Position is a 0..1 ratio of the scrollable distance. The reader saves the
+ * ratio plus the first visible paragraph index (paragraph first on restore,
+ * ratio as the fallback), so a page saved is the page restored even when the
+ * font size or window width changes between sessions.
  */
 
-/** Total pages a scroll container represents (one viewport = one page). */
-export function pageTotal(scrollHeight: number, clientHeight: number): number {
-  if (!Number.isFinite(scrollHeight) || !Number.isFinite(clientHeight) || clientHeight <= 0) return 1
-  const max = scrollHeight - clientHeight
-  return Math.max(1, Math.ceil(max / clientHeight + 1))
+/** A finite 0..1 ratio; NaN collapses to 0, infinities clamp to the ends. */
+export function clampRatio(value: number): number {
+  if (Number.isNaN(value)) return 0
+  return Math.min(1, Math.max(0, value))
 }
 
-/** 1-based page for a scroll position, clamped to [1, total]. */
-export function pageFromScroll(
-  scrollTop: number,
-  scrollHeight: number,
-  clientHeight: number,
-  total: number
-): number {
-  const safeTotal = Math.max(1, total)
-  if (scrollHeight <= clientHeight) return 1
-  const max = scrollHeight - clientHeight
-  const ratio = Math.min(1, Math.max(0, scrollTop / max))
-  // 1e-9 guards the round trip: scrollTopForPage's (page-1)/total * max can
-  // land a hair under an exact bucket boundary after float multiplication.
-  const page = Math.floor(ratio * safeTotal + 1e-9) + 1
-  return Math.min(safeTotal, Math.max(1, page))
-}
-
-/** Scroll offset that restores a 1-based page (inverse of pageFromScroll). */
-export function scrollTopForPage(
-  page: number,
-  total: number,
+/** Scroll offset for a ratio within a scroll container. */
+export function ratioToScrollTop(
+  ratio: number,
   scrollHeight: number,
   clientHeight: number
 ): number {
-  const safeTotal = Math.max(1, total)
-  if (scrollHeight <= clientHeight || safeTotal <= 1) return 0
+  if (!Number.isFinite(scrollHeight) || !Number.isFinite(clientHeight)) return 0
+  const max = Math.max(0, scrollHeight - clientHeight)
+  return Math.round(clampRatio(ratio) * max)
+}
+
+/** Ratio of the scroll position within a scroll container (0..1). */
+export function scrollTopToRatio(
+  scrollTop: number,
+  scrollHeight: number,
+  clientHeight: number
+): number {
+  if (!Number.isFinite(scrollTop) || !Number.isFinite(scrollHeight) || !Number.isFinite(clientHeight)) return 0
   const max = scrollHeight - clientHeight
-  const safePage = Math.min(safeTotal, Math.max(1, page))
-  // Linear map: page 1 → top, page total → bottom. Restore then forward-map
-  // lands on exactly the same page for every page number.
-  return ((safePage - 1) / (safeTotal - 1)) * max
+  if (max <= 0) return 0
+  return clampRatio(scrollTop / max)
+}
+
+/** Whole-percent label for a ratio, e.g. "37%". */
+export function ratioLabel(ratio: number): string {
+  return `${Math.round(clampRatio(ratio) * 100)}%`
+}
+
+/**
+ * How many page-wide surfaces a column track produced. The last page counts
+ * even when only part of it is filled: truncating it hides the end of the
+ * chapter (its last lines, the end card) behind a page that cannot be shown.
+ */
+export function pageCount(scrollWidth: number, pageWidth: number): number {
+  if (!Number.isFinite(scrollWidth) || !Number.isFinite(pageWidth) || pageWidth <= 0) return 1
+  return Math.max(1, Math.ceil(scrollWidth / pageWidth - 0.001))
+}
+
+/**
+ * The page to restore in Pages mode: the saved paragraph names it, unless that
+ * paragraph spans more than one page — then every page it touches also reports
+ * it as the first visible paragraph, and the saved ratio is the only signal
+ * that names the page the reader actually left.
+ */
+export function restorePage(
+  paragraphPage: number | null,
+  paragraphSpansPages: boolean,
+  ratioPage: number,
+  totalPages: number
+): number {
+  const last = Math.max(0, Math.round(totalPages) - 1)
+  const candidate = paragraphPage !== null && !paragraphSpansPages ? paragraphPage : ratioPage
+  if (!Number.isFinite(candidate)) return 0
+  return Math.min(last, Math.max(0, Math.round(candidate)))
+}
+
+/**
+ * Progress label for the History tab. Rows written before schema v4 have no
+ * ratio but do carry a 1-based page and page total, so they keep a page label
+ * instead of claiming "0%".
+ */
+export function historyProgressLabel(ratio: number, pageIndex = 0, totalPages = 0): string {
+  if (Number.isFinite(ratio) && ratio > 0) return ratioLabel(ratio)
+  if (Number.isFinite(totalPages) && totalPages > 1) {
+    const page = Math.min(Math.round(totalPages), Math.max(1, Math.round(pageIndex) || 1))
+    return `Page ${page} of ${totalPages}`
+  }
+  return 'Just started'
 }

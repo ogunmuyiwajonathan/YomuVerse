@@ -63,6 +63,10 @@ export function AppRoutes({ version }: { version: string }) {
         {/* FR-NAV-06: the reader takes the full window — the layout hides the sidebar here. */}
         <Route path="/read/:id" element={<Reader />} />
 
+        {/* FR-NOV-05 / D-95: the novel reader is full-window too — it mounts outside
+            AppLayout so no sidebar, banner or tab bar sits between reader and text. */}
+        <Route path="/novels/read/:chapterId" element={<NovelReader />} />
+
         {/* Novels section (Stage A): shell with Library + reader; the rest of the tabs are
               reserved for Stage B/C and render a "not in this build" state for now. */}
         <Route path="/novels" element={<NovelsLayout />}>
@@ -70,7 +74,6 @@ export function AppRoutes({ version }: { version: string }) {
           <Route path="library" element={<NovelsLibraryScreen />} />
           <Route path="browse/:source" element={<NovelBrowseScreen />} />
           <Route path="novel/:id" element={<NovelDetailsScreen />} />
-          <Route path="read/:chapterId" element={<NovelReader />} />
           <Route path="updates" element={<NovelsUpdatesScreen />} />
           <Route path="history" element={<NovelsHistoryScreen />} />
           <Route path="sources" element={<NovelsSourcesScreen />} />

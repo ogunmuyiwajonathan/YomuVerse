@@ -56,7 +56,11 @@ export interface NovelChapter {
 export interface NovelHistory {
   readonly novelId: number
   readonly chapterId: number
-  /** 1-based page/scroll index within the chapter. */
+  /** 0..1 scroll position through the chapter (schema v4). */
+  readonly ratio: number
+  /** 0-based index of the first paragraph in view; -1 when unknown. */
+  readonly paragraphIndex: number
+  /** Legacy page fields from schema v2 — kept so old rows still load. */
   readonly pageIndex: number
   readonly totalPages: number
   readonly updatedAt: string
@@ -72,6 +76,9 @@ export interface NovelHistorySummary {
   readonly thumbnail: string | null
   readonly chapterNumber: number | null
   readonly chapterTitle: string | null
+  /** 0..1 scroll position through the chapter (schema v4). */
+  readonly ratio: number
+  readonly paragraphIndex: number
   readonly pageIndex: number
   readonly totalPages: number
   readonly updatedAt: string
@@ -135,12 +142,14 @@ export interface NovelCreateRequest {
   readonly updatedAt: number
 }
 
-/** What `novel:chapter` takes to record a resume position. */
+/** What `novel:history:set` takes to record a resume position (schema v4). */
 export interface NovelChapterProgressRequest {
   readonly novelId: number
   readonly chapterId: number
-  readonly pageIndex: number
-  readonly totalPages: number
+  /** 0..1 scroll position through the chapter. */
+  readonly ratio: number
+  /** 0-based index of the first paragraph in view; -1 when unknown. */
+  readonly paragraphIndex: number
   readonly updatedAt: string
   readonly finished: boolean
 }

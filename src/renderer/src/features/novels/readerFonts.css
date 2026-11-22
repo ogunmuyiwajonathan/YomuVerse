@@ -1,0 +1,105 @@
+@font-face {
+  font-family: 'Literata';
+  src: url('../../assets/fonts/literata-latin.woff2') format('woff2');
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Inter';
+  src: url('../../assets/fonts/inter-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/*
+ * Prose rules live here, not inline, because they target the sanitized <p> and
+ * <h*> elements inside the chapter HTML. Everything is scoped to .novel-prose
+ * and driven by custom properties the reader sets from prefs.
+ */
+.novel-prose p {
+  margin: 0 0 var(--reader-para-gap, 0.9em);
+  text-wrap: pretty;
+}
+
+.novel-prose p + p {
+  text-indent: var(--reader-indent, 0);
+}
+
+.novel-prose p:last-child {
+  margin-bottom: 0;
+}
+
+.novel-prose h1,
+.novel-prose h2,
+.novel-prose h3 {
+  margin: 1.4em 0 0.6em;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.novel-prose h1:first-child,
+.novel-prose h2:first-child,
+.novel-prose h3:first-child {
+  margin-top: 0;
+}
+
+.novel-prose blockquote {
+  margin: 1.2em 0;
+  padding-left: 1em;
+  border-left: 2px solid var(--reader-accent, currentColor);
+  opacity: 0.85;
+}
+
+.novel-prose a {
+  color: var(--reader-accent, currentColor);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.novel-prose img {
+  max-width: 100%;
+  height: auto;
+  margin: 1em auto;
+  display: block;
+  border-radius: 4px;
+}
+
+.novel-prose ul,
+.novel-prose ol {
+  margin: 0 0 1em 1.4em;
+}
+
+.novel-prose code,
+.novel-prose pre {
+  font-size: 0.9em;
+}
+
+.novel-reader-surface ::selection {
+  background: color-mix(in srgb, var(--reader-accent, #2EA8FF) 35%, transparent);
+  color: var(--reader-text, inherit);
+}
+
+/* The reading surface never shows a browser scrollbar: the bottom bar carries
+   the progress, and the scrollbar gutter would sit inside the text column. */
+.novel-reader-surface {
+  scrollbar-width: none;
+}
+
+/* Pages mode: the surface is a window onto a horizontally overflowing column
+   set. Each page is exactly one surface width, so the track slides by 100% per
+   page. Nothing here scrolls: the reader owns the page index. */
+.novel-reader-pages {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.novel-reader-pages .novel-reader-track {
+  transform-origin: top left;
+}
+
+.novel-reader-surface::-webkit-scrollbar {
+  display: none;
+}

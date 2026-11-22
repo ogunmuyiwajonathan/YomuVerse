@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
 import { EmptyState } from '@/components/EmptyState'
-import { MangaCover } from '@/components/MangaCover'
+import { NovelCover } from './NovelCover'
 import { toast } from '@/store/toasts'
 import type {
   NovelCategory,
@@ -275,10 +275,10 @@ export function NovelDetailsScreen() {
 
       <div className="flex flex-col gap-6 sm:flex-row">
         <div className="w-40 shrink-0">
-          <MangaCover
+          <NovelCover
             src={novel.thumbnail}
             title={novel.title}
-            width={360}
+            author={novel.author}
             className="aspect-[2/3] w-full rounded-card ring-1 ring-white/5"
           />
         </div>

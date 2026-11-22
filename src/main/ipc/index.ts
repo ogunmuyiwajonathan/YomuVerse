@@ -910,11 +910,11 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       if (typeof value.chapterId !== 'number' || !Number.isInteger(value.chapterId) || value.chapterId <= 0) {
         throw new Error('novel:history:set expects a chapter id')
       }
-      if (typeof value.pageIndex !== 'number' || !Number.isInteger(value.pageIndex) || value.pageIndex < 0) {
-        throw new Error('novel:history:set expects a page index')
+      if (typeof value.ratio !== 'number' || !Number.isFinite(value.ratio) || value.ratio < 0 || value.ratio > 1) {
+        throw new Error('novel:history:set expects a 0..1 ratio')
       }
-      if (typeof value.totalPages !== 'number' || !Number.isInteger(value.totalPages) || value.totalPages < 1) {
-        throw new Error('novel:history:set expects total pages')
+      if (typeof value.paragraphIndex !== 'number' || !Number.isInteger(value.paragraphIndex) || value.paragraphIndex < -1) {
+        throw new Error('novel:history:set expects a paragraph index')
       }
       if (typeof value.updatedAt !== 'string') {
         throw new Error('novel:history:set expects an updatedAt timestamp')

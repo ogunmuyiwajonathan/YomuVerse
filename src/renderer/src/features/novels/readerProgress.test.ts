@@ -1,67 +1,89 @@
-/**
- * Reader save/resume math (FR-NOV-05): the page a chapter saves must be the
- * page resume restores — the two used to use different formulas.
- * Pure functions, no DOM.
- */
 import { describe, expect, it } from 'vitest'
-import { pageFromScroll, pageTotal, scrollTopForPage } from './readerProgress'
 
-describe('pageTotal', () => {
-  it('counts one page per viewport plus the remainder', () => {
-    // 4500px of scroll / 500px viewport = 9 screens + the first = 10 pages.
-    expect(pageTotal(5000, 500)).toBe(10)
-  })
+import {
+  clampRatio,
+  historyProgressLabel,
+  pageCount,
+  ratioLabel,
+  ratioToScrollTop,
+  restorePage,
+  scrollTopToRatio
+} from './readerProgress'
 
-  it('is at least 1 page even for content shorter than the viewport', () => {
-    expect(pageTotal(300, 500)).toBe(1)
-    expect(pageTotal(500, 500)).toBe(1)
-  })
-
-  it('degrades to 1 page on degenerate measurements', () => {
-    expect(pageTotal(0, 0)).toBe(1)
-    expect(pageTotal(Number.NaN, 500)).toBe(1)
-  })
-})
-
-describe('pageFromScroll', () => {
-  it('reports page 1 at the top and the last page at the bottom', () => {
-    const total = pageTotal(5000, 500)
-    expect(pageFromScroll(0, 5000, 500, total)).toBe(1)
-    expect(pageFromScroll(4500, 5000, 500, total)).toBe(total)
-  })
-
-  it('clamps out-of-range scroll positions', () => {
-    expect(pageFromScroll(-100, 5000, 500, 10)).toBe(1)
-    expect(pageFromScroll(99999, 5000, 500, 10)).toBe(10)
-  })
-
-  it('reports page 1 when nothing is scrollable', () => {
-    expect(pageFromScroll(0, 400, 400, 1)).toBe(1)
+describe('clampRatio', () => {
+  it('keeps values inside 0..1 and rejects junk', () => {
+    expect(clampRatio(0.42)).toBe(0.42)
+    expect(clampRatio(-3)).toBe(0)
+    expect(clampRatio(9)).toBe(1)
+    expect(clampRatio(Number.NaN)).toBe(0)
+    expect(clampRatio(Number.POSITIVE_INFINITY)).toBe(1)
   })
 })
 
-describe('save → resume round trip', () => {
-  it('restores exactly the page that was saved', () => {
-    const scrollHeight = 12_345
-    const clientHeight = 600
-    const total = pageTotal(scrollHeight, clientHeight)
-    for (let page = 1; page <= total; page += 1) {
-      const scrollTop = scrollTopForPage(page, total, scrollHeight, clientHeight)
-      expect(pageFromScroll(scrollTop, scrollHeight, clientHeight, total)).toBe(page)
+describe('ratioToScrollTop / scrollTopToRatio', () => {
+  const scrollHeight = 5000
+  const clientHeight = 800
+
+  it('maps the ends exactly', () => {
+    expect(ratioToScrollTop(0, scrollHeight, clientHeight)).toBe(0)
+    expect(ratioToScrollTop(1, scrollHeight, clientHeight)).toBe(4200)
+    expect(scrollTopToRatio(0, scrollHeight, clientHeight)).toBe(0)
+    expect(scrollTopToRatio(4200, scrollHeight, clientHeight)).toBe(1)
+  })
+
+  it('round trips every tenth', () => {
+    for (let step = 0; step <= 10; step++) {
+      const ratio = step / 10
+      const top = ratioToScrollTop(ratio, scrollHeight, clientHeight)
+      expect(scrollTopToRatio(top, scrollHeight, clientHeight)).toBeCloseTo(ratio, 3)
     }
   })
 
-  it('maps page 1 to the very top and the last page to the very bottom', () => {
-    expect(scrollTopForPage(1, 10, 5000, 500)).toBe(0)
-    expect(scrollTopForPage(10, 10, 5000, 500)).toBe(4500)
+  it('is zero when the container does not scroll', () => {
+    expect(scrollTopToRatio(50, 800, 800)).toBe(0)
+    expect(ratioToScrollTop(0.5, 800, 800)).toBe(0)
+  })
+})
+
+describe('pages mode maths', () => {
+  it('counts a partly filled last page instead of dropping it', () => {
+    expect(pageCount(6400, 1280)).toBe(5)
+    expect(pageCount(8280, 1280)).toBe(7)
+    expect(pageCount(1280, 1280)).toBe(1)
+    expect(pageCount(1270, 1280)).toBe(1)
+    // Junk never yields zero or a fraction.
+    expect(pageCount(Number.NaN, 1280)).toBe(1)
+    expect(pageCount(4000, 0)).toBe(1)
   })
 
-  it('clamps pages outside [1, total] before converting', () => {
-    expect(scrollTopForPage(0, 10, 5000, 500)).toBe(0)
-    expect(scrollTopForPage(99, 10, 5000, 500)).toBe(4500)
+  it('restores the paragraph page when the paragraph starts inside one page', () => {
+    expect(restorePage(3, false, 1, 7)).toBe(3)
+    // A missing paragraph anchor falls back to the ratio.
+    expect(restorePage(null, false, 4, 7)).toBe(4)
   })
 
-  it('returns 0 for non-scrollable content', () => {
-    expect(scrollTopForPage(5, 5, 400, 400)).toBe(0)
+  it('uses the ratio when the paragraph spans pages, and clamps to the last page', () => {
+    // One-paragraph chapters repeat the same first paragraph on every page.
+    expect(restorePage(0, true, 5, 7)).toBe(5)
+    // A negative paragraph never escapes the first page.
+    expect(restorePage(-2, false, 99, 7)).toBe(0)
+    expect(restorePage(99, false, 0, 7)).toBe(6)
+    expect(restorePage(2, false, 0, 0)).toBe(0)
+  })
+})
+
+describe('labels', () => {
+  it('formats ratios as whole percents', () => {
+    expect(ratioLabel(0)).toBe('0%')
+    expect(ratioLabel(0.376)).toBe('38%')
+    expect(ratioLabel(1)).toBe('100%')
+  })
+
+  it('prefers the ratio, falls back to the legacy page label, then to "Just started"', () => {
+    expect(historyProgressLabel(0.44)).toBe('44%')
+    expect(historyProgressLabel(0, 3, 10)).toBe('Page 3 of 10')
+    expect(historyProgressLabel(0, 0, 0)).toBe('Just started')
+    // A 1-based page never exceeds the total.
+    expect(historyProgressLabel(0, 99, 10)).toBe('Page 10 of 10')
   })
 })
