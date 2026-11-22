@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight } from 'lucide-react'
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -12,6 +11,7 @@ import {
   continuePercent,
   type ContinueEntry
 } from '@shared/libraryContinue'
+import { relativeTime } from '@shared/recent'
 
 /**
  * FR-LIB-12: the shelf's own "pick up where you left off".
@@ -67,12 +67,14 @@ export function ContinueRow({ shelf }: { shelf: readonly LibraryEntry[] }) {
   }
 
   return (
-    <section aria-label="Continue reading" className="mt-8" data-testid="library-continue">
-      <div className="flex items-baseline justify-between border-b border-white/5 pb-2">
-        <h2 className="text-sm font-semibold text-text">Continue reading</h2>
-        <span className="text-xs text-text-subtle">Pick up where you left off</span>
+    <section aria-label="Continue reading" className="mt-6" data-testid="library-continue">
+      <div className="flex items-baseline justify-between pb-2">
+        <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-text-subtle">
+          Continue reading
+        </h2>
+        <span className="text-[11px] text-text-subtle">Pick up where you left off</span>
       </div>
-      <div className="mt-4 flex gap-4 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="flex gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {cards.map((card) => (
           <ContinueCard key={card.recent.key} card={card} onOpen={() => open(card)} />
         ))}
@@ -82,12 +84,15 @@ export function ContinueRow({ shelf }: { shelf: readonly LibraryEntry[] }) {
 }
 
 /**
- * One continue card: the art with how far through the saved chapter the reader is, the title, and
- * the exact target ("Continue Ch 12") so the button never needs a second click to explain itself.
+ * One compact continue card: a small cover, the title, the exact saved position, and the title's
+ * category with how long ago it was read — one row, one glance. The progress bar along the card's
+ * bottom edge is the saved position, never a guessed number.
  */
 function ContinueCard({ card, onOpen }: { card: ContinueEntry; onOpen: () => void }) {
   const percent = continuePercent(card)
   const meta = continueMeta(card)
+  const context = card.shelf.categories[0]?.name ?? card.shelf.sourceName ?? ''
+  const when = relativeTime(card.recent.updatedAt)
   const label = `${card.target.label} · ${card.shelf.title}`
 
   return (
@@ -97,36 +102,30 @@ function ContinueCard({ card, onOpen }: { card: ContinueEntry; onOpen: () => voi
       onClick={onOpen}
       aria-label={label}
       title={label}
-      className="group w-[160px] shrink-0 cursor-pointer text-left"
+      className="group relative flex w-[320px] shrink-0 cursor-pointer items-stretch gap-3 overflow-hidden rounded-card bg-surface-raised p-2.5 pb-3 text-left ring-1 ring-white/5 transition duration-200 hover:bg-white/[0.06] hover:ring-accent/40"
     >
-      <span className="relative block overflow-hidden rounded-card bg-surface-raised ring-1 ring-white/5 transition duration-200 group-hover:-translate-y-1 group-hover:shadow-lg group-hover:ring-accent/40 motion-reduce:group-hover:translate-y-0">
+      <span className="block w-14 shrink-0 overflow-hidden rounded-[4px] bg-surface ring-1 ring-white/5">
         <MangaCover
           src={card.shelf.thumbnailUrl}
           title={card.shelf.title}
-          width={320}
+          width={200}
           className="aspect-[2/3] w-full"
         />
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/45 to-transparent"
-        />
-        {/* How far through the chapter, exactly as saved — a bar, never a guessed number. */}
-        <span
-          aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 h-[3px] bg-black/40"
-        >
-          <span className="block h-full bg-accent" style={{ width: `${percent}%` }} />
-        </span>
-        <span className="absolute inset-x-2 bottom-2 flex items-center gap-1 rounded-pill bg-black/55 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
-          <ChevronRight className="size-3" aria-hidden="true" />
-          <span className="truncate">{card.target.label}</span>
-        </span>
       </span>
-      <span className="mt-2.5 block">
-        <span className="line-clamp-2 min-h-[38.5px] text-sm font-medium leading-snug text-text">
+      <span className="flex min-w-0 flex-1 flex-col justify-center py-0.5">
+        <span className="truncate text-sm font-medium leading-tight text-text">
           {card.shelf.title}
         </span>
-        <span className="mt-1 block truncate text-xs text-text-subtle tabular-nums">{meta}</span>
+        <span className="mt-1 truncate text-xs leading-tight text-text-subtle tabular-nums">
+          {meta}
+        </span>
+        <span className="mt-1.5 flex items-baseline justify-between gap-2 text-[11px] leading-none text-text-subtle/80">
+          <span className="truncate">{context}</span>
+          <span className="shrink-0">{when}</span>
+        </span>
+      </span>
+      <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[2px] bg-black/30">
+        <span className="block h-full bg-accent" style={{ width: `${percent}%` }} />
       </span>
     </button>
   )
