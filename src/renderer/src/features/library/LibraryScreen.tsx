@@ -47,6 +47,7 @@ import {
   libraryFilterHeading,
   libraryGridMinWidth,
   sortLibraryEntries,
+  unreadBadge,
   type LibraryFilter
 } from '@shared/libraryView'
 import { recentEntries } from '@shared/recent'
@@ -485,7 +486,7 @@ function LibraryCard({ entry, onOpen }: { entry: LibraryEntry; onOpen: () => voi
             className="absolute right-2 top-2 inline-flex min-w-7 items-center justify-center rounded-pill bg-accent px-2 py-0.5 text-[11px] font-semibold leading-tight text-bg shadow-[0_1px_5px_rgba(0,0,0,0.4)]"
             title={`${entry.unreadCount} unread ${entry.unreadCount === 1 ? 'chapter' : 'chapters'}`}
           >
-            {entry.unreadCount > 99 ? '99+' : entry.unreadCount}
+            {unreadBadge(entry.unreadCount)}
           </span>
         ) : null}
       </span>

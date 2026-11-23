@@ -121,6 +121,12 @@ export function isLibraryGridSize(value: unknown): value is LibraryGridSize {
   return typeof value === 'string' && (LIBRARY_GRID_SIZES as readonly string[]).includes(value)
 }
 
+/** Card badge copy: the shelf caps at 99+ so a big count cannot widen a cover. */
+export function unreadBadge(count: number): string {
+  if (!Number.isFinite(count) || count <= 0) return ''
+  return count > 99 ? '99+' : String(Math.floor(count))
+}
+
 /** The section heading follows the filter, so "All titles" is never printed over a filtered grid. */
 export function libraryFilterHeading(filter: LibraryFilter): string {
   switch (filter) {

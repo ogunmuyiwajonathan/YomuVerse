@@ -13,7 +13,8 @@ import {
   libraryGridMinWidth,
   libraryGridColumns,
   isLibraryGridSize,
-  sortLibraryEntries
+  sortLibraryEntries,
+  unreadBadge
 } from './libraryView'
 
 function entry(id: number, overrides: Partial<LibraryEntry> = {}): LibraryEntry {
@@ -271,5 +272,16 @@ describe('the hand arrangement (FR-LIB-15)', () => {
 
   it('is a sort the registry stores, so the arrangement survives a restart', () => {
     expect(LIBRARY_SORT_OPTIONS.some((option) => option.value === 'manual')).toBe(true)
+  })
+})
+
+describe('unreadBadge', () => {
+  it('hides zero and caps large engine counts at 99+', () => {
+    expect(unreadBadge(0)).toBe('')
+    expect(unreadBadge(1)).toBe('1')
+    expect(unreadBadge(99)).toBe('99')
+    expect(unreadBadge(100)).toBe('99+')
+    expect(unreadBadge(301)).toBe('99+')
+    expect(unreadBadge(Number.NaN)).toBe('')
   })
 })
