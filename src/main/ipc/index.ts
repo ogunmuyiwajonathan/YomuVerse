@@ -786,6 +786,49 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     }
   )
 
+  // --- Stage 5: the engine owns the download queue ------------------------------------------
+
+  ipcMain.handle('downloads:status', async (): Promise<DiscoveryResult<DownloadStatus>> => {
+    try {
+      return success(await engine.withClient((client) => client.downloadStatus()))
+    } catch (error) {
+      return failure('failed', error instanceof Error ? error.message : String(error))
+    }
+  })
+
+  async function downloadWrite(
+    run: (client: EngineClient) => Promise<void>
+  ): Promise<DiscoveryResult<void>> {
+    try {
+      await engine.withClient(run)
+      return success(undefined)
+    } catch (error) {
+      return failure('failed', error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  const chapterId = (value: unknown): number => {
+    if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+      throw new Error('expected a positive chapter id')
+    }
+    return value
+  }
+
+  ipcMain.handle('downloads:enqueue', (_event, request: unknown): Promise<DiscoveryResult<void>> =>
+    downloadWrite((client) => client.enqueueDownload(chapterId(request)))
+  )
+
+  ipcMain.handle('downloads:dequeue', (_event, request: unknown): Promise<DiscoveryResult<void>> =>
+    downloadWrite((client) => client.dequeueDownload(chapterId(request)))
+  )
+
+  ipcMain.handle('downloads:set', (_event, request: unknown): Promise<DiscoveryResult<void>> => {
+    if (typeof request !== 'boolean') {
+      return Promise.resolve(failure('failed', 'downloads:set expects started true or false'))
+    }
+    return downloadWrite((client) => client.setDownloader(request))
+  })
+
   // --- Categories (Stage 4, FR-LIB-14) -----------------------------------------------------
 
   ipcMain.handle('categories:list', (): Promise<DiscoveryResult<readonly LibraryCategory[]>> =>

@@ -32,6 +32,7 @@
 import { ENGINE_READY_TIMEOUT_MS } from '@shared/config'
 import { isRemovedSourceMessage } from '@shared/discovery'
 import { LIBRARY_PAGE_SIZE, type LibraryToggleResult } from '@shared/library'
+import type { DownloadStatus } from '@shared/download'
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -601,6 +602,63 @@ const FETCH_CHAPTER_PAGES: Operation = {
 }
 
 /**
+ * FR-DL-01: the engine owns the download queue. These four operations are thin passthroughs —
+ * no second queue in our DB, so a chapter read offline is exactly what the engine downloaded.
+ */
+const DOWNLOAD_STATUS: Operation = {
+  name: 'DownloadStatus',
+  document: `
+    query DownloadStatus {
+      downloadStatus {
+        state
+        queue {
+          position
+          progress
+          state
+          chapter {
+            id
+            name
+            chapterNumber
+            isDownloaded
+            manga { id title }
+          }
+        }
+      }
+    }
+  `
+}
+
+const DOWNLOAD_MUTATION_FIELDS = 'downloadStatus { state }'
+
+const ENQUEUE_DOWNLOAD: Operation = {
+  name: 'EnqueueDownload',
+  document: `
+    mutation EnqueueDownload($input: EnqueueChapterDownloadInput!) {
+      enqueueChapterDownload(input: $input) { ${DOWNLOAD_MUTATION_FIELDS} }
+    }
+  `
+}
+
+const DEQUEUE_DOWNLOAD: Operation = {
+  name: 'DequeueDownload',
+  document: `
+    mutation DequeueDownload($input: DequeueChapterDownloadInput!) {
+      dequeueChapterDownload(input: $input) { ${DOWNLOAD_MUTATION_FIELDS} }
+    }
+  `
+}
+
+const SET_DOWNLOADER: Operation = {
+  name: 'SetDownloader',
+  document: `
+    mutation SetDownloader($started: Boolean!) {
+      started: startDownloader(input: {}) @include(if: $started) { ${DOWNLOAD_MUTATION_FIELDS} }
+      stopped: stopDownloader(input: {}) @skip(if: $started) { ${DOWNLOAD_MUTATION_FIELDS} }
+    }
+  `
+}
+
+/**
  * SYS-11/SYS-12: `settings.json` owns the repo list, the engine holds a cache. These three
  * operations are the whole reconcile surface — the app never parses an index (FR-EXT-04a).
  */
@@ -824,6 +882,14 @@ export interface EngineClient {
   /** FR-LIB-14: delete a grouping; true when the engine accepted the id. */
   deleteLibraryCategory(categoryId: number): Promise<boolean>
   fetchChapterPages(input: { chapterId: number; format?: string }): Promise<ChapterPages>
+  /** FR-DL-01: engine-owned downloader state and queue, newest state straight from the engine. */
+  downloadStatus(): Promise<DownloadStatus>
+  /** FR-DL-02: queue one chapter by its engine id. */
+  enqueueDownload(chapterId: number): Promise<void>
+  /** Remove one queued chapter (does not delete an already downloaded file). */
+  dequeueDownload(chapterId: number): Promise<void>
+  /** Start or stop the engine's downloader; queued items survive a stop. */
+  setDownloader(started: boolean): Promise<void>
   /** Absolute URL for an engine-relative page path (SYS-06a: same loopback origin). */
   pageUrl(relativePath: string): string
   /** The engine's cached extension stores (SYS-11/SYS-12). */
@@ -1205,6 +1271,35 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
       }>(FETCH_CHAPTER_PAGES, variables, String(input.chapterId))
       // The payload carries no id of its own; the input is the authority (schema.graphql).
       return { chapterId: input.chapterId, pages: data.fetchChapterPages?.pages ?? [] }
+    },
+
+    async downloadStatus(): Promise<DownloadStatus> {
+      const data = await withRetry<{ downloadStatus: DownloadStatus | null }>(
+        DOWNLOAD_STATUS,
+        {},
+        'downloadStatus'
+      )
+      return data.downloadStatus ?? { state: 'STOPPED', queue: [] }
+    },
+
+    async enqueueDownload(chapterId: number): Promise<void> {
+      await withRetry(
+        ENQUEUE_DOWNLOAD,
+        { input: { id: chapterId } },
+        `enqueue:${chapterId}`
+      )
+    },
+
+    async dequeueDownload(chapterId: number): Promise<void> {
+      await withRetry(
+        DEQUEUE_DOWNLOAD,
+        { input: { id: chapterId } },
+        `dequeue:${chapterId}`
+      )
+    },
+
+    async setDownloader(started: boolean): Promise<void> {
+      await withRetry(SET_DOWNLOADER, { started }, started ? 'startDownloader' : 'stopDownloader')
     },
 
     async extensionStores(): Promise<EngineExtensionStore[]> {

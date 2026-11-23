@@ -126,6 +126,14 @@ const api: AppApi = {
     ipcRenderer.invoke('favourites:toggle', request) as Promise<
       DiscoveryResult<{ favourite: boolean }>
     >,
+  downloadsStatus: () =>
+    ipcRenderer.invoke('downloads:status') as Promise<DiscoveryResult<DownloadStatus>>,
+  downloadsEnqueue: (chapterId: number) =>
+    ipcRenderer.invoke('downloads:enqueue', chapterId) as Promise<DiscoveryResult<void>>,
+  downloadsDequeue: (chapterId: number) =>
+    ipcRenderer.invoke('downloads:dequeue', chapterId) as Promise<DiscoveryResult<void>>,
+  downloadsSet: (started: boolean) =>
+    ipcRenderer.invoke('downloads:set', started) as Promise<DiscoveryResult<void>>,
   categoriesList: () =>
     ipcRenderer.invoke('categories:list') as Promise<DiscoveryResult<readonly LibraryCategory[]>>,
   categoriesCreate: (request: CategoryCreateRequest) =>

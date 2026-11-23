@@ -5,6 +5,7 @@ import {
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
   ChevronLeft,
+  Download as DownloadIcon,
   ExternalLink,
   Heart,
   LibraryBig,
@@ -329,6 +330,12 @@ export function DetailsScreen() {
       }
     })
   }
+  async function queueDownload(chapterId: number, name: string): Promise<void> {
+    const result = await window.api.downloadsEnqueue(chapterId)
+    if (result.ok) toast.success('Queued for download', name)
+    else toast.error('Could not queue that chapter', result.error.message)
+  }
+
   /**
    * FR-DET-11: the rows carry what the filter needs, computed once. `read` is the same answer the
    * dimmed row and the Read chip already used — engine flag or the local finished entry.
@@ -807,6 +814,16 @@ export function DetailsScreen() {
                           : ''}
                       </p>
                     </div>
+                    <button
+                      type="button"
+                      data-testid={`details-chapter-download-${chapter.id}`}
+                      aria-label={`Download ${chapter.name}`}
+                      title="Download for offline reading"
+                      onClick={() => void queueDownload(chapter.id, chapter.name)}
+                      className="relative shrink-0 cursor-pointer rounded-pill border border-border p-1.5 text-text-muted transition-colors hover:border-accent hover:text-accent"
+                    >
+                      <DownloadIcon className="size-4" aria-hidden="true" />
+                    </button>
                     <button
                       type="button"
                       data-testid={`details-chapter-read-${chapter.id}`}

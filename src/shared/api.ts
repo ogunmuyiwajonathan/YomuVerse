@@ -238,6 +238,12 @@ export interface AppApi {
     title: string
   }): Promise<DiscoveryResult<{ favourite: boolean }>>
 
+  /** FR-DL-01: engine-owned queue; polled by the Downloads screen. */
+  downloadsStatus(): Promise<DiscoveryResult<DownloadStatus>>
+  downloadsEnqueue(chapterId: number): Promise<DiscoveryResult<void>>
+  downloadsDequeue(chapterId: number): Promise<DiscoveryResult<void>>
+  downloadsSet(started: boolean): Promise<DiscoveryResult<void>>
+
   // --- Categories (Stage 4, FR-LIB-14) -----------------------------------------------------
 
   /** Every grouping the engine holds. The picker offers these; the shelf tabs count them. */
