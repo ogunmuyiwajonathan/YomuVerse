@@ -45,6 +45,9 @@ import { TopBar } from '@/components/TopBar'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
+import { nextUnread, DOWNLOAD_BATCH_LIMIT } from '@shared/download'
+import { batchIds } from '@shared/downloadPick'
+import { DownloadPicker } from './DownloadPicker'
 import { useViewPref } from '@/lib/useViewPref'
 import { backDestination } from '@/lib/nav'
 import { parseSourceDescription } from '@/lib/parseSourceDescription'
@@ -83,6 +86,9 @@ export function DetailsScreen() {
    * says in its own comment that "a filter form" is transient (FR-UI-04).
    */
   const [chapterFilter, setChapterFilter] = useState<ChapterFilter>('all')
+  // Owner ask: a "Download…" chooser (all / unread / pick) beside the next-unread shortcut.
+  const [downloadPickerOpen, setDownloadPickerOpen] = useState(false)
+  const [queuing, setQueuing] = useState(false)
   const [jumpValue, setJumpValue] = useState('')
   /** The row a jump landed on, flashed for a moment so the eye can find it. */
   const [jumpFlash, setJumpFlash] = useState<number | null>(null)
@@ -334,6 +340,57 @@ export function DetailsScreen() {
     const result = await window.api.downloadsEnqueue(chapterId)
     if (result.ok) toast.success('Queued for download', name)
     else toast.error('Could not queue that chapter', result.error.message)
+  }
+
+  /** FR-DL-02: the next five unread chapters in reading order, queued as one batch. */
+  async function queueNextUnread(): Promise<void> {
+    const candidates = sortChapters(chapters, 'asc').map((chapter) => ({
+      id: chapter.id,
+      isRead: chapter.isRead || isChapterFinished(reading, sourceId, mangaId, chapter.id)
+    }))
+    const picked = nextUnread(candidates, 5)
+    if (picked.length === 0) {
+      toast.info('Every chapter here is read', 'There is nothing unread left to queue.')
+      return
+    }
+    const result = await window.api.downloadsEnqueueMany(picked.map((row) => row.id))
+    if (result.ok) {
+      toast.success(
+        `Queued ${result.data.queued} ${result.data.queued === 1 ? 'chapter' : 'chapters'}`,
+        'Follow the queue on Downloads.'
+      )
+    } else {
+      toast.error('Could not queue those chapters', result.error.message)
+    }
+  }
+
+  /**
+   * Owner ask: queue the chooser's selection. "All" of a long series is several batches of at most
+   * DOWNLOAD_BATCH_LIMIT (FR-DL-02), never one giant call; a refusal stops the run and is named.
+   */
+  async function queuePicked(ids: number[]): Promise<void> {
+    if (ids.length === 0 || queuing) return
+    setQueuing(true)
+    try {
+      let queued = 0
+      for (const batch of batchIds(ids, DOWNLOAD_BATCH_LIMIT)) {
+        const result = await window.api.downloadsEnqueueMany(batch)
+        if (result.ok) queued += result.data.queued
+        else {
+          toast.error('Could not queue those chapters', result.error.message)
+          break
+        }
+      }
+      if (queued > 0) {
+        toast.success(
+          `Queued ${queued} ${queued === 1 ? 'chapter' : 'chapters'}`,
+          'Follow the queue on Downloads.'
+        )
+      }
+      setDownloadPickerOpen(false)
+    } finally {
+      setQueuing(false)
+    }
   }
 
   /**
@@ -703,6 +760,28 @@ export function DetailsScreen() {
 
                   <button
                     type="button"
+                    data-testid="details-download-next-unread"
+                    onClick={() => void queueNextUnread()}
+                    title="Queue the next five unread chapters for offline reading"
+                    className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill border border-border px-3 py-1 text-xs text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
+                  >
+                    <DownloadIcon className="size-3.5" aria-hidden="true" />
+                    Next 5 unread
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="details-download-all"
+                    onClick={() => setDownloadPickerOpen(true)}
+                    title="Download all chapters, only unread, or pick which ones"
+                    className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill border border-border px-3 py-1 text-xs text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
+                  >
+                    <DownloadIcon className="size-3.5" aria-hidden="true" />
+                    Download…
+                  </button>
+
+                  <button
+                    type="button"
                     data-testid="details-chapter-sort"
                     onClick={() => setChapterSort(chapterSort === 'desc' ? 'asc' : 'desc')}
                     title={
@@ -849,6 +928,18 @@ export function DetailsScreen() {
           testid="details-back-to-top"
           visible={showBackToTop}
           onBack={() => scrollToTop(scrollRef.current)}
+        />
+
+        <DownloadPicker
+          rows={chapterRows.map((row) => ({
+            id: row.chapter.id,
+            name: row.chapter.name,
+            isRead: row.read
+          }))}
+          open={downloadPickerOpen}
+          busy={queuing}
+          onClose={() => setDownloadPickerOpen(false)}
+          onQueue={(ids) => void queuePicked(ids)}
         />
       </div>
     </div>
