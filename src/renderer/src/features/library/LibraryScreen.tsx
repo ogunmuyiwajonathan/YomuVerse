@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { LibraryBig } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
 import { MangaCover } from '@/components/MangaCover'
@@ -51,6 +52,8 @@ import {
   type LibraryFilter
 } from '@shared/libraryView'
 import { recentEntries } from '@shared/recent'
+import { hasMissingSource, loadedSourceIds } from '@shared/libraryAvailability'
+import { bulkSetLibrary, bulkToggleSummary } from '@shared/libraryBulk'
 
 /**
  * The shelf grid is `auto-fill` from the chosen card width, not a fixed column count: the slider
@@ -74,6 +77,7 @@ const SHELF_GRID = 'grid gap-x-5 gap-y-8'
 export function LibraryScreen() {
   const api = window.api
   const navigate = useNavigate()
+  const location = useLocation()
   const queryClient = useQueryClient()
   const [sort, setSort] = useViewPref('librarySort')
   const [filter, setFilter] = useViewPref('libraryFilter')
@@ -81,8 +85,13 @@ export function LibraryScreen() {
   // FR-LIB-15: the arrangement the reader built by dragging, stored like the other view choices.
   const [cardOrderRaw, setCardOrder] = useViewPref('libraryCardOrder')
   // FR-LIB-14: the category strip is component state, not a stored pref — a category id the engine
-  // later deletes must not come back as an empty shelf on the next launch.
-  const [category, setCategory] = useState<CategoryTabId>('all')
+  // later deletes must not come back as an empty shelf on the next launch. The Categories screen
+  // can deep-link straight into one (`/library?category=7`); `resolveCategory` below still falls
+  // back to All when that id is no longer there.
+  const [category, setCategory] = useState<CategoryTabId>(() => {
+    const id = Number(new URLSearchParams(location.search).get('category'))
+    return Number.isSafeInteger(id) && id >= 0 ? id : 'all'
+  })
   const [categoryOrderRaw, setCategoryOrder] = useViewPref('libraryCategoryOrder')
   const reading = useSettings((state) => state.reading)
   const incognito = useSettings((state) => state.incognito)
@@ -104,6 +113,28 @@ export function LibraryScreen() {
     staleTime: 0,
     retry: false
   })
+
+  // FR-LIB-11: the engine's loaded source list. A source appears here only while its extension is
+  // installed, so a shelf row whose sourceId is absent is unopenable. A slow or failed answer means
+  // "unknown", not "everything is missing": the shelf keeps its normal look until the list arrives.
+  const sources = useQuery({
+    queryKey: ['browse', 'sources'],
+    queryFn: () => api.discoverySources(),
+    staleTime: 30_000,
+    retry: false
+  })
+  const loaded = useMemo(
+    () => (sources.data?.ok ? loadedSourceIds(sources.data.data) : null),
+    [sources.data]
+  )
+  // FR-LIB-11: opening a title whose source is gone is refused and routed to Extensions instead of
+  // navigating into an engine error.
+  const [blocked, setBlocked] = useState<LibraryEntry | null>(null)
+  // FR-LIB-09: selection mode for library-wide actions. Selecting turns card clicks into toggles
+  // and suspends drag-reorder, so a drag can never fight a selection.
+  const [selecting, setSelecting] = useState(false)
+  const [selected, setSelected] = useState<readonly number[]>([])
+  const [removing, setRemoving] = useState(false)
 
   const result = library.data
   const entries = useMemo(() => (result?.ok ? result.data : []), [result])
@@ -255,6 +286,56 @@ export function LibraryScreen() {
     [api, cardOrderRaw, queryClient, setCardOrder]
   )
 
+  /**
+   * FR-LIB-09: remove every selected title, one engine write each, then one Undo that puts back
+   * exactly the ids that landed. A refusal never aborts the batch and is named in the toast.
+   */
+  const bulkRemove = useCallback(async () => {
+    if (selected.length === 0 || removing) return
+    setRemoving(true)
+    const ids = [...selected]
+    const toggle = (mangaId: number, inLibrary: boolean) => api.librarySet({ mangaId, inLibrary })
+    try {
+      const outcome = await bulkSetLibrary(ids, false, toggle)
+      void queryClient.invalidateQueries({ queryKey: ['library'] })
+      if (cardOrderRaw !== '') {
+        setCardOrder(
+          formatCardOrder(parseCardOrder(cardOrderRaw).filter((id) => !outcome.landed.includes(id)))
+        )
+      }
+      setSelected([])
+      setSelecting(false)
+      if (outcome.landed.length === 0) {
+        toast.error('Could not remove those titles', outcome.failed[0]?.message ?? 'The engine refused.')
+        return
+      }
+      toast.success(
+        bulkToggleSummary(outcome, 'Removed'),
+        outcome.failed.length > 0
+          ? `${outcome.failed.length} refused: ${outcome.failed[0].message}`
+          : 'Undo puts them all back.',
+        {
+          label: 'Undo',
+          run: () => {
+            void (async () => {
+              const back = await bulkSetLibrary(outcome.landed, true, toggle)
+              void queryClient.invalidateQueries({ queryKey: ['library'] })
+              if (back.failed.length > 0) {
+                toast.error('Could not put some titles back', back.failed[0].message)
+              }
+            })()
+          }
+        }
+      )
+    } finally {
+      setRemoving(false)
+    }
+  }, [api, cardOrderRaw, queryClient, removing, selected, setCardOrder])
+
+  const toggleSelect = useCallback((id: number) => {
+    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }, [])
+
   const heading =
     activeCategory === 'all'
       ? libraryFilterHeading(filter)
@@ -352,13 +433,27 @@ export function LibraryScreen() {
                 data-category={activeCategory}
                 className="mt-8"
               >
-                <div className="flex items-baseline justify-between border-b border-white/5 pb-2">
+                <div className="flex items-center justify-between border-b border-white/5 pb-2">
                   <h2 className="text-sm font-semibold text-text">{heading}</h2>
-                  <span className="text-xs text-text-subtle tabular-nums">
-                    {narrowed
-                      ? `${visible.length} of ${tabbed.length}`
-                      : libraryCountLabel(tabbed.length)}
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      data-testid="library-select-toggle"
+                      aria-pressed={selecting}
+                      onClick={() => {
+                        setSelecting((on) => !on)
+                        setSelected([])
+                      }}
+                      className="hit-target cursor-pointer rounded-pill border border-border px-3 py-1 text-xs font-medium text-text-muted transition-colors hover:border-accent hover:text-text"
+                    >
+                      {selecting ? 'Cancel selection' : 'Select'}
+                    </button>
+                    <span className="text-xs text-text-subtle tabular-nums">
+                      {narrowed
+                        ? `${visible.length} of ${tabbed.length}`
+                        : libraryCountLabel(tabbed.length)}
+                    </span>
+                  </div>
                 </div>
 
                 <LibraryControls
@@ -376,6 +471,47 @@ export function LibraryScreen() {
                   onIncognito={(on) => void setIncognito(on)}
                 />
 
+                {/* FR-LIB-09: the library-wide action bar. Only Remove is wired today; mark-all-read
+                    and download-unread need engine calls this app does not have yet. */}
+                {selecting ? (
+                  <div
+                    data-testid="library-select-bar"
+                    className="mt-4 flex flex-wrap items-center gap-2 rounded-card border border-accent/40 bg-accent/10 px-3 py-2"
+                  >
+                    <p className="text-sm font-medium text-text" data-testid="library-select-count">
+                      {selected.length} selected
+                    </p>
+                    <button
+                      type="button"
+                      data-testid="library-select-all"
+                      onClick={() => setSelected(visible.map((entry) => entry.id))}
+                      className="hit-target cursor-pointer rounded-pill border border-border px-3 py-1 text-xs font-medium text-text-muted transition-colors hover:border-accent hover:text-text"
+                    >
+                      Select all shown
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="library-bulk-remove"
+                      disabled={selected.length === 0 || removing}
+                      onClick={() => void bulkRemove()}
+                      className="hit-target cursor-pointer rounded-pill bg-danger px-3 py-1 text-xs font-semibold text-bg transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {removing ? 'Removing…' : 'Remove from library'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="library-select-done"
+                      onClick={() => {
+                        setSelecting(false)
+                        setSelected([])
+                      }}
+                      className="hit-target cursor-pointer rounded-pill border border-border px-3 py-1 text-xs font-medium text-text-muted transition-colors hover:border-accent hover:text-text"
+                    >
+                      Done
+                    </button>
+                  </div>
+                ) : null}
+
                 {visible.length === 0 ? (
                   <FilteredEmpty
                     filter={filter}
@@ -391,12 +527,27 @@ export function LibraryScreen() {
                     data-dragging={reorder.dragging}
                   >
                     {visible.map((entry, index) => (
-                      <div key={entry.id} className="min-w-0" {...reorder.slotProps(index)}>
+                      <div
+                        key={entry.id}
+                        className="min-w-0"
+                        {...(selecting ? {} : reorder.slotProps(index))}
+                      >
                         <LibraryCard
                           entry={entry}
-                          onOpen={() =>
+                          missing={hasMissingSource(entry, loaded)}
+                          selecting={selecting}
+                          selected={selected.includes(entry.id)}
+                          onOpen={() => {
+                            if (selecting) {
+                              toggleSelect(entry.id)
+                              return
+                            }
+                            if (hasMissingSource(entry, loaded)) {
+                              setBlocked(entry)
+                              return
+                            }
                             navigate(`/manga/${entry.id}`, { state: { from: '/library' } })
-                          }
+                          }}
                         />
                       </div>
                     ))}
@@ -424,6 +575,25 @@ export function LibraryScreen() {
           )}
         </div>
       </div>
+
+      {/* FR-LIB-11: a title whose extension is uninstalled keeps its shelf row and progress, but
+          opening it routes to Extensions instead of an engine error (FR-BRW-08). */}
+      <ConfirmDialog
+        open={blocked !== null}
+        title="Source unavailable — install the extension"
+        description={
+          blocked === null
+            ? ''
+            : `${blocked.sourceName ?? 'This source'} is no longer installed. Your unread counts and reading progress are kept, and come back when you reinstall the extension.`
+        }
+        confirmLabel="Open Extensions"
+        cancelLabel="Not now"
+        onConfirm={() => {
+          setBlocked(null)
+          navigate('/extensions')
+        }}
+        onCancel={() => setBlocked(null)}
+      />
     </div>
   )
 }
@@ -460,15 +630,34 @@ function FilteredEmpty({ filter, onShowAll }: { filter: LibraryFilter; onShowAll
  * posters do; the unread count sits on the art where it is read at a glance, never in the
  * title line where it would be mistaken for part of the name.
  */
-function LibraryCard({ entry, onOpen }: { entry: LibraryEntry; onOpen: () => void }) {
+function LibraryCard({
+  entry,
+  missing,
+  selecting,
+  selected,
+  onOpen
+}: {
+  entry: LibraryEntry
+  missing: boolean
+  selecting: boolean
+  selected: boolean
+  onOpen: () => void
+}) {
   return (
     <button
       type="button"
       data-testid={`library-open-${entry.id}`}
+      aria-pressed={selecting ? selected : undefined}
       onClick={onOpen}
       className="group block w-full cursor-pointer text-left"
     >
-      <span className="relative block overflow-hidden rounded-card bg-surface-raised ring-1 ring-white/5 transition duration-200 group-hover:-translate-y-1 group-hover:shadow-lg group-hover:ring-accent/40 motion-reduce:group-hover:translate-y-0">
+      <span
+        className={`relative block overflow-hidden rounded-card bg-surface-raised transition duration-200 group-hover:-translate-y-1 group-hover:shadow-lg motion-reduce:group-hover:translate-y-0 ${
+          selecting && selected
+            ? 'ring-2 ring-accent'
+            : 'ring-1 ring-white/5 group-hover:ring-accent/40'
+        }`}
+      >
         <MangaCover
           src={entry.thumbnailUrl}
           title={entry.title}
@@ -487,6 +676,32 @@ function LibraryCard({ entry, onOpen }: { entry: LibraryEntry; onOpen: () => voi
             title={`${entry.unreadCount} unread ${entry.unreadCount === 1 ? 'chapter' : 'chapters'}`}
           >
             {unreadBadge(entry.unreadCount)}
+          </span>
+        ) : null}
+        {/* FR-LIB-11: the title is kept, but its source extension is gone. The badge says so on the
+            cover; clicking opens the Extensions route instead of an engine error. */}
+        {missing ? (
+          <span
+            data-testid={`library-missing-${entry.id}`}
+            className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-pill bg-amber-500/90 px-2 py-0.5 text-[10px] font-semibold leading-tight text-bg shadow-[0_1px_5px_rgba(0,0,0,0.4)]"
+            title="The source extension is no longer installed"
+          >
+            <span aria-hidden="true">⚠</span>
+            Missing extension
+          </span>
+        ) : null}
+        {/* FR-LIB-09: in selection mode the card is a checkbox, not a link. */}
+        {selecting ? (
+          <span
+            data-testid={`library-select-${entry.id}`}
+            aria-hidden="true"
+            className={`absolute bottom-2 left-2 grid size-6 place-items-center rounded border text-sm font-bold transition-colors ${
+              selected
+                ? 'border-accent bg-accent text-bg'
+                : 'border-white/40 bg-black/40 text-transparent'
+            }`}
+          >
+            ✓
           </span>
         ) : null}
       </span>
