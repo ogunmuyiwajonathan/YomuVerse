@@ -122,6 +122,13 @@ describe('filterLibraryEntries', () => {
     expect(filterLibraryEntries(rows, 'completed').map((row) => row.id)).toEqual([1, 4])
   })
 
+  it('keeps only starred titles for Favourites, keyed by source and manga', () => {
+    const stars = new Set(['42:2', '9:4'])
+    expect(filterLibraryEntries(rows, 'favourites', stars).map((row) => row.id)).toEqual([2])
+    expect(libraryFilterCount(rows, 'favourites', stars)).toBe(1)
+    expect(filterLibraryEntries(rows, 'favourites')).toEqual([])
+  })
+
   it('answers nothing for Downloaded while Stage 5 owns the download store', () => {
     expect(filterLibraryEntries(rows, 'downloaded')).toEqual([])
   })
@@ -138,6 +145,7 @@ describe('filterLibraryEntries', () => {
       'All',
       'Unread',
       'Completed',
+      'Favourites',
       'Downloaded'
     ])
     expect(LIBRARY_FILTERS.find((option) => option.value === 'downloaded')?.hint).toContain(
@@ -208,6 +216,7 @@ describe('filter copy', () => {
     expect(libraryFilterHeading('all')).toBe('All titles')
     expect(libraryFilterHeading('unread')).toBe('Unread titles')
     expect(libraryFilterHeading('completed')).toBe('Completed titles')
+    expect(libraryFilterHeading('favourites')).toBe('Favourite titles')
     expect(libraryFilterHeading('downloaded')).toBe('Downloaded titles')
   })
 

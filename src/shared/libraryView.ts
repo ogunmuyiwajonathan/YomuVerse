@@ -20,7 +20,16 @@ import { orderedEntries } from './libraryOrder'
 export type LibrarySort = 'added' | 'title' | 'lastRead' | 'unread' | 'manual'
 
 /** What the grid shows. `downloaded` stays inert until Stage 5 owns the download store. */
-export type LibraryFilter = 'all' | 'unread' | 'completed' | 'downloaded'
+export type LibraryFilter = 'all' | 'unread' | 'completed' | 'favourites' | 'downloaded'
+
+export function favouriteKey(sourceId: string | null, id: number): string {
+  return `${sourceId ?? ''}:${id}`
+}
+
+/** The same `source:manga` key progress and events use; a deep link has no source. */
+export function libraryMangaKey(entry: LibraryEntry): string {
+  return favouriteKey(entry.sourceId, entry.id)
+}
 
 export interface LibrarySortOption {
   readonly value: LibrarySort
@@ -50,6 +59,7 @@ export const LIBRARY_FILTERS: readonly LibraryFilterOption[] = [
     label: 'Completed',
     hint: 'Series the source marks as completed'
   },
+  { value: 'favourites', label: 'Favourites', hint: 'Titles you starred on their details page' },
   { value: 'downloaded', label: 'Downloaded', hint: 'Downloads arrive in Stage 5' }
 ]
 
@@ -118,6 +128,8 @@ export function libraryFilterHeading(filter: LibraryFilter): string {
       return 'Unread titles'
     case 'completed':
       return 'Completed titles'
+    case 'favourites':
+      return 'Favourite titles'
     case 'downloaded':
       return 'Downloaded titles'
     default:
@@ -137,6 +149,11 @@ export function libraryFilterEmptyCopy(filter: LibraryFilter): { title: string; 
       return {
         title: 'Nothing completed yet',
         description: 'Titles appear here once their source marks the series as completed.'
+      }
+    case 'favourites':
+      return {
+        title: 'No favourites yet',
+        description: 'Star a title on its details page and it will wait for you here.'
       }
     case 'downloaded':
       return {
@@ -209,13 +226,16 @@ export function sortLibraryEntries(
  */
 export function filterLibraryEntries(
   entries: readonly LibraryEntry[],
-  filter: LibraryFilter
+  filter: LibraryFilter,
+  favouriteKeys: ReadonlySet<string> = new Set()
 ): LibraryEntry[] {
   switch (filter) {
     case 'unread':
       return entries.filter((entry) => entry.unreadCount > 0)
     case 'completed':
       return entries.filter((entry) => entry.status === 'COMPLETED')
+    case 'favourites':
+      return entries.filter((entry) => favouriteKeys.has(libraryMangaKey(entry)))
     case 'downloaded':
       return []
     default:
@@ -226,9 +246,10 @@ export function filterLibraryEntries(
 /** The number a filter chip prints: how many titles the shelf would show if it were pressed. */
 export function libraryFilterCount(
   entries: readonly LibraryEntry[],
-  filter: LibraryFilter
+  filter: LibraryFilter,
+  favouriteKeys: ReadonlySet<string> = new Set()
 ): number {
-  return filterLibraryEntries(entries, filter).length
+  return filterLibraryEntries(entries, filter, favouriteKeys).length
 }
 
 function addedAt(entry: LibraryEntry): number {

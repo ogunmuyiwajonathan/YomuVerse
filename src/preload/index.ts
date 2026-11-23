@@ -120,6 +120,12 @@ const api: AppApi = {
     ipcRenderer.invoke('library:list') as Promise<DiscoveryResult<readonly LibraryEntry[]>>,
   librarySet: (request: LibraryToggleRequest) =>
     ipcRenderer.invoke('library:set', request) as Promise<DiscoveryResult<LibraryToggleResult>>,
+  favouritesList: () =>
+    ipcRenderer.invoke('favourites:list') as Promise<DiscoveryResult<readonly string[]>>,
+  favouritesToggle: (request: { mangaKey: string; title: string }) =>
+    ipcRenderer.invoke('favourites:toggle', request) as Promise<
+      DiscoveryResult<{ favourite: boolean }>
+    >,
   categoriesList: () =>
     ipcRenderer.invoke('categories:list') as Promise<DiscoveryResult<readonly LibraryCategory[]>>,
   categoriesCreate: (request: CategoryCreateRequest) =>

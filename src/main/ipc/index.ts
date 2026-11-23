@@ -53,6 +53,8 @@ import { resizeCoverToJpeg } from '@main/images/resize'
 import { createExtensionsService, type ExtensionsService } from '@main/extensions/service'
 import { createKeepAwake } from '@main/power/keepAwake'
 import { createNovelService, type NovelService, NOVELS_STORAGE_SUBDIR } from '@main/novels/service'
+import { createFavouritesService, type FavouritesService } from '@main/library/favourites'
+import { createPluginService, type PluginService } from '@main/novels/plugin'
 import { appDb } from '@main/index'
 import { novelFailure, novelSuccess } from '@shared/novel'
 import type {
@@ -169,6 +171,16 @@ function novelServiceInstance(): NovelService {
     novelService = createNovelService({ db: appDb, novelsDir: novelsDir() })
   }
   return novelService
+}
+
+let favouritesService: FavouritesService | null = null
+
+function favouritesInstance(): FavouritesService {
+  if (favouritesService === null) {
+    if (appDb === null) throw new Error('the app database is not open yet')
+    favouritesService = createFavouritesService(appDb)
+  }
+  return favouritesService
 }
 
 let pluginService: PluginService | null = null
@@ -743,6 +755,34 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
         throw new Error('library:set expects inLibrary true or false')
       }
       return discovery.setLibrary({ mangaId: value.mangaId, inLibrary: value.inLibrary })
+    }
+  )
+
+  ipcMain.handle('favourites:list', (): Promise<DiscoveryResult<readonly string[]>> =>
+    Promise.resolve(success(favouritesInstance().list()))
+  )
+
+  ipcMain.handle(
+    'favourites:toggle',
+    async (_event, request: unknown): Promise<DiscoveryResult<{ favourite: boolean }>> => {
+      if (!isPlainObject(request)) throw new Error('favourites:toggle expects a request object')
+      const value = request as { mangaKey?: unknown; title?: unknown }
+      if (typeof value.mangaKey !== 'string' || value.mangaKey === '') {
+        throw new Error('favourites:toggle expects a manga key')
+      }
+      if (typeof value.title !== 'string' || value.title.trim() === '') {
+        throw new Error('favourites:toggle expects a title')
+      }
+      const result = favouritesInstance().toggle(value.mangaKey, value.title.trim())
+      // SRS 5.4: these are events, and events are never written in incognito. Reuse the same
+      // settings check as the stats channels so there is one rule for every writer.
+      if (!(await settingsService().get()).incognito) {
+        statsServiceInstance().recordEvent({
+          type: result.favourite ? 'favourited' : 'unfavourited',
+          mangaKey: value.mangaKey
+        })
+      }
+      return success(result)
     }
   )
 

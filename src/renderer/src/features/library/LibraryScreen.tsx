@@ -18,6 +18,7 @@ import { ShelfCardMenu } from '@/features/library/ShelfCardMenu'
 import { useShelfReorder } from '@/features/library/useShelfReorder'
 import { useViewPref } from '@/lib/useViewPref'
 import { useSettings } from '@/store/settings'
+import { useFavourites } from '@/lib/useFavourites'
 import { toast } from '@/store/toasts'
 import { libraryCountLabel, type LibraryEntry } from '@shared/library'
 import {
@@ -85,6 +86,7 @@ export function LibraryScreen() {
   const reading = useSettings((state) => state.reading)
   const incognito = useSettings((state) => state.incognito)
   const setIncognito = useSettings((state) => state.setIncognito)
+  const favourites = useFavourites()
   const gridRef = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<{
     entry: LibraryEntry
@@ -136,7 +138,10 @@ export function LibraryScreen() {
     [tabbed, sort, lastReadByManga, cardOrderRaw]
   )
 
-  const visible = useMemo(() => filterLibraryEntries(ordered, filter), [ordered, filter])
+  const visible = useMemo(
+    () => filterLibraryEntries(ordered, filter, favourites.keys),
+    [ordered, filter, favourites.keys]
+  )
   const narrowed = filter !== 'all' || activeCategory !== 'all'
 
   const counts = useMemo(
@@ -144,9 +149,10 @@ export function LibraryScreen() {
       all: tabbed.length,
       unread: libraryFilterCount(tabbed, 'unread'),
       completed: libraryFilterCount(tabbed, 'completed'),
+      favourites: libraryFilterCount(tabbed, 'favourites', favourites.keys),
       downloaded: libraryFilterCount(tabbed, 'downloaded')
     }),
-    [tabbed]
+    [tabbed, favourites.keys]
   )
 
   const gridStyle = useMemo(

@@ -6,6 +6,7 @@ import {
   ArrowUpNarrowWide,
   ChevronLeft,
   ExternalLink,
+  Heart,
   LibraryBig,
   Play,
   Star
@@ -32,6 +33,8 @@ import {
 } from '@shared/discovery'
 import { MAX_CHAPTERS, isChapterFinished, restoreProgress } from '@shared/reading'
 import { readButtonState } from '@shared/readButton'
+import { favouriteKey } from '@shared/libraryView'
+import { useFavourites } from '@/lib/useFavourites'
 import { ErrorState } from '@/components/ErrorState'
 import { BackToTop } from '@/components/BackToTop'
 import { scrollToTop, useBackToTop } from '@/lib/backToTop'
@@ -71,6 +74,7 @@ export function DetailsScreen() {
   const incognito = useSettings((state) => state.incognito)
   const refreshReading = useSettings((state) => state.refreshReading)
   const replaceReading = useSettings((state) => state.replaceReading)
+  const favourites = useFavourites()
   const [chapterSort, setChapterSort] = useViewPref('detailsChapterSort')
   const [, setBrowseSource] = useViewPref('browseSource')
   /**
@@ -301,6 +305,8 @@ export function DetailsScreen() {
    * list's sort toggle.
    */
   const sourceId = manga.source?.id ?? ''
+  const favouriteKeyForManga = favouriteKey(sourceId, mangaId)
+  const isFavourite = favourites.keys.has(favouriteKeyForManga)
   const action = readButtonState(chapters, reading, sourceId, mangaId, incognito)
   function openChapter(chapter: DiscoveryChapter): void {
     navigate(`/read/${mangaId}?chapter=${chapter.id}`, {
@@ -588,6 +594,24 @@ export function DetailsScreen() {
                       className="btn-primary hit-target flex cursor-pointer items-center gap-2 rounded-card px-5 py-2.5 text-sm font-semibold"
                     >
                       <Play className="size-4" aria-hidden="true" /> {action.label}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="details-favourite"
+                      aria-pressed={isFavourite}
+                      aria-label={isFavourite ? 'Remove from favourites' : 'Add to favourites'}
+                      title={isFavourite ? 'Remove from favourites' : 'Add to favourites'}
+                      onClick={() => void favourites.toggle(favouriteKeyForManga, manga.title)}
+                      className={`hit-target flex size-10 cursor-pointer items-center justify-center rounded-card border transition-colors ${
+                        isFavourite
+                          ? 'border-accent/60 bg-accent/15 text-accent'
+                          : 'border-border text-text-muted hover:text-text'
+                      }`}
+                    >
+                      <Heart
+                        className={`size-4 ${isFavourite ? 'fill-current' : ''}`}
+                        aria-hidden="true"
+                      />
                     </button>
                     <LibraryToggle key={manga.id} manga={manga} />
                   </div>

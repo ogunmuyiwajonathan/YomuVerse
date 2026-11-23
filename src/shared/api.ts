@@ -229,6 +229,15 @@ export interface AppApi {
    */
   librarySet(request: LibraryToggleRequest): Promise<DiscoveryResult<LibraryToggleResult>>
 
+  /** FR-DET-03: every favourite key (`source:manga`) on this profile. */
+  favouritesList(): Promise<DiscoveryResult<readonly string[]>>
+
+  /** Flip the heart for one title. Returns the state the local store confirmed. */
+  favouritesToggle(request: {
+    mangaKey: string
+    title: string
+  }): Promise<DiscoveryResult<{ favourite: boolean }>>
+
   // --- Categories (Stage 4, FR-LIB-14) -----------------------------------------------------
 
   /** Every grouping the engine holds. The picker offers these; the shelf tabs count them. */
