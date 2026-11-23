@@ -32,7 +32,7 @@ import { resolveDataDir } from '@main/data/dataLocation'
 import { createRotatingLogger, type RotatingLogger } from '@main/services/logger'
 import { applyShellZoom } from '@main/shellZoom'
 import { repoUrlProblem } from '@shared/setup'
-import { failure, type BrowsePage, type BrowseRequest, type DiscoveryResult, type MangaDetails, type DiscoverySource } from '@shared/discovery'
+import { failure, success, type BrowsePage, type BrowseRequest, type DiscoveryResult, type MangaDetails, type DiscoverySource } from '@shared/discovery'
 import { EXTENSION_ACTIONS, type ExtensionAction, type ExtensionsView } from '@shared/extensions'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
 import type {
@@ -43,6 +43,7 @@ import type {
   LibraryEntry,
   LibraryToggleResult
 } from '@shared/library'
+import { DOWNLOAD_BATCH_LIMIT, freeSpaceFor, type DownloadStatus } from '@shared/download'
 import { createDiscoveryService, type DiscoveryService } from '@main/discovery/service'
 import { createAniListCatalogue } from '@main/discovery/anilist'
 import { createSourceCheckService, type SourceCheckRequest } from '@main/discovery/sourceCheck'
@@ -828,6 +829,66 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     }
     return downloadWrite((client) => client.setDownloader(request))
   })
+
+  const chapterIdList = (value: unknown): number[] => {
+    if (!Array.isArray(value) || value.length === 0) {
+      throw new Error('expected a non-empty list of chapter ids')
+    }
+    if (value.length > DOWNLOAD_BATCH_LIMIT) {
+      throw new Error(`at most ${DOWNLOAD_BATCH_LIMIT} chapters per batch`)
+    }
+    const ids = value.map((id) => chapterId(id))
+    return [...new Set(ids)]
+  }
+
+  /**
+   * FR-DL-07: a batch is checked against the drive before anything is queued. The engine reports
+   * a full disk only after a chapter fails, which reads as a silent failure; this refuses up front
+   * with the numbers in the message.
+   */
+  ipcMain.handle(
+    'downloads:enqueue-many',
+    async (_event, request: unknown): Promise<DiscoveryResult<{ queued: number }>> => {
+      let ids: number[]
+      try {
+        ids = chapterIdList(request)
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+      try {
+        const usage = await meter().get()
+        const verdict = freeSpaceFor(ids.length, usage.freeBytes)
+        if (!verdict.ok) return failure('failed', verdict.message ?? 'Not enough free space')
+        await engine.withClient((client) => client.enqueueDownloads(ids))
+        return success({ queued: ids.length })
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  ipcMain.handle('downloads:reorder', (_event, request: unknown): Promise<DiscoveryResult<void>> => {
+    if (!isPlainObject(request)) {
+      return Promise.resolve(failure('failed', 'downloads:reorder expects { chapterId, to }'))
+    }
+    let chapter: number
+    let to: number
+    try {
+      chapter = chapterId(request['chapterId'])
+      const raw = request['to']
+      if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0) {
+        throw new Error('expected a zero-based position')
+      }
+      to = raw
+    } catch (error) {
+      return Promise.resolve(failure('failed', error instanceof Error ? error.message : String(error)))
+    }
+    return downloadWrite((client) => client.reorderDownload(chapter, to))
+  })
+
+  ipcMain.handle('downloads:clear', (): Promise<DiscoveryResult<void>> =>
+    downloadWrite((client) => client.clearDownloader())
+  )
 
   // --- Categories (Stage 4, FR-LIB-14) -----------------------------------------------------
 

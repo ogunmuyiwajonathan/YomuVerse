@@ -658,6 +658,33 @@ const SET_DOWNLOADER: Operation = {
   `
 }
 
+const ENQUEUE_DOWNLOADS: Operation = {
+  name: 'EnqueueDownloads',
+  document: `
+    mutation EnqueueDownloads($input: EnqueueChapterDownloadsInput!) {
+      enqueueChapterDownloads(input: $input) { ${DOWNLOAD_MUTATION_FIELDS} }
+    }
+  `
+}
+
+const REORDER_DOWNLOAD: Operation = {
+  name: 'ReorderDownload',
+  document: `
+    mutation ReorderDownload($input: ReorderChapterDownloadInput!) {
+      reorderChapterDownload(input: $input) { ${DOWNLOAD_MUTATION_FIELDS} }
+    }
+  `
+}
+
+const CLEAR_DOWNLOADER: Operation = {
+  name: 'ClearDownloader',
+  document: `
+    mutation ClearDownloader {
+      clearDownloader(input: {}) { ${DOWNLOAD_MUTATION_FIELDS} }
+    }
+  `
+}
+
 /**
  * SYS-11/SYS-12: `settings.json` owns the repo list, the engine holds a cache. These three
  * operations are the whole reconcile surface — the app never parses an index (FR-EXT-04a).
@@ -890,6 +917,12 @@ export interface EngineClient {
   dequeueDownload(chapterId: number): Promise<void>
   /** Start or stop the engine's downloader; queued items survive a stop. */
   setDownloader(started: boolean): Promise<void>
+  /** FR-DL-02: queue several chapters in one engine write (single-character batches). */
+  enqueueDownloads(chapterIds: readonly number[]): Promise<void>
+  /** FR-DL-02: move one queued chapter to a zero-based position in the queue. */
+  reorderDownload(chapterId: number, to: number): Promise<void>
+  /** Empty the queue. Downloaded files are untouched; FR-DL-02's Clear. */
+  clearDownloader(): Promise<void>
   /** Absolute URL for an engine-relative page path (SYS-06a: same loopback origin). */
   pageUrl(relativePath: string): string
   /** The engine's cached extension stores (SYS-11/SYS-12). */
@@ -1300,6 +1333,27 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
 
     async setDownloader(started: boolean): Promise<void> {
       await withRetry(SET_DOWNLOADER, { started }, started ? 'startDownloader' : 'stopDownloader')
+    },
+
+    async enqueueDownloads(chapterIds: readonly number[]): Promise<void> {
+      if (chapterIds.length === 0) return
+      await withRetry(
+        ENQUEUE_DOWNLOADS,
+        { input: { ids: chapterIds } },
+        `enqueueMany:${chapterIds.length}`
+      )
+    },
+
+    async reorderDownload(chapterId: number, to: number): Promise<void> {
+      await withRetry(
+        REORDER_DOWNLOAD,
+        { input: { chapterId, to } },
+        `reorder:${chapterId}->${to}`
+      )
+    },
+
+    async clearDownloader(): Promise<void> {
+      await withRetry(CLEAR_DOWNLOADER, {}, 'clearDownloader')
     },
 
     async extensionStores(): Promise<EngineExtensionStore[]> {

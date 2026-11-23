@@ -1,0 +1,18 @@
+{
+  "enqueueMany": { "request": [9601, 9602, 9603, 9604, 9605], "response": { "ok": true, "data": { "queued": 5 } } },
+  "positionsAfterEnqueue": [
+    [0, 9601, "QUEUED"],
+    [1, 9602, "QUEUED"],
+    [2, 9603, "QUEUED"],
+    [3, 9604, "QUEUED"],
+    [4, 9605, "QUEUED"]
+  ],
+  "reorder": { "chapterId": 9601, "to": 1, "orderAfter": [9602, 9601, 9603, 9604, 9605] },
+  "clear": { "ok": true, "stateAfter": "STOPPED", "queueAfter": [] },
+  "batchLimit": {
+    "request": 21,
+    "response": { "ok": false, "error": { "kind": "failed", "message": "at most 20 chapters per batch" } }
+  },
+  "freeSpaceMessage": "Not enough free space: 1 chapter needs about 20.0 MB plus a 256.0 MB reserve, and only 10.0 MB is free. Free some space or download fewer chapters.",
+  "engineVersion": "v2.4.2366"
+}

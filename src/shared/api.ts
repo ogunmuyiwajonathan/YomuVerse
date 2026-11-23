@@ -24,6 +24,7 @@ import type {
   LibraryToggleRequest,
   LibraryToggleResult
 } from '@shared/library'
+import type { DownloadStatus } from '@shared/download'
 import type { CatalogueData, CatalogueRequest } from '@shared/discover/catalogue'
 import type { SourceMatchResult } from '@shared/discover/types'
 import type {
@@ -241,8 +242,14 @@ export interface AppApi {
   /** FR-DL-01: engine-owned queue; polled by the Downloads screen. */
   downloadsStatus(): Promise<DiscoveryResult<DownloadStatus>>
   downloadsEnqueue(chapterId: number): Promise<DiscoveryResult<void>>
+  /** FR-DL-02/07: queue a batch after the free-space check. */
+  downloadsEnqueueMany(chapterIds: readonly number[]): Promise<DiscoveryResult<{ queued: number }>>
   downloadsDequeue(chapterId: number): Promise<DiscoveryResult<void>>
+  /** FR-DL-02: move one queued chapter to a zero-based position. */
+  downloadsReorder(chapterId: number, to: number): Promise<DiscoveryResult<void>>
   downloadsSet(started: boolean): Promise<DiscoveryResult<void>>
+  /** FR-DL-02: empty the queue without touching downloaded files. */
+  downloadsClear(): Promise<DiscoveryResult<void>>
 
   // --- Categories (Stage 4, FR-LIB-14) -----------------------------------------------------
 

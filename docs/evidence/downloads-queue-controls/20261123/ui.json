@@ -1,0 +1,28 @@
+{
+  "route": "/downloads",
+  "queueRows": ["download-9601", "download-9602", "download-9603", "download-9604", "download-9605"],
+  "firstRowText": "Title withheld · Chapter 1#1 · DOWNLOADING · 0%UpDownRemove",
+  "summary": "1 downloading · 4 waiting",
+  "state": "Running",
+  "upDisabledOnFirst": true,
+  "downDisabledOnLast": true,
+  "clearButtonPresent": true,
+  "afterDownOn9601": {
+    "order": [9602, 9601, 9603, 9604, 9605],
+    "firstRowText": "Title withheld · Chapter 2#1 · DOWNLOADING · 1%UpDownRemove"
+  },
+  "afterClear": {
+    "emptyState": true,
+    "engine": { "state": "STOPPED", "queue": [] },
+    "toast": "Queue cleared5 chapters left the queueUndo✕"
+  },
+  "undo": {
+    "toastButtons": ["Undo", "✕"],
+    "rowsAfterPoll": ["download-9601", "download-9602", "download-9603", "download-9604", "download-9605"],
+    "note": "A chapter that finished while the toast was up left the queue (it is on disk); the rest were re-queued."
+  },
+  "detailsNextUnread": {
+    "button": "Next 5 unread",
+    "toast": "Queued 5 chaptersFollow the queue on Downloads.✕"
+  }
+}

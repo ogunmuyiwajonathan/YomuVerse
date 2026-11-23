@@ -24,6 +24,7 @@ import type {
   LibraryToggleRequest,
   LibraryToggleResult
 } from '@shared/library'
+import type { DownloadStatus } from '@shared/download'
 import type { CatalogueData, CatalogueRequest } from '@shared/discover/catalogue'
 import type { SourceMatchResult } from '@shared/discover/types'
 import type {
@@ -130,10 +131,18 @@ const api: AppApi = {
     ipcRenderer.invoke('downloads:status') as Promise<DiscoveryResult<DownloadStatus>>,
   downloadsEnqueue: (chapterId: number) =>
     ipcRenderer.invoke('downloads:enqueue', chapterId) as Promise<DiscoveryResult<void>>,
+  downloadsEnqueueMany: (chapterIds: readonly number[]) =>
+    ipcRenderer.invoke('downloads:enqueue-many', chapterIds) as Promise<
+      DiscoveryResult<{ queued: number }>
+    >,
   downloadsDequeue: (chapterId: number) =>
     ipcRenderer.invoke('downloads:dequeue', chapterId) as Promise<DiscoveryResult<void>>,
+  downloadsReorder: (chapterId: number, to: number) =>
+    ipcRenderer.invoke('downloads:reorder', { chapterId, to }) as Promise<DiscoveryResult<void>>,
   downloadsSet: (started: boolean) =>
     ipcRenderer.invoke('downloads:set', started) as Promise<DiscoveryResult<void>>,
+  downloadsClear: () =>
+    ipcRenderer.invoke('downloads:clear') as Promise<DiscoveryResult<void>>,
   categoriesList: () =>
     ipcRenderer.invoke('categories:list') as Promise<DiscoveryResult<readonly LibraryCategory[]>>,
   categoriesCreate: (request: CategoryCreateRequest) =>
