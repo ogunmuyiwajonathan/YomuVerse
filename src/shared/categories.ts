@@ -88,6 +88,47 @@ export function categoryTabs(
   return tabs
 }
 
+/** One shelf as the Categories screen lists it. */
+export interface CategoryShelfRow {
+  readonly id: number
+  readonly name: string
+  /** Titles filed under it — read off the shelf, so a title filed twice is still one title. */
+  readonly count: number
+}
+
+/** `3 titles`, `1 title`, and the honest wording for a shelf nothing is filed under. */
+export function shelfCountLabel(count: number): string {
+  if (count === 0) return 'No titles yet'
+  return count === 1 ? '1 title' : `${count} titles`
+}
+
+/**
+ * The shelves the **Categories screen** manages (FR-LIB-06), in the strip's own order.
+ *
+ * This is deliberately not `categoryTabs()` with `All` dropped: the strip is built from the shelf
+ * rows, so a category with nothing filed under it cannot appear there. The management screen has
+ * to show those too — an empty shelf is exactly the one the reader wants to delete or fill — so it
+ * starts from `categoriesList()` and joins the counts from the shelf.
+ */
+export function categoryShelfRows(
+  categories: readonly LibraryCategory[],
+  shelf: readonly LibraryEntry[],
+  order: readonly number[] = []
+): CategoryShelfRow[] {
+  const counts = new Map<number, number>()
+  for (const entry of shelf) {
+    for (const category of entry.categories) {
+      counts.set(category.id, (counts.get(category.id) ?? 0) + 1)
+    }
+  }
+  const byId = new Map(categories.map((category) => [category.id, category]))
+  return normalizeCategoryOrder(order, categories).map((id) => ({
+    id,
+    name: byId.get(id)?.name ?? 'Category',
+    count: counts.get(id) ?? 0
+  }))
+}
+
 /** The rows a tab shows. `all` is the shelf unchanged — an unfiled title belongs to no other tab. */
 export function shelfForCategory(
   shelf: readonly LibraryEntry[],
@@ -201,6 +242,29 @@ export function categoryNameError(raw: string): string | null {
   if (name === '') return 'Give the category a name.'
   if (name.length > MAX_CATEGORY_NAME) return `Keep it under ${MAX_CATEGORY_NAME} characters.`
   return null
+}
+
+/**
+ * Whether the typed name is already taken, or null when it is free.
+ *
+ * The engine does not enforce this: it will happily store two categories with the same name, and
+ * the Library strip then draws two chips a reader cannot tell apart. Case and surrounding space
+ * are ignored, because "Reading" and " reading " look like the same shelf. Renaming a category to
+ * its own name is not a conflict — only *another* shelf with that name is.
+ */
+export function categoryNameConflict(
+  raw: string,
+  names: readonly string[],
+  ownName?: string
+): string | null {
+  const name = raw.trim().toLowerCase()
+  if (name === '') return null
+  const own = ownName?.trim().toLowerCase()
+  const taken = names.some((existing) => {
+    const other = existing.trim().toLowerCase()
+    return other === name && other !== own
+  })
+  return taken ? 'That name is already in use.' : null
 }
 
 /** Where a tab move lands, or null at the edge — a disabled menu item, not a silent no-op. */

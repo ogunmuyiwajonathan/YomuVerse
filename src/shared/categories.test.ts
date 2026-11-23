@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import {
   categoryDiff,
+  categoryNameConflict,
   categoryNameError,
+  categoryShelfRows,
   categoryTabs,
   formatCategoryOrder,
   MAX_CATEGORY_NAME,
@@ -13,6 +15,7 @@ import {
   resolveCategory,
   sameCategorySet,
   shelfCategories,
+  shelfCountLabel,
   shelfForCategory,
   tabMoveTarget
 } from './categories'
@@ -217,5 +220,68 @@ describe('sameCategorySet', () => {
     expect(sameCategorySet([], [0])).toBe(false)
     expect(sameCategorySet([1], [1, 2])).toBe(false)
     expect(sameCategorySet([1, 2], [1])).toBe(false)
+  })
+})
+
+describe('categoryNameConflict', () => {
+  it('refuses a name another shelf already has, ignoring case and space', () => {
+    expect(categoryNameConflict('Reading', ['Reading', 'Later'])).toBe(
+      'That name is already in use.'
+    )
+    expect(categoryNameConflict('  reading ', ['Reading'])).toBe('That name is already in use.')
+    expect(categoryNameConflict('Plan', ['Reading'])).toBeNull()
+  })
+
+  it('does not report a shelf as conflicting with itself, which is what a rename needs', () => {
+    expect(categoryNameConflict('Reading', ['Reading', 'Later'], 'Reading')).toBeNull()
+    expect(categoryNameConflict('reading ', ['Reading'], 'Reading')).toBeNull()
+    expect(categoryNameConflict('Later', ['Reading', 'Later'], 'Reading')).toBe(
+      'That name is already in use.'
+    )
+  })
+
+  it('says nothing about a blank name — that is categoryNameError’s rule, not this one', () => {
+    expect(categoryNameConflict('', ['Reading'])).toBeNull()
+    expect(categoryNameConflict('   ', ['Reading'])).toBeNull()
+  })
+})
+
+describe('shelfCountLabel', () => {
+  it('says none, one, and many without a bare number', () => {
+    expect(shelfCountLabel(0)).toBe('No titles yet')
+    expect(shelfCountLabel(1)).toBe('1 title')
+    expect(shelfCountLabel(4)).toBe('4 titles')
+  })
+})
+
+describe('categoryShelfRows', () => {
+  const categories = [
+    { id: 7, name: 'Reading' },
+    { id: 9, name: 'Favourites' },
+    { id: 11, name: 'Later' }
+  ]
+  const shelf = [entry(1, [reading, favourites]), entry(2, [reading]), entry(3, [])]
+
+  it('counts the titles filed under each shelf, and an unfiled title under none', () => {
+    const rows = categoryShelfRows(categories, shelf)
+    expect(rows.map((row) => [row.name, row.count])).toEqual([
+      ['Reading', 2],
+      ['Favourites', 1],
+      ['Later', 0]
+    ])
+  })
+
+  it('keeps an empty shelf, because the management screen is where it gets deleted', () => {
+    expect(categoryShelfRows(categories, []).map((row) => row.count)).toEqual([0, 0, 0])
+  })
+
+  it('follows the stored arrangement and appends a category the arrangement does not name', () => {
+    const rows = categoryShelfRows(categories, shelf, [11, 7])
+    expect(rows.map((row) => row.name)).toEqual(['Later', 'Reading', 'Favourites'])
+  })
+
+  it('does not invent a row from a stored id the engine no longer returns', () => {
+    const rows = categoryShelfRows(categories, shelf, [999, 9])
+    expect(rows.map((row) => row.id)).toEqual([9, 7, 11])
   })
 })
