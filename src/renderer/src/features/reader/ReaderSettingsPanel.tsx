@@ -73,7 +73,7 @@ export interface ReaderSettingsPanelProps {
   readonly fit: FitMode
   readonly onFitChange: (fit: FitMode) => void
   /**
-   * FR-RDR-53: the same zoom the bar's stepper drives. Below `FIT_ZOOM_HIDDEN_MAX_BAR_PX` the bar
+   * FR-RDR-53: the same zoom the bar's stepper drives. Below `FIT_ZOOM_LANE_MIN_BAR_PX` the bar
    * stops showing fit and zoom, and this panel is where they live — so the values are always real,
    * not a copy the panel keeps for itself.
    */

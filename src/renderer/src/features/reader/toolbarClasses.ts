@@ -29,7 +29,7 @@ export const TOOL_STEPPER =
  * literal, so the header's own container query does the work; it must agree with
  * `FIT_ZOOM_LANE_HIDDEN_MAX_PX`.
  */
-export const FIT_ZOOM_LANE_CLASS = '@max-[964px]:hidden'
+export const FIT_ZOOM_LANE_CLASS = '@max-[1012px]:hidden'
 
 /**
  * FR-RDR-53: classes for the two label spans of the Full screen button, keyed by whether the

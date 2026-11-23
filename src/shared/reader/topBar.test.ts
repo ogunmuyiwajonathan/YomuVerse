@@ -2,14 +2,17 @@ import { describe, expect, it } from 'vitest'
 
 import {
   BAR_CONTENT_PAD_PX,
+  CAPTION_RESERVE_PX,
   CENTRE_AIR_PX,
   CHIP_DOT_MAX_PX,
-  FIT_ZOOM_HIDDEN_MAX_BAR_PX,
   FIT_ZOOM_LANE_HIDDEN_MAX_PX,
+  FIT_ZOOM_LANE_MIN_BAR_PX,
   FIT_ZOOM_SECTION_TITLE,
   FIT_ZOOM_SHORTCUTS,
   FULLSCREEN_FULL_MIN_PX,
   LEFT_CLUSTER_MAX_WIDTH,
+  PAGE_GROUP_HALF_PX,
+  RIGHT_TOOLS_WORST_PX,
   SUBTITLE_HIDDEN_MAX_PX,
   TITLE_MAX_CH,
   TITLE_MIN_CH,
@@ -47,20 +50,25 @@ describe('reader top bar budget (FR-RDR-53)', () => {
 })
 
 describe('reader top bar right lane (FR-RDR-53)', () => {
-  it('derives the threshold from the caption reserve, the tools and the centre air', () => {
-    // Measured on the running app: the right tools are 325 px wide and half a page group is 64 px.
-    const fixed = 160 + 325 + 64
+  it('derives the lane boundary from the widest tools state, not a convenient one', () => {
+    // Measured on the running app, per fit label: the right tools are 325.22 px with `1:1`,
+    // 345.28 with `Width` and 349.21 with `Height`. The boundary has to hold for the widest; the
+    // first version derived it from 325 and overlapped by 2.98 px at 1140 with `Height` selected.
+    const fixed = CAPTION_RESERVE_PX + RIGHT_TOOLS_WORST_PX + PAGE_GROUP_HALF_PX
     expect(CENTRE_AIR_PX).toBe(20)
     expect(BAR_CONTENT_PAD_PX).toBe(176)
-    expect(FIT_ZOOM_HIDDEN_MAX_BAR_PX).toBe(1140)
-    expect(FIT_ZOOM_HIDDEN_MAX_BAR_PX / 2 - fixed).toBeGreaterThanOrEqual(CENTRE_AIR_PX)
-    // Ten pixels narrower and the air is gone: the threshold is where it has to be, not higher.
-    expect((FIT_ZOOM_HIDDEN_MAX_BAR_PX - 10) / 2 - fixed).toBeLessThan(CENTRE_AIR_PX)
+    expect(RIGHT_TOOLS_WORST_PX).toBeGreaterThanOrEqual(349.21)
+    expect(FIT_ZOOM_LANE_MIN_BAR_PX).toBe(1188)
+    expect(FIT_ZOOM_LANE_MIN_BAR_PX / 2 - fixed).toBe(CENTRE_AIR_PX)
+    // One pixel lower and the widest label breaks the air rule; nothing narrower may show it.
+    expect((FIT_ZOOM_LANE_MIN_BAR_PX - 1) / 2 - fixed).toBeLessThan(CENTRE_AIR_PX)
   })
 
-  it('expresses that threshold against the header content box', () => {
-    expect(FIT_ZOOM_LANE_HIDDEN_MAX_PX).toBe(FIT_ZOOM_HIDDEN_MAX_BAR_PX - BAR_CONTENT_PAD_PX)
-    expect(FIT_ZOOM_LANE_HIDDEN_MAX_PX).toBe(964)
+  it('expresses that boundary against the header content box', () => {
+    expect(FIT_ZOOM_LANE_HIDDEN_MAX_PX).toBe(FIT_ZOOM_LANE_MIN_BAR_PX - BAR_CONTENT_PAD_PX)
+    expect(FIT_ZOOM_LANE_HIDDEN_MAX_PX).toBe(1012)
+    // The real content box is ~175.3 px narrower than the bar, not 176, so the query flips one
+    // pixel lower than this nominal arithmetic: hidden at 1187, in the bar from 1188.
   })
 
   it('gives the settings panel one section title and the shortcut line to share', () => {

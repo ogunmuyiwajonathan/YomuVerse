@@ -78,26 +78,41 @@ export const CENTRE_AIR_PX = 20
 export const BAR_CONTENT_PAD_PX = 176
 
 /**
- * Bar width below which fit + zoom leave for the settings panel.
+ * The first bar width at which fit + zoom stay in the bar. Below it they leave for the settings
+ * panel.
  *
- * Derived, not guessed. With the page group pinned to the centre and the right tools right-aligned,
- * the air between them is `barWidth / 2 - 549 px` (160 px caption reserve + 325 px of right tools +
- * 64 px half a page group, all measured on the running app). At 1280 that is 91 px, at 1100 it is
- * 1 px — the collision in the report — and at 853 (150 % shell zoom) it is -122 px. Keeping
- * `CENTRE_AIR_PX` therefore needs `barWidth >= 2 * (549 + 20)`, i.e. 1138 px, rounded up to 1140.
- * No title truncation can move this number, which is why the left lane cannot fix it.
+ * Derived, not guessed — and from the *widest* state the tools have, not a convenient one. With
+ * the page group pinned to the centre and the right tools right-aligned, the air between them is
+ * `barWidth / 2 - (160 caption reserve + right tools + 64 half a page group)`. The right tools
+ * change width with the fit label; measured on the running app they are 325.22 px for `1:1`,
+ * 345.28 px for `Width` and 349.21 px for `Height`. The derivation uses the widest, rounded up to
+ * `RIGHT_TOOLS_WORST_PX`: `2 * (160 + 350 + 64 + 20)` = 1188 px of bar, where the ideal air is
+ * exactly `CENTRE_AIR_PX` and the measured air in the `Height` state is 21.02 px.
+ *
+ * The first version derived this from 325 — the `1:1` measurement — and that was the bug: at
+ * 1140 with `Height` the groups overlapped by 2.98 px. No title truncation can move this number,
+ * which is why the left lane cannot fix it.
+ *
+ * The class literal is the nominal content box (`bar - 176`), but the real header content box is
+ * ~175.3 px narrower than the bar because the caption reserve is fractional, so the query flips
+ * one pixel lower: hidden at 1187 and below, in the bar from 1188. Measured at integers, the air
+ * in the worst label state is 21.02 px at 1188.
  */
-export const FIT_ZOOM_HIDDEN_MAX_BAR_PX = 1140
+export const CAPTION_RESERVE_PX = 160
+export const RIGHT_TOOLS_WORST_PX = 350
+export const PAGE_GROUP_HALF_PX = 64
+export const FIT_ZOOM_LANE_MIN_BAR_PX =
+  2 * (CAPTION_RESERVE_PX + RIGHT_TOOLS_WORST_PX + PAGE_GROUP_HALF_PX + CENTRE_AIR_PX)
 
-/** The same threshold expressed against the header's content box. */
-export const FIT_ZOOM_LANE_HIDDEN_MAX_PX = FIT_ZOOM_HIDDEN_MAX_BAR_PX - BAR_CONTENT_PAD_PX
+/** The same lane boundary expressed against the header's nominal content box. */
+export const FIT_ZOOM_LANE_HIDDEN_MAX_PX = FIT_ZOOM_LANE_MIN_BAR_PX - BAR_CONTENT_PAD_PX
 
 /**
  * The right lane's collapse, as a literal class so the Tailwind scanner emits it. The header is
  * the `@container`; the lane hides itself, so no JS measures the window and nothing re-renders on
  * resize or zoom. `topBar.test.ts` checks the literal against the constant above.
  */
-export const FIT_ZOOM_LANE_CLASS = '@max-[964px]:hidden'
+export const FIT_ZOOM_LANE_CLASS = '@max-[1012px]:hidden'
 
 /** One label for the settings panel's section that takes over when the lane leaves the bar. */
 export const FIT_ZOOM_SECTION_TITLE = 'Zoom and fit'
