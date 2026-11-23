@@ -19,7 +19,8 @@ import {
   Play,
   Rows3,
   Sun,
-  X
+  X,
+  ZoomIn
 } from 'lucide-react'
 
 import {
@@ -50,6 +51,7 @@ import {
   withReaderColorAlpha,
   type ReaderBackground
 } from '@shared/reader/surface'
+import { FIT_ZOOM_SECTION_TITLE, FIT_ZOOM_SHORTCUTS } from '@shared/reader/topBar'
 import {
   MAX_PAGE_WIDTH_MAX,
   MAX_PAGE_WIDTH_MIN,
@@ -57,6 +59,7 @@ import {
 } from '@shared/settings'
 
 import { speedFromSliderInput } from './speedControl'
+import { ZoomStepper } from './ZoomStepper'
 
 export interface ReaderSettingsPanelProps {
   /** FR-RDR-33: the four modes share one setting pair, so the panel edits `view` directly. */
@@ -69,6 +72,15 @@ export interface ReaderSettingsPanelProps {
   /** FR-RDR-04: the same three fit choices the bar's menu offers. */
   readonly fit: FitMode
   readonly onFitChange: (fit: FitMode) => void
+  /**
+   * FR-RDR-53: the same zoom the bar's stepper drives. Below `FIT_ZOOM_HIDDEN_MAX_BAR_PX` the bar
+   * stops showing fit and zoom, and this panel is where they live — so the values are always real,
+   * not a copy the panel keeps for itself.
+   */
+  readonly zoom: number
+  readonly onZoomIn: () => void
+  readonly onZoomOut: () => void
+  readonly onZoomReset: () => void
   readonly speedStep: number
   readonly speedPercent: number
   readonly speedMaxPxPerSecond: number
@@ -129,11 +141,11 @@ const BACKGROUND_CHOICES: ReadonlyArray<{
   label: string
   color: string | null
 }> = [
-  { value: 'default', label: 'Default', color: null },
-  { value: 'black', label: 'Black', color: READER_BACKGROUND_COLORS.black },
-  { value: 'light', label: 'Light', color: READER_BACKGROUND_COLORS.light },
-  { value: 'sepia', label: 'Sepia', color: READER_BACKGROUND_COLORS.sepia }
-]
+    { value: 'default', label: 'Default', color: null },
+    { value: 'black', label: 'Black', color: READER_BACKGROUND_COLORS.black },
+    { value: 'light', label: 'Light', color: READER_BACKGROUND_COLORS.light },
+    { value: 'sepia', label: 'Sepia', color: READER_BACKGROUND_COLORS.sepia }
+  ]
 
 const ROW = 'flex items-center gap-2.5 rounded-lg px-2 py-2'
 const ICON = 'size-4 shrink-0 text-text-subtle'
@@ -151,6 +163,10 @@ export function ReaderSettingsPanel({
   onResetTitleView,
   fit,
   onFitChange,
+  zoom,
+  onZoomIn,
+  onZoomOut,
+  onZoomReset,
   speedStep,
   speedPercent,
   speedMaxPxPerSecond,
@@ -239,6 +255,68 @@ export function ReaderSettingsPanel({
             <X className="size-4" />
           </button>
         </div>
+
+        {/*
+          FR-RDR-53: fit and zoom are the bar's only controls that leave it when the bar is
+          cramped — they are the ones that run into the centred page group. They land here, at the
+          top, with the same values, range and reset. The section is here at every width so the
+          tour and the reader's memory of the panel do not depend on how wide the window is.
+        */}
+        <section className="space-y-1" data-testid="reader-settings-zoom-fit">
+          <h3 className={`${HEADING} px-2 pt-1`}>
+            <ZoomIn className={ICON} />
+            {FIT_ZOOM_SECTION_TITLE}
+          </h3>
+          {/* FR-RDR-04: the same three fits as the bar menu; 100 % is whatever this fit means. */}
+          <div className={`${ROW} flex-col items-stretch gap-1.5`}>
+            <span className="flex items-center gap-2.5 text-xs text-text-muted">
+              <Maximize2 className={ICON} />
+              Page fit
+            </span>
+            <div
+              className="grid grid-cols-3 gap-1"
+              role="group"
+              aria-label="Page fit"
+              data-testid="reader-settings-fit"
+            >
+              {FIT_CHOICES.map((choice) => (
+                <button
+                  key={choice.value}
+                  type="button"
+                  aria-pressed={fit === choice.value}
+                  title={choice.hint}
+                  data-testid={`reader-settings-fit-${choice.value}`}
+                  onClick={() => onFitChange(choice.value)}
+                  className={`rounded-md border px-2 py-1.5 text-xs transition-colors ${fit === choice.value
+                      ? 'border-accent bg-accent/15 text-text'
+                      : 'border-border text-text-muted hover:border-accent/60 hover:bg-hover-tint hover:text-text'
+                    }`}
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-text-subtle">
+              {FIT_CHOICES.find((choice) => choice.value === fit)?.hint}. Zoom scales this fit
+              from 50 % to 200 %.
+            </p>
+          </div>
+          {/*
+            The bar's − % + is the same component (`ZoomStepper`), so the percentage here always
+            matches the page and the reset behaves identically wherever the reader finds it.
+          */}
+          <div className={`${ROW} justify-between`}>
+            <span className="text-xs text-text-muted">Zoom</span>
+            <ZoomStepper
+              zoom={zoom}
+              onZoomIn={onZoomIn}
+              onZoomOut={onZoomOut}
+              onReset={onZoomReset}
+              testId="reader-settings-zoom"
+            />
+          </div>
+          <p className={`${ROW} text-[11px] text-text-subtle`}>{FIT_ZOOM_SHORTCUTS}</p>
+        </section>
 
         {/* How to start: a row that opens the steps, not a wall of text. */}
         <button
@@ -373,41 +451,6 @@ export function ReaderSettingsPanel({
             <Sun className={ICON} />
             Display
           </h3>
-          {/* FR-RDR-04: the same three fits as the bar menu; 100 % is whatever this fit means. */}
-          <div className={`${ROW} flex-col items-stretch gap-1.5`}>
-            <span className="flex items-center gap-2.5 text-xs text-text-muted">
-              <Maximize2 className={ICON} />
-              Page fit
-            </span>
-            <div
-              className="grid grid-cols-3 gap-1"
-              role="group"
-              aria-label="Page fit"
-              data-testid="reader-settings-fit"
-            >
-              {FIT_CHOICES.map((choice) => (
-                <button
-                  key={choice.value}
-                  type="button"
-                  aria-pressed={fit === choice.value}
-                  title={choice.hint}
-                  data-testid={`reader-settings-fit-${choice.value}`}
-                  onClick={() => onFitChange(choice.value)}
-                  className={`rounded-md border px-2 py-1.5 text-xs transition-colors ${
-                    fit === choice.value
-                      ? 'border-accent bg-accent/15 text-text'
-                      : 'border-border text-text-muted hover:border-accent/60 hover:bg-hover-tint hover:text-text'
-                  }`}
-                >
-                  {choice.label}
-                </button>
-              ))}
-            </div>
-            <p className="text-[11px] text-text-subtle">
-              {FIT_CHOICES.find((choice) => choice.value === fit)?.hint}. Zoom scales this fit
-              from 50 % to 200 %.
-            </p>
-          </div>
           <div className={`${ROW} flex-col items-stretch gap-1.5`}>
             <div className="flex items-center justify-between text-xs text-text-muted">
               <span className="flex items-center gap-2.5">
@@ -460,11 +503,10 @@ export function ReaderSettingsPanel({
                   title={choice.hint}
                   data-testid={`reader-settings-filter-${choice.value}`}
                   onClick={() => onColourFilterChange(choice.value)}
-                  className={`rounded-md border px-2 py-1.5 text-xs transition-colors ${
-                    colourFilter === choice.value
+                  className={`rounded-md border px-2 py-1.5 text-xs transition-colors ${colourFilter === choice.value
                       ? 'border-accent bg-accent/15 text-text'
                       : 'border-border text-text-muted hover:border-accent/60 hover:bg-hover-tint hover:text-text'
-                  }`}
+                    }`}
                 >
                   {choice.label}
                 </button>
@@ -536,13 +578,11 @@ export function ReaderSettingsPanel({
                     title={choice.label}
                     data-testid={`reader-settings-bg-${choice.value}`}
                     onClick={() => onBackgroundChange(choice.value)}
-                    className={`size-7 rounded-full border transition ${
-                      choice.color === null ? 'bg-bg' : ''
-                    } ${
-                      active
+                    className={`size-7 rounded-full border transition ${choice.color === null ? 'bg-bg' : ''
+                      } ${active
                         ? 'border-accent ring-2 ring-accent ring-offset-2 ring-offset-surface-raised'
                         : 'border-border hover:border-accent/60'
-                    }`}
+                      }`}
                     style={choice.color === null ? undefined : { backgroundColor: choice.color }}
                   />
                 )
@@ -554,11 +594,10 @@ export function ReaderSettingsPanel({
                 aria-label="Custom background"
                 data-testid="reader-settings-bg-custom"
                 onClick={() => onBackgroundChange('custom')}
-                className={`ml-auto flex items-center gap-1.5 rounded-pill border px-2.5 py-1 text-[11px] transition ${
-                  background === 'custom'
+                className={`ml-auto flex items-center gap-1.5 rounded-pill border px-2.5 py-1 text-[11px] transition ${background === 'custom'
                     ? 'border-accent bg-accent/10 text-text'
                     : 'border-border text-text-muted hover:border-accent/60 hover:bg-hover-tint hover:text-text'
-                }`}
+                  }`}
               >
                 <span
                   className="size-3 rounded-full border border-border"
@@ -594,11 +633,10 @@ export function ReaderSettingsPanel({
                     aria-invalid={!backgroundDraftValid}
                     data-testid="reader-settings-bg-value"
                     onChange={(event) => commitBackground(event.target.value)}
-                    className={`w-full rounded-md border bg-surface px-2.5 py-1.5 font-mono text-xs text-text outline-none ${
-                      backgroundDraftValid
+                    className={`w-full rounded-md border bg-surface px-2.5 py-1.5 font-mono text-xs text-text outline-none ${backgroundDraftValid
                         ? 'border-border focus:border-accent'
                         : 'border-danger'
-                    }`}
+                      }`}
                   />
                 </label>
                 <div className="flex items-center gap-2">
@@ -675,14 +713,12 @@ export function ReaderSettingsPanel({
               aria-label="Keep screen awake"
               data-testid="reader-settings-keep-awake"
               onClick={() => onKeepAwakeChange(!keepAwake)}
-              className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors ${
-                keepAwake ? 'border-accent bg-accent/70' : 'border-border bg-surface'
-              }`}
+              className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors ${keepAwake ? 'border-accent bg-accent/70' : 'border-border bg-surface'
+                }`}
             >
               <span
-                className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${
-                  keepAwake ? 'translate-x-5' : 'translate-x-0'
-                }`}
+                className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${keepAwake ? 'translate-x-5' : 'translate-x-0'
+                  }`}
               />
             </button>
           </div>
@@ -708,11 +744,10 @@ export function ReaderSettingsPanel({
               return (
                 <label
                   key={option.value}
-                  className={`flex cursor-pointer flex-col items-center gap-1 rounded-lg border px-2 py-2 text-center transition-colors focus-within:ring-2 focus-within:ring-accent/60 ${
-                    active
+                  className={`flex cursor-pointer flex-col items-center gap-1 rounded-lg border px-2 py-2 text-center transition-colors focus-within:ring-2 focus-within:ring-accent/60 ${active
                       ? 'border-accent bg-accent/10 text-text'
                       : 'border-border text-text-subtle hover:bg-hover-tint'
-                  }`}
+                    }`}
                 >
                   <input
                     type="radio"
@@ -782,14 +817,12 @@ export function ReaderSettingsPanel({
                 aria-label="Click zones"
                 data-testid="reader-settings-click-zones"
                 onClick={() => onClickZonesChange(!clickZones)}
-                className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors ${
-                  clickZones ? 'border-accent bg-accent/70' : 'border-border bg-surface'
-                }`}
+                className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors ${clickZones ? 'border-accent bg-accent/70' : 'border-border bg-surface'
+                  }`}
               >
                 <span
-                  className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${
-                    clickZones ? 'translate-x-5' : 'translate-x-0'
-                  }`}
+                  className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${clickZones ? 'translate-x-5' : 'translate-x-0'
+                    }`}
                 />
               </button>
             </div>

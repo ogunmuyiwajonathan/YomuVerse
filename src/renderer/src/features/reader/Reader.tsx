@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, SyntheticEvent } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Bookmark, BookOpen, ChevronDown, ChevronLeft, ChevronRight, Download, Maximize2, Minimize2 } from 'lucide-react'
+import { Bookmark, BookOpen, ChevronLeft, ChevronRight, Download } from 'lucide-react'
 
 import chapterNotFoundArt from '@/assets/errors/chapter-not-found.webp'
 import { ErrorState } from '@/components/ErrorState'
@@ -13,7 +13,6 @@ import { useEngineStatus } from '@/lib/useEngineStatus'
 import {
   DEFAULT_FIT,
   DEFAULT_ZOOM,
-  MAX_ZOOM,
   captureScrollAnchor,
   clampZoom,
   displaySize,
@@ -78,10 +77,14 @@ import { readerSurfaceColor } from '@shared/reader/surface'
 import { useSettings } from '@/store/settings'
 
 import { createFixtureChapter } from './fixtures'
+import { ReaderBarLeft } from './ReaderBarLeft'
+import { ReaderFitMenu } from './ReaderFitMenu'
 import { ReaderSettingsPanel } from './ReaderSettingsPanel'
 import { speedPercent } from './speedControl'
+import { FIT_ZOOM_LANE_CLASS, TOOL_ICON_BUTTON, TOOL_STEPPER } from './toolbarClasses'
 import { useAutoScroll } from './useAutoScroll'
 import { useReadingLog } from './useReadingLog'
+import { ZoomStepper } from './ZoomStepper'
 
 /**
  * The reader (Stage 3).
@@ -143,17 +146,6 @@ const GUESS_PAGE: PageSize = { width: 1000, height: 1500 }
 
 const EMPTY_PLAN: PageWindowPlan = { visible: [], keep: [], preload: [], release: [] }
 
-const FIT_OPTIONS: ReadonlyArray<{
-  value: FitMode
-  label: string
-  title: string
-  hint: string
-}> = [
-  { value: 'width', label: 'Width', title: 'Fit width (Ctrl+0)', hint: 'Fills the window left to right' },
-  { value: 'height', label: 'Height', title: 'Fit height', hint: 'The whole page height at once' },
-  { value: 'original', label: '1:1', title: 'Original size', hint: 'One image pixel per screen pixel' }
-]
-
 /**
  * The page whose slot contains a scroll offset. Paged slots are no longer a fixed height when
  * zoomed past 100 % (a slot grows to the page it holds), so the old `scrollTop / pageAreaHeight`
@@ -182,26 +174,9 @@ interface ReaderChapter {
 }
 
 /**
- * One chrome recipe for every control in the reader bar (D-56).
- *
- * Hover is the sidebar's `hover-tint`; `active:scale-95` gives a press that is felt before the
- * page has repainted; the focus ring is the only keyboard affordance in the bar. The selected
- * fit mode reuses the sidebar's own `nav-active` fill with white text, so it reads as a filled
- * pill instead of coloured text — the same treatment as an active nav row.
+ * One chrome recipe for every control in the reader bar (D-56). The recipes live in
+ * `toolbarClasses.ts` so the bar's left cluster (its own component) shares them.
  */
-const TOOL_BUTTON =
-  'rounded-pill transition duration-100 ease-out active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
-const TOOL_IDLE = 'text-text-subtle hover:bg-hover-tint hover:text-text active:bg-active-tint'
-const TOOL_SELECTED = 'nav-active font-medium text-white hover:brightness-110'
-/** Same recipe as the sidebar's icon buttons (`Sidebar.tsx`): 36 px square, rounded-md. */
-const TOOL_ICON_BUTTON =
-  'flex size-9 shrink-0 items-center justify-center rounded-md text-lg text-text-muted transition duration-100 ease-out hover:bg-hover-tint hover:text-text active:scale-95 active:bg-active-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
-/**
- * Boxed − / + stepper buttons. The bar's other controls are borderless until hovered; these two
- * carry a resting edge so the zoom stepper reads as three controls, not three loose glyphs.
- */
-const TOOL_STEPPER =
-  'flex size-7 items-center justify-center rounded-md border border-border bg-surface-raised/60 text-sm text-text-muted transition duration-100 ease-out hover:border-accent/60 hover:bg-hover-tint hover:text-text active:scale-95 active:bg-active-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
 type LoadState = 'loading' | 'ready' | 'error'
 
@@ -1958,249 +1933,136 @@ export function Reader({ fixture }: ReaderProps = {}) {
 
       {!focusMode ? (
       <header
-        className={`app-drag absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 border-b border-border pl-4 ${CAPTION_RESERVE_CLASS}`}
+        className={`app-drag @container absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 border-b border-border pl-4 ${CAPTION_RESERVE_CLASS}`}
         style={chromeStyle}
         data-testid="reader-bar"
         data-chrome-alpha={controlsAlpha}
       >
-        <button
-          type="button"
-          onClick={backToDetails}
-          aria-label="Back to manga details"
-          title="Back to manga details"
-          className={`app-no-drag ${TOOL_ICON_BUTTON}`}
-        >
-          <ArrowLeft className="size-5" aria-hidden="true" />
-        </button>
-        <div className="relative min-w-0">
-          <p className="truncate text-sm font-semibold text-text">
-            {chapter?.mangaTitle ?? routeState?.mangaTitle ?? 'Reader'}
-          </p>
-          {subtitle !== null && (
-            <button
-              type="button"
-              data-testid="reader-chapter-menu-button"
-              aria-haspopup="menu"
-              aria-expanded={chapterMenuOpen}
-              aria-label={`Chapters: ${subtitle}`}
-              disabled={chapterList.length === 0}
-              onClick={() => setChapterMenuOpen((open) => !open)}
-              className="app-no-drag flex max-w-full cursor-pointer items-center gap-1 rounded text-xs text-text-subtle transition-colors hover:text-text disabled:cursor-default disabled:hover:text-text-subtle"
-            >
-              <span className="truncate">{subtitle}</span>
-              {chapterList.length > 0 ? (
-                <ChevronDown
-                  className={`size-3 shrink-0 transition-transform ${chapterMenuOpen ? 'rotate-180' : ''}`}
-                  aria-hidden="true"
-                />
-              ) : null}
-            </button>
-          )}
-          {chapterMenuOpen && chapterList.length > 0 ? (
-            <div
-              role="menu"
-              data-testid="reader-chapter-menu"
-              className="app-no-drag absolute left-0 top-full z-30 mt-1 max-h-[60vh] w-72 overflow-y-auto rounded-card border border-border bg-surface-raised p-1 shadow-xl [scrollbar-width:thin]"
-            >
-              {chapterList.map((entry) => {
-                const current = entry.id === engineChapterId
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    role="menuitem"
-                    data-testid="reader-chapter-row"
-                    aria-current={current ? 'true' : undefined}
-                    onClick={() => {
-                      setChapterMenuOpen(false)
-                      if (!current) openChapter(entry)
-                    }}
-                    className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-hover-tint ${
-                      current ? 'bg-active-tint font-semibold text-text' : 'text-text-muted'
-                    }`}
-                  >
-                    <span className="truncate">{chapterLabel(entry)}</span>
-                    {current ? (
-                      <span className="shrink-0 text-[10px] tracking-wide text-accent uppercase">
-                        Reading
-                      </span>
-                    ) : null}
-                  </button>
-                )
-              })}
-            </div>
-          ) : null}
-        </div>
-
-        {incognito ? (
-          <span
-            data-testid="reader-incognito-pill"
-            title="Incognito reading: nothing is saved"
-            className="app-no-drag inline-flex shrink-0 items-center gap-1.5 rounded-pill border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold tracking-[0.12em] text-accent uppercase"
-          >
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />
-            Incognito
-          </span>
-        ) : null}
-
-        {/*
-          Cinema mode: the owner asked for a Full screen button in the empty gap between the
-          title and the centred page group. It is the same action as `F` — real window fullscreen
-          with the bar hidden — so the two can never disagree about what "full screen" means.
-          The label is just `F`: the page group is pinned to the bar's centre, and a spelled-out
-          "Full screen" ran into it once the incognito pill took its own space.
-        */}
-        <button
-          type="button"
-          aria-pressed={fullscreen}
-          aria-label={fullscreen ? 'Exit full screen (F)' : 'Full screen (F)'}
-          title={fullscreen ? 'Exit full screen (F)' : 'Full screen (F)'}
-          data-testid="reader-fullscreen"
-          onClick={toggleFullscreen}
-          className={`app-no-drag flex shrink-0 items-center gap-1 rounded-pill border px-2.5 py-1.5 text-xs font-medium transition duration-100 ease-out active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-            fullscreen
-              ? 'border-transparent nav-active text-white hover:brightness-110'
-              : 'border-border bg-surface-raised/70 text-text-muted shadow-sm hover:border-accent hover:bg-hover-tint hover:text-text'
-          }`}
-        >
-          {fullscreen ? (
-            <Minimize2 className="size-3.5" aria-hidden="true" />
-          ) : (
-            <Maximize2 className="size-3.5" aria-hidden="true" />
-          )}
-          {/*
-            Incognito takes the short form: the pill already spends width on the bar, and the
-            page group is pinned to its centre. With no pill there is room for the full label.
-          */}
-          <span aria-hidden="true">
-            {incognito ? 'F' : fullscreen ? 'Exit full screen' : 'Full screen'}
-          </span>
-        </button>
+        <ReaderBarLeft
+          title={chapter?.mangaTitle ?? routeState?.mangaTitle ?? 'Reader'}
+          subtitle={subtitle}
+          incognito={incognito}
+          fullscreen={fullscreen}
+          onBack={backToDetails}
+          onToggleFullscreen={toggleFullscreen}
+          chapterMenuOpen={chapterMenuOpen}
+          chapterMenuDisabled={chapterList.length === 0}
+          onToggleChapterMenu={() => setChapterMenuOpen((open) => !open)}
+          chapterMenu={
+            chapterMenuOpen && chapterList.length > 0 ? (
+              <div
+                role="menu"
+                data-testid="reader-chapter-menu"
+                className="app-no-drag absolute left-0 top-full z-30 mt-1 max-h-[60vh] w-72 overflow-y-auto rounded-card border border-border bg-surface-raised p-1 shadow-xl [scrollbar-width:thin]"
+              >
+                {chapterList.map((entry) => {
+                  const current = entry.id === engineChapterId
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      role="menuitem"
+                      data-testid="reader-chapter-row"
+                      aria-current={current ? 'true' : undefined}
+                      onClick={() => {
+                        setChapterMenuOpen(false)
+                        if (!current) openChapter(entry)
+                      }}
+                      className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-hover-tint ${
+                        current ? 'bg-active-tint font-semibold text-text' : 'text-text-muted'
+                      }`}
+                    >
+                      <span className="truncate">{chapterLabel(entry)}</span>
+                      {current ? (
+                        <span className="shrink-0 text-[10px] tracking-wide text-accent uppercase">
+                          Reading
+                        </span>
+                      ) : null}
+                    </button>
+                  )
+                })}
+              </div>
+            ) : null
+          }
+        />
 
         <div
-          ref={fitMenuRef}
-          className="app-no-drag relative ml-auto"
-          role="group"
-          aria-label="Fit mode"
+          data-testid="reader-right-tools"
+          className="app-no-drag ml-auto flex shrink-0 items-center gap-3"
         >
-          <button
-            type="button"
-            aria-haspopup="menu"
-            aria-expanded={fitOpen}
-            aria-label={`Page fit: ${FIT_OPTIONS.find((option) => option.value === fit)?.label ?? '1:1'}`}
-            title="Page fit"
-            data-testid="reader-fit-button"
-            onClick={() => setFitOpen((open) => !open)}
-            className={`${TOOL_BUTTON} flex items-center gap-1 px-2.5 py-1 text-xs ${
-              fitOpen ? TOOL_SELECTED : TOOL_IDLE
-            }`}
+          {/*
+            FR-RDR-53: fit and zoom are the two controls that can leave the bar, because they are
+            the ones that run into the centred page group. Download, bookmark and the gear stay.
+            The header is the size container and `FIT_ZOOM_LANE_CLASS` is one literal class, so the
+            move needs no JS measuring and no re-render — the technique the Full screen label uses.
+          */}
+          <div
+            data-testid="reader-fit-zoom-lane"
+            className={`app-no-drag flex items-center gap-3 ${FIT_ZOOM_LANE_CLASS}`}
           >
-            <span>{FIT_OPTIONS.find((option) => option.value === fit)?.label ?? '1:1'}</span>
-            <ChevronDown className="size-3" aria-hidden="true" />
-          </button>
-          {fitOpen ? (
-            <div
-              role="menu"
-              aria-label="Page fit"
-              data-testid="reader-fit-menu"
-              className="absolute right-0 top-9 z-30 w-60 rounded-card border border-border bg-surface-raised p-1 shadow-lg"
-            >
-              {FIT_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={fit === option.value}
-                  title={option.title}
-                  data-testid={`reader-fit-${option.value}`}
-                  onClick={() => {
-                    changeLayout({ fit: option.value })
-                    setFitOpen(false)
-                  }}
-                  className={`flex w-full flex-col items-start gap-0.5 rounded-md px-2.5 py-1.5 text-left transition-colors hover:bg-hover-tint ${
-                    fit === option.value ? 'bg-active-tint text-text' : 'text-text-muted'
-                  }`}
-                >
-                  <span className="text-xs font-medium">{option.label}</span>
-                  <span className="text-[11px] text-text-subtle">{option.hint}</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </div>
+            <ReaderFitMenu
+              fit={fit}
+              open={fitOpen}
+              onToggle={() => setFitOpen((open) => !open)}
+              onChange={(next) => {
+                changeLayout({ fit: next })
+                setFitOpen(false)
+              }}
+              menuRef={fitMenuRef}
+            />
 
-        <div className="app-no-drag flex items-center gap-1" data-testid="reader-zoom-group">
+            <ZoomStepper
+              zoom={zoom}
+              onZoomIn={() => zoomBy(1)}
+              onZoomOut={() => zoomBy(-1)}
+              onReset={() => changeLayout({ zoom: DEFAULT_ZOOM })}
+              testId="reader-zoom"
+            />
+          </div>
+
+          {/*
+            DEMO ONLY — Session 1 stage handoff. These are the two actions a reader expects once
+            the Downloads stage and the bookmarks stage land. They are presentational today: a click
+            explains that the feature is coming and writes nothing. The test ids and `data-demo` flag
+            are the contract for the real handlers.
+          */}
           <button
             type="button"
-            aria-label="Zoom out"
-            onClick={() => zoomBy(-1)}
-            className={TOOL_STEPPER}
+            aria-label="Download chapter (coming soon)"
+            title="Download chapter — coming soon"
+            data-testid="reader-download"
+            data-demo="true"
+            onClick={() => announceDemo('Chapter download')}
+            className={`app-no-drag ${TOOL_ICON_BUTTON}`}
           >
-            −
+            <Download className="size-[18px]" aria-hidden="true" />
           </button>
           <button
             type="button"
-            className="flex h-7 w-14 cursor-pointer items-center justify-center rounded-md border border-border/60 font-mono text-xs tabular-nums text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
-            data-testid="reader-zoom"
-            title="Reset zoom to 100%"
-            aria-label="Reset zoom to 100%"
-            onClick={() => changeLayout({ zoom: 1 })}
+            aria-label="Bookmark page (coming soon)"
+            title="Bookmark page — coming soon"
+            data-testid="reader-bookmark"
+            data-demo="true"
+            onClick={() => announceDemo('Bookmarking')}
+            className={`app-no-drag ${TOOL_ICON_BUTTON}`}
           >
-            {zoomLabel}
+            <Bookmark className="size-[18px]" aria-hidden="true" />
           </button>
+
+          {/* The gear opens the reader panel: how to start, keys, and the built settings. */}
           <button
             type="button"
-            aria-label="Zoom in"
-            onClick={() => zoomBy(1)}
-            disabled={zoom >= MAX_ZOOM}
-            className={`${TOOL_STEPPER} disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-border disabled:hover:bg-surface-raised/60 disabled:hover:text-text-muted disabled:active:scale-100`}
+            aria-haspopup="dialog"
+            aria-expanded={settingsOpen}
+            aria-label="Reader settings"
+            title="Reader settings"
+            data-testid="reader-settings-button"
+            onClick={() => setSettingsOpen(true)}
+            className={`app-no-drag ${TOOL_ICON_BUTTON}`}
           >
-            +
+            ⚙
           </button>
         </div>
-
-        {/*
-          DEMO ONLY — Session 1 stage handoff. These are the two actions a reader expects once
-          the Downloads stage and the bookmarks stage land. They are presentational today: a click
-          explains that the feature is coming and writes nothing. The test ids and `data-demo` flag
-          are the contract for the real handlers.
-        */}
-        <button
-          type="button"
-          aria-label="Download chapter (coming soon)"
-          title="Download chapter — coming soon"
-          data-testid="reader-download"
-          data-demo="true"
-          onClick={() => announceDemo('Chapter download')}
-          className={`app-no-drag ${TOOL_ICON_BUTTON}`}
-        >
-          <Download className="size-[18px]" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          aria-label="Bookmark page (coming soon)"
-          title="Bookmark page — coming soon"
-          data-testid="reader-bookmark"
-          data-demo="true"
-          onClick={() => announceDemo('Bookmarking')}
-          className={`app-no-drag ${TOOL_ICON_BUTTON}`}
-        >
-          <Bookmark className="size-[18px]" aria-hidden="true" />
-        </button>
-
-        {/* The gear opens the reader panel: how to start, keys, and the built settings. */}
-        <button
-          type="button"
-          aria-haspopup="dialog"
-          aria-expanded={settingsOpen}
-          aria-label="Reader settings"
-          title="Reader settings"
-          data-testid="reader-settings-button"
-          onClick={() => setSettingsOpen(true)}
-          className={`app-no-drag ${TOOL_ICON_BUTTON}`}
-        >
-          ⚙
-        </button>
 
         {/*
           Retained from the original counter: centred on the bar itself, so it cannot drift when
@@ -2404,6 +2266,10 @@ export function Reader({ fixture }: ReaderProps = {}) {
           onResetTitleView={resetTitleView}
           fit={fit}
           onFitChange={(next) => changeLayout({ fit: next })}
+          zoom={zoom}
+          onZoomIn={() => zoomBy(1)}
+          onZoomOut={() => zoomBy(-1)}
+          onZoomReset={() => changeLayout({ zoom: DEFAULT_ZOOM })}
           speedStep={auto.speedStep}
           speedPercent={speedPercentValue}
           speedMaxPxPerSecond={READER_SPEED_PRESETS.fast}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 import { Reader, type ReaderFixtureChapter } from '@/features/reader/Reader'
 import { scrollSpikeFixturePages } from './ScrollSpike'
@@ -96,6 +97,13 @@ function verdictFor(result: Omit<CellResult, 'verdict'>): CellResult['verdict'] 
 }
 
 export function ReaderFixture() {
+  /**
+   * FR-RDR-53 verification only: `?title=` lets the bar be measured with invented titles of
+   * known lengths. Nothing else on this route reads it, and the default stays the fixture name.
+   */
+  const [search] = useSearchParams()
+  const title = search.get('title') ?? 'YomuVerse fixture'
+
   const scrollerSelector = '[data-testid="reader-scroller"]'
   const abortRef = useRef(false)
   const runningRef = useRef(false)
@@ -124,11 +132,11 @@ export function ReaderFixture() {
   const fixture = useMemo<ReaderFixtureChapter | undefined>(() => {
     if (pages.length === 0) return undefined
     return {
-      mangaTitle: 'YomuVerse fixture',
+      mangaTitle: title,
       chapterLabel: '150-page fixture · not a real chapter',
       pages
     }
-  }, [pages])
+  }, [pages, title])
 
   const runCell = useCallback(
     async (selSpeed: number, durationMs: number): Promise<void> => {
