@@ -1,0 +1,17 @@
+{
+  "route": "/settings/downloads",
+  "board": "settings-downloads-board",
+  "controls": {
+    "settings-downloads-concurrency": { "type": "number", "min": "1", "max": "8", "value": "2" },
+    "settings-downloads-auto-download-next": false,
+    "settings-downloads-keep-after-read": true,
+    "settings-downloads-compress": false
+  },
+  "headings": [
+    "Maximum concurrent downloads",
+    "Auto-download the next chapter",
+    "Keep files after reading",
+    "Compress downloads"
+  ],
+  "storageLink": "/storage"
+}

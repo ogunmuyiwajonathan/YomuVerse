@@ -141,3 +141,30 @@ describe('validateSettings — reader mode', () => {
     )
   })
 })
+
+describe('validateSettings — the queue preferences (FR-SET-04)', () => {
+  it('starts with two at a time, no auto-download, files kept, no compression', () => {
+    expect(validateSettings({}).downloads).toEqual({
+      maxConcurrent: 2,
+      autoDownloadNext: false,
+      keepAfterRead: true,
+      compress: false
+    })
+  })
+
+  it('keeps a concurrency the user chose inside 1..8', () => {
+    expect(validateSettings({ downloads: { maxConcurrent: 5 } }).downloads.maxConcurrent).toBe(5)
+    expect(validateSettings({ downloads: { maxConcurrent: 0 } }).downloads.maxConcurrent).toBe(1)
+    expect(validateSettings({ downloads: { maxConcurrent: 40 } }).downloads.maxConcurrent).toBe(8)
+    expect(validateSettings({ downloads: { maxConcurrent: 2.7 } }).downloads.maxConcurrent).toBe(2)
+    expect(validateSettings({ downloads: { maxConcurrent: 'many' } }).downloads.maxConcurrent).toBe(2)
+  })
+
+  it('reads the two paths as real booleans, not truthy strings', () => {
+    const on = validateSettings({ downloads: { autoDownloadNext: true, compress: true } }).downloads
+    expect(on.autoDownloadNext).toBe(true)
+    expect(on.compress).toBe(true)
+    expect(validateSettings({ downloads: { keepAfterRead: 'no' } }).downloads.keepAfterRead).toBe(true)
+    expect(validateSettings({ downloads: { keepAfterRead: false } }).downloads.keepAfterRead).toBe(false)
+  })
+})

@@ -1,0 +1,5 @@
+{
+  "step": "set maxConcurrent 3, quit Electron and the engine, relaunch, settingsGet",
+  "parentPidBefore": 15540,
+  "readBackAfterRestart": { "maxConcurrent": 3 }
+}

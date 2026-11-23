@@ -1,0 +1,7 @@
+{
+  "action": "click settings-downloads-compress",
+  "apiReadBack": { "compress": true },
+  "settingsJson": {
+    "downloads": { "maxConcurrent": 2, "autoDownloadNext": false, "keepAfterRead": true, "compress": true }
+  }
+}

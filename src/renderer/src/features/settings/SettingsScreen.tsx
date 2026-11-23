@@ -5,6 +5,7 @@ import { TopBar } from '@/components/TopBar'
 import { AdvancedSettingsBoard } from './AdvancedSettingsBoard'
 import { AppearanceSettingsBoard } from './AppearanceSettingsBoard'
 import { ContentSettingsBoard } from './ContentSettingsBoard'
+import { DownloadsSettingsBoard } from './DownloadsSettingsBoard'
 import { NotInBuildBoard } from './NotInBuildBoard'
 import { ReaderSettingsBoard } from './ReaderSettingsBoard'
 import {
@@ -33,13 +34,7 @@ function Board({ section }: { readonly section: SettingsSectionId }) {
         />
       )
     case 'downloads':
-      return (
-        <NotInBuildBoard
-          title="Downloads"
-          description="How chapters are stored for offline reading."
-          planned="Downloads have no queue in this build, so concurrency, auto-download, keeping files and compression (FR-SET-04) would have nothing to act on. The Download folder lives in Data and storage, where it can already be changed."
-        />
-      )
+      return <DownloadsSettingsBoard />
   }
 }
 

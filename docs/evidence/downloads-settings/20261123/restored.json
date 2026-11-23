@@ -1,0 +1,4 @@
+{
+  "step": "settingsSet with the documented defaults, then settingsGet",
+  "downloads": { "maxConcurrent": 2, "autoDownloadNext": false, "keepAfterRead": true, "compress": false }
+}

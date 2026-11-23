@@ -334,7 +334,7 @@ export function validateSettings(parsed: unknown): Settings {
       launchAtLogin: pickBoolean(tray['launchAtLogin'], d.tray.launchAtLogin)
     },
     downloads: {
-      maxConcurrent: pickNumber(downloads['maxConcurrent'], d.downloads.maxConcurrent),
+      maxConcurrent: Math.min(8, Math.max(1, Math.trunc(pickNumber(downloads['maxConcurrent'], d.downloads.maxConcurrent)))),
       autoDownloadNext: pickBoolean(downloads['autoDownloadNext'], d.downloads.autoDownloadNext),
       keepAfterRead: pickBoolean(downloads['keepAfterRead'], d.downloads.keepAfterRead),
       compress: pickBoolean(downloads['compress'], d.downloads.compress)
