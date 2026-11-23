@@ -354,7 +354,7 @@ The reader is the signature feature.
 | ID | Requirement | Pri |
 |---|---|---|
 | FR-DL-01 | **Downloads** screen (sidebar): active/waiting list with progress, speed, size; pause/resume all, per-item pause, reorder, retry failed, remove, clear queue | P0 |
-| FR-DL-02 | Download single, multiple, or "next N unread" chapters from the chapter list and Library | P0 |
+| FR-DL-02 | Download single, multiple, or "next N unread" chapters from the chapter list and Library. **Built 2026-11-23:** per-row download and "Next 5 unread" exist; a "Download…" chooser on Details adds **All chapters / Unread only / Pick chapters…**, each printing its real count, queueing via `downloadsEnqueueMany` in batches of at most `DOWNLOAD_BATCH_LIMIT` so a whole series is several ordinary calls | P0 |
 | FR-DL-03 | Offline reading: downloaded chapters open with the network off | P0 |
 | FR-DL-04 | Settings: max concurrent downloads (default 2), auto-download next chapter, keep files after reading (default on), compress to `.cbz` (optional) | P1 |
 | FR-DL-05 | Drag-and-drop a `.cbz`, `.zip`, or image folder onto the window to add it as a local item readable in the reader (**VERIFY** Suwayomi local-source behaviour; otherwise implement a minimal local reader) | P1 |
