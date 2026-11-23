@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FolderOpen, Loader2, Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
@@ -22,7 +23,7 @@ import {
   parseCategoryOrder,
   type CategoryShelfRow
 } from '@shared/categories'
-import type { LibraryCategory } from '@shared/library'
+import type { LibraryCategory, LibraryEntry } from '@shared/library'
 
 import { CategoryShelfList, type ShelfMove } from './CategoryShelfList'
 
@@ -48,6 +49,7 @@ import { CategoryShelfList, type ShelfMove } from './CategoryShelfList'
  */
 export function CategoriesScreen() {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const [orderRaw, setOrder] = useViewPref('libraryCategoryOrder')
   const [formOpen, setFormOpen] = useState(false)
   const [name, setName] = useState('')
@@ -81,6 +83,19 @@ export function CategoriesScreen() {
     () => categoryShelfRows(all, shelf, parseCategoryOrder(orderRaw)),
     [all, shelf, orderRaw]
   )
+  // A handful of covers per shelf, joined from the same shelf rows that feed the counts. Cards are
+  // capped at four: a shelf with a hundred titles is still one card, and the grid stays cheap.
+  const previews = useMemo(() => {
+    const map = new Map<number, LibraryEntry[]>()
+    for (const entry of shelf) {
+      for (const category of entry.categories) {
+        const list = map.get(category.id) ?? []
+        if (list.length < 4) list.push(entry)
+        map.set(category.id, list)
+      }
+    }
+    return map
+  }, [shelf])
 
   const failed = categories.isError || library.isError
   const failedWithAnswer =
@@ -268,9 +283,11 @@ export function CategoriesScreen() {
               </div>
               <CategoryShelfList
                 rows={rows}
+                previews={previews}
                 busy={deleting}
                 onMove={move}
                 onDelete={setPendingDelete}
+                onOpen={(id) => navigate(`/library?category=${id}`)}
               />
               {formOpen ? renderForm() : null}
             </>

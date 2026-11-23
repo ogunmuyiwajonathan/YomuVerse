@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import type { CategoryShelfRow } from '@shared/categories'
+import type { LibraryEntry } from '@shared/library'
 
 import { CategoryShelfList } from './CategoryShelfList'
 
@@ -11,14 +12,40 @@ const rows: CategoryShelfRow[] = [
   { id: 11, name: 'Later', count: 0 }
 ]
 
+function entry(id: number, title: string): LibraryEntry {
+  return {
+    id,
+    title,
+    thumbnailUrl: null,
+    unreadCount: 0,
+    sourceId: '42',
+    sourceName: 'Source',
+    status: 'ONGOING',
+    inLibraryAt: 1_700_000_000_000 + id,
+    categories: []
+  }
+}
+
+const previews = new Map<number, readonly LibraryEntry[]>([
+  [7, [entry(1, 'First cover'), entry(2, 'Second cover')]],
+  [9, []]
+])
+
 function render(busy = false): string {
   return renderToStaticMarkup(
-    <CategoryShelfList rows={rows} busy={busy} onMove={() => {}} onDelete={() => {}} />
+    <CategoryShelfList
+      rows={rows}
+      busy={busy}
+      previews={previews}
+      onMove={() => {}}
+      onDelete={() => {}}
+      onOpen={() => {}}
+    />
   )
 }
 
 describe('CategoryShelfList (FR-LIB-06)', () => {
-  it('lists every shelf with its name and count', () => {
+  it('lists every shelf as a card with its name and count', () => {
     const html = render()
     expect(html).toContain('data-testid="categories-list"')
     expect(html.match(/data-testid="category-row"/g)).toHaveLength(3)
@@ -35,6 +62,15 @@ describe('CategoryShelfList (FR-LIB-06)', () => {
     expect(html).toContain('aria-label="Move Reading down"')
     expect(html).toContain('aria-label="Delete Reading"')
     expect(html).toContain('aria-label="Delete Later"')
+    expect(html).toContain('aria-label="View titles in Reading"')
+  })
+
+  it('shows up to four real covers per shelf and an honest empty strip', () => {
+    const html = render()
+    expect(html).toContain('data-testid="category-row-previews"')
+    // Two covers in Reading render as the letter fallback (null thumbnails); the strip is there.
+    expect(html.match(/h-\[76px\] w-\[52px\]/g)).toHaveLength(2)
+    expect(html).toContain('No titles here yet.')
   })
 
   it('disables the move that would leave the row in place', () => {

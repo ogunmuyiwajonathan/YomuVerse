@@ -1,79 +1,137 @@
 import { ArrowDown, ArrowUp, FolderOpen, Trash2 } from 'lucide-react'
 
 import { shelfCountLabel, type CategoryShelfRow } from '@shared/categories'
+import type { LibraryEntry } from '@shared/library'
+
+import { MangaCover } from '@/components/MangaCover'
 
 export type ShelfMove = 'up' | 'down'
 
 export interface CategoryShelfListProps {
   readonly rows: readonly CategoryShelfRow[]
+  /** A few titles from each shelf, so a card reads as a shelf rather than a label. */
+  readonly previews: ReadonlyMap<number, readonly LibraryEntry[]>
   /** A write is in flight: every row's actions go quiet rather than queueing a second one. */
   readonly busy: boolean
   readonly onMove: (id: number, move: ShelfMove) => void
   readonly onDelete: (row: CategoryShelfRow) => void
+  readonly onOpen: (id: number) => void
 }
 
+const MAX_PREVIEW = 4
+
 /**
- * FR-LIB-06: the shelves themselves, as the Categories screen lists them.
+ * FR-LIB-06: the shelves themselves, as the Categories screen shows them.
  *
- * Presentational on purpose: the screen owns the queries and the writes, this owns the rows and
- * their accessible names. Moves are buttons rather than a drag handle — the Library strip already
- * offers dragging for the same order, and a keyboard reader has no drag at all.
+ * A row is a card with a few real covers and a direct route into the matching Library tab: the
+ * shelf is somewhere the reader looks at titles, not a settings row. Moves are buttons rather
+ * than a drag handle — the Library strip already offers dragging for the same order, and a
+ * keyboard reader has no drag at all.
  */
-export function CategoryShelfList({ rows, busy, onMove, onDelete }: CategoryShelfListProps) {
+export function CategoryShelfList({
+  rows,
+  previews,
+  busy,
+  onMove,
+  onDelete,
+  onOpen
+}: CategoryShelfListProps) {
   return (
-    <ul className="mt-6 space-y-2" data-testid="categories-list">
+    <ul
+      className="mt-6 grid gap-4 sm:grid-cols-2"
+      data-testid="categories-list"
+    >
       {rows.map((row, index) => {
         const first = index === 0
         const last = index === rows.length - 1
+        const covers = previews.get(row.id) ?? []
         return (
           <li
             key={row.id}
             data-testid="category-row"
             data-category-id={row.id}
-            className="flex items-center gap-3 rounded-card border border-border bg-surface/60 px-4 py-3"
+            className="group flex min-w-0 flex-col rounded-card border border-border bg-surface/60 p-4 transition duration-200 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-lg motion-reduce:translate-y-0"
           >
-            <FolderOpen aria-hidden="true" className="size-4 shrink-0 text-accent" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-text">{row.name}</p>
-              <p className="text-xs text-text-subtle" data-testid="category-row-count">
-                {shelfCountLabel(row.count)}
-              </p>
+            <div className="flex items-center gap-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-pill bg-accent/12 text-accent">
+                <FolderOpen aria-hidden="true" className="size-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-text">{row.name}</p>
+                <p className="text-xs text-text-subtle" data-testid="category-row-count">
+                  {shelfCountLabel(row.count)}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-0.5">
+                <button
+                  type="button"
+                  data-testid="category-row-up"
+                  aria-label={`Move ${row.name} up`}
+                  title={`Move ${row.name} up`}
+                  disabled={busy || first}
+                  onClick={() => onMove(row.id, 'up')}
+                  className="hit-target cursor-pointer rounded p-1.5 text-text-subtle transition-colors hover:text-text disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  <ArrowUp aria-hidden="true" className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="category-row-down"
+                  aria-label={`Move ${row.name} down`}
+                  title={`Move ${row.name} down`}
+                  disabled={busy || last}
+                  onClick={() => onMove(row.id, 'down')}
+                  className="hit-target cursor-pointer rounded p-1.5 text-text-subtle transition-colors hover:text-text disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  <ArrowDown aria-hidden="true" className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="category-row-delete"
+                  aria-label={`Delete ${row.name}`}
+                  title={`Delete ${row.name}`}
+                  disabled={busy}
+                  onClick={() => onDelete(row)}
+                  className="hit-target cursor-pointer rounded p-1.5 text-text-subtle transition-colors hover:text-danger disabled:cursor-wait"
+                >
+                  <Trash2 aria-hidden="true" className="size-4" />
+                </button>
+              </div>
             </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                data-testid="category-row-up"
-                aria-label={`Move ${row.name} up`}
-                title={`Move ${row.name} up`}
-                disabled={busy || first}
-                onClick={() => onMove(row.id, 'up')}
-                className="hit-target cursor-pointer rounded p-1.5 text-text-subtle transition-colors hover:text-text disabled:cursor-not-allowed disabled:opacity-30"
-              >
-                <ArrowUp aria-hidden="true" className="size-4" />
-              </button>
-              <button
-                type="button"
-                data-testid="category-row-down"
-                aria-label={`Move ${row.name} down`}
-                title={`Move ${row.name} down`}
-                disabled={busy || last}
-                onClick={() => onMove(row.id, 'down')}
-                className="hit-target cursor-pointer rounded p-1.5 text-text-subtle transition-colors hover:text-text disabled:cursor-not-allowed disabled:opacity-30"
-              >
-                <ArrowDown aria-hidden="true" className="size-4" />
-              </button>
-              <button
-                type="button"
-                data-testid="category-row-delete"
-                aria-label={`Delete ${row.name}`}
-                title={`Delete ${row.name}`}
-                disabled={busy}
-                onClick={() => onDelete(row)}
-                className="hit-target cursor-pointer rounded p-1.5 text-text-subtle transition-colors hover:text-danger disabled:cursor-wait"
-              >
-                <Trash2 aria-hidden="true" className="size-4" />
-              </button>
+
+            <div
+              className="mt-4 flex min-h-[76px] items-center gap-2 overflow-hidden"
+              data-testid="category-row-previews"
+            >
+              {covers.slice(0, MAX_PREVIEW).map((entry) => (
+                <MangaCover
+                  key={entry.id}
+                  src={entry.thumbnailUrl}
+                  title={entry.title}
+                  width={80}
+                  radiusClassName="rounded-sm"
+                  className="h-[76px] w-[52px] shrink-0"
+                />
+              ))}
+              {covers.length === 0 ? (
+                <p className="text-xs text-text-subtle">No titles here yet.</p>
+              ) : covers.length > MAX_PREVIEW ? (
+                <span className="self-end pb-1 text-xs text-text-subtle">
+                  +{covers.length - MAX_PREVIEW}
+                </span>
+              ) : null}
             </div>
+
+            <button
+              type="button"
+              data-testid="category-row-open"
+              aria-label={`View titles in ${row.name}`}
+              onClick={() => onOpen(row.id)}
+              className="hit-target mt-4 inline-flex cursor-pointer items-center justify-center gap-1.5 self-start rounded-pill border border-border px-3 py-1.5 text-xs font-medium text-text-muted transition-colors hover:border-accent hover:text-text"
+            >
+              View titles
+              <span aria-hidden="true">→</span>
+            </button>
           </li>
         )
       })}

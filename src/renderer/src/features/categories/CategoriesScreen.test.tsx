@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 
 import type { LibraryCategory, LibraryEntry } from '@shared/library'
@@ -37,9 +38,11 @@ function render(seed: {
   )
   client.setQueryData(['library'], { ok: true, data: seed.shelf ?? [] })
   return renderToStaticMarkup(
-    <QueryClientProvider client={client}>
-      <CategoriesScreen />
-    </QueryClientProvider>
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <CategoriesScreen />
+      </QueryClientProvider>
+    </MemoryRouter>
   )
 }
 
