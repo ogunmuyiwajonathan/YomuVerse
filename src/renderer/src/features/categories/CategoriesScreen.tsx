@@ -18,6 +18,7 @@ import {
   categoryShelfRows,
   formatCategoryOrder,
   moveCategoryTab,
+  normalizeCategoryOrder,
   parseCategoryOrder,
   type CategoryShelfRow
 } from '@shared/categories'
@@ -170,6 +171,16 @@ export function CategoriesScreen() {
       }
       await queryClient.invalidateQueries({ queryKey: ['categories'] })
       void queryClient.invalidateQueries({ queryKey: ['library'] })
+      // The order string is local, so it has to forget the id itself; otherwise a later shelf that
+      // happens to reuse it would inherit this position.
+      setOrder(
+        formatCategoryOrder(
+          normalizeCategoryOrder(
+            parseCategoryOrder(orderRaw),
+            all.filter((category) => category.id !== row.id)
+          )
+        )
+      )
       toast.success('Category deleted', `${row.name} is gone; its titles stay on your shelf.`)
     } finally {
       setDeleting(false)
