@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AppRoutes } from '@/app/AppRoutes'
+import { CommandPalette } from '@/components/CommandPalette'
 import { EngineGate } from '@/components/EngineGate'
 import { SetupGate } from '@/components/SetupGate'
 import { ToastHost } from '@/components/Toast'
@@ -35,6 +36,9 @@ export default function App() {
         {/* SYS-09: a failed engine replaces the shell with an error screen and a Retry action. */}
         <EngineGate>
           <AppRoutes version={version} />
+          {/* FR-CMD-01/03: one palette for screens, actions and shelf titles, outside the routes so
+              it is available on every screen. */}
+          <CommandPalette />
         </EngineGate>
       </SetupGate>
       <ToastHost />
