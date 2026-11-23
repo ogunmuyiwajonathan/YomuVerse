@@ -2047,7 +2047,13 @@ export function Reader({ fixture }: ReaderProps = {}) {
           ) : (
             <Maximize2 className="size-3.5" aria-hidden="true" />
           )}
-          <span aria-hidden="true">F</span>
+          {/*
+            Incognito takes the short form: the pill already spends width on the bar, and the
+            page group is pinned to its centre. With no pill there is room for the full label.
+          */}
+          <span aria-hidden="true">
+            {incognito ? 'F' : fullscreen ? 'Exit full screen' : 'Full screen'}
+          </span>
         </button>
 
         <div

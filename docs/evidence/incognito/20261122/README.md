@@ -43,3 +43,23 @@ Statistics already derive from `reading` saves, so they are covered by the no-wr
 Unit coverage in this slice: `LibraryControls.test.tsx` 2 passed (chip states and tooltips).
 `typecheck` clean apart from the pre-existing foreign `features/reader/ReaderSettingsPanel.tsx`
 TS6133; eslint 0 on the touched files.
+
+## Follow-up: the bar keeps its room (2026-11-22)
+
+With the pill on, the reader's **Full screen** button met the page group pinned to the bar's centre:
+at 1280 × 720 the button spanned **561–608** while `‹ 1 / 12 ›` spans **580–700**. The button no
+longer floats on `mx-auto`, and it spends its short label only while incognito needs the room:
+
+| State | Label | Button | Pill | Page group | Overlap |
+| --- | --- | --- | --- | --- | --- |
+| Incognito off | `Full screen` | 102 × 29 at 365–466 | — | 580–700 | false |
+| Incognito on | `F` | 46 × 29 at 474–520 | 365–462 | 580–700 | false |
+
+OS shot `os-reader-20261122.png` (desktop capture, real caption strip): header `#0A132E` against
+caption `#0A142F`, and the native minimise / maximise / close buttons clear of the bar's right end.
+
+One more measurement changed the reader: a 12-page chapter whose images took about 2 s to arrive
+saved **page 1** over a stored **page 2**, because the mount-time save beat the resume effect.
+`saveCurrentPage` now waits for that chapter's restore decision (`restoredForRef`). After the
+change, walking to **3 / 12**, leaving and reopening restored **3 / 12** (`scrollTop` 17091).
+Incognito was left off afterwards.
