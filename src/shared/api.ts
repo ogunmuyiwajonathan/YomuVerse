@@ -85,6 +85,13 @@ export interface AppApi {
   /** Merge a patch into `settings.json` atomically; resolves with the saved settings. */
   settingsSet(patch: Partial<Settings>): Promise<Settings>
   /**
+   * FR-RDR-24 / SRS 5.4: record one reader event. Main checks the stored incognito flag and drops
+   * the write (DAT-02), so a stale renderer cannot record a private session.
+   */
+  statsEventRecord(request: StatsEventRequest): Promise<void>
+  /** FR-STAT-04: add accumulated reading seconds to one local day; dropped while incognito. */
+  statsReadingAdd(request: ReadingTimeRequest): Promise<void>
+  /**
    * Shell zoom (D-71): clamp to 80–150 %, apply to the window and save the factor. Resolves with
    * the factor actually applied. `persist: false` applies without writing `uiZoom` (the Reader
    * runs at 100 % for the web page so its own zoom is never compounded). Reader zoom itself is

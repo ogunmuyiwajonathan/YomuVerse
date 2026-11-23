@@ -6,7 +6,7 @@ import { ArrowLeft, Bookmark, BookOpen, ChevronDown, ChevronLeft, ChevronRight, 
 import chapterNotFoundArt from '@/assets/errors/chapter-not-found.webp'
 import { ErrorState } from '@/components/ErrorState'
 import { TOP_BAR_PX } from '@shared/config'
-import { restoreProgress } from '@shared/reading'
+import { restoreProgress, chapterKey as progressChapterKey, lastKey } from '@shared/reading'
 import { describeFailure, reportFailure } from '@/lib/errors'
 import { readerChromeFill, readerChromeStyle } from '@/lib/readerChrome'
 import { useEngineStatus } from '@/lib/useEngineStatus'
@@ -81,6 +81,7 @@ import { createFixtureChapter } from './fixtures'
 import { ReaderSettingsPanel } from './ReaderSettingsPanel'
 import { speedPercent } from './speedControl'
 import { useAutoScroll } from './useAutoScroll'
+import { useReadingLog } from './useReadingLog'
 
 /**
  * The reader (Stage 3).
@@ -904,6 +905,24 @@ export function Reader({ fixture }: ReaderProps = {}) {
     onSpeedChange: persistAutoScrollSpeed
   })
 
+  /**
+   * FR-RDR-24 / FR-STAT-04/05: the reader's events and its reading-time clock. The keys are the
+   * ones `settings.json` already uses for progress, so `events.manga_key` joins history rows.
+   */
+  const readingMangaKey =
+    Number.isSafeInteger(mangaId) && mangaId > 0 ? lastKey(routeSourceId, mangaId) : null
+  const readingChapterKey =
+    readingMangaKey !== null && engineChapterId !== null
+      ? progressChapterKey(routeSourceId, mangaId, engineChapterId)
+      : null
+  const { markChapterRead } = useReadingLog({
+    mangaKey: readingMangaKey,
+    chapterKey: readingChapterKey,
+    incognito,
+    readable: loadState === 'ready' && chapter !== null,
+    autoScrollRunning: auto.moving
+  })
+
   /** FR-RDR-11: the bar and the gear panel show speed as a percent of the Fast cap. */
   const speedPercentValue = speedPercent(auto.speedPxPerSecond, READER_SPEED_PRESETS.fast)
 
@@ -1004,6 +1023,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
     incognito,
     computeWindow
   ])
+
   /**
    * FR-REC: save display info with the progress so Recent renders rows with no engine lookup.
    * Display fields come from the navigate state Details carried (title/cover/sourceName are
@@ -1069,12 +1089,13 @@ export function Reader({ fixture }: ReaderProps = {}) {
       if (savedFiredRef.current !== `${target.chapterId}:done`) {
         savedFiredRef.current = `${target.chapterId}:done`
         void finishReading(target.sourceId, mangaId, target.chapterId)
+        markChapterRead()
       }
       return
     }
     const timer = window.setTimeout(saveCurrentPage, 500)
     return () => window.clearTimeout(timer)
-  }, [pageLabel, loadState, mangaId, incognito, finishReading, saveCurrentPage])
+  }, [pageLabel, loadState, mangaId, incognito, finishReading, saveCurrentPage, markChapterRead])
 
   // Back, Esc and unmount all pass through here; a window close fires beforeunload.
   useEffect(() => {

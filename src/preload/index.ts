@@ -53,6 +53,10 @@ const api: AppApi = {
   settingsGet: () => ipcRenderer.invoke('settings:get') as Promise<Settings>,
   settingsSet: (patch: Partial<Settings>) =>
     ipcRenderer.invoke('settings:set', patch) as Promise<Settings>,
+  statsEventRecord: (request: StatsEventRequest) =>
+    ipcRenderer.invoke('stats:event:record', request) as Promise<void>,
+  statsReadingAdd: (request: ReadingTimeRequest) =>
+    ipcRenderer.invoke('stats:reading:add', request) as Promise<void>,
   setUiZoom: (factor: number, persist = true) =>
     ipcRenderer.invoke('ui:setZoom', factor, persist) as Promise<number>,
   setKeepAwake: (enabled: boolean) =>

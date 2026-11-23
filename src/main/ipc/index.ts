@@ -10,6 +10,8 @@ import type { EngineClient, EngineBackupRestoreStatus } from '@main/engine/clien
 import type { ReconcileReposResult } from '@main/engine/repos'
 import type { SetupInfo, SetupReposResult, StorageUsage } from '@shared/setup'
 import { createSettingsService, type SettingsService } from '@main/data/service'
+import { createStatsService, type StatsService } from '@main/stats/service'
+import { isReadingEventType, type ReadingTimeRequest } from '@shared/stats'
 import { checkFolder, resolveDownloadsDir } from '@main/data/folders'
 import { readSeedRepos } from '@main/data/seedRepos'
 import {
@@ -169,6 +171,25 @@ function novelServiceInstance(): NovelService {
   return novelService
 }
 
+let pluginService: PluginService | null = null
+
+function pluginServiceInstance(): PluginService {
+  if (pluginService === null) {
+    pluginService = createPluginService()
+  }
+  return pluginService
+}
+
+let statsServiceInstanceValue: StatsService | null = null
+
+function statsServiceInstance(): StatsService {
+  if (statsServiceInstanceValue === null) {
+    if (appDb === null) throw new Error('the app database is not open yet')
+    statsServiceInstanceValue = createStatsService(appDb)
+  }
+  return statsServiceInstanceValue
+}
+
 export function setBackupScheduler(scheduler: BackupScheduler): void {
   backupScheduler = scheduler
 }
@@ -261,6 +282,53 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       await backupScheduler?.reconfigure()
     }
     return saved
+  })
+
+  /**
+   * DAT-02: the guard is here, in main, not only in the renderer. A stale tab cannot record a
+   * private session after the owner turns incognito on.
+   */
+  ipcMain.handle('stats:event:record', async (_event, request: unknown): Promise<void> => {
+    if ((await settingsService().get()).incognito) return
+    if (!isPlainObject(request)) throw new Error('stats:event:record expects a request object')
+    const value = request as Record<string, unknown>
+    if (!isReadingEventType(value.type)) throw new Error('stats:event:record expects a known event type')
+    if (value.mangaKey !== undefined && typeof value.mangaKey !== 'string') {
+      throw new Error('stats:event:record expects a string mangaKey')
+    }
+    if (value.chapterKey !== undefined && typeof value.chapterKey !== 'string') {
+      throw new Error('stats:event:record expects a string chapterKey')
+    }
+    if (value.pageIndex !== undefined && !Number.isInteger(value.pageIndex)) {
+      throw new Error('stats:event:record expects an integer pageIndex')
+    }
+    statsServiceInstance().recordEvent({
+      type: value.type,
+      ...(typeof value.mangaKey === 'string' ? { mangaKey: value.mangaKey } : {}),
+      ...(typeof value.chapterKey === 'string' ? { chapterKey: value.chapterKey } : {}),
+      ...(Number.isInteger(value.pageIndex) ? { pageIndex: value.pageIndex as number } : {})
+    })
+  })
+
+  ipcMain.handle('stats:reading:add', async (_event, request: unknown): Promise<void> => {
+    if ((await settingsService().get()).incognito) return
+    if (!isPlainObject(request)) throw new Error('stats:reading:add expects a request object')
+    const value = request as Record<string, unknown>
+    if (typeof value.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.day)) {
+      throw new Error('stats:reading:add expects a YYYY-MM-DD day')
+    }
+    if (typeof value.mangaKey !== 'string' || value.mangaKey === '') {
+      throw new Error('stats:reading:add expects a mangaKey')
+    }
+    if (typeof value.seconds !== 'number' || !Number.isFinite(value.seconds) || value.seconds <= 0 || value.seconds > 86400) {
+      throw new Error('stats:reading:add expects seconds in 1..86400')
+    }
+    const time: ReadingTimeRequest = {
+      day: value.day,
+      mangaKey: value.mangaKey,
+      seconds: value.seconds
+    }
+    statsServiceInstance().addReadingTime(time)
   })
 
   /*

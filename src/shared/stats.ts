@@ -16,6 +16,40 @@ import type { ChapterProgress, ReadingState } from './reading'
 
 export type StatsWindow = 7 | 30 | 90 | 'all'
 
+/** SRS 5.4: the eight local event types. Only the reader's two are written today. */
+export const READING_EVENT_TYPES = [
+  'chapter_opened',
+  'chapter_read',
+  'library_added',
+  'library_removed',
+  'favourited',
+  'unfavourited',
+  'download_completed',
+  'bookmark_added'
+] as const
+
+export type ReadingEventType = (typeof READING_EVENT_TYPES)[number]
+
+export function isReadingEventType(value: unknown): value is ReadingEventType {
+  return typeof value === 'string' && (READING_EVENT_TYPES as readonly string[]).includes(value)
+}
+
+/** One event row; page-level progress stays in reader state, never in `events`. */
+export interface StatsEventRequest {
+  readonly type: ReadingEventType
+  readonly mangaKey?: string
+  readonly chapterKey?: string
+  readonly pageIndex?: number
+  readonly payload?: string
+}
+
+/** Seconds accumulated for one manga on one local calendar day. */
+export interface ReadingTimeRequest {
+  readonly day: string
+  readonly mangaKey: string
+  readonly seconds: number
+}
+
 export const STATS_WINDOWS: readonly StatsWindow[] = [7, 30, 90, 'all']
 
 export const WINDOW_LABELS: Record<StatsWindow, string> = {
