@@ -727,9 +727,6 @@ export function DetailsScreen() {
                     className="inline-flex items-center rounded-pill border border-border p-0.5"
                   >
                     {CHAPTER_FILTERS.map((filter) => {
-                      // Downloaded is inert until Stage 5 owns downloads (FR-DET-11), and says so
-                      // on the button rather than pretending the filter works.
-                      const inert = filter === 'downloaded'
                       const count =
                         filter === 'all'
                           ? chapterRows.length
@@ -741,12 +738,10 @@ export function DetailsScreen() {
                           key={filter}
                           type="button"
                           data-testid={`details-chapter-filter-${filter}`}
-                          disabled={inert}
-                          aria-pressed={!inert && chapterFilter === filter}
-                          title={inert ? 'Downloads arrive in Stage 5' : undefined}
+                          aria-pressed={chapterFilter === filter}
                           onClick={() => setChapterFilter(filter)}
-                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-pill px-2.5 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-                            chapterFilter === filter && !inert
+                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-pill px-2.5 py-1 text-xs transition-colors ${
+                            chapterFilter === filter
                               ? 'bg-accent/15 text-accent'
                               : 'text-text-muted hover:text-text'
                           }`}

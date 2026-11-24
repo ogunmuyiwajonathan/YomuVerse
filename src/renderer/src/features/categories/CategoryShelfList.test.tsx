@@ -31,7 +31,7 @@ const previews = new Map<number, readonly LibraryEntry[]>([
   [9, []]
 ])
 
-function render(busy = false, renamingId: number | null = null): string {
+function render(busy = false): string {
   return renderToStaticMarkup(
     <CategoryShelfList
       rows={rows}
@@ -40,13 +40,6 @@ function render(busy = false, renamingId: number | null = null): string {
       onMove={() => {}}
       onDelete={() => {}}
       onOpen={() => {}}
-      renamingId={renamingId}
-      renameValue="New name"
-      renameError={renamingId === 7 ? 'That name is already in use.' : null}
-      onRenameStart={() => {}}
-      onRenameChange={() => {}}
-      onRenameCommit={() => {}}
-      onRenameCancel={() => {}}
     />
   )
 }
@@ -63,36 +56,26 @@ describe('CategoryShelfList (FR-LIB-06)', () => {
     expect(html).toContain('No titles yet')
   })
 
-  it('names every action with its shelf, so a screen reader hears which one acts', () => {
+  it('names every action with its shelf, so a screen reader hears which one moves', () => {
     const html = render()
     expect(html).toContain('aria-label="Move Reading up"')
     expect(html).toContain('aria-label="Move Reading down"')
     expect(html).toContain('aria-label="Delete Reading"')
+    expect(html).toContain('aria-label="Delete Later"')
     expect(html).toContain('aria-label="View titles in Reading"')
-    expect(html).toContain('aria-label="Rename Reading"')
-  })
-
-  it('shows the rename control on each shelf', () => {
-    const html = render()
-    expect(html).toContain('data-testid="category-row-rename-7"')
-  })
-
-  it('swaps the name for an inline input while renaming, with its error', () => {
-    const html = render(false, 7)
-    expect(html).toContain('data-testid="category-rename-input-7"')
-    expect(html).toContain('value="New name"')
-    expect(html).toContain('That name is already in use.')
   })
 
   it('shows up to four real covers per shelf and an honest empty strip', () => {
     const html = render()
     expect(html).toContain('data-testid="category-row-previews"')
+    // Two covers in Reading render as the letter fallback (null thumbnails); the strip is there.
     expect(html.match(/h-\[76px\] w-\[52px\]/g)).toHaveLength(2)
     expect(html).toContain('No titles here yet.')
   })
 
   it('disables the move that would leave the row in place', () => {
     const html = render()
+    // The first row cannot move up, the last cannot move down; the middle can do both.
     expect(html).toMatch(/aria-label="Move Reading up"[^>]*disabled=""/)
     expect(html).not.toMatch(/aria-label="Move Plan to read up"[^>]*disabled=""/)
     expect(html).not.toMatch(/aria-label="Move Plan to read down"[^>]*disabled=""/)
@@ -101,7 +84,7 @@ describe('CategoryShelfList (FR-LIB-06)', () => {
 
   it('goes quiet while a write is in flight', () => {
     const html = render(true)
-    expect(html.match(/disabled=""/g)?.length).toBe(rows.length * 4)
+    expect(html.match(/disabled=""/g)?.length).toBe(rows.length * 3)
     expect(html).toMatch(/aria-label="Delete Plan to read"[^>]*disabled=""/)
   })
 

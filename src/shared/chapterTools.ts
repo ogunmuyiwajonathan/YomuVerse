@@ -13,7 +13,7 @@ import { MAX_CHAPTERS, chapterKey, type ChapterProgress, type ReadingState } fro
 
 export type ChapterFilter = 'all' | 'unread' | 'downloaded'
 
-/** The three chips, in the order they are drawn. `downloaded` stays inert until Stage 5. */
+/** The three chips, in the order they are drawn. */
 export const CHAPTER_FILTERS: readonly ChapterFilter[] = ['all', 'unread', 'downloaded']
 
 export function chapterFilterLabel(filter: ChapterFilter): string {

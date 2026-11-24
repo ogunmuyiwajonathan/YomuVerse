@@ -538,20 +538,6 @@ const DELETE_CATEGORY: Operation = {
 }
 
 /**
- * FR-LIB-06: rename a grouping and/or mark it the default for new additions. The engine's patch
- * takes `name` and `default` (plus update/download inclusion, which this app does not expose); the
- * payload returns the category so the screen adopts the engine's answer, never its own guess.
- */
-const UPDATE_CATEGORY: Operation = {
-  name: 'UpdateLibraryCategory',
-  document: `
-    mutation UpdateLibraryCategory($input: UpdateCategoryInput!) {
-      updateCategory(input: $input) { category { id name order default isDefaultCategory } }
-    }
-  `
-}
-
-/**
  * V-11 / D-20: `MangaFilterInput` supports `sourceId` and `url`, so a `manga_key`
  * resolves to an engine numeric id. The base64url route fallback is gone.
  */
@@ -922,11 +908,6 @@ export interface EngineClient {
   }): Promise<{ mangaId: number; categories: readonly EngineCategory[] } | null>
   /** FR-LIB-14: delete a grouping; true when the engine accepted the id. */
   deleteLibraryCategory(categoryId: number): Promise<boolean>
-  /** FR-LIB-06: rename and/or set the default grouping; null when the engine refused the id. */
-  updateLibraryCategory(
-    categoryId: number,
-    patch: { name?: string; default?: boolean }
-  ): Promise<EngineCategory | null>
   fetchChapterPages(input: { chapterId: number; format?: string }): Promise<ChapterPages>
   /** FR-DL-01: engine-owned downloader state and queue, newest state straight from the engine. */
   downloadStatus(): Promise<DownloadStatus>
@@ -1312,13 +1293,6 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
         deleteCategory: { category: { id: number } | null } | null
       }>(DELETE_CATEGORY, { input: { categoryId } }, `category:${categoryId}`)
       return data.deleteCategory?.category?.id === categoryId
-    },
-
-    async updateLibraryCategory(categoryId, patch): Promise<EngineCategory | null> {
-      const data = await withRetry<{
-        updateCategory: { category: EngineCategory | null } | null
-      }>(UPDATE_CATEGORY, { input: { id: categoryId, patch } }, `category:${categoryId}`)
-      return data.updateCategory?.category ?? null
     },
 
     async fetchChapterPages(input): Promise<ChapterPages> {
