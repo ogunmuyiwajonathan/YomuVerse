@@ -48,7 +48,7 @@ let engineDataDir: string | null = null
 /** The resolved Data folder, needed after a first-launch choice moves it. */
 let currentDataDir: string | null = null
 /** The open SQLite handle, kept so the first-launch folder move can take a consistent backup. */
-let appDb: Awaited<ReturnType<typeof openDatabase>> | null = null
+export let appDb: Awaited<ReturnType<typeof openDatabase>> | null = null
 let backupScheduler: Awaited<ReturnType<typeof createBackupScheduler>> | null = null
 
 /** The port the loaded document's CSP was built for; a new one needs a reload to be reachable. */
@@ -299,6 +299,32 @@ function clampToWorkArea(win: BrowserWindow): void {
 }
 
 /**
+ * A maximized window with `titleBarStyle: 'hidden'` is given the monitor rect by Windows, not the
+ * work area — with an auto-hiding taskbar that covers the whole bottom strip and clips the
+ * reader's scrubber. Unmaximize + set the work-area rect leaves the caption button in the right
+ * state and the window exactly inside the usable screen.
+ */
+function fitWindowToWorkArea(win: BrowserWindow): void {
+  if (win.isDestroyed()) return
+  const bounds = win.getBounds()
+  const area = screen.getDisplayMatching(bounds).workArea
+  const fits = bounds.x >= area.x && bounds.y >= area.y &&
+    bounds.x + bounds.width <= area.x + area.width &&
+    bounds.y + bounds.height <= area.y + area.height
+  if (fits) return
+
+  if (win.isMaximized()) {
+    // Windows gives a maximized hidden-titlebar window the whole monitor rect. setBounds is
+    // ignored while maximized, so restore first and then clamp to the work area; leave it
+    // unmaximized so the window stays inside the usable screen (the caption button follows).
+    win.unmaximize()
+    win.setBounds({ x: area.x, y: area.y, width: area.width, height: area.height })
+    return
+  }
+  clampToWorkArea(win)
+}
+
+/**
  * Pin the shell to the user's chosen zoom (D-54, D-71).
  *
  * A frameless window with `titleBarStyle: 'hidden'` hands the caption buttons to Windows
@@ -400,6 +426,19 @@ function createWindow(): BrowserWindow {
   win.once('ready-to-show', () => {
     clampToWorkArea(win)
     win.show()
+  })
+
+  // FR-NAV-04 / NFR-11: keep the window inside the usable work area after a maximize, a restore,
+  // a resize, or a taskbar/monitor change (auto-hide taskbar changes the work area without a
+  // window event of its own). Deferred to the next tick so Electron has finished its own maximize.
+  const refit = (): void => {
+    setImmediate(() => fitWindowToWorkArea(win))
+  }
+  win.on('maximize', refit)
+  win.on('restore', refit)
+  screen.on('display-metrics-changed', refit)
+  win.on('closed', () => {
+    screen.removeListener('display-metrics-changed', refit)
   })
 
   // NFR-07: external links open in the system browser, never inside the app.

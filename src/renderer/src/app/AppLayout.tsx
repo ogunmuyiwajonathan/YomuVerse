@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from '@/components/Sidebar'
+import { ScreenTransition } from './ScreenTransition'
 import { useExtensionUpdates } from '@/lib/extensionUpdates'
 import { useSettings } from '@/store/settings'
 import { GLOBAL_SHORTCUTS, matchesShortcut } from '@/lib/shortcuts'
@@ -12,6 +13,7 @@ const SHORTCUT_PATHS: Record<string, string> = {
   'nav.browse': '/browse',
   'nav.downloads': '/downloads',
   'nav.extensions': '/extensions',
+  'nav.novels': '/novels',
   'nav.settings': '/settings'
 }
 
@@ -81,14 +83,14 @@ export function AppLayout({ version }: { version: string }) {
 
   if (isReader) {
     return (
-      <main className="h-full w-full overflow-hidden bg-bg">
+      <main className="h-full min-h-0 w-full overflow-hidden bg-bg">
         <Outlet />
       </main>
     )
   }
 
   return (
-    <div className="flex h-full w-full bg-bg">
+    <div className="flex h-full min-h-0 w-full overflow-hidden bg-bg">
       <Sidebar
         collapsed={collapsed}
         onToggle={() => void setCollapsed(!collapsed)}
@@ -104,8 +106,11 @@ export function AppLayout({ version }: { version: string }) {
           }
         }}
       />
-      <main className="min-w-0 flex-1 overflow-y-auto">
-        <Outlet />
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        {/* The list → details crossing is the only route change that changes the screen's job. */}
+        <ScreenTransition>
+          <Outlet />
+        </ScreenTransition>
       </main>
     </div>
   )
