@@ -47,6 +47,12 @@ const CHROME_HIDE_MS = 2500
 const EDGE_HOVER_PX = 72
 const SPLASH_FADE_MS = 300
 const SPLASH_SKIP_MS = 1500
+/**
+ * The opening splash greets once per app session, not once per chapter. A chapter switch can
+ * remount this component, so component state alone cannot remember that the greeting already
+ * happened; a module-level flag survives the remount and clears on reload.
+ */
+let splashSeenThisSession = false
 /** Below this content width a page shows one column; above it, two. */
 const TWO_COLUMN_MIN_PX = 1100
 
@@ -71,7 +77,7 @@ export function NovelReader() {
   const [focusMode, setFocusMode] = useState(false)
   const [percent, setPercent] = useState(0)
   const [autoScrolling, setAutoScrolling] = useState(false)
-  const [splash, setSplash] = useState<SplashState>('open')
+  const [splash, setSplash] = useState<SplashState>(() => (splashSeenThisSession ? 'closed' : 'open'))
   const [pageIndex, setPageIndex] = useState(0)
   const [totalPages, setTotalPages] = useState(1)
   const [surfaceWidth, setSurfaceWidth] = useState(0)
@@ -550,6 +556,7 @@ export function NovelReader() {
   )
 
   const dismissSplash = useCallback(() => {
+    splashSeenThisSession = true
     setSplash((current) => {
       if (current !== 'open') return current
       return reducedMotion ? 'closed' : 'leaving'
@@ -628,6 +635,12 @@ export function NovelReader() {
         if (event.key === 'Enter' || event.code === 'Space' || event.key === 'Escape') {
           event.preventDefault()
           dismissSplash()
+        } else if (event.key === ']' || event.key === '[') {
+          // Chapter browsing is not the splash's business: dismiss and move on in one press,
+          // so a reader does not need a key to close the card before every step.
+          event.preventDefault()
+          dismissSplash()
+          goSibling(event.key === ']' ? siblingIds.next : siblingIds.prev)
         }
         return
       }
