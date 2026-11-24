@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from '@/components/Sidebar'
 import { ScreenTransition } from './ScreenTransition'
 import { useExtensionUpdates } from '@/lib/extensionUpdates'
+import { useUpdatesCount } from '@/lib/updatesCount'
 import { useSettings } from '@/store/settings'
 import { GLOBAL_SHORTCUTS, matchesShortcut } from '@/lib/shortcuts'
 
@@ -34,6 +35,9 @@ export function AppLayout({ version }: { version: string }) {
   // number comes from the same `['extensions']` cache the Extensions screen writes, so a
   // refresh or an install/update/uninstall moves both without a timer.
   const extensionUpdates = useExtensionUpdates()
+  // FR-UPD-05: titles with unread chapters get a count on the Updates nav item, from the same
+  // ['library'] cache the shelf uses — no second read of the engine.
+  const updatesCount = useUpdatesCount()
 
   // D-42: the saved choice, OR a temporary narrow-window collapse. The narrow case never
   // writes settings, so widening the window restores whatever the user last chose.
@@ -102,6 +106,11 @@ export function AppLayout({ version }: { version: string }) {
               extensionUpdates === 1
                 ? 'extension update available'
                 : 'extension updates available',
+            tone: 'notify'
+          },
+          updates: {
+            count: updatesCount,
+            label: updatesCount === 1 ? 'title with unread chapters' : 'titles with unread chapters',
             tone: 'notify'
           }
         }}
