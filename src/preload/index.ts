@@ -1,6 +1,7 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { AppApi, BackupRecord, PickedFolder, RestoreResult, SchedulerStatus } from '@shared/api'
 import type { EngineStatusView } from '@shared/engine'
+import type { ReadingTimeRequest, StatsEventRequest } from '@shared/stats'
 import type { Settings } from '@shared/settings'
 import type { FolderCheck, SetupInfo, SetupReposResult, StorageUsage, ClearCoversResult } from '@shared/setup'
 import type {
@@ -24,6 +25,7 @@ import type {
   LibraryToggleRequest,
   LibraryToggleResult
 } from '@shared/library'
+import type { CategoryUpdateRequest, CategoryUpdateResult } from '@shared/categories'
 import type { DownloadStatus } from '@shared/download'
 import type { CatalogueData, CatalogueRequest } from '@shared/discover/catalogue'
 import type { SourceMatchResult } from '@shared/discover/types'
@@ -37,10 +39,13 @@ import type {
   NovelResult,
   NovelSource,
   NovelCategory,
+  NovelCategoryDeleteResult,
+  NovelCategoryRestoreRequest,
   NovelImportRequest,
   NovelImportProgress,
   NovelImportOutcome,
   NovelMetadataEditRequest,
+  NovelPlugin,
 } from '@shared/novel'
 
 /**
@@ -111,6 +116,9 @@ const api: AppApi = {
   /** Technical detail behind a translated error; goes to app.log, never to the screen. */
   logError: (context: string, detail: string) =>
     ipcRenderer.invoke('app:log', context, detail) as Promise<void>,
+  /** Resolve a renderer-side `File` to its filesystem path without deprecated `File.path`. */
+  getPathForFile: (file: File): Promise<string> =>
+    Promise.resolve(webUtils.getPathForFile(file)),
   discoverySources: () =>
     ipcRenderer.invoke('discovery:sources') as Promise<DiscoveryResult<readonly DiscoverySource[]>>,
   discoveryBrowse: (request: BrowseRequest) =>
@@ -153,6 +161,8 @@ const api: AppApi = {
     ipcRenderer.invoke('categories:set', request) as Promise<DiscoveryResult<CategoryAssignResult>>,
   categoriesDelete: (request: CategoryDeleteRequest) =>
     ipcRenderer.invoke('categories:delete', request) as Promise<DiscoveryResult<CategoryDeleteResult>>,
+  categoriesUpdate: (request: CategoryUpdateRequest) =>
+    ipcRenderer.invoke('categories:update', request) as Promise<DiscoveryResult<CategoryUpdateResult>>,
   discoveryCatalogue: (request: CatalogueRequest) =>
     ipcRenderer.invoke('discovery:catalogue', request) as Promise<DiscoveryResult<CatalogueData>>,
   discoveryCheckSource: (request: { sourceId: string; sourceName: string; titles: string[] }) =>
@@ -212,10 +222,29 @@ const api: AppApi = {
     ipcRenderer.invoke('novels:metadata:edit', request) as Promise<NovelResult<NovelEntry>>,
   novelsSources: () =>
     ipcRenderer.invoke('novels:sources') as Promise<NovelResult<readonly NovelSource[]>>,
+  novelsSourceToggle: (request: { id: string; enabled: boolean }) =>
+    ipcRenderer.invoke('novels:source:toggle', request) as Promise<NovelResult<void>>,
   novelsCategories: () =>
     ipcRenderer.invoke('novels:categories') as Promise<NovelResult<readonly NovelCategory[]>>,
   novelCategoryCreate: (request: { name: string; color: string | null }) =>
     ipcRenderer.invoke('novel:category:create', request) as Promise<NovelResult<NovelCategory>>,
+  novelCategoryRename: (request: { id: number; name: string }) =>
+    ipcRenderer.invoke('novel:category:rename', request) as Promise<NovelResult<NovelCategory>>,
+  novelCategoryDelete: (request: { id: number }) =>
+    ipcRenderer.invoke('novel:category:delete', request) as Promise<NovelResult<NovelCategoryDeleteResult>>,
+  novelCategoryRestore: (request: NovelCategoryRestoreRequest) =>
+    ipcRenderer.invoke('novel:category:restore', request) as Promise<NovelResult<void>>,
+  novelPluginAdd: (request: { id: string; name: string; repo: string; tag: string }) =>
+    ipcRenderer.invoke('novel:plugin:add', request) as Promise<NovelResult<NovelPlugin>>,
+  novelPluginCompile: (request: { id: string; source: string }) =>
+    ipcRenderer.invoke('novel:plugin:compile', request) as Promise<NovelResult<void>>,
+  novelPluginToggle: (request: { id: string; enabled: boolean }) =>
+    ipcRenderer.invoke('novel:plugin:toggle', request) as Promise<NovelResult<void>>,
+  novelPluginRun: (request: {
+    pluginId: string
+    method: 'popularNovels' | 'searchNovels' | 'parseNovel' | 'parseChapter'
+    args: readonly unknown[]
+  }) => ipcRenderer.invoke('novel:plugin:run', request) as Promise<NovelResult<unknown>>,
   onEngineStatus: (listener: (view: EngineStatusView) => void) => {
     // The handler is wrapped so the renderer never receives the Electron event object, and the
     // returned function removes exactly this listener (no blanket removeAllListeners).

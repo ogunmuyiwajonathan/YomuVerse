@@ -57,6 +57,10 @@ export function CategoriesScreen() {
   const [creating, setCreating] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<CategoryShelfRow | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [renamingId, setRenamingId] = useState<number | null>(null)
+  const [renameValue, setRenameValue] = useState('')
+  const [renameError, setRenameError] = useState<string | null>(null)
+  const [updating, setUpdating] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
 
@@ -203,6 +207,48 @@ export function CategoriesScreen() {
     }
   }
 
+  function startRename(row: CategoryShelfRow): void {
+    if (updating || renamingId !== null) return
+    setRenamingId(row.id)
+    setRenameValue(row.name)
+    setRenameError(null)
+  }
+
+  function cancelRename(): void {
+    setRenamingId(null)
+    setRenameValue('')
+    setRenameError(null)
+  }
+
+  /** Enter / blur commits; the engine's answer replaces the local name, so no optimistic guess. */
+  async function commitRename(): Promise<void> {
+    if (renamingId === null || updating) return
+    const problem =
+      categoryNameError(renameValue) ??
+      categoryNameConflict(
+        renameValue,
+        rows.map((row) => row.name),
+        rows.find((row) => row.id === renamingId)?.name
+      )
+    setRenameError(problem)
+    if (problem !== null) return
+    const id = renamingId
+    setUpdating(true)
+    try {
+      const result = await window.api.categoriesUpdate({ categoryId: id, name: renameValue.trim() })
+      if (!result.ok) {
+        setRenameError(result.error.message)
+        return
+      }
+      await queryClient.invalidateQueries({ queryKey: ['categories'] })
+      void queryClient.invalidateQueries({ queryKey: ['library'] })
+      toast.success('Category renamed', `It is now called ${result.data.category.name}.`)
+      cancelRename()
+    } finally {
+      setUpdating(false)
+    }
+  }
+
   return (
     <div className="relative h-full">
       <div className="relative isolate h-full overflow-y-auto">
@@ -284,10 +330,17 @@ export function CategoriesScreen() {
               <CategoryShelfList
                 rows={rows}
                 previews={previews}
-                busy={deleting}
+                busy={deleting || updating}
                 onMove={move}
                 onDelete={setPendingDelete}
                 onOpen={(id) => navigate(`/library?category=${id}`)}
+                renamingId={renamingId}
+                renameValue={renameValue}
+                renameError={renameError}
+                onRenameStart={startRename}
+                onRenameChange={setRenameValue}
+                onRenameCommit={() => void commitRename()}
+                onRenameCancel={cancelRename}
               />
               {formOpen ? renderForm() : null}
             </>

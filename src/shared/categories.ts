@@ -94,6 +94,8 @@ export interface CategoryShelfRow {
   readonly name: string
   /** Titles filed under it — read off the shelf, so a title filed twice is still one title. */
   readonly count: number
+  /** FR-LIB-06: the engine's default grouping for new additions. */
+  readonly default?: boolean
 }
 
 /** `3 titles`, `1 title`, and the honest wording for a shelf nothing is filed under. */
@@ -122,11 +124,15 @@ export function categoryShelfRows(
     }
   }
   const byId = new Map(categories.map((category) => [category.id, category]))
-  return normalizeCategoryOrder(order, categories).map((id) => ({
-    id,
-    name: byId.get(id)?.name ?? 'Category',
-    count: counts.get(id) ?? 0
-  }))
+  return normalizeCategoryOrder(order, categories).map((id) => {
+    const category = byId.get(id)
+    return {
+      id,
+      name: category?.name ?? 'Category',
+      count: counts.get(id) ?? 0,
+      ...(category?.default === true ? { default: true } : {})
+    }
+  })
 }
 
 /** The rows a tab shows. `all` is the shelf unchanged — an unfiled title belongs to no other tab. */
@@ -197,6 +203,17 @@ export type TabMove = 'left' | 'right' | 'top' | 'end'
 
 /** The longest name the picker accepts; the engine stores whatever it is given. */
 export const MAX_CATEGORY_NAME = 64
+
+/** FR-LIB-06: rename and/or mark a grouping the default for new additions. */
+export interface CategoryUpdateRequest {
+  readonly categoryId: number
+  readonly name?: string
+  readonly default?: boolean
+}
+
+export interface CategoryUpdateResult {
+  readonly category: LibraryCategory
+}
 
 /**
  * The `add` / `remove` pair that turns `current` into `next`.

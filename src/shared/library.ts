@@ -15,6 +15,8 @@ import type { MangaStatus } from './discovery'
 export interface LibraryCategory {
   readonly id: number
   readonly name: string
+  /** FR-LIB-06: the engine's default grouping for new additions; undefined on shelf-row nodes. */
+  readonly default?: boolean
 }
 
 /** One title on the shelf, already reduced to what a card prints. */

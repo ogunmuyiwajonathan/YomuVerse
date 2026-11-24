@@ -1,6 +1,7 @@
 /** The typed contract exposed to the renderer as `window.api` (SYS-07). */
 
 import type { Settings } from '@shared/settings'
+import type { ReadingTimeRequest, StatsEventRequest } from '@shared/stats'
 import type { EngineStatusView } from '@shared/engine'
 import type { FolderCheck, SetupInfo, SetupReposResult, StorageUsage, ClearCoversResult } from '@shared/setup'
 import type {
@@ -24,6 +25,7 @@ import type {
   LibraryToggleRequest,
   LibraryToggleResult
 } from '@shared/library'
+import type { CategoryUpdateRequest, CategoryUpdateResult } from '@shared/categories'
 import type { DownloadStatus } from '@shared/download'
 import type { CatalogueData, CatalogueRequest } from '@shared/discover/catalogue'
 import type { SourceMatchResult } from '@shared/discover/types'
@@ -37,10 +39,13 @@ import type {
   NovelResult,
   NovelSource,
   NovelCategory,
+  NovelCategoryDeleteResult,
+  NovelCategoryRestoreRequest,
   NovelImportRequest,
   NovelImportProgress,
   NovelImportOutcome,
   NovelMetadataEditRequest,
+  NovelPlugin,
 } from '@shared/novel'
 
 export type PickedFolder =
@@ -111,6 +116,9 @@ export interface AppApi {
    * The screen never renders this text.
    */
   logError(context: string, detail: string): Promise<void>
+  /** Resolve a renderer-side `File` to its absolute filesystem path without the deprecated
+   *  `File.path` (Electron). Used to hand dropped/picked files to the import pipeline. */
+  getPathForFile(file: File): Promise<string>
   /** Current engine lifecycle + self-test result (SYS-01, SYS-09). */
   engineStatus(): Promise<EngineStatusView>
   /** Subscribe to engine transitions; resolves to an unsubscribe function. */
@@ -274,6 +282,12 @@ export interface AppApi {
    */
   categoriesDelete(request: CategoryDeleteRequest): Promise<DiscoveryResult<CategoryDeleteResult>>
 
+  /**
+   * FR-LIB-06: rename a grouping and/or mark it the default for new additions. Resolves with the
+   * engine's category so the screen adopts the stored name/default, never its own guess.
+   */
+  categoriesUpdate(request: CategoryUpdateRequest): Promise<DiscoveryResult<CategoryUpdateResult>>
+
   // --- Reader: chapter pages (Stage 3, FR-RDR-01/02) ---------------------------------------
 
   /**
@@ -346,8 +360,41 @@ export interface AppApi {
   /** List user categories. */
   novelsCategories(): Promise<NovelResult<readonly NovelCategory[]>>
 
+  /** Toggle a source enabled/disabled (Local cannot be disabled). */
+  novelsSourceToggle(request: { id: string; enabled: boolean }): Promise<NovelResult<void>>
+
   /** Create a user category. */
   novelCategoryCreate(request: { name: string; color: string | null }): Promise<NovelResult<NovelCategory>>
+
+  /** Rename a user category (rejects empty or duplicate names). */
+  novelCategoryRename(request: { id: number; name: string }): Promise<NovelResult<NovelCategory>>
+
+  /** Delete a user category — clears shelf assignments, never deletes a novel. Returns undo data. */
+  novelCategoryDelete(request: { id: number }): Promise<NovelResult<NovelCategoryDeleteResult>>
+
+  /** Undo a category delete: re-inserts the category and restores shelf assignments. */
+  novelCategoryRestore(request: NovelCategoryRestoreRequest): Promise<NovelResult<void>>
+
+  /** Register plugin metadata (id, name, repo, tag). Source compilation is separate. */
+  novelPluginAdd(request: {
+    id: string
+    name: string
+    repo: string
+    tag: string
+  }): Promise<NovelResult<NovelPlugin>>
+
+  /** Compile plugin source into a VM sandbox (main process only). */
+  novelPluginCompile(request: { id: string; source: string }): Promise<NovelResult<void>>
+
+  /** Toggle a plugin enabled/disabled. */
+  novelPluginToggle(request: { id: string; enabled: boolean }): Promise<NovelResult<void>>
+
+  /** Run a plugin method inside its VM sandbox (popularNovels | searchNovels | parseNovel | parseChapter). */
+  novelPluginRun(request: {
+    pluginId: string
+    method: 'popularNovels' | 'searchNovels' | 'parseNovel' | 'parseChapter'
+    args: readonly unknown[]
+  }): Promise<NovelResult<unknown>>
 
   // --- Discover catalogue (Stage 4.5, FR-DSC-01..22) ---------------------------------------
 
