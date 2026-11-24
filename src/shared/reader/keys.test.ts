@@ -46,4 +46,15 @@ describe('readerKeys', () => {
     expect(readerKeys(pagedRtl)[1]).toEqual({ keys: '→ / ←', action: 'Previous / next page' })
     expect(readerKeys(pagedLtr)[1]).toEqual({ keys: '← / →', action: 'Previous / next page' })
   })
+
+  it('marks F disabled with an explicit reason in Auto-hide mode', () => {
+    const rows = readerKeys(strip, 'auto')
+    const f = rows.find((row) => row.keys === 'F')
+    expect(f).toEqual({
+      keys: 'F',
+      action: 'Full screen — disabled in Auto-hide mode',
+      disabled: true
+    })
+    expect(readerKeys(strip, 'always').find((row) => row.keys === 'F')?.disabled).toBeUndefined()
+  })
 })

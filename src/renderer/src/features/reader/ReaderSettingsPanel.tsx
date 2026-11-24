@@ -228,8 +228,8 @@ export function ReaderSettingsPanel({
   }
   const strip = view.mode === 'webtoon'
   const activeOption = optionForView(view)
-  /** The list follows the mode: strip has Space and speed, paged flips with RTL. */
-  const keys = readerKeys(view)
+  /** The list follows the mode: strip has Space and speed, paged flips with RTL. F is disabled in Auto-hide. */
+  const keys = readerKeys(view, topBarMode)
 
   return (
     <div className="absolute inset-0 z-30" data-testid="reader-settings-layer">
@@ -378,11 +378,23 @@ export function ReaderSettingsPanel({
           </button>
           <dl className="space-y-0.5" data-testid="reader-settings-keys">
             {(keysOpen ? keys : keys.slice(0, READER_KEYS_COLLAPSED)).map((entry) => (
-              <div key={entry.keys} className={ROW}>
-                <kbd className="w-[74px] shrink-0 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-text">
+              <div
+                key={entry.keys}
+                className={ROW}
+                data-key-disabled={entry.disabled === true ? 'true' : undefined}
+              >
+                <kbd
+                  className={`w-[74px] shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+                    entry.disabled === true
+                      ? 'border-border/50 bg-surface/50 text-text-subtle line-through opacity-60'
+                      : 'border-border bg-surface text-text'
+                  }`}
+                >
                   {entry.keys}
                 </kbd>
-                <dd className="text-xs text-text-muted">{entry.action}</dd>
+                <dd className={`text-xs ${entry.disabled === true ? 'text-text-subtle' : 'text-text-muted'}`}>
+                  {entry.action}
+                </dd>
               </div>
             ))}
           </dl>

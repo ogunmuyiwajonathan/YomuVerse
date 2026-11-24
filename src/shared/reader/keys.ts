@@ -15,20 +15,30 @@ import type { ReaderView } from './modes'
 export interface ReaderKeyRow {
   readonly keys: string
   readonly action: string
+  /** FR-RDR-37: shown struck-through in the panel when the shortcut is off in this mode. */
+  readonly disabled?: boolean
 }
 
 export const READER_KEYS_COLLAPSED = 3
 
 const PAGE_ACTION = 'Previous / next page'
 
-export function readerKeys(view: ReaderView): ReaderKeyRow[] {
+/** `topBarMode` disables F in Auto-hide — the bar manages its own visibility there. */
+export function readerKeys(view: ReaderView, topBarMode: 'always' | 'auto' = 'always'): ReaderKeyRow[] {
   const strip = view.mode === 'webtoon'
   const rows: ReaderKeyRow[] = []
 
   if (strip) {
     rows.push({ keys: 'Space bar', action: 'Start or pause auto-scroll (vertical strip)' })
   }
-  rows.push({ keys: 'F', action: 'Full screen — hide the bar and scrubber' })
+  rows.push({
+    keys: 'F',
+    action:
+      topBarMode === 'auto'
+        ? 'Full screen — disabled in Auto-hide mode'
+        : 'Full screen — hide the bar and scrubber',
+    ...(topBarMode === 'auto' ? { disabled: true } : {})
+  })
   rows.push({
     keys: strip ? '↑ / ↓' : view.direction === 'rtl' ? '→ / ←' : '← / →',
     action: PAGE_ACTION

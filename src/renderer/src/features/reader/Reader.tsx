@@ -141,7 +141,6 @@ const CHAPTER_OPEN_SLOW_MS = 15_000
  * A paged middle click toggles the drawer, but a middle double-click enters full screen. The
  * drawer toggle waits this long so the second click cancels it — short enough to feel immediate.
  */
-const MIDDLE_CLICK_DELAY_MS = 250
 /** One wheel gesture must not skip pages: a turn is accepted at most this often (FR-RDR-71). */
 const WHEEL_PAGE_THROTTLE_MS = 280
 
@@ -1414,12 +1413,9 @@ export function Reader({ fixture }: ReaderProps = {}) {
       if (rect.width <= 0) return
       const zone = clickZoneFor((event.clientX - rect.left) / rect.width)
       if (zone === 'middle') {
-        // Deferred so a middle double-click (full screen) does not flash the drawer open first.
+        // A center tap never opens the drawer: in auto-hide it toggles the chrome (below), and in
+        // Always visible it does nothing. The gear button is the only way to open settings.
         clearMiddleClickTimer()
-        middleClickTimerRef.current = window.setTimeout(() => {
-          middleClickTimerRef.current = null
-          setSettingsOpen((open) => !open)
-        }, MIDDLE_CLICK_DELAY_MS)
         return
       }
       navigatePage(actionForSide(zone, view.direction) === 'next' ? 'next' : 'previous')
@@ -1459,7 +1455,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
    */
   const handleCenterTap = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
-      if (topBarMode !== 'auto' || paged || loadState !== 'ready' || focusMode) return
+      if (topBarMode !== 'auto' || loadState !== 'ready' || focusMode) return
       const target = event.target as HTMLElement
       if (target.closest('button, a, input, textarea, select, [data-zone-ignore]')) return
       const start = tapStartRef.current
@@ -1487,7 +1483,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
         revealChrome()
       }
     },
-    [topBarMode, paged, loadState, focusMode, clearHideTimer, revealChrome]
+    [topBarMode, loadState, focusMode, clearHideTimer, revealChrome]
   )
 
   const handleScrollerPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
