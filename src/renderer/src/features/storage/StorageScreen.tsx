@@ -154,6 +154,22 @@ export function StorageScreen() {
     }
   }
 
+  async function clearPages(): Promise<void> {
+    setClearing(true)
+    try {
+      const result = await api.storageClearPages()
+      queryClient.setQueryData(['storage', 'usage'], result.usage)
+      toast.success(
+        result.freedBytes > 0 ? `Freed ${formatBytes(result.freedBytes)}` : 'Page cache was already empty',
+        'Pages download again the next time you read. Downloads and progress are untouched.'
+      )
+    } catch (cause) {
+      toast.error('Could not clear the page cache', cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setClearing(false)
+    }
+  }
+
   async function restartEngine(): Promise<void> {
     try {
       await api.engineRestart()
@@ -611,15 +627,19 @@ export function StorageScreen() {
                     hint={part.hint}
                     share={data ? shareOf(data, part) : undefined}
                   >
-                    {part.key === 'cover' ? (
+                    {part.key === 'page' || part.key === 'cover' ? (
                       <button
                         type="button"
-                        data-testid="storage-clear-covers"
-                        onClick={() => void clearCovers()}
+                        data-testid={part.key === 'page' ? 'storage-clear-pages' : 'storage-clear-covers'}
+                        onClick={() => void (part.key === 'page' ? clearPages() : clearCovers())}
                         disabled={clearing}
                         className="mt-3 hit-target cursor-pointer rounded-pill border border-border px-3 text-xs text-text-muted hover:bg-surface hover:text-text disabled:cursor-wait disabled:opacity-60"
                       >
-                        {clearing ? 'Clearing…' : 'Clear cache'}
+                        {clearing
+                          ? 'Clearing…'
+                          : part.key === 'page'
+                            ? 'Clear page cache'
+                            : 'Clear cover cache'}
                       </button>
                     ) : null}
                   </UsageCard>

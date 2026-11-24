@@ -813,3 +813,49 @@ describe('backup operations (FR-DATA-06/07)', () => {
     await expect(api.backupRestoreStatus('job-9')).rejects.toThrow(/unknown restore state/)
   })
 })
+
+describe('cache clearing (FR-DATA-05)', () => {
+  it('sends only the caches asked for and reports what the engine cleared', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({
+        data: {
+          clearCachedImages: { cachedPages: true, cachedThumbnails: false, downloadedThumbnails: false }
+        }
+      })
+    ])
+    await expect(api.clearCachedImages({ pages: true })).resolves.toEqual({
+      pages: true,
+      thumbnails: false,
+      downloadedThumbnails: false
+    })
+    const body = JSON.parse(String(calls[0].init.body)) as {
+      operationName: string
+      variables: { input: Record<string, boolean> }
+    }
+    expect(body.operationName).toBe('ClearCachedImages')
+    expect(body.variables.input).toEqual({
+      cachedPages: true,
+      cachedThumbnails: false,
+      downloadedThumbnails: false
+    })
+  })
+
+  it('clears nothing unless a cache is named', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({
+        data: {
+          clearCachedImages: { cachedPages: false, cachedThumbnails: false, downloadedThumbnails: false }
+        }
+      })
+    ])
+    await api.clearCachedImages({})
+    const body = JSON.parse(String(calls[0].init.body)) as {
+      variables: { input: Record<string, boolean> }
+    }
+    expect(body.variables.input).toEqual({
+      cachedPages: false,
+      cachedThumbnails: false,
+      downloadedThumbnails: false
+    })
+  })
+})

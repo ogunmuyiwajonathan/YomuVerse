@@ -620,7 +620,7 @@ With discovery on, the **search/browse terms and the user's IP address reach Ani
 
 **SRS IDs:** FR-DL-01..05, 07; FR-DATA-05; FR-SET-04; FR-LIB-03 (Downloaded-only wiring)
 
-**Status:** 🟨 In progress — queue, preferences, filter and offline reading (0.99–0.103); `.cbz` drop, cache limit and the low-disk surface remain.
+**Status:** 🟨 In progress — queue, preferences, filter, offline reading and both cache Clears (0.99–0.109); `.cbz` drop and the low-disk surface remain. The cache-size limit is P2 (D-18).
 
 ### Planned additions (docs-only, 2026-10-26 — nothing built)
 
@@ -630,7 +630,7 @@ With discovery on, the **search/browse terms and the user's IP address reach Ani
 - [x] A chapter downloaded with Wi-Fi on opens and reads with Wi-Fi off — measured with the source host unreachable rather than an OS Wi-Fi toggle (0.103; the toggle stays a human check)
 - [x] Pause, reorder, retry, and clear work on a queue of five chapters (0.101)
 - [ ] Dropping a `.cbz` onto the window opens it in the reader
-- [ ] Cache stays under the limit; Clear empties it
+- [x] Clear empties both caches — page cache 19,331,568 → 0 B (46 files → 0) and cover cache 70,467,241 → 0 B (engine 33 files + app 972 files → 0), downloads untouched (0.106). There is no cache-size limit to measure: the engine exposes none and D-18 demotes app-side eviction to P2.
 - [ ] Low disk space shows a clear error instead of failing silently
 
 ### Report
@@ -1225,3 +1225,4 @@ Recorded so the next pass can pick one line without re-deriving it. B-2 is built
 | 0.106 | 2026-11-24 | **Reader: F is disabled in Auto-hide and center taps never open settings.** FR-RDR-37 clarification from owner. The shortcut list shows F struck through with an explicit reason in Auto-hide; a center tap in Always visible no longer toggles the gear drawer, and in Auto-hide it toggles chrome in both paged and strip modes. Direction logic (LTR right / RTL left) verified by 23 unit tests. |
 | 0.107 | 2026-11-24 | **The maximized window stays inside the Windows work area, on every screen.** Owner bug report with auto-hide taskbar screenshots. clampToWorkArea ran only once at ready-to-show; maximize/restore/display-metrics-changed now re-clamp, and a maximized hidden-titlebar window is restored to screen.workArea. Global shell: #root height:100% + overflow:hidden, min-height:0 on html/body/#root and AppLayout flex children, so no bottom bar clips on Library/About/Settings/reader. |
 | 0.108 | 2026-11-24 | **Stage 6: the Updates screen shows new chapters grouped by day.** FR-UPD-03/09 first slice. Unread, not-downloaded chapters from every library title are grouped Today/Yesterday/Earlier by the engine uploadDate, each row links into the reader, and Check now refetches. Pure shared helper with 5 tests; no new engine call shape. Live: 14 titles / 2816 chapters grouped Yesterday(1)/Earlier(2815). Local-only interpretation noted: without plugin update checks this is all unread chapters, not just newly arrived. |\n
+| 0.109 | 2026-11-24 | **Cache Clear empties both engine caches, through the engine.** Stage 5 Done-when (FR-DATA-05, D-18). The Storage screen could clear covers but the page cache could only grow; `clearCachedImages` (schema introspected on engine v2.4.2366: cachedPages / cachedThumbnails / downloadedThumbnails) is now a client operation, `storage:clearPages` + `storageClearPages()` bridge, and the Page cache card gained **Clear page cache** beside the renamed **Clear cover cache**. Measured live: pageCacheBytes **19,331,568 → 0** with freedBytes exactly 19,331,568 and `%TEMP%\Tachidesk\manga-cache` **46 files → 0**; clicking the button on the empty cache said "Page cache was already empty". Cover button: coverCacheBytes **70,467,241 → 0** ("Freed 67.2 MB"), engine thumbnails **33 files / 5,286,814 B → 0** and app thumbnail-cache **972 files / 65,180,427 B → 0**, downloads 47,064,381 B unchanged. The box is ticked for Clear; the size limit is not measurable (no engine setting, D-18 P2). 54 client tests, eslint 0, both typechecks clean. Evidence `docs/evidence/cache-clear/20261124/`. |

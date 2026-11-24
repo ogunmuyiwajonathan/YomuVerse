@@ -686,6 +686,25 @@ const CLEAR_DOWNLOADER: Operation = {
 }
 
 /**
+ * FR-DATA-05 / D-18: the engine owns its page and cover caches; the only sanctioned way to empty
+ * them is this mutation. Schema checked against engine v2.4.2366: the input carries
+ * `cachedPages`, `cachedThumbnails` and `downloadedThumbnails` (all optional booleans) and the
+ * payload echoes which caches it cleared.
+ */
+const CLEAR_CACHED_IMAGES: Operation = {
+  name: 'ClearCachedImages',
+  document: `
+    mutation ClearCachedImages($input: ClearCachedImagesInput!) {
+      clearCachedImages(input: $input) {
+        cachedPages
+        cachedThumbnails
+        downloadedThumbnails
+      }
+    }
+  `
+}
+
+/**
  * SYS-11/SYS-12: `settings.json` owns the repo list, the engine holds a cache. These three
  * operations are the whole reconcile surface — the app never parses an index (FR-EXT-04a).
  */
@@ -923,6 +942,15 @@ export interface EngineClient {
   reorderDownload(chapterId: number, to: number): Promise<void>
   /** Empty the queue. Downloaded files are untouched; FR-DL-02's Clear. */
   clearDownloader(): Promise<void>
+  /**
+   * FR-DATA-05: ask the engine to drop its image caches. Only the flags set to true are cleared;
+   * downloaded chapter files are never touched by this mutation.
+   */
+  clearCachedImages(input: {
+    pages?: boolean
+    thumbnails?: boolean
+    downloadedThumbnails?: boolean
+  }): Promise<{ pages: boolean; thumbnails: boolean; downloadedThumbnails: boolean }>
   /** Absolute URL for an engine-relative page path (SYS-06a: same loopback origin). */
   pageUrl(relativePath: string): string
   /** The engine's cached extension stores (SYS-11/SYS-12). */
@@ -1354,6 +1382,33 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
 
     async clearDownloader(): Promise<void> {
       await withRetry(CLEAR_DOWNLOADER, {}, 'clearDownloader')
+    },
+
+    async clearCachedImages(input): Promise<{
+      pages: boolean
+      thumbnails: boolean
+      downloadedThumbnails: boolean
+    }> {
+      const variables = {
+        input: {
+          cachedPages: input.pages ?? false,
+          cachedThumbnails: input.thumbnails ?? false,
+          downloadedThumbnails: input.downloadedThumbnails ?? false
+        }
+      }
+      const data = await withRetry<{
+        clearCachedImages: {
+          cachedPages: boolean
+          cachedThumbnails: boolean
+          downloadedThumbnails: boolean
+        } | null
+      }>(CLEAR_CACHED_IMAGES, variables, 'clearCachedImages')
+      const payload = data.clearCachedImages
+      return {
+        pages: payload?.cachedPages ?? false,
+        thumbnails: payload?.cachedThumbnails ?? false,
+        downloadedThumbnails: payload?.downloadedThumbnails ?? false
+      }
     },
 
     async extensionStores(): Promise<EngineExtensionStore[]> {

@@ -142,6 +142,8 @@ export interface AppApi {
 
   /** Empties both cover caches (derived data only) and re-measures. */
   storageClearCovers(): Promise<ClearCoversResult>
+  /** FR-DATA-05: empties the engine's page cache through its own mutation and re-measures. */
+  storageClearPages(): Promise<ClearCoversResult>
 
   // --- Backup and restore (FR-DATA-06/07/09) -------------------------------------------
 

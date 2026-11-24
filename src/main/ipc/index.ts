@@ -1518,6 +1518,22 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     return { freedBytes: engineBytes + instanceBytes + leftoverBytes, usage }
   })
 
+  /**
+   * FR-DATA-05: the page cache is engine-owned, so it is emptied through the engine's own
+   * mutation rather than by deleting files under it (D-18). The engine can be mid-write; the
+   * mutation is the only call that knows how to drop what it holds. The freed figure is the
+   * difference between two real measurements, and it can be 0 when the cache was already empty.
+   */
+  ipcMain.handle('storage:clearPages', async (): Promise<ClearCoversResult> => {
+    const before = await meter().get()
+    await engine.withClient((client) => client.clearCachedImages({ pages: true }))
+    const usage = await meter().get(true)
+    return {
+      freedBytes: Math.max(0, before.pageCacheBytes - usage.pageCacheBytes),
+      usage
+    }
+  })
+
   ipcMain.handle('test:echo', (_event, message: unknown) => {
     if (typeof message !== 'string') throw new Error('test:echo expects a string')
     return message

@@ -78,6 +78,7 @@ const api: AppApi = {
   storageUsage: (force?: boolean) =>
     ipcRenderer.invoke('storage:usage', force) as Promise<StorageUsage>,
   storageClearCovers: () => ipcRenderer.invoke('storage:clearCovers') as Promise<ClearCoversResult>,
+  storageClearPages: () => ipcRenderer.invoke('storage:clearPages') as Promise<ClearCoversResult>,
   backupCreate: () =>
     ipcRenderer.invoke('backup:create') as Promise<BackupRecord>,
   backupList: () =>
