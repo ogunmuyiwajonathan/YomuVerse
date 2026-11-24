@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { MouseEvent as ReactMouseEvent, SyntheticEvent } from 'react'
+import type {
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  SyntheticEvent
+} from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Bookmark, BookOpen, ChevronLeft, ChevronRight, Download } from 'lucide-react'
 
@@ -25,6 +29,10 @@ import {
   type PageSize
 } from '@shared/reader/fit'
 import { dimOpacity } from '@shared/reader/brightness'
+import {
+  AUTO_HIDE_IDLE_MS,
+  autoHideDecision
+} from '@shared/reader/autoHide'
 import { colourFilterCss } from '@shared/reader/colourFilters'
 import {
   actionForSide,
@@ -353,6 +361,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
    * excluded on purpose, because a setting has to stay readable while it is being changed.
    */
   const controlsAlpha = useSettings((state) => state.reader.controlsAlpha)
+  /** FR-RDR-37: 'always' keeps the chrome pinned; 'auto' hides it while reading down the page. */
+  const topBarMode = useSettings((state) => state.reader.topBar)
   const chromeStyle = useMemo(() => readerChromeStyle(controlsAlpha), [controlsAlpha])
   const chromeFillStyle = useMemo(() => readerChromeFill(controlsAlpha), [controlsAlpha])
   /**
@@ -403,6 +413,46 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const [pageDraft, setPageDraft] = useState('1')
   /** `F` hides the bar and scrubber; the page uses the full window until `F` / Esc brings them back. */
   const [focusMode, setFocusMode] = useState(false)
+  /**
+   * FR-RDR-37 scroll auto-hide. Separate from `focusMode` on purpose: focus mode removes the bar
+   * from layout (`barPx = 0`), while this only fades the existing chrome, so the page+fraction
+   * anchor and the header's container-query measurements never move.
+   */
+  const [chromeVisible, setChromeVisible] = useState(true)
+  const hideTimerRef = useRef<number | null>(null)
+  const downTravelRef = useRef(0)
+  const lastScrollTopRef = useRef(0)
+  const pointerYRef = useRef<number | null>(null)
+  const chromeVisibleRef = useRef(true)
+  const tapStartRef = useRef<{ x: number; y: number; t: number } | null>(null)
+  const clearHideTimer = useCallback((): void => {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current)
+      hideTimerRef.current = null
+    }
+  }, [])
+  const revealChrome = useCallback((): void => {
+    clearHideTimer()
+    downTravelRef.current = 0
+    chromeVisibleRef.current = true
+    setChromeVisible(true)
+  }, [clearHideTimer])
+  useEffect(() => clearHideTimer, [clearHideTimer])
+  useEffect(() => {
+    const onPointerMove = (event: PointerEvent): void => {
+      pointerYRef.current = event.clientY
+      if (event.clientY <= 72) revealChrome()
+    }
+    const onPointerLeave = (): void => {
+      pointerYRef.current = null
+    }
+    window.addEventListener('pointermove', onPointerMove)
+    document.addEventListener('pointerleave', onPointerLeave)
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove)
+      document.removeEventListener('pointerleave', onPointerLeave)
+    }
+  }, [revealChrome])
   /**
    * The Full screen button and `F` enter cinema mode: real window fullscreen plus the hidden bar.
    * `fullscreenchange` is the single source of truth, so Esc (which the browser handles itself),
@@ -498,6 +548,14 @@ export function Reader({ fixture }: ReaderProps = {}) {
     const value = Number(raw)
     return Number.isSafeInteger(value) && value > 0 ? value : null
   }, [searchParams])
+
+  /** A new chapter starts at the top with its bar visible, however the last one ended. */
+  useEffect(() => {
+    // A chapter change is an explicit reset of the reading surface, not a render-driven reaction.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    revealChrome()
+    lastScrollTopRef.current = 0
+  }, [engineChapterId, revealChrome])
 
   /**
    * FR-RDR-37: the slim chapter list Details carries, or the same Details query when the reader
@@ -1113,8 +1171,45 @@ export function Reader({ fixture }: ReaderProps = {}) {
     rafRef.current = requestAnimationFrame(() => {
       rafRef.current = 0
       computeWindow()
+      // FR-RDR-37: the same scroll tick drives the page window and the chrome decision, so the
+      // fade never lags the position by a frame. No layout value is changed — only opacity.
+      const scrollTop = scrollerRef.current?.scrollTop ?? 0
+      const delta = scrollTop - lastScrollTopRef.current
+      lastScrollTopRef.current = scrollTop
+      downTravelRef.current = delta > 0 ? downTravelRef.current + delta : delta
+      const busy =
+        fitOpen || chapterMenuOpen || pageJumpOpen || settingsOpen || loadState !== 'ready'
+      const decision = autoHideDecision({
+        mode: topBarMode,
+        scrollTop,
+        downTravel: downTravelRef.current,
+        pointerY: pointerYRef.current,
+        busy,
+        autoMoving: auto.moving,
+        focusMode
+      })
+      if (decision === 'show') {
+        revealChrome()
+      } else if (decision === 'hide' && chromeVisibleRef.current && hideTimerRef.current === null) {
+        hideTimerRef.current = window.setTimeout(() => {
+          hideTimerRef.current = null
+          chromeVisibleRef.current = false
+          setChromeVisible(false)
+        }, AUTO_HIDE_IDLE_MS)
+      }
     })
-  }, [computeWindow])
+  }, [
+    computeWindow,
+    revealChrome,
+    topBarMode,
+    auto.moving,
+    focusMode,
+    fitOpen,
+    chapterMenuOpen,
+    pageJumpOpen,
+    settingsOpen,
+    loadState
+  ])
 
   /**
    * FR-RDR-38: a click or drag on the track resolves to a page + fraction and is applied through
@@ -1348,10 +1443,63 @@ export function Reader({ fixture }: ReaderProps = {}) {
       if (clickZoneFor((event.clientX - rect.left) / rect.width) !== 'middle') return
       clearMiddleClickTimer()
       event.preventDefault()
+      // FR-RDR-37: auto-hide owns visibility; the middle double-click's cinema role belongs only
+      // to Always visible mode, where F and the button are also available.
+      if (topBarMode === 'auto') return
       if (document.fullscreenElement !== null || fullscreen) leaveFullscreen()
       else toggleFullscreen()
     },
-    [clearMiddleClickTimer, fullscreen, leaveFullscreen, toggleFullscreen]
+    [clearMiddleClickTimer, fullscreen, leaveFullscreen, toggleFullscreen, topBarMode]
+  )
+
+  /**
+   * FR-RDR-37: in auto-hide a single tap on the middle third toggles the chrome — one tap hides,
+   * the next reveals. `tapStartRef` rejects drags (pan / auto-scroll) so only a deliberate tap
+   * counts. Paged modes keep their existing thirds and never reach this branch.
+   */
+  const handleCenterTap = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      if (topBarMode !== 'auto' || paged || loadState !== 'ready' || focusMode) return
+      const target = event.target as HTMLElement
+      if (target.closest('button, a, input, textarea, select, [data-zone-ignore]')) return
+      const start = tapStartRef.current
+      tapStartRef.current = null
+      if (
+        start === null ||
+        Date.now() - start.t > 400 ||
+        Math.abs(event.clientX - start.x) > 8 ||
+        Math.abs(event.clientY - start.y) > 8
+      ) {
+        return
+      }
+      const el = scrollerRef.current
+      if (el === null) return
+      const rect = el.getBoundingClientRect()
+      if (rect.width <= 0 || clickZoneFor((event.clientX - rect.left) / rect.width) !== 'middle') {
+        return
+      }
+      event.preventDefault()
+      if (chromeVisibleRef.current) {
+        clearHideTimer()
+        chromeVisibleRef.current = false
+        setChromeVisible(false)
+      } else {
+        revealChrome()
+      }
+    },
+    [topBarMode, paged, loadState, focusMode, clearHideTimer, revealChrome]
+  )
+
+  const handleScrollerPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    tapStartRef.current = { x: event.clientX, y: event.clientY, t: Date.now() }
+  }, [])
+
+  const handleScrollerClick = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      handlePageClick(event)
+      handleCenterTap(event)
+    },
+    [handlePageClick, handleCenterTap]
   )
 
   /**
@@ -1532,10 +1680,12 @@ export function Reader({ fixture }: ReaderProps = {}) {
         backToDetails()
         return
       }
-      // FR-RDR-04: `F` enters cinema mode — real fullscreen with the bar and scrubber hidden.
+      // FR-RDR-37: `F` is the cinema shortcut of Always visible mode. Auto-hide owns visibility
+      // through scroll / center tap in a normal window, so F does nothing there.
       if (
         (event.key === 'f' || event.key === 'F') &&
         !settingsOpen &&
+        topBarMode === 'always' &&
         !(event.ctrlKey || event.metaKey || event.altKey)
       ) {
         event.preventDefault()
@@ -1611,6 +1761,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
     openChapter,
     fitOpen,
     focusMode,
+    topBarMode,
     toggleFullscreen,
     leaveFullscreen,
     auto
@@ -1657,7 +1808,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
       <div
         ref={scrollerRef}
         onScroll={handleScroll}
-        onClick={handlePageClick}
+        onPointerDown={handleScrollerPointerDown}
+        onClick={handleScrollerClick}
         onDoubleClick={handlePageDoubleClick}
         className={
           paged && !pagedPan ? 'h-full overflow-hidden' : 'h-full overflow-auto'
@@ -1933,10 +2085,13 @@ export function Reader({ fixture }: ReaderProps = {}) {
 
       {!focusMode ? (
       <header
-        className={`app-drag @container absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 border-b border-border pl-4 ${CAPTION_RESERVE_CLASS}`}
+        className={`app-drag @container absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 border-b border-border pl-4 transition-opacity duration-200 motion-reduce:transition-none ${
+          chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+        } ${CAPTION_RESERVE_CLASS}`}
         style={chromeStyle}
         data-testid="reader-bar"
         data-chrome-alpha={controlsAlpha}
+        data-chrome-visible={chromeVisible}
       >
         <ReaderBarLeft
           title={chapter?.mangaTitle ?? routeState?.mangaTitle ?? 'Reader'}
@@ -1945,6 +2100,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
           fullscreen={fullscreen}
           onBack={backToDetails}
           onToggleFullscreen={toggleFullscreen}
+          hideFullscreen={topBarMode === 'auto'}
           chapterMenuOpen={chapterMenuOpen}
           chapterMenuDisabled={chapterList.length === 0}
           onToggleChapterMenu={() => setChapterMenuOpen((open) => !open)}
@@ -2147,14 +2303,23 @@ export function Reader({ fixture }: ReaderProps = {}) {
       ) : null}
 
       {/* FR-RDR-04: with the bar hidden, a small affordance brings it back (F or Esc also do). */}
+      {/* FR-RDR-37: the pill is the fullscreen exit affordance only. In normal auto-hide the
+          chrome returns on scroll-up, a center tap, or the top edge — no persistent pill. */}
       {focusMode ? (
         <button
           type="button"
           data-testid="reader-focus-exit"
-          onClick={leaveFullscreen}
+          onClick={() => {
+            if (focusMode) leaveFullscreen()
+            else revealChrome()
+          }}
           title="Show controls (F)"
-          style={chromeFillStyle}
-          className="absolute left-1/2 top-4 z-30 -translate-x-1/2 rounded-pill border border-border px-3 py-1 text-xs text-text-muted shadow-lg transition-colors hover:border-accent hover:text-text"
+          style={{
+            ...chromeFillStyle,
+            // FR-RDR-37: dimmer than the bar so it sits behind the artwork, not on top of it.
+            backgroundColor: 'color-mix(in oklab, var(--color-surface-raised) 45%, transparent)'
+          }}
+          className="absolute left-1/2 top-4 z-30 -translate-x-1/2 rounded-pill border border-border/60 px-3 py-1 text-xs text-text-subtle shadow-lg backdrop-blur-md transition-colors hover:border-accent hover:text-text"
         >
           Show controls
         </button>
@@ -2209,7 +2374,13 @@ export function Reader({ fixture }: ReaderProps = {}) {
         which for v1 means the thin idle line.
       */}
       {!focusMode && loadState === 'ready' && spans.length > 1 && (!auto.moving || scrubberRevealed) ? (
-        <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-1.5" data-testid="reader-scrubber-host">
+        <div
+          className={`absolute inset-x-0 bottom-0 z-20 px-4 pb-1.5 transition-opacity duration-200 motion-reduce:transition-none ${
+            chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+          }`}
+          data-testid="reader-scrubber-host"
+          data-chrome-visible={chromeVisible}
+        >
           <div
             ref={scrubTrackRef}
             role="slider"
@@ -2292,6 +2463,11 @@ export function Reader({ fixture }: ReaderProps = {}) {
           onKeepAwakeChange={(value) => void setReader({ keepAwake: value })}
           clickZones={clickZones}
           onClickZonesChange={(value) => void setReader({ clickZones: value })}
+          topBarMode={topBarMode}
+          onTopBarModeChange={(value) => {
+            void setReader({ topBar: value })
+            if (value === 'always') revealChrome()
+          }}
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}

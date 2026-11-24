@@ -40,6 +40,7 @@ import {
   optionForView
 } from '@shared/reader/modes'
 import type { FitMode } from '@shared/reader/fit'
+import type { TopBarMode } from '@shared/reader/autoHide'
 import { READER_KEYS_COLLAPSED, readerKeys } from '@shared/reader/keys'
 import { READER_SPEED_STEPS } from '@shared/reader/speed'
 import {
@@ -110,6 +111,9 @@ export interface ReaderSettingsPanelProps {
   /** FR-RDR-42: paged thirds turn pages; the middle third toggles this panel. Default on. */
   readonly clickZones: boolean
   readonly onClickZonesChange: (value: boolean) => void
+  /** FR-RDR-37: 'auto' fades the chrome while reading down; 'always' keeps it pinned. */
+  readonly topBarMode: TopBarMode
+  readonly onTopBarModeChange: (value: TopBarMode) => void
   readonly onClose: () => void
 }
 
@@ -189,6 +193,8 @@ export function ReaderSettingsPanel({
   onKeepAwakeChange,
   clickZones,
   onClickZonesChange,
+  topBarMode,
+  onTopBarModeChange,
   onClose
 }: ReaderSettingsPanelProps) {
   const [tipsOpen, setTipsOpen] = useState(false)
@@ -516,6 +522,39 @@ export function ReaderSettingsPanel({
               {COLOUR_CHOICES.find((choice) => choice.value === colourFilter)?.hint}. The pages only
               — this panel and the bar keep their colours.
             </p>
+          </div>
+          {/* FR-RDR-37: auto-hide is the default. Full screen still hides the bar through focus
+              mode; this only decides what a normal window does while reading down a chapter. */}
+          <div className={`${ROW} flex-col items-stretch gap-1.5`}>
+            <span className="flex items-center gap-2.5 text-xs text-text-muted">
+              <BookOpen aria-hidden="true" className={ICON} />
+              Top bar
+            </span>
+            <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Top bar mode">
+              {(
+                [
+                  { value: 'auto', label: 'Auto-hide', hint: 'Recommended' },
+                  { value: 'always', label: 'Always visible', hint: 'Pinned' }
+                ] as const
+              ).map((choice) => (
+                <button
+                  key={choice.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={topBarMode === choice.value}
+                  data-testid={`reader-settings-topbar-${choice.value}`}
+                  onClick={() => onTopBarModeChange(choice.value)}
+                  className={`cursor-pointer rounded-card border px-3 py-2 text-left text-xs transition-colors ${
+                    topBarMode === choice.value
+                      ? 'border-accent bg-accent/10 text-text'
+                      : 'border-border text-text-muted hover:border-accent/40 hover:text-text'
+                  }`}
+                >
+                  <span className="block font-medium">{choice.label}</span>
+                  <span className="text-[10px] text-text-subtle">{choice.hint}</span>
+                </button>
+              ))}
+            </div>
           </div>
           {/*
             FR-RDR-52: one alpha for everything that floats over the page. The ladder is four

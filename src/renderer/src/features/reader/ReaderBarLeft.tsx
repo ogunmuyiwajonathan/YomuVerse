@@ -23,6 +23,8 @@ export interface ReaderBarLeftProps {
   readonly incognito: boolean
   readonly fullscreen: boolean
   readonly onToggleFullscreen: () => void
+  /** FR-RDR-37: auto-hide has no fullscreen button or F key — the bar manages its own visibility. */
+  readonly hideFullscreen: boolean
 }
 
 /**
@@ -49,7 +51,8 @@ export function ReaderBarLeft({
   onBack,
   incognito,
   fullscreen,
-  onToggleFullscreen
+  onToggleFullscreen,
+  hideFullscreen
 }: ReaderBarLeftProps) {
   const titleRef = useRef<HTMLParagraphElement>(null)
   const chipRef = useRef<HTMLSpanElement>(null)
@@ -131,10 +134,11 @@ export function ReaderBarLeft({
         label and the key hint the container decides, so the words are the first thing the bar
         spends (FR-RDR-53) and the accessible name never changes.
       */}
-      <button
-        type="button"
-        aria-pressed={fullscreen}
-        aria-label={fullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'}
+      {!hideFullscreen ? (
+        <button
+          type="button"
+          aria-pressed={fullscreen}
+          aria-label={fullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'}
         title={fullscreen ? 'Exit full screen (F)' : 'Full screen (F)'}
         data-testid="reader-fullscreen"
         onClick={onToggleFullscreen}
@@ -156,6 +160,7 @@ export function ReaderBarLeft({
           F
         </span>
       </button>
+      ) : null}
     </div>
   )
 }

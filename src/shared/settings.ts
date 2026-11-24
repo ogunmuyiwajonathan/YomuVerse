@@ -170,7 +170,7 @@ export const DEFAULT_SETTINGS: Settings = {
     pageTurnSeconds: 8,
     maxPageWidth: 100,
     clickZones: true,
-    topBar: 'always',
+    topBar: 'auto',
     scrubber: 'auto',
     controlsAlpha: 100
   },

@@ -22,6 +22,7 @@ function render(overrides: Partial<ReaderBarLeftProps> = {}): string {
       incognito={false}
       fullscreen={false}
       onToggleFullscreen={() => {}}
+      hideFullscreen={false}
       {...overrides}
     />
   )
@@ -66,5 +67,12 @@ describe('ReaderBarLeft (FR-RDR-53)', () => {
     expect(html).toContain('aria-label="Exit fullscreen (F)"')
     expect(html).toContain('Exit full screen')
     expect(html).toContain('font-mono')
+  })
+
+  it('drops the Full screen button entirely in auto-hide mode (FR-RDR-37)', () => {
+    const html = render({ hideFullscreen: true })
+    expect(html).not.toContain('data-testid="reader-fullscreen"')
+    expect(html).not.toContain('Fullscreen (F)')
+    expect(html).toContain('data-testid="reader-title"')
   })
 })

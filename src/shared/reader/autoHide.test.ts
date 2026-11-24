@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  AUTO_HIDE_DOWN_PX,
+  AUTO_HIDE_IDLE_MS,
+  AUTO_HIDE_TOP_EDGE_PX,
+  autoHideDecision,
+  type AutoHideInput
+} from './autoHide'
+
+function input(overrides: Partial<AutoHideInput> = {}): AutoHideInput {
+  return {
+    mode: 'auto',
+    scrollTop: 1200,
+    downTravel: 200,
+    pointerY: null,
+    busy: false,
+    autoMoving: false,
+    focusMode: false,
+    ...overrides
+  }
+}
+
+describe('reader auto-hide decision (FR-RDR-37)', () => {
+  it('never hides in Always mode', () => {
+    expect(autoHideDecision(input({ mode: 'always' }))).toBe('show')
+  })
+
+  it('leaves focus mode alone — F and Full screen own that visibility', () => {
+    expect(autoHideDecision(input({ focusMode: true }))).toBe('keep')
+  })
+
+  it('keeps the chrome while a menu, drawer, jump field or error needs it', () => {
+    expect(autoHideDecision(input({ busy: true }))).toBe('show')
+  })
+
+  it('keeps the chrome while auto-scroll runs, so the gear stays reachable', () => {
+    expect(autoHideDecision(input({ autoMoving: true }))).toBe('show')
+  })
+
+  it('reveals at the top of the chapter, however far it travelled before', () => {
+    expect(autoHideDecision(input({ scrollTop: 0, downTravel: 900 }))).toBe('show')
+    expect(autoHideDecision(input({ scrollTop: 8 }))).toBe('show')
+    expect(autoHideDecision(input({ scrollTop: 9 }))).toBe('hide')
+  })
+
+  it('reveals when the pointer is near the top edge', () => {
+    expect(autoHideDecision(input({ pointerY: AUTO_HIDE_TOP_EDGE_PX }))).toBe('show')
+    expect(autoHideDecision(input({ pointerY: AUTO_HIDE_TOP_EDGE_PX + 1 }))).toBe('hide')
+    expect(autoHideDecision(input({ pointerY: null }))).toBe('hide')
+  })
+
+  it('reveals on any real upward scroll', () => {
+    expect(autoHideDecision(input({ downTravel: -20 }))).toBe('show')
+    expect(autoHideDecision(input({ downTravel: -2 }))).toBe('show')
+    expect(autoHideDecision(input({ downTravel: -1 }))).toBe('keep')
+  })
+
+  it('only hides after real downward travel, and holds otherwise', () => {
+    expect(autoHideDecision(input({ downTravel: AUTO_HIDE_DOWN_PX }))).toBe('hide')
+    expect(autoHideDecision(input({ downTravel: AUTO_HIDE_DOWN_PX - 1 }))).toBe('keep')
+    expect(autoHideDecision(input({ downTravel: 0 }))).toBe('keep')
+  })
+
+  it('uses the novel reader’s 1.5 s idle, not its 2.5 s, for manga', () => {
+    expect(AUTO_HIDE_IDLE_MS).toBe(1500)
+  })
+})
