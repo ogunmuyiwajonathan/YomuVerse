@@ -9,6 +9,7 @@ import { ScreenHeader } from '@/components/ScreenHeader'
 import { WindowBar } from '@/components/WindowBar'
 import { toast } from '@/store/toasts'
 import { moveTarget, summarizeQueue } from '@shared/download'
+import { retryDownload } from './retryDownload'
 
 type WriteResult = { ok: boolean; error?: { message: string } }
 
@@ -66,14 +67,15 @@ export function DownloadsScreen() {
   }
 
   async function retry(chapterId: number): Promise<void> {
-    const removed = await window.api.downloadsDequeue(chapterId)
-    if (!removed.ok) {
-      toast.error('Could not retry that chapter', removed.error.message)
-      return
-    }
-    const queued = await window.api.downloadsEnqueue(chapterId)
-    if (!queued.ok) {
-      toast.error('Could not retry that chapter', queued.error.message)
+    const result = await retryDownload(
+      {
+        downloadsDequeue: (id) => window.api.downloadsDequeue(id),
+        downloadsEnqueue: (id) => window.api.downloadsEnqueue(id)
+      },
+      chapterId
+    )
+    if (!result.ok) {
+      toast.error('Could not retry that chapter', result.message)
       return
     }
     void queryClient.invalidateQueries({ queryKey: ['downloads'] })
