@@ -1,0 +1,44 @@
+{
+  "engine": "v2.4.2366",
+  "enginePort": 57051,
+  "cdpPort": 9376,
+  "condition": {
+    "sourceProbe": "Invoke-WebRequest https://asurascans.com -TimeoutSec 12",
+    "sourceProbeResult": "The operation has timed out.",
+    "detailsRoute": "#/manga/229",
+    "detailsText": "This is taking longer than usual The site didn't answer in time. Check your connection and try again. Retry",
+    "osWifiOff": false,
+    "note": "Source unreachable, not a machine-wide Wi-Fi switch."
+  },
+  "reader": [
+    {
+      "route": "#/read/229?chapter=9601",
+      "waitedMs": 515,
+      "pageCounter": "1 / 12",
+      "pagesOnDisk": 12,
+      "firstImage": "http://127.0.0.1:57051/api/v1/manga/229/chapter/1/page/0?format=image",
+      "sizes": [[1200, 800], [800, 16488], [800, 16222]],
+      "isDownloaded": true
+    },
+    {
+      "route": "#/read/229?chapter=9604",
+      "waitedMs": 506,
+      "pageCounter": "1 / 11",
+      "pagesOnDisk": 11,
+      "isDownloaded": true
+    },
+    {
+      "route": "#/read/229?chapter=9605",
+      "waitedMs": 1822,
+      "pageCounter": "1 / 12",
+      "imagesLoaded": 0,
+      "isDownloaded": false,
+      "observed": "page list renders, images fail silently - no error banner"
+    }
+  ],
+  "onDisk": {
+    "chapters": ["9601", "9602", "9603", "9604"],
+    "filesPerChapter": "001.webp … 0NN.webp plus ComicInfo.xml",
+    "root": "yomuverse/downloads/mangas (title folders withheld)"
+  }
+}
