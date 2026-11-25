@@ -23,6 +23,8 @@ import { createBackup, readSettingsBytes, swapAppFiles } from '@main/data/backup
 import { createBackupScheduler } from '@main/data/backupScheduler'
 import { createUpdatesScheduler } from '@main/updatesScheduler'
 import { createAppTray, type AppTray } from '@main/tray'
+import { loadWindowBounds, saveWindowBounds } from '@main/windowBoundsFile'
+import { restoreWindowRect } from '@main/windowMemory'
 import { installConsoleGuard } from '@main/consoleGuard'
 import { getShellZoom } from '@main/shellZoom'
 import { installLocalArchiveProtocol, registerLocalArchiveScheme } from '@main/local/protocol'
@@ -489,6 +491,23 @@ function createWindow(): BrowserWindow {
     win.hide()
   })
 
+  // FR-NAV-13: remember the geometry on resize/move and on close, debounced so a drag writes
+  // once. A hide-to-tray close still saves; the next launch restores the same rect.
+  let boundsTimer: ReturnType<typeof setTimeout> | null = null
+  const scheduleBoundsSave = (): void => {
+    if (win.isMaximized()) return
+    if (boundsTimer !== null) clearTimeout(boundsTimer)
+    boundsTimer = setTimeout(() => {
+      boundsTimer = null
+      const bounds = win.getBounds()
+      void resolveDataDir(app.getPath('userData'))
+        .then((dir) => saveWindowBounds(dir, bounds))
+        .catch(() => undefined)
+    }, 300)
+  }
+  win.on('resize', scheduleBoundsSave)
+  win.on('move', scheduleBoundsSave)
+
   // Always on: if the renderer ever dies, say why instead of going silently blank.
   // (This is what finally settles "crash" vs "closed from the outside".)
   win.webContents.on('render-process-gone', (_event, details) => {
@@ -498,8 +517,24 @@ function createWindow(): BrowserWindow {
   })
 
   win.once('ready-to-show', () => {
-    clampToWorkArea(win)
-    win.show()
+    void resolveDataDir(app.getPath('userData'))
+      .then((dir) => loadWindowBounds(dir))
+      .then((saved) => {
+        const area = screen.getDisplayMatching(win.getBounds()).workArea
+        const rect = restoreWindowRect(saved, {
+          x: area.x,
+          y: area.y,
+          width: area.width,
+          height: area.height
+        })
+        win.setBounds(rect)
+        clampToWorkArea(win)
+        win.show()
+      })
+      .catch(() => {
+        clampToWorkArea(win)
+        win.show()
+      })
   })
 
   // FR-NAV-04 / NFR-11: keep the window inside the usable work area after a maximize, a restore,
