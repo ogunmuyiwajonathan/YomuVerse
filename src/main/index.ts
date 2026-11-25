@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, screen, session, shell } from 'electron'
+import { app, BrowserWindow, Menu, Notification, screen, session, shell } from 'electron'
 import { copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -21,8 +21,14 @@ import { createEngineRuntime, type EngineRuntime } from '@main/engine/runtime'
 import { engineJarPath } from '@main/engine/spawn'
 import { createBackup, readSettingsBytes, swapAppFiles } from '@main/data/backup'
 import { createBackupScheduler } from '@main/data/backupScheduler'
+import { createUpdatesScheduler } from '@main/updatesScheduler'
 import { installConsoleGuard } from '@main/consoleGuard'
 import { getShellZoom } from '@main/shellZoom'
+import { installLocalArchiveProtocol, registerLocalArchiveScheme } from '@main/local/protocol'
+
+// FR-DL-05: a privileged scheme must be registered before the app is ready, so the dropped
+// archive's pages are a loadable image source rather than a blocked one.
+registerLocalArchiveScheme()
 
 /**
  * SYS-09: install before the first status line. A closed terminal turns the next `console.log`
@@ -50,6 +56,7 @@ let currentDataDir: string | null = null
 /** The open SQLite handle, kept so the first-launch folder move can take a consistent backup. */
 export let appDb: Awaited<ReturnType<typeof openDatabase>> | null = null
 let backupScheduler: Awaited<ReturnType<typeof createBackupScheduler>> | null = null
+let updatesScheduler: ReturnType<typeof createUpdatesScheduler> | null = null
 
 /** The port the loaded document's CSP was built for; a new one needs a reload to be reachable. */
 let cspPort: number | null = null
@@ -139,6 +146,33 @@ async function startEngine(dataDir: string): Promise<void> {
       })
       backupScheduler.start()
       setBackupScheduler(backupScheduler)
+
+      // FR-UPD-01/02/04: scheduled library checks on the same engine, with Windows notifications.
+      updatesScheduler = createUpdatesScheduler({
+        getSettings: async () => {
+          const saved = await createSettingsStore(dataDir).load()
+          return saved.updates
+        },
+        check: () =>
+          runtime.withClient(async (client) => {
+            const mangas = await client.libraryMangas()
+            const counts = new Map<number, number>()
+            const titles = new Map<number, string>()
+            const completed = new Set<number>()
+            for (const manga of mangas) {
+              if (manga.inLibrary !== true) continue
+              counts.set(manga.id, manga.unreadCount ?? 0)
+              titles.set(manga.id, manga.title)
+              if (manga.status === 'COMPLETED') completed.add(manga.id)
+            }
+            return { counts, titles, completed }
+          }),
+        notify: (copy) => {
+          if (!Notification.isSupported()) return
+          new Notification({ title: APP_NAME, body: copy }).show()
+        }
+      })
+      updatesScheduler.start()
     }
   } catch (error) {
     console.error('[main] engine start threw:', error instanceof Error ? error.message : error)
@@ -517,6 +551,12 @@ if (!hasSingleInstanceLock) {
 app.whenReady().then(() => {
   if (!hasSingleInstanceLock) return
 
+  // FR-DL-05: serve the pages of a dropped archive from the resolved Data folder. Resolved per
+  // launch because the first-launch wizard can move the folder before any archive exists.
+  void resolveDataDir(app.getPath('userData')).then((dir) =>
+    installLocalArchiveProtocol(async () => dir)
+  )
+
   // The engine snapshot is available over IPC from the first paint; the runtime replaces it as
   // soon as the background launch reports anything.
   registerIpc({
@@ -603,7 +643,10 @@ app.whenReady().then(() => {
       console.log(
         `[main] sqlite ready: ${join(dataDir, DB_FILE)} schema v${version} tables=[${listTables(db).join(',')}]`
       )
-      app.on('will-quit', () => db.close())
+      app.on('will-quit', () => {
+        updatesScheduler?.stop()
+        db.close()
+      })
 
       // SYS-01: start while the window is already usable. The status chip fills in as it goes.
       const savedSetup = await createSettingsStore(dataDir).load()
