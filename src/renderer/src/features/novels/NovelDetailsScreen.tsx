@@ -306,7 +306,7 @@ export function NovelDetailsScreen() {
       </button>
 
       <div className="flex flex-col gap-6 sm:flex-row">
-        <div className="w-40 shrink-0">
+        <div className="w-40 shrink-0 pb-10">
           <NovelCover
             src={novel.thumbnail}
             title={novel.title}
