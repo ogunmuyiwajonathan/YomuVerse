@@ -116,6 +116,20 @@
     overflow: hidden;
   }
 
+  /* FR-SET-09: an explicit Reduce motion override, one attribute set by useApplyReduceMotion.
+     'system' sets no attribute, so the OS prefers-reduced-motion rules still apply. */
+  html[data-reduce-motion='true'] .animate-pulse,
+  html[data-reduce-motion='true'] .animate-spin,
+  html[data-reduce-motion='true'] .animate-shimmer {
+    animation: none !important;
+  }
+  html[data-reduce-motion='true'] *,
+  html[data-reduce-motion='true'] *::before,
+  html[data-reduce-motion='true'] *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+
   body {
     background-color: var(--color-bg);
     color: var(--color-text);

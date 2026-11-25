@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { HashRouter } from 'react-router-dom' // HashRouter is required (SRS 2.5) so loadURL works on file://
 import App from './App'
 import { ZoomShortcuts } from './components/ZoomShortcuts'
+import { MotionRoot } from './lib/reduceMotion'
 import { startRouteMemory } from './lib/routeMemory'
 import './index.css'
 
@@ -29,6 +30,7 @@ createRoot(container).render(
   <StrictMode>
     <HashRouter>
       <QueryClientProvider client={queryClient}>
+        <MotionRoot />
         <ZoomShortcuts />
         <App />
       </QueryClientProvider>

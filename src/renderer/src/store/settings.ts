@@ -48,6 +48,8 @@ interface SettingsState {
   novelsEnabled: boolean
   /** FR-NAV-09: the rail slides in on hover instead of holding its column. Off by default. */
   sidebarAutoHide: boolean
+  /** FR-SET-09: OS preference, forced on, or forced off. */
+  reduceMotion: 'system' | 'on' | 'off'
   /** When the owner confirmed the 18+ notice, or null if they never did. */
   adultConfirmedAt: string | null
   /**
@@ -80,6 +82,7 @@ interface SettingsState {
   load: () => Promise<void>
   setSidebarCollapsed: (collapsed: boolean) => Promise<void>
   setSidebarAutoHide: (on: boolean) => Promise<void>
+  setReduceMotion: (value: 'system' | 'on' | 'off') => Promise<void>
   setAutoCollapsed: (auto: boolean) => void
   setViewPref: <K extends ViewPrefKey>(key: K, value: ViewPrefValues[K]) => Promise<void>
   setReader: (patch: Partial<ReaderSettings>) => Promise<void>
@@ -125,6 +128,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
   showAdultContent: false,
   novelsEnabled: false,
   sidebarAutoHide: false,
+  reduceMotion: 'system',
   adultConfirmedAt: null,
   autoCollapsed: false,
   viewPrefs: {},
@@ -143,6 +147,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
         showAdultContent: stored.showAdultContent === true,
         novelsEnabled: stored.novelsEnabled === true,
         sidebarAutoHide: stored.sidebarAutoHide === true,
+        reduceMotion: stored.reduceMotion ?? 'system',
         adultConfirmedAt: stored.adultConfirmedAt ?? null,
         viewPrefs: stored.ui?.viewPrefs ?? {},
         reader: stored.reader,
@@ -298,6 +303,15 @@ export const useSettings = create<SettingsState>((set, get) => ({
       await window.api.settingsSet({ sidebarAutoHide: on })
     } catch (cause) {
       reportFailure('settings:sidebarAutoHide', cause)
+    }
+  },
+
+  setReduceMotion: async (value) => {
+    set({ reduceMotion: value })
+    try {
+      await window.api.settingsSet({ reduceMotion: value })
+    } catch (cause) {
+      reportFailure('settings:reduceMotion', cause)
     }
   }
 }))

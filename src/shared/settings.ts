@@ -94,6 +94,8 @@ export interface Settings {
    * icon rail, which is already small.
    */
   sidebarAutoHide: boolean
+  /** FR-SET-09: 'system' follows prefers-reduced-motion; 'on'/'off' override it. */
+  reduceMotion: 'system' | 'on' | 'off'
   /**
    * FR-UI-04: per-screen layout choices (list/grid, sort, tab, selected source). A validated
    * string map keyed by the registry in `uiPrefs.ts`; never component state, never localStorage.
@@ -137,6 +139,7 @@ export const DEFAULT_SETTINGS: Settings = {
   version: 1,
   sidebarCollapsed: false,
   sidebarAutoHide: false,
+  reduceMotion: 'system',
   ui: { viewPrefs: {} },
   theme: 'dark',
   accent: 'blue',
@@ -303,6 +306,7 @@ export function validateSettings(parsed: unknown): Settings {
     version: 1,
     sidebarCollapsed: pickBoolean(parsed['sidebarCollapsed'], d.sidebarCollapsed),
     sidebarAutoHide: pickBoolean(parsed['sidebarAutoHide'], d.sidebarAutoHide),
+    reduceMotion: pickOneOf(parsed['reduceMotion'], ['system', 'on', 'off'] as const, d.reduceMotion),
     ui: { viewPrefs: validateViewPrefs(ui['viewPrefs']) },
     theme: pickOneOf(parsed['theme'], ['dark', 'light', 'system'] as const, d.theme),
     accent: pickString(parsed['accent'], d.accent),

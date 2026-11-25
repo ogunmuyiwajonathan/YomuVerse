@@ -16,6 +16,8 @@ import { SettingsBoard } from './SettingsBoard'
 export function AppearanceSettingsBoard() {
   const sidebarAutoHide = useSettings((state) => state.sidebarAutoHide)
   const setSidebarAutoHide = useSettings((state) => state.setSidebarAutoHide)
+  const reduceMotion = useSettings((state) => state.reduceMotion)
+  const setReduceMotion = useSettings((state) => state.setReduceMotion)
 
   return (
     <SettingsBoard
@@ -45,6 +47,40 @@ export function AppearanceSettingsBoard() {
             Hover the icons at the left edge to open the sidebar.
           </p>
         ) : null}
+      </div>
+
+      {/* FR-SET-09: an explicit motion override. 'system' leaves the OS preference in charge. */}
+      <div className="rounded-card bg-surface-raised p-4" data-testid="settings-motion-section">
+        <span className="block text-sm font-medium">Reduce motion</span>
+        <div className="mt-2 grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Reduce motion">
+          {(
+            [
+              { value: 'system', label: 'System' },
+              { value: 'on', label: 'Reduced' },
+              { value: 'off', label: 'Full' }
+            ] as const
+          ).map((choice) => (
+            <button
+              key={choice.value}
+              type="button"
+              role="radio"
+              aria-checked={reduceMotion === choice.value}
+              data-testid={`settings-motion-${choice.value}`}
+              onClick={() => void setReduceMotion(choice.value)}
+              className={`cursor-pointer rounded-card border px-3 py-2 text-xs transition-colors ${
+                reduceMotion === choice.value
+                  ? 'border-accent bg-accent/10 text-text'
+                  : 'border-border text-text-muted hover:border-accent/40 hover:text-text'
+              }`}
+            >
+              {choice.label}
+            </button>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-text-muted">
+          Reduced makes loading shimmer and pulses static and removes interface fades. System
+          follows your Windows accessibility setting.
+        </p>
       </div>
 
       <p className="text-xs text-text-muted">
