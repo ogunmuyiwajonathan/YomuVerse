@@ -64,7 +64,15 @@ const UPSTREAM_TRANSPORT =
  * The source site answered, but with an error of its own. The internet is fine, so this must not
  * tell the owner to check their connection.
  */
-const UPSTREAM_HTTP = /response code (?:4\d\d|5\d\d)|HTTP (?:4\d\d|5\d\d)|status (?:code )?(?:4\d\d|5\d\d)/i
+const UPSTREAM_HTTP = /HTTP(?: error)? (?:4\d\d|5\d\d)|response code (?:4\d\d|5\d\d)|status (?:code )?(?:4\d\d|5\d\d)/i
+
+/**
+ * An extension install whose jar 404s on the repo (old versions are retired — seen live on
+ * 2026-11-24 installing Asura Scans). The engine wraps it in the same GraphQL error it uses for
+ * our own bad queries, so this must be classified before GRAPHQL or the owner is told it is our
+ * bug. Retrying the same install cannot help; the repo has to be refreshed or replaced.
+ */
+const EXTENSION_INSTALL = /\/updateExtension\)[\s\S]*?(?:404|410|no longer available)/i
 
 function textOf(cause: unknown): string {
   if (typeof cause === 'string') return cause
@@ -125,6 +133,15 @@ export function describeFailure(cause: unknown): FriendlyFailure {
       title: 'YomuVerse is still starting up',
       message: 'This usually takes a few seconds. Try again.',
       retry: true
+    }
+  }
+
+  if (EXTENSION_INSTALL.test(text)) {
+    return {
+      kind: 'not_found',
+      title: 'That extension isn’t available',
+      message: 'The repo no longer has that version. Refresh the repo or add a current one.',
+      retry: false
     }
   }
 

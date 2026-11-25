@@ -267,5 +267,20 @@ describe('describeFailure', () => {
       expect(failure.kind).toBe('offline')
       expect(failure.title).toBe('No Internet Connection')
     })
+
+    it('names a retired extension jar instead of blaming the app', () => {
+      // Captured live on 2026-11-24: the engine's /updateExtension mutation 404s when an old
+      // version has been retired from the repo. The old GRAPHQL rule called this our bug.
+      vi.stubGlobal('navigator', { onLine: true })
+
+      const failure = describeFailure(
+        "Error invoking remote method 'extensions:act': EngineGraphQLError: engine GraphQL error: Exception while fetching data (/updateExtension) : HTTP error 404"
+      )
+
+      expect(failure.kind).toBe('not_found')
+      expect(failure.title).toBe('That extension isn’t available')
+      expect(failure.message).toContain('no longer has that version')
+      expect(failure.retry).toBe(false)
+    })
   })
 })

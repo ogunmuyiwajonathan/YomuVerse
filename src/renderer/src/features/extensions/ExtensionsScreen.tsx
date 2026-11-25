@@ -217,10 +217,39 @@ export function ExtensionsScreen() {
       else toast.info('Extension uninstalled', extension.name)
     } catch (cause) {
       reportFailure('extensions:act', cause)
-      toast.error(`Could not ${action} ${extension.name}`, describeFailure(cause).message)
+      const failure = describeFailure(cause)
+      // A 404 means the cached index names a jar version the repo has retired. Refreshing the
+      // catalogue fetches the current index; offer that and one retry rather than a dead end.
+      if (action === 'install' && failure.kind === 'not_found') {
+        toast.error(`Could not install ${extension.name}`, failure.message, {
+          label: 'Refresh sources',
+          run: () => void refreshAndRetry(extension)
+        })
+      } else {
+        toast.error(`Could not ${action} ${extension.name}`, failure.message)
+      }
     } finally {
       setBusy(null)
       setConfirmUninstall(null)
+    }
+  }
+
+  /** Rebuild the extension catalogue, then retry one install with the fresh jar URLs. */
+  async function refreshAndRetry(extension: ExtensionSummary): Promise<void> {
+    setSyncing(true)
+    setBusy(extension.pkgName)
+    try {
+      apply(await api.extensionsSync())
+      const next = await api.extensionsAct(extension.pkgName, 'install')
+      apply(next)
+      void invalidateSourceQueries(queryClient)
+      toast.success('Extension installed', extension.name)
+    } catch (cause) {
+      reportFailure('extensions:refreshAndRetry', cause)
+      toast.error('Still could not install that extension', describeFailure(cause).message)
+    } finally {
+      setSyncing(false)
+      setBusy(null)
     }
   }
 
