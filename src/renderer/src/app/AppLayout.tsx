@@ -1,6 +1,7 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from '@/components/Sidebar'
+import { AppShortcutOverlay } from '@/components/AppShortcutOverlay'
 import { ScreenTransition } from './ScreenTransition'
 import { useExtensionUpdates } from '@/lib/extensionUpdates'
 import { useUpdatesCount } from '@/lib/updatesCount'
@@ -78,6 +79,22 @@ export function AppLayout({ version }: { version: string }) {
     return () => window.removeEventListener('resize', apply)
   }, [setAutoCollapsed])
 
+  // FR-UI-07: `?` opens the app shortcut overlay outside the reader.
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [contenteditable="true"]') !== null &&
+          target !== null) return
+      if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault()
+        setShortcutsOpen((open) => !open)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   // FR-NAV-06: the reader owns the whole window — no sidebar while reading.
   const isReader = location.pathname.startsWith('/read')
 
@@ -121,6 +138,7 @@ export function AppLayout({ version }: { version: string }) {
           <Outlet />
         </ScreenTransition>
       </main>
+      <AppShortcutOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   )
 }
