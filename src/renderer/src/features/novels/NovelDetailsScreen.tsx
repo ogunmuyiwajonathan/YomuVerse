@@ -14,7 +14,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 
 import { EmptyState } from '@/components/EmptyState'
 import { NovelCover } from './NovelCover'
-import { COVER_ACCEPT, checkCoverFile, fileToCoverDataUrl } from './coverImport'
+import { COVER_ACCEPT, canImportCover, checkCoverFile, fileToCoverDataUrl } from './coverImport'
 import { toast } from '@/store/toasts'
 import type {
   NovelCategory,
@@ -142,7 +142,7 @@ export function NovelDetailsScreen() {
 
   /** A local novel with no embedded cover gets one from an image file the owner picks. */
   const importCover = async (file: File | undefined): Promise<void> => {
-    if (file === undefined) return
+    if (file === undefined || novel === null || !canImportCover(novel)) return
     const problem = checkCoverFile(file)
     if (problem === 'not-an-image') {
       toast.error('That isn’t an image file')
@@ -161,7 +161,7 @@ export function NovelDetailsScreen() {
         return
       }
       setNovel(result.data)
-      toast.success(novel?.thumbnail ? 'Cover replaced' : 'Cover added')
+      toast.success('Cover added')
     } catch (error) {
       toast.error('Cover wasn’t read', error instanceof Error ? error.message : String(error))
     } finally {
@@ -313,8 +313,9 @@ export function NovelDetailsScreen() {
             author={novel.author}
             className="aspect-[2/3] w-full rounded-card ring-1 ring-white/5"
           />
-          {/* Local TXT imports have no embedded art. Let the owner supply a cover image. */}
-          {novel.source === 'local' ? (
+          {/* Only a local novel with no cover of its own may take an imported one: an embedded
+              EPUB cover is the book's art and must not be replaceable here. */}
+          {canImportCover(novel) ? (
             <div className="mt-2">
               <input
                 ref={coverInputRef}
@@ -335,7 +336,7 @@ export function NovelDetailsScreen() {
                 className="hit-target flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-pill border border-border px-2 py-1.5 text-xs text-text-muted transition-colors hover:border-accent hover:text-text disabled:cursor-wait disabled:opacity-60"
               >
                 <ImagePlus aria-hidden="true" className="size-3.5" />
-                {coverBusy ? 'Reading image…' : novel.thumbnail ? 'Replace cover' : 'Add cover image'}
+                {coverBusy ? 'Reading image…' : 'Add cover image'}
               </button>
             </div>
           ) : null}

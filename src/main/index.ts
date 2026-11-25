@@ -24,7 +24,7 @@ import { createBackupScheduler } from '@main/data/backupScheduler'
 import { createUpdatesScheduler } from '@main/updatesScheduler'
 import { createAppTray, type AppTray } from '@main/tray'
 import { loadWindowBounds, saveWindowBounds } from '@main/windowBoundsFile'
-import { restoreWindowRect } from '@main/windowMemory'
+import { restoreWindowRect, needsWorkAreaRefit } from '@main/windowMemory'
 import { installConsoleGuard } from '@main/consoleGuard'
 import { getShellZoom } from '@main/shellZoom'
 import { installLocalArchiveProtocol, registerLocalArchiveScheme } from '@main/local/protocol'
@@ -348,10 +348,12 @@ function clampToWorkArea(win: BrowserWindow): void {
 }
 
 /**
- * A maximized window with `titleBarStyle: 'hidden'` is given the monitor rect by Windows, not the
- * work area — with an auto-hiding taskbar that covers the whole bottom strip and clips the
- * reader's scrubber. Unmaximize + set the work-area rect leaves the caption button in the right
- * state and the window exactly inside the usable screen.
+ * Keep a window inside the display's work area without cancelling a maximize.
+ *
+ * Windows gives a maximized hidden-titlebar window the whole monitor rect, including an
+ * auto-hiding taskbar, so it can look like it "overflows". That is native maximize behaviour:
+ * setBounds is ignored while maximized anyway, and unmaximizing here is exactly what made the
+ * caption button refuse to maximize. A restore or a display change still clamps a normal window.
  */
 function fitWindowToWorkArea(win: BrowserWindow): void {
   if (win.isDestroyed()) return
@@ -360,16 +362,7 @@ function fitWindowToWorkArea(win: BrowserWindow): void {
   const fits = bounds.x >= area.x && bounds.y >= area.y &&
     bounds.x + bounds.width <= area.x + area.width &&
     bounds.y + bounds.height <= area.y + area.height
-  if (fits) return
-
-  if (win.isMaximized()) {
-    // Windows gives a maximized hidden-titlebar window the whole monitor rect. setBounds is
-    // ignored while maximized, so restore first and then clamp to the work area; leave it
-    // unmaximized so the window stays inside the usable screen (the caption button follows).
-    win.unmaximize()
-    win.setBounds({ x: area.x, y: area.y, width: area.width, height: area.height })
-    return
-  }
+  if (!needsWorkAreaRefit(win.isMaximized(), fits)) return
   clampToWorkArea(win)
 }
 
