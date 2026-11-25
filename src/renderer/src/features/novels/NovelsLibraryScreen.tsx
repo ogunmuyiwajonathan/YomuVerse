@@ -13,7 +13,15 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { EmptyState } from '@/components/EmptyState'
+import { SelectMenu } from '@/components/SelectMenu'
 import { NovelCover } from './NovelCover'
+import {
+  filterAndSortNovels,
+  NOVEL_SORTS,
+  NOVEL_SOURCE_FILTERS,
+  type NovelSortKey,
+  type NovelSourceFilter
+} from './novelShelfFilters'
 import { Skeleton } from '@/components/Skeleton'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
@@ -25,14 +33,7 @@ const SHELF_GRID = 'grid gap-x-5 gap-y-8'
 /** Five columns on a wide window; the pane decides how many fit, matching the manga shelf. */
 const GRID_MIN_WIDTH_PX = 168
 
-type SortKey = 'added' | 'title' | 'updated'
 type ViewMode = 'grid' | 'list'
-
-const SORTS: readonly { key: SortKey; label: string }[] = [
-  { key: 'added', label: 'Recently added' },
-  { key: 'title', label: 'Title A–Z' },
-  { key: 'updated', label: 'Recently updated' }
-]
 
 export function NovelsLibraryScreen() {
   const novelsEnabled = useSettings((state) => state.novelsEnabled)
@@ -40,14 +41,14 @@ export function NovelsLibraryScreen() {
   const [categories, setCategories] = useState<NovelCategory[]>([])
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState('')
-  const [sort, setSort] = useState<SortKey>('added')
+  const [sort, setSort] = useState<NovelSortKey>('added')
+  const [sourceFilter, setSourceFilter] = useState<NovelSourceFilter>('all')
   const [view, setView] = useState<ViewMode>('grid')
   const [category, setCategory] = useState<number | null>(null)
   const gridRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  /** Count of nested drag-enter events; > 0 means files are being dragged over the library. */
-  const [dragCount, setDragCount] = useState(0)
-  const dragging = dragCount > 0
+  /** True while files are being dragged anywhere over the window. */
+  const [dragging, setDragging] = useState(false)
 
   const refresh = async (): Promise<void> => {
     try {
@@ -106,38 +107,49 @@ export function NovelsLibraryScreen() {
     return unsubscribe
   }, [])
 
-  // Never let a file dropped anywhere in the window navigate the app away.
+  // Track the drag on the window rather than on this screen's own box. A counter
+  // on dragenter/dragleave can only stay ahead of the browser if every enter has a
+  // matching leave, and it does not: the overlay appearing under the pointer makes
+  // Chromium fire an enter for the new element without a leave for the old one, so
+  // the hint stuck on for good. `relatedTarget === null` is the one leave that means
+  // "the drag left the window", and a drop or a cancelled drag ends it too.
   useEffect(() => {
-    const onDragOver = (event: DragEvent): void => event.preventDefault()
-    const onDrop = (event: DragEvent): void => event.preventDefault()
+    const hasFiles = (event: DragEvent): boolean => event.dataTransfer?.types.includes('Files') ?? false
+    const onDragOver = (event: DragEvent): void => {
+      event.preventDefault()
+      if (hasFiles(event)) setDragging(true)
+    }
+    const onDragLeave = (event: DragEvent): void => {
+      if (event.relatedTarget === null) setDragging(false)
+    }
+    const onDrop = (event: DragEvent): void => {
+      event.preventDefault()
+      setDragging(false)
+    }
+    const onDragEnd = (): void => setDragging(false)
     window.addEventListener('dragover', onDragOver)
+    window.addEventListener('dragleave', onDragLeave)
     window.addEventListener('drop', onDrop)
+    window.addEventListener('dragend', onDragEnd)
+    window.addEventListener('blur', onDragEnd)
     return () => {
       window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('dragleave', onDragLeave)
       window.removeEventListener('drop', onDrop)
+      window.removeEventListener('dragend', onDragEnd)
+      window.removeEventListener('blur', onDragEnd)
     }
   }, [])
 
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase()
-    let list = novels
-    if (needle.length > 0) {
-      list = list.filter(
-        (entry) =>
-          entry.title.toLowerCase().includes(needle) ||
-          (entry.author !== null && entry.author.toLowerCase().includes(needle))
-      )
-    }
-    if (category !== null) {
-      const wanted = String(category)
-      list = list.filter((entry) => entry.categoryIds.split(',').includes(wanted))
-    }
-    const sorted = [...list]
-    if (sort === 'title') sorted.sort((a, b) => a.title.localeCompare(b.title))
-    else if (sort === 'updated') sorted.sort((a, b) => b.updatedAt - a.updatedAt)
-    else sorted.sort((a, b) => b.addedAt - a.addedAt)
-    return sorted
-  }, [novels, query, sort, category])
+  const visible = useMemo(
+    () => filterAndSortNovels(novels, { query, category, sourceFilter, sort }),
+    [novels, query, sort, category, sourceFilter]
+  )
+
+  const needsCoverCount = useMemo(
+    () => novels.filter((entry) => entry.source === 'local' && !entry.thumbnail).length,
+    [novels]
+  )
 
   const pickFiles = (): void => {
     fileInputRef.current?.click()
@@ -151,21 +163,9 @@ export function NovelsLibraryScreen() {
     event.target.value = ''
   }
 
-  const onDragEnter = (event: React.DragEvent): void => {
-    event.preventDefault()
-    if (event.dataTransfer.types.includes('Files')) {
-      setDragCount((count) => count + 1)
-    }
-  }
-
-  const onDragLeave = (event: React.DragEvent): void => {
-    event.preventDefault()
-    setDragCount((count) => Math.max(0, count - 1))
-  }
-
   const onDrop = async (event: React.DragEvent): Promise<void> => {
     event.preventDefault()
-    setDragCount(0)
+    setDragging(false)
     const files = event.dataTransfer.files
     if (files.length > 0) {
       void importFiles(Array.from(files))
@@ -188,8 +188,6 @@ export function NovelsLibraryScreen() {
     <div
       className="pb-10 relative"
       data-testid="novels-library"
-      onDragEnter={onDragEnter}
-      onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
       {/* Hidden file input backing the "+" button and drag-and-drop. */}
@@ -223,35 +221,41 @@ export function NovelsLibraryScreen() {
         <label className="sr-only" htmlFor="novels-search">
           Search novels
         </label>
-        <div className="relative min-w-0 flex-1 sm:max-w-64">
+        <div className="relative w-48 min-w-0 sm:w-64">
           <Search
             aria-hidden="true"
             className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-text-subtle"
           />
           <input
             id="novels-search"
+            data-testid="novels-search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search novels…"
-            className="w-full rounded-pill border border-border bg-surface py-1.5 pr-3 pl-9 text-sm text-text focus:border-accent focus:outline-none"
+            placeholder="Filter title or author"
+            className="w-full rounded-pill border border-border bg-surface py-2 pr-3 pl-9 text-sm text-text placeholder:text-text-subtle focus:border-accent focus:outline-none"
           />
         </div>
 
-        <label className="sr-only" htmlFor="novels-sort">
-          Sort novels
-        </label>
-        <select
-          id="novels-sort"
+        <SelectMenu
+          testId="novels-sort"
+          label="Sort novels"
           value={sort}
-          onChange={(e) => setSort(e.target.value as SortKey)}
-          className="hit-target cursor-pointer rounded-pill border border-border bg-surface px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
-        >
-          {SORTS.map((option) => (
-            <option key={option.key} value={option.key}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+          onChange={setSort}
+          options={NOVEL_SORTS.map((option) => ({ value: option.key, label: option.label }))}
+          align="left"
+        />
+
+        <SelectMenu
+          testId="novels-source-filter"
+          label="Novel source and cover filter"
+          value={sourceFilter}
+          onChange={setSourceFilter}
+          options={NOVEL_SOURCE_FILTERS.map((option) => ({
+            value: option.key,
+            label: option.key === 'no-cover' ? `${option.label} (${needsCoverCount})` : option.label
+          }))}
+          align="left"
+        />
 
         <div
           role="group"
@@ -329,8 +333,12 @@ export function NovelsLibraryScreen() {
       ) : visible.length === 0 ? (
         <div className="mt-10">
           <EmptyState
-            title="No novels match"
-            description="Try a different search or clear the category filter."
+            title={sourceFilter === 'no-cover' ? 'No novels need a cover' : 'No novels match'}
+            description={
+              sourceFilter === 'no-cover'
+                ? 'Every local novel has a cover already.'
+                : 'Try a different search, source or category filter.'
+            }
             glyph={<Search aria-hidden="true" className="size-7" />}
           />
         </div>
