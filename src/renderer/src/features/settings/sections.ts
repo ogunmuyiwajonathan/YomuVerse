@@ -12,6 +12,7 @@ export type SettingsSectionId =
   | 'reader'
   | 'shortcuts'
   | 'downloads'
+  | 'tray'
   | 'content'
   | 'advanced'
 
@@ -25,6 +26,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'reader', label: 'Reader' },
   { id: 'shortcuts', label: 'Shortcuts' },
   { id: 'downloads', label: 'Downloads' },
+  { id: 'tray', label: 'Tray & updates' },
   { id: 'content', label: 'Content' },
   { id: 'advanced', label: 'Advanced' }
 ]

@@ -1,11 +1,15 @@
 import { Link, useLocation } from 'react-router-dom'
+import { Settings2 } from 'lucide-react'
 
-import { TopBar } from '@/components/TopBar'
+import { PageBanner } from '@/components/PageBanner'
+import { ScreenHeader } from '@/components/ScreenHeader'
+import { WindowBar } from '@/components/WindowBar'
 
 import { AdvancedSettingsBoard } from './AdvancedSettingsBoard'
 import { AppearanceSettingsBoard } from './AppearanceSettingsBoard'
 import { ContentSettingsBoard } from './ContentSettingsBoard'
 import { DownloadsSettingsBoard } from './DownloadsSettingsBoard'
+import { TraySettingsBoard } from './TraySettingsBoard'
 import { NotInBuildBoard } from './NotInBuildBoard'
 import { ReaderSettingsBoard } from './ReaderSettingsBoard'
 import {
@@ -35,6 +39,8 @@ function Board({ section }: { readonly section: SettingsSectionId }) {
       )
     case 'downloads':
       return <DownloadsSettingsBoard />
+    case 'tray':
+      return <TraySettingsBoard />
   }
 }
 
@@ -52,40 +58,55 @@ export function SettingsScreen() {
   const active = sectionFromPath(pathname)
 
   return (
-    <div className="flex h-full flex-col">
-      <TopBar title="Settings" />
-
-      <div className="flex min-h-0 flex-1">
-        <nav
-          aria-label="Settings sections"
-          data-testid="settings-nav"
-          className="w-44 shrink-0 overflow-y-auto border-r border-border px-3 py-5 sm:w-52"
+    <div className="relative h-full">
+      <div className="relative isolate h-full overflow-y-auto">
+        <PageBanner heightClassName="h-[190px]" />
+        {/* The banner replaces the title bar; the frameless window still needs a drag strip. */}
+        <WindowBar
+          testid="settings-drag-bar"
+          className="absolute inset-x-0 top-0 border-0 bg-transparent"
         >
-          <ul className="space-y-1">
-            {SETTINGS_SECTIONS.map((section) => {
-              const current = section.id === active
-              return (
-                <li key={section.id}>
-                  <Link
-                    to={settingsSectionPath(section.id)}
-                    aria-current={current ? 'page' : undefined}
-                    data-testid={`settings-nav-${section.id}`}
-                    className={`block rounded-card px-3 py-2 text-sm transition-colors ${
-                      current
-                        ? 'bg-active-tint font-medium text-text'
-                        : 'text-text-muted hover:bg-surface-raised hover:text-text'
-                    }`}
-                  >
-                    {section.label}
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
-        </nav>
+          {null}
+        </WindowBar>
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-3xl px-6 py-6" data-testid="settings-board">
+        <div className="mx-auto w-full max-w-5xl px-6 pt-5">
+          <ScreenHeader
+            icon={<Settings2 aria-hidden="true" className="size-5" />}
+            title="Settings"
+            subtitle="Reading, content and advanced behaviour for this installation."
+          />
+        </div>
+
+        <div className="mx-auto flex w-full max-w-5xl gap-6 px-6 pt-6 pb-8">
+          <nav
+            aria-label="Settings sections"
+            data-testid="settings-nav"
+            className="w-40 shrink-0 border-r border-border pr-3 sm:w-48"
+          >
+            <ul className="space-y-1">
+              {SETTINGS_SECTIONS.map((section) => {
+                const current = section.id === active
+                return (
+                  <li key={section.id}>
+                    <Link
+                      to={settingsSectionPath(section.id)}
+                      aria-current={current ? 'page' : undefined}
+                      data-testid={`settings-nav-${section.id}`}
+                      className={`block rounded-card px-3 py-2 text-sm transition-colors ${
+                        current
+                          ? 'bg-active-tint font-medium text-text'
+                          : 'text-text-muted hover:bg-surface-raised hover:text-text'
+                      }`}
+                    >
+                      {section.label}
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
+          </nav>
+
+          <div className="min-w-0 flex-1" data-testid="settings-board">
             <Board section={active} />
           </div>
         </div>

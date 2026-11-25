@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Notification, screen, session, shell } from 'electron'
+import { app, BrowserWindow, Menu, nativeImage, Notification, screen, session, shell } from 'electron'
 import { copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -22,6 +22,7 @@ import { engineJarPath } from '@main/engine/spawn'
 import { createBackup, readSettingsBytes, swapAppFiles } from '@main/data/backup'
 import { createBackupScheduler } from '@main/data/backupScheduler'
 import { createUpdatesScheduler } from '@main/updatesScheduler'
+import { createAppTray, type AppTray } from '@main/tray'
 import { installConsoleGuard } from '@main/consoleGuard'
 import { getShellZoom } from '@main/shellZoom'
 import { installLocalArchiveProtocol, registerLocalArchiveScheme } from '@main/local/protocol'
@@ -57,6 +58,8 @@ let currentDataDir: string | null = null
 export let appDb: Awaited<ReturnType<typeof openDatabase>> | null = null
 let backupScheduler: Awaited<ReturnType<typeof createBackupScheduler>> | null = null
 let updatesScheduler: ReturnType<typeof createUpdatesScheduler> | null = null
+let appTray: AppTray | null = null
+let quitting = false
 
 /** The port the loaded document's CSP was built for; a new one needs a reload to be reachable. */
 let cspPort: number | null = null
@@ -168,6 +171,16 @@ async function startEngine(dataDir: string): Promise<void> {
             return { counts, titles, completed }
           }),
         notify: (copy) => {
+          if (appTray !== null) {
+            appTray.notify(APP_NAME, copy, () => {
+              const win = BrowserWindow.getAllWindows()[0]
+              if (win !== undefined) {
+                win.show()
+                win.focus()
+              }
+            })
+            return
+          }
           if (!Notification.isSupported()) return
           new Notification({ title: APP_NAME, body: copy }).show()
         }
@@ -449,6 +462,33 @@ function createWindow(): BrowserWindow {
   win.setMenuBarVisibility(false)
   lockShellZoom(win)
 
+  // FR-UPD-07: the tray owns the app's lifetime while the window is hidden. Read settings from
+  // disk (the window may open before the renderer store is ready), then apply launch-at-login.
+  void resolveDataDir(app.getPath('userData'))
+    .then((dir) => createSettingsStore(dir).load())
+    .then((saved) => {
+      appTray = createAppTray({
+      icon: nativeImage.createFromPath(join(__dirname, '../../resources/icon.ico')),
+      settings: saved.tray,
+      onShow: () => {
+        win.show()
+        win.focus()
+      },
+      onQuit: () => {
+        quitting = true
+        app.quit()
+      }
+    })
+    if (saved.tray.startMinimized) win.hide()
+  })
+
+  // FR-UPD-07: closing the window may hide it to the tray; the engine and scheduler keep running.
+  win.on('close', (event) => {
+    if (quitting || appTray === null || !appTray.shouldHideOnClose()) return
+    event.preventDefault()
+    win.hide()
+  })
+
   // Always on: if the renderer ever dies, say why instead of going silently blank.
   // (This is what finally settles "crash" vs "closed from the outside".)
   win.webContents.on('render-process-gone', (_event, details) => {
@@ -675,6 +715,8 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
+  // FR-UPD-07: a window hidden to the tray still counts as "all closed" — only Quit ends the app.
+  if (appTray !== null) return
   if (process.platform !== 'darwin') app.quit()
 })
 

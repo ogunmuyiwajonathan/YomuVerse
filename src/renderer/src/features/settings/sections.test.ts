@@ -8,16 +8,17 @@ import {
 } from './sections'
 
 describe('settings boards (SRS §10)', () => {
-  it('lists the six boards in SRS order with unique ids', () => {
+  it('lists the seven boards in SRS order with unique ids', () => {
     expect(SETTINGS_SECTIONS.map((section) => section.id)).toEqual([
       'appearance',
       'reader',
       'shortcuts',
       'downloads',
+      'tray',
       'content',
       'advanced'
     ])
-    expect(new Set(SETTINGS_SECTIONS.map((section) => section.id)).size).toBe(6)
+    expect(new Set(SETTINGS_SECTIONS.map((section) => section.id)).size).toBe(7)
   })
 
   it('gives every board a label a person asked for', () => {
