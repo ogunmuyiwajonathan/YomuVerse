@@ -41,6 +41,14 @@ describe('local archives (FR-DL-05)', () => {
     expect(archive.pages).toEqual(['0001.webp', '0002.png', '0003.jpg'])
   })
 
+  it('shows the file name without its archive extension', async () => {
+    const root = await dataDir()
+    const bytes = await zipOf({ '1.png': 'one' })
+    expect((await openArchiveBytes(root, 'Synthetic Vol 1.CBZ', bytes)).name).toBe('Synthetic Vol 1')
+    expect((await openArchiveBytes(root, 'folder/scan.zip', bytes)).name).toBe('scan')
+    expect((await openArchiveBytes(root, '   ', bytes)).name).toBe('Untitled archive')
+  })
+
   it('refuses an archive with no page images', async () => {
     const root = await dataDir()
     const bytes = await zipOf({ 'readme.txt': 'nothing to paint' })

@@ -29,6 +29,8 @@ import type { BackupScheduler } from '@main/data/backupScheduler'
 import { createStorageMeter, clearCacheDirectory, engineCacheRoots, measureStorage, type StorageMeter } from '@main/data/storage'
 import type { ClearCoversResult } from '@shared/setup'
 import { resolveDataDir } from '@main/data/dataLocation'
+import { openArchiveBytes, readArchiveInfo } from '@main/local/archives'
+import type { LocalArchiveResult } from '@shared/local'
 import { createRotatingLogger, type RotatingLogger } from '@main/services/logger'
 import { applyShellZoom } from '@main/shellZoom'
 import { repoUrlProblem } from '@shared/setup'
@@ -1531,6 +1533,42 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     return {
       freedBytes: Math.max(0, before.pageCacheBytes - usage.pageCacheBytes),
       usage
+    }
+  })
+
+  /**
+   * FR-DL-05: a dropped `.cbz`/`.zip` becomes a local read-only item. The archive is unpacked
+   * under `<Data>/local-archives/<hash>` once, and its pages are served to the renderer over the
+   * `yomu-local` scheme (protocol.ts), so the reader paints them without a source or a network.
+   * The bytes are what the renderer has: a sandboxed drop never hands over a filesystem path.
+   */
+  ipcMain.handle('local:openArchive', async (_event, request: unknown): Promise<LocalArchiveResult> => {
+    const dataDir = await resolveDataDir(app.getPath('userData'))
+    try {
+      if (typeof request !== 'object' || request === null) {
+        throw new Error('local:openArchive expects an archive request')
+      }
+      const { name, bytes } = request as { name?: unknown; bytes?: unknown }
+      if (typeof name !== 'string' || name.length === 0) {
+        throw new Error('local:openArchive needs the archive file name')
+      }
+      if (!(bytes instanceof Uint8Array)) {
+        throw new Error('local:openArchive needs the archive bytes')
+      }
+      return { ok: true, archive: await openArchiveBytes(dataDir, name, bytes) }
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : 'Could not open that archive' }
+    }
+  })
+
+  /** FR-DL-05: the pages of an archive opened earlier, for a reload or a shared link. */
+  ipcMain.handle('local:archiveInfo', async (_event, id: unknown): Promise<LocalArchiveResult> => {
+    const dataDir = await resolveDataDir(app.getPath('userData'))
+    try {
+      if (typeof id !== 'string') throw new Error('local:archiveInfo expects an archive id')
+      return { ok: true, archive: await readArchiveInfo(dataDir, id) }
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : 'That archive is no longer available' }
     }
   })
 

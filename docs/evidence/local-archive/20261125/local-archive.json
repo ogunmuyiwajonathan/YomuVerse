@@ -1,0 +1,44 @@
+{
+  "date": "2026-11-25",
+  "requirement": "FR-DL-05",
+  "engine": "v2.4.2366",
+  "engineLocalSource": { "get /api/v1/local": 404, "schema": "no local type, query or mutation" },
+  "fixture": {
+    "bytes": 452,
+    "entries": { "2.png": "2x2", "10.png": "10x10", "readme.txt": "not a page" }
+  },
+  "drop": {
+    "channel": "Input.dispatchDragEvent",
+    "events": ["dragEnter", "dragOver", "drop"],
+    "from": "#/library",
+    "x": 640,
+    "y": 360,
+    "to": "#/local/read/4a209abe7316ee89",
+    "navigatedMs": 107,
+    "paintedMs": 134,
+    "cold": true
+  },
+  "pages": [
+    { "served": "0001.png", "source": "2.png", "naturalWidth": 2, "naturalHeight": 2 },
+    { "served": "0002.png", "source": "10.png", "naturalWidth": 10, "naturalHeight": 10 }
+  ],
+  "next": { "ms": 27, "header": "2 / 2" },
+  "escape": { "from": "#/local/read/4a209abe7316ee89", "to": "#/library", "ms": 223 },
+  "refusal": {
+    "file": "not-a-comic.txt",
+    "hashAfter": "#/library",
+    "toast": "That file is not a .cbz or .zip",
+    "description": "Drop a comic archive; folders are not supported yet."
+  },
+  "disk": {
+    "folder": "local-archives/4a209abe7316ee89",
+    "files": { "0001.png": 75, "0002.png": 75, "archive.json": 24 },
+    "archiveJson": { "name": "synthetic cbz" }
+  },
+  "gates": {
+    "vitest": { "passed": 19, "archives": 5, "sharedLocal": 3, "csp": 11 },
+    "eslint": { "problems": 0 },
+    "tscWeb": "clean in worktree; at this commit only HEAD's pre-existing foreign errors",
+    "tscNode": "1 foreign error outside this change: TS6133 saveWindowBounds at src/main/index.ts:26"
+  }
+}

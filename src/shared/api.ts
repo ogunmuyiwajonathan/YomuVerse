@@ -3,6 +3,7 @@
 import type { Settings } from '@shared/settings'
 import type { EngineStatusView } from '@shared/engine'
 import type { FolderCheck, SetupInfo, SetupReposResult, StorageUsage, ClearCoversResult } from '@shared/setup'
+import type { LocalArchiveResult } from '@shared/local'
 import type {
   BrowsePage,
   BrowseRequest,
@@ -144,6 +145,15 @@ export interface AppApi {
   storageClearCovers(): Promise<ClearCoversResult>
   /** FR-DATA-05: empties the engine's page cache through its own mutation and re-measures. */
   storageClearPages(): Promise<ClearCoversResult>
+
+  /**
+   * FR-DL-05: open a dropped `.cbz`/`.zip` as a local read-only item. The archive is unpacked
+   * under the Data folder, keyed by a hash of its bytes, so dropping the same file twice reuses
+   * one folder; the answer describes the pages the reader can show.
+   */
+  openArchiveBytes(name: string, bytes: Uint8Array): Promise<LocalArchiveResult>
+  /** Pages of an already-opened archive, so a reload or a deep link still reads it. */
+  archiveInfo(id: string): Promise<LocalArchiveResult>
 
   // --- Backup and restore (FR-DATA-06/07/09) -------------------------------------------
 

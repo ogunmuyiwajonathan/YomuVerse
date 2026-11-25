@@ -30,7 +30,7 @@ describe('buildCsp (SYS-06a)', () => {
 
   it('allows self and the engine origin to connect in production', () => {
     expect(directive(prod, 'connect-src')).toBe(`'self' ${ENGINE}`)
-    expect(directive(prod, 'img-src')).toBe(`'self' data: blob: ${ENGINE}`)
+    expect(directive(prod, 'img-src')).toBe(`'self' data: blob: ${ENGINE} yomu-local:`)
   })
 
   it('takes the engine port as a parameter, never a hard-coded literal', () => {

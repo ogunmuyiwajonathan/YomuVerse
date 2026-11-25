@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AppRoutes } from '@/app/AppRoutes'
 import { CommandPalette } from '@/components/CommandPalette'
+import { ArchiveDropTarget } from '@/features/local/ArchiveDropTarget'
 import { EngineGate } from '@/components/EngineGate'
 import { SetupGate } from '@/components/SetupGate'
 import { ToastHost } from '@/components/Toast'
@@ -38,6 +39,7 @@ export default function App() {
           <AppRoutes version={version} />
           {/* FR-CMD-01/03: one palette for screens, actions and shelf titles, outside the routes so
               it is available on every screen. */}
+          <ArchiveDropTarget />
           <CommandPalette />
         </EngineGate>
       </SetupGate>

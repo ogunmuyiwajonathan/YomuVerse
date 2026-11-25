@@ -26,6 +26,7 @@ import { NovelsUpdatesScreen } from '@/features/novels/NovelsUpdatesScreen'
 import { NovelsHistoryScreen } from '@/features/novels/NovelsHistoryScreen'
 import { NovelsSourcesScreen } from '@/features/novels/NovelsSourcesScreen'
 import { NovelsLayout } from '@/features/novels/NovelsLayout'
+import { LocalReader } from '@/features/local/LocalReader'
 
 /**
  * Routes per SRS §10. `:id` segments carry the ENGINE's numeric ids only —
@@ -40,6 +41,9 @@ export function AppRoutes({ version }: { version: string }) {
         Outside AppLayout so the reader owns the full window as it does on /read.
       */}
       <Route path="/dev/reader-fixture" element={<ReaderFixture />} />
+
+      {/* FR-DL-05: a dropped .cbz/.zip reads outside the layout, like the readers. */}
+      <Route path="/local/read/:id" element={<LocalReader />} />
 
       <Route element={<AppLayout version={version} />}>
         <Route path="/" element={<Navigate to="/library" replace />} />

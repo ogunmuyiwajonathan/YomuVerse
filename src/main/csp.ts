@@ -33,7 +33,7 @@ export function buildCsp({ isDev, engineOrigin }: CspOptions): string {
 
   return [
     "default-src 'self'",
-    `img-src 'self' data: blob: ${engineOrigin}`,
+    `img-src 'self' data: blob: ${engineOrigin} yomu-local:`,
     `connect-src ${connectSrc.join(' ')}`,
     "font-src 'self' data:",
     // Tightened (D-38). Inline *style attributes* are still allowed because Framer Motion

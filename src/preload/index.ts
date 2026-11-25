@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { AppApi, BackupRecord, PickedFolder, RestoreResult, SchedulerStatus } from '@shared/api'
 import type { EngineStatusView } from '@shared/engine'
 import type { Settings } from '@shared/settings'
+import type { LocalArchiveResult } from '@shared/local'
 import type { FolderCheck, SetupInfo, SetupReposResult, StorageUsage, ClearCoversResult } from '@shared/setup'
 import type {
   BrowsePage,
@@ -79,6 +80,9 @@ const api: AppApi = {
     ipcRenderer.invoke('storage:usage', force) as Promise<StorageUsage>,
   storageClearCovers: () => ipcRenderer.invoke('storage:clearCovers') as Promise<ClearCoversResult>,
   storageClearPages: () => ipcRenderer.invoke('storage:clearPages') as Promise<ClearCoversResult>,
+  openArchiveBytes: (name, bytes) =>
+    ipcRenderer.invoke('local:openArchive', { name, bytes }) as Promise<LocalArchiveResult>,
+  archiveInfo: (id) => ipcRenderer.invoke('local:archiveInfo', id) as Promise<LocalArchiveResult>,
   backupCreate: () =>
     ipcRenderer.invoke('backup:create') as Promise<BackupRecord>,
   backupList: () =>

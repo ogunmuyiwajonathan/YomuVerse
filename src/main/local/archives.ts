@@ -73,6 +73,7 @@ export async function openArchiveBytes(
 
   const id = archiveId(bytes)
   const dir = join(archiveRoot(dataDir), id)
+  const title = (name.split(/[\\/]/).pop() ?? name).replace(/\.(cbz|zip)$/i, '').trim() || 'Untitled archive'
   await rm(dir, { recursive: true, force: true })
   await mkdir(dir, { recursive: true })
 
@@ -84,8 +85,8 @@ export async function openArchiveBytes(
     await writeFile(join(dir, file), data)
     pages.push(file)
   }
-  await writeFile(join(dir, META_FILE), JSON.stringify({ name }), 'utf8')
-  return { id, name, pages }
+  await writeFile(join(dir, META_FILE), JSON.stringify({ name: title }), 'utf8')
+  return { id, name: title, pages }
 }
 
 /** Open a `.cbz`/`.zip` by path. The extension is checked before the bytes are read. */
