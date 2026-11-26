@@ -9,7 +9,6 @@ import {
   markSplashSeen,
   shouldShowSplash,
   splashSeenThisSession,
-  splashTakingLong,
   SPLASH_MIN_MS
 } from '@/lib/splash'
 import { ScreenTransition } from './ScreenTransition'
@@ -176,7 +175,7 @@ export function AppLayout({ version }: { version: string }) {
     const timer = setTimeout(() => {
       markSplashSeen()
       setSplashPhase('hidden')
-    }, reducedMotion ? 250 : 1050)
+    }, reducedMotion ? 250 : 850)
     return () => clearTimeout(timer)
   }, [splashPhase, reducedMotion])
 
@@ -233,7 +232,7 @@ export function AppLayout({ version }: { version: string }) {
             key="startup-splash"
             leaving={splashPhase === 'leaving'}
             reducedMotion={reducedMotion}
-            longWait={splashTakingLong(splashElapsedMs)}
+            elapsedMs={splashElapsedMs}
           />
         ) : null}
       </AnimatePresence>

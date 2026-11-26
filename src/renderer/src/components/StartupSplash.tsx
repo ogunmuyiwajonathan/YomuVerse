@@ -1,62 +1,132 @@
-import { motion } from 'framer-motion'
-import { useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { useEffect, useRef, useState } from 'react'
 
 import logoMark from '@/assets/logo-mark.png'
-import { splashLandingDelta } from '@/lib/splash'
+import {
+  landingTransform,
+  SPLASH_TAGLINE,
+  SPLASH_TIPS,
+  splashStatusLine,
+  splashTipIndex,
+  type LandingTransform,
+  type Rect
+} from '@/lib/splash'
 import { SURFACE_HEX } from '@shared/config'
 
 /**
- * FR-NAV-14: a short, engine-status-driven opening overlay (D-69).
+ * FR-NAV-14 (D-69/D-100): the engine-status-driven opening overlay.
  *
- * The shell stays mounted underneath but hidden until this overlay resolves, so the first paint
- * is always the solid splash surface — never a flash of the homepage. On hand-off only the logo
- * mark travels to the top-right; the wordmark stays where it is and fades out.
+ * The shell is mounted underneath but unpainted until this overlay resolves, so the first paint
+ * is always the splash surface. On hand-off the mark and wordmark are measured against the REAL
+ * sidebar targets and glide onto them; nothing is positioned by a guessed viewport offset.
  */
 export interface StartupSplashProps {
   readonly leaving: boolean
   readonly reducedMotion: boolean
-  readonly longWait: boolean
+  readonly elapsedMs: number
   /** DEV preview only: slows every animation so states can be studied. */
   readonly speed?: number
   readonly collapsed?: boolean
 }
 
-function scaled(speed: number, seconds: number): number {
-  return seconds / speed
+interface Landing {
+  readonly mark: LandingTransform
+  readonly word: LandingTransform | null
 }
 
-function AnimatedDots({ reducedMotion, speed }: { readonly reducedMotion: boolean; readonly speed: number }) {
+const rectOf = (element: Element | null): Rect | null => {
+  if (element === null) return null
+  const r = element.getBoundingClientRect()
+  if (r.width <= 0 || r.height <= 0) return null
+  return { x: r.x, y: r.y, width: r.width, height: r.height }
+}
+
+/** Deterministic star positions: no randomness between renders, no canvas needed. */
+const STARS = Array.from({ length: 24 }, (_, index) => {
+  const hash = (index * 2654435761) % 100000
+  return {
+    left: 4 + (hash % 92),
+    top: 6 + ((hash >> 4) % 74),
+    size: index % 5 === 0 ? 2 : 1,
+    delay: (index % 8) * 0.45,
+    duration: 2.8 + (index % 6) * 0.35
+  }
+})
+
+function Starfield({ alive, speed }: { readonly alive: boolean; readonly speed: number }) {
   return (
-    <span className="ml-0.5 inline-flex items-end gap-[3px]" aria-hidden="true" data-testid="startup-splash-dots">
-      {[0, 1, 2].map((index) => (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0" data-testid="splash-stars">
+      {STARS.map((star, index) => (
         <motion.span
           key={index}
-          className="size-[3px] rounded-full bg-current"
-          initial={{ opacity: 0.25, y: 0 }}
-          animate={
-            reducedMotion ? { opacity: 0.6, y: 0 } : { opacity: [0.25, 1, 0.25], y: [0, -3, 0] }
-          }
+          className="absolute rounded-full bg-white"
+          style={{
+            left: `${star.left}%`,
+            top: `${star.top}%`,
+            width: star.size,
+            height: star.size
+          }}
+          initial={{ opacity: 0.12 }}
+          animate={alive ? { opacity: [0.12, 0.75, 0.12] } : { opacity: 0.28 }}
           transition={
-            reducedMotion
-              ? { duration: 0 }
-              : { duration: scaled(speed, 1.1), repeat: Infinity, delay: scaled(speed, index * 0.16), ease: 'easeInOut' }
+            alive
+              ? {
+                  duration: star.duration / speed,
+                  delay: star.delay / speed,
+                  repeat: Infinity,
+                  ease: 'easeInOut'
+                }
+              : { duration: 0 }
           }
         />
       ))}
-    </span>
+    </div>
   )
 }
 
-export function StartupSplash({ leaving, reducedMotion, longWait, speed = 1, collapsed = false }: StartupSplashProps) {
+export function StartupSplash({
+  leaving,
+  reducedMotion,
+  elapsedMs,
+  speed = 1,
+  collapsed = false
+}: StartupSplashProps) {
+  const markWrapRef = useRef<HTMLDivElement>(null)
+  const wordWrapRef = useRef<HTMLSpanElement>(null)
+  const [pageVisible, setPageVisible] = useState(() => document.visibilityState === 'visible')
+  const [landing, setLanding] = useState<Landing | null>(null)
+  const alive = !leaving && !reducedMotion && pageVisible
   const t = (seconds: number): number => seconds / speed
-  // Measured once from the centred lockup: where the mark alone must land.
-  const [landing] = useState(() =>
-    splashLandingDelta(
-      { x: window.innerWidth / 2 - 90, y: window.innerHeight / 2 },
-      { width: window.innerWidth, height: window.innerHeight }
-    )
-  )
-  const alive = !leaving && !reducedMotion
+
+  useEffect(() => {
+    const onVisibility = (): void => setPageVisible(document.visibilityState === 'visible')
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
+
+  // Measure the real sidebar targets when the landing starts and whenever the window resizes.
+  useEffect(() => {
+    if (!leaving || reducedMotion) return
+    const measure = (): void => {
+      const fromMark = rectOf(markWrapRef.current)
+      const fromWord = rectOf(wordWrapRef.current)
+      const toMark = rectOf(document.querySelector('[data-splash-target="logo"]'))
+      const toWord = collapsed ? null : rectOf(document.querySelector('[data-splash-target="wordmark"]'))
+      if (fromMark === null || toMark === null) return
+      setLanding({
+        mark: landingTransform(fromMark, toMark),
+        word: fromWord !== null && toWord !== null ? landingTransform(fromWord, toWord) : null
+      })
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [leaving, reducedMotion, collapsed])
+
+  const tipIndex = splashTipIndex(elapsedMs)
+  const status = splashStatusLine(elapsedMs)
+  const markTravel = leaving && landing !== null && !reducedMotion ? landing.mark : null
+  const wordTravel = leaving && landing?.word != null && !reducedMotion ? landing.word : null
 
   return (
     <motion.div
@@ -67,125 +137,233 @@ export function StartupSplash({ leaving, reducedMotion, longWait, speed = 1, col
       style={{ background: SURFACE_HEX }}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0, transition: { duration: reducedMotion ? 0.12 : 0.4 } }}
+      exit={{ opacity: 0, transition: { duration: t(reducedMotion ? 0.12 : 0.35) } }}
       transition={{ duration: t(0.3) }}
     >
-      {/* Two soft glows drift slowly behind the lockup — CSS gradients only (D-38). */}
+      {/* Three soft gradients, drifting slowly in opposite directions — no blur filter (D-38). */}
       <motion.div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
+        className="pointer-events-none absolute -inset-[20%]"
         style={{
           background:
-            'radial-gradient(55% 50% at 50% 45%, rgba(59,110,246,0.22), rgba(11,21,51,0) 72%)'
+            'radial-gradient(45% 42% at 42% 42%, rgba(59,110,246,0.22), rgba(11,21,51,0) 70%)'
         }}
-        animate={alive ? { opacity: [0.65, 1, 0.65], scale: [1, 1.08, 1] } : { opacity: 0.8, scale: 1 }}
-        transition={
-          alive ? { duration: t(5), repeat: Infinity, ease: 'easeInOut' } : { duration: t(0.3) }
-        }
+        animate={alive ? { x: ['-2%', '3%', '-2%'], y: ['1%', '-2%', '1%'] } : { x: 0, y: 0 }}
+        transition={alive ? { duration: t(42), repeat: Infinity, ease: 'easeInOut' } : { duration: 0 }}
       />
       <motion.div
         aria-hidden="true"
-        className="pointer-events-none absolute size-[min(70vw,640px)] rounded-full"
+        className="pointer-events-none absolute -inset-[20%]"
         style={{
           background:
-            'radial-gradient(circle, rgba(114,74,255,0.16), rgba(11,21,51,0) 68%)'
+            'radial-gradient(38% 44% at 64% 58%, rgba(124,74,246,0.18), rgba(11,21,51,0) 72%)'
         }}
-        animate={alive ? { rotate: 360, scale: [1, 1.06, 1] } : { rotate: 0, scale: 1 }}
-        transition={
-          alive
-            ? { rotate: { duration: t(24), repeat: Infinity, ease: 'linear' }, scale: { duration: t(6), repeat: Infinity } }
-            : { duration: t(0.3) }
-        }
+        animate={alive ? { x: ['2%', '-3%', '2%'], y: ['-1%', '2%', '-1%'] } : { x: 0, y: 0 }}
+        transition={alive ? { duration: t(56), repeat: Infinity, ease: 'easeInOut' } : { duration: 0 }}
       />
+      <motion.div
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-[10%]"
+        style={{
+          background:
+            'radial-gradient(16% 22% at 80% 12%, rgba(196,214,255,0.18), rgba(11,21,51,0) 70%)'
+        }}
+        animate={alive ? { opacity: [0.7, 1, 0.7] } : { opacity: 0.8 }}
+        transition={alive ? { duration: t(30), repeat: Infinity, ease: 'easeInOut' } : { duration: 0 }}
+      />
+      <Starfield alive={alive} speed={speed} />
 
-      <div className="relative flex items-center gap-4" data-testid="startup-splash-lockup">
-        {/* Only this wrapper moves. The wordmark outside it never travels. */}
+      <motion.div
+        className="relative flex items-center gap-4"
+        data-testid="startup-splash-lockup"
+        animate={{ opacity: leaving && collapsed && !reducedMotion ? 0 : 1 }}
+        transition={{ duration: t(0.35) }}
+      >
+        {/* The mark and the wordmark travel independently onto their measured sidebar rects. */}
         <motion.div
-          className="relative shrink-0"
-          initial={{ x: 0, y: 0, scale: 1 }}
-          animate={
-            leaving
-              ? reducedMotion
-                ? { opacity: 0 }
-                : {
-                    x: [0, landing.x * 0.45 - 24, landing.x],
-                    y: [0, landing.y * 0.55 - 30, landing.y],
-                    scale: [1, 0.94, 0.72]
-                  }
-              : { x: 0, y: 0, scale: 1 }
-          }
-          transition={
-            leaving
-              ? reducedMotion
-                ? { duration: t(0.2) }
-                : { duration: t(1), times: [0, 0.45, 1], ease: 'easeOut' }
-              : { duration: t(0.5) }
-          }
+          ref={markWrapRef}
+          data-testid="startup-splash-mark-wrap"
+          className="relative size-14 shrink-0"
+          initial={{ opacity: 0, scale: 0.9 }}
+          animate={{
+            opacity: 1,
+            scale: 1,
+            x: markTravel?.x ?? 0,
+            y: markTravel?.y ?? 0,
+            ...(markTravel !== null ? { scale: markTravel.scale } : {})
+          }}
+          transition={{
+            opacity: { duration: t(0.55), delay: t(0.05) },
+            scale: { duration: t(markTravel !== null ? 0.82 : 0.55), ease: 'easeOut' },
+            x: { duration: t(0.82), ease: 'easeInOut' },
+            y: { duration: t(0.82), ease: 'easeInOut' }
+          }}
         >
+          {/* Soft glow rising behind the mark. */}
           <motion.div
-            className="absolute -inset-2 rounded-full border border-accent/25"
-            initial={{ opacity: 0, rotate: 0 }}
-            animate={alive ? { opacity: 1, rotate: 360 } : { opacity: leaving ? 0 : 1, rotate: 0 }}
+            aria-hidden="true"
+            className="absolute -inset-3 rounded-full"
+            style={{
+              background: 'radial-gradient(circle, rgba(79,139,255,0.32), rgba(11,21,51,0) 70%)'
+            }}
+            initial={{ opacity: 0, scale: 0.85 }}
+            animate={alive ? { opacity: [0.55, 0.9, 0.55], scale: [1, 1.05, 1] } : { opacity: 0.45, scale: 1 }}
             transition={
-              alive
-                ? { opacity: { duration: t(0.6), delay: 0.15 }, rotate: { duration: t(9), repeat: Infinity, ease: 'linear' } }
-                : { duration: t(0.3) }
+              alive ? { duration: t(3.5), repeat: Infinity, ease: 'easeInOut' } : { duration: 0 }
             }
+          />
+          <motion.img
+            src={logoMark}
+            alt=""
+            data-testid="startup-splash-mark"
+            className="relative size-14 select-none"
+            animate={alive ? { scale: [1, 1.03, 1] } : { scale: 1 }}
+            transition={alive ? { duration: t(3.5), repeat: Infinity, ease: 'easeInOut' } : { duration: 0 }}
+          />
+          {/* Sparkle overlay + one diagonal light sweep, both transform/opacity only. */}
+          <motion.span
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-1 -right-1 text-[10px] leading-none text-white"
+            initial={{ opacity: 0 }}
+            animate={alive ? { opacity: [0.2, 1, 0.2], scale: [0.85, 1.1, 0.85] } : { opacity: 0.6 }}
+            transition={alive ? { duration: t(2.8), delay: t(0.5), repeat: Infinity } : { duration: 0 }}
           >
-            <span className="absolute -top-[3px] left-1/2 size-1.5 -translate-x-1/2 rounded-full bg-accent" />
-          </motion.div>
+            ✦
+          </motion.span>
           <motion.div
-            initial={{ opacity: 0, scale: 0.7, rotate: -12 }}
-            animate={{ opacity: 1, scale: 1, rotate: 0 }}
-            transition={{ duration: reducedMotion ? 0.2 : 0.55, ease: 'easeOut' }}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg"
           >
-            <motion.img
-              src={logoMark}
-              alt=""
-              data-testid="startup-splash-mark"
-              className="size-14 select-none"
-              animate={
-                alive ? { scale: [1, 1.045, 1], opacity: [0.88, 1, 0.88] } : { scale: 1, opacity: 1 }
+            <motion.div
+              className="absolute -inset-y-2 w-8"
+              style={{
+                background:
+                  'linear-gradient(100deg, transparent, rgba(255,255,255,0.38), transparent)'
+              }}
+              initial={{ x: -48, opacity: 0 }}
+              animate={alive ? { x: [-48, 60, 60], opacity: [0, 0.85, 0] } : { x: -48, opacity: 0 }}
+              transition={
+                alive
+                  ? { duration: t(4.2), times: [0, 0.3, 1], repeat: Infinity, repeatDelay: t(0.2) }
+                  : { duration: 0 }
               }
-              transition={alive ? { duration: t(2.6), repeat: Infinity, ease: 'easeInOut' } : { duration: t(0.2) }}
             />
           </motion.div>
+          <AnimatePresence>
+            {leaving ? (
+              <motion.div
+                key="landing-pulse"
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-2 rounded-full border border-accent/50"
+                initial={{ opacity: 0.8, scale: 0.9 }}
+                animate={{ opacity: 0, scale: 1.9 }}
+                transition={{ duration: t(0.8), ease: 'easeOut' }}
+              />
+            ) : null}
+          </AnimatePresence>
         </motion.div>
 
         <motion.span
+          ref={wordWrapRef}
           data-testid="startup-splash-wordmark"
-          className="text-[1.75rem] leading-none font-semibold tracking-tight text-text"
-          initial={{ opacity: 0, x: -14 }}
-          animate={{ opacity: leaving ? 0 : 1, x: 0 }}
-          transition={{ duration: reducedMotion ? 0.2 : 0.45, delay: leaving ? 0 : 0.14 }}
+          className="inline-flex items-center gap-1 text-[1.75rem] leading-none font-semibold tracking-tight text-text"
+          initial={{ opacity: 0 }}
+          animate={{
+            opacity: collapsed && leaving ? 0 : 1,
+            x: wordTravel?.x ?? 0,
+            y: wordTravel?.y ?? 0,
+            ...(wordTravel !== null ? { scale: wordTravel.scale } : {})
+          }}
+          transition={{
+            opacity: { duration: t(0.3) },
+            x: { duration: t(0.82), ease: 'easeInOut' },
+            y: { duration: t(0.82), ease: 'easeInOut' },
+            scale: { duration: t(0.82), ease: 'easeInOut' }
+          }}
         >
-          Yomu<span className="text-accent">Verse</span>
+          <span className="inline-block overflow-hidden">
+            <motion.span
+              className="inline-block"
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              transition={{ duration: t(0.5), delay: t(0.35), ease: 'easeOut' }}
+            >
+              Yomu
+            </motion.span>
+          </span>
+          <span className="inline-block overflow-hidden">
+            <motion.span
+              className="inline-block"
+              style={{
+                background: 'linear-gradient(90deg, #4F8BFF, #8B5CF6)',
+                WebkitBackgroundClip: 'text',
+                backgroundClip: 'text',
+                color: 'transparent'
+              }}
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              transition={{ duration: t(0.5), delay: t(0.5), ease: 'easeOut' }}
+            >
+              Verse
+            </motion.span>
+          </span>
         </motion.span>
-      </div>
+      </motion.div>
 
+      {/* Tagline, honest status line, rotating tip and an indeterminate (numberless) line. */}
       <motion.div
-        className="absolute inset-x-0 bottom-[15vh] flex flex-col items-center gap-3"
-        animate={{ opacity: collapsed && leaving ? 0 : leaving ? 0 : 1 }}
-        transition={{ duration: t(0.25) }}
+        className="absolute inset-x-0 bottom-[16vh] flex flex-col items-center gap-3"
+        animate={{ opacity: leaving ? 0 : 1 }}
+        transition={{ duration: t(0.3) }}
       >
-        <p
-          data-testid="startup-splash-copy"
-          className="flex items-center text-xs text-text-muted"
+        <motion.p
+          className="text-xs text-text-muted"
+          data-testid="startup-splash-tagline"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: t(0.45), delay: t(0.75), ease: 'easeOut' }}
         >
-          <span>{longWait ? 'This is taking longer than usual' : 'Starting your library'}</span>
-          <AnimatedDots reducedMotion={reducedMotion} speed={speed} />
-        </p>
+          {SPLASH_TAGLINE}
+        </motion.p>
         <div className="h-px w-44 overflow-hidden bg-white/5" aria-hidden="true">
           <motion.div
             className="h-full w-1/2"
             style={{
               background: 'linear-gradient(90deg, transparent, rgba(99,140,255,0.95), transparent)'
             }}
-            animate={alive ? { x: ['-100%', '200%'] } : { x: '0%' }}
+            animate={
+              leaving
+                ? { x: ['-50%', '50%'], scaleX: 2, opacity: 1 }
+                : alive
+                  ? { x: ['-100%', '200%'] }
+                  : { x: '0%', opacity: 0.6 }
+            }
             transition={
-              alive ? { duration: t(1.8), repeat: Infinity, ease: 'easeInOut' } : { duration: t(0.2) }
+              leaving
+                ? { duration: t(0.8), ease: 'easeOut' }
+                : alive
+                  ? { duration: t(1.8), repeat: Infinity, ease: 'easeInOut' }
+                  : { duration: 0 }
             }
           />
+        </div>
+        <p className="text-[11px] text-text-muted" data-testid="startup-splash-status">
+          {status}
+        </p>
+        <div className="h-4" aria-live="polite">
+          <AnimatePresence mode="wait">
+            <motion.p
+              key={tipIndex}
+              className="text-[11px] text-text-subtle"
+              data-testid="startup-splash-tip"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: t(reducedMotion ? 0.15 : 0.45) }}
+            >
+              {SPLASH_TIPS[tipIndex]}
+            </motion.p>
+          </AnimatePresence>
         </div>
       </motion.div>
     </motion.div>

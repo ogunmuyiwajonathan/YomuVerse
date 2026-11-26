@@ -10,6 +10,8 @@
 import { useEffect, useState } from 'react'
 
 import { StartupSplash } from '@/components/StartupSplash'
+import { SPLASH_LONG_WAIT_MS } from '@/lib/splash'
+import logoMark from '@/assets/logo-mark.png'
 
 type PreviewEngine = 'starting' | 'slow' | 'ready'
 
@@ -81,11 +83,26 @@ export function DevSplash() {
 
   return (
     <div className="relative h-full w-full" data-testid="dev-splash">
+      {/* The real splash measures these attributes; the dev preview supplies stand-ins. */}
+      <div
+        className="fixed top-5 left-6 z-[100] flex items-center gap-2"
+        data-testid="dev-splash-targets"
+      >
+        <img src={logoMark} alt="" data-splash-target="logo" className="size-9" />
+        {!collapsed ? (
+          <span
+            data-splash-target="wordmark"
+            className="text-[1.375rem] leading-none font-semibold tracking-tight text-text"
+          >
+            YomuVerse
+          </span>
+        ) : null}
+      </div>
       <StartupSplash
         key={attempt}
         leaving={engine === 'ready' && leaving}
         reducedMotion={reduced}
-        longWait={engine === 'slow'}
+        elapsedMs={engine === 'slow' ? SPLASH_LONG_WAIT_MS : 300}
         speed={speed}
         collapsed={collapsed}
       />

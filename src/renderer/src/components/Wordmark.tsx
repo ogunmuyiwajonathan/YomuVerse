@@ -35,6 +35,7 @@ export function Wordmark({ collapsed, onExpand }: { collapsed?: boolean; onExpan
             src={logoMark}
             alt=""
             aria-hidden="true"
+            data-splash-target="logo"
             className="size-9 transition-opacity duration-150 group-hover/logo:opacity-0 group-focus-visible/logo:opacity-0"
           />
           <PanelLeftOpen
@@ -52,9 +53,9 @@ export function Wordmark({ collapsed, onExpand }: { collapsed?: boolean; onExpan
 
   return (
     <span className="flex items-center gap-2">
-      <img src={logoMark} alt="" className="size-9 shrink-0" />
+      <img src={logoMark} alt="" data-splash-target="logo" className="size-9 shrink-0" />
       {/* 22px semibold: "Yomu" white, "Verse" in the accent colour. */}
-      <span className="truncate text-[1.375rem] leading-none font-semibold tracking-tight">
+      <span data-splash-target="wordmark" className="truncate text-[1.375rem] leading-none font-semibold tracking-tight">
         Yomu<span className="text-accent">Verse</span>
       </span>
     </span>

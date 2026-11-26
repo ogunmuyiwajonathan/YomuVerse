@@ -1,17 +1,33 @@
 /**
- * FR-NAV-14 (D-69): when the startup splash may appear.
+ * FR-NAV-14 (D-69/D-100): when the startup splash may appear, what it says, and where it lands.
  *
  * The splash is driven by engine status, never by "first launch". A wizard hand-over or a
  * reopened background engine is already `ready` on the first observation and must show nothing;
- * a cold start is `starting` first and gets the splash until `ready` plus the minimum dwell.
+ * a cold start is `starting` first and gets the splash until `ready` plus the full intro dwell.
+ * The landing target is measured from the real sidebar elements, never guessed from a viewport.
  */
 
 import type { EngineStatusView } from '@shared/engine'
 
-/** A near-instant boot still gets a beat, so the splash never flashes. */
-export const SPLASH_MIN_MS = 1000
-/** NFR-01: after this long, say so. The 60 s failure screen belongs to EngineGate. */
+/** The staged intro needs its full beat even when the engine is already up. */
+export const SPLASH_MIN_MS = 1800
+/** The honest status line changes at these points (NFR-01). */
+export const SPLASH_SLOW_MS = 8000
 export const SPLASH_LONG_WAIT_MS = 20_000
+export const SPLASH_TIP_MS = 4500
+
+export const SPLASH_TAGLINE = 'Your library, your way.'
+
+/** Every tip is true of the shipped app; verified against the shortcuts and settings screens. */
+export const SPLASH_TIPS: readonly string[] = [
+  'Press Ctrl+K to search your library, instantly.',
+  'Press Ctrl+B to collapse the sidebar for more room.',
+  'Ctrl+1 through Ctrl+6 jump between the main screens.',
+  'Find new series on the Discover tab.',
+  'Recent picks up exactly where you stopped reading.',
+  'Turn on the 18+ switch in Settings → Content when you want it.',
+  'Drop an EPUB or TXT into Novels to add it to your shelf.'
+]
 
 export interface SplashInput {
   readonly hasBridge: boolean
@@ -30,32 +46,63 @@ export function shouldShowSplash(input: SplashInput): boolean {
   }
   // No answer yet: stay invisible rather than flash a splash we may have to cancel.
   if (input.status === null || input.status === 'failed') return false
-  // EngineGate owns the failure screen; a crash after readiness never comes back here.
   if (input.status === 'ready') return input.elapsedMs < SPLASH_MIN_MS
   return true
 }
 
-/** True once the wait has run long enough to admit it. */
-export function splashTakingLong(elapsedMs: number): boolean {
-  return elapsedMs >= SPLASH_LONG_WAIT_MS
+/** One honest status line, never a percentage and never engine jargon. */
+export function splashStatusLine(elapsedMs: number): string {
+  if (elapsedMs >= SPLASH_LONG_WAIT_MS) return 'This is taking longer than usual.'
+  if (elapsedMs >= SPLASH_SLOW_MS) return 'Getting your sources ready...'
+  return 'Opening your library...'
 }
 
-export interface Point {
+/** Tips rotate on a fixed cadence; this stays pure so the rotation is testable. */
+export function splashTipIndex(elapsedMs: number): number {
+  return Math.floor(Math.max(0, elapsedMs) / SPLASH_TIP_MS) % SPLASH_TIPS.length
+}
+
+export interface Rect {
   readonly x: number
   readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+export interface LandingTransform {
+  /** Translation of the element's centre onto the target's centre. */
+  readonly x: number
+  readonly y: number
+  /** Uniform scale around the element's centre. */
+  readonly scale: number
 }
 
 /**
- * Where the centred logo mark must travel to land just inside the top-right corner, clear of
- * the native caption buttons. Pure so the landing math is testable at any window size.
+ * Translate and scale one measured rect exactly onto another. Both transforms are applied with a
+ * centre transform-origin, so matching the centres lands within a sub-pixel.
  */
-export function splashLandingDelta(
-  markCenter: Point,
-  viewport: { readonly width: number; readonly height: number }
-): Point {
-  const targetX = Math.max(80, viewport.width - 132)
-  const targetY = 40
-  return { x: targetX - markCenter.x, y: targetY - markCenter.y }
+export function landingTransform(from: Rect, to: Rect): LandingTransform {
+  if (from.width <= 0 || from.height <= 0 || to.width <= 0 || to.height <= 0) {
+    return { x: 0, y: 0, scale: 1 }
+  }
+  const fromCenterX = from.x + from.width / 2
+  const fromCenterY = from.y + from.height / 2
+  const toCenterX = to.x + to.width / 2
+  const toCenterY = to.y + to.height / 2
+  return {
+    x: toCenterX - fromCenterX,
+    y: toCenterY - fromCenterY,
+    scale: to.width / from.width
+  }
+}
+
+/** Apply a centre-based landing transform to a measured rect (for tests and verification). */
+export function landedRect(from: Rect, transform: LandingTransform): Rect {
+  const centerX = from.x + from.width / 2 + transform.x
+  const centerY = from.y + from.height / 2 + transform.y
+  const width = from.width * transform.scale
+  const height = from.height * transform.scale
+  return { x: centerX - width / 2, y: centerY - height / 2, width, height }
 }
 
 // Remounting a screen (or the shell) must not replay a splash the owner already saw.
