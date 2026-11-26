@@ -63,10 +63,28 @@ though the rule declares `var(--color-accent)`; a clean div with the same
 shorthand resolves to `rgb(46,168,255)`, so the rule is sound and the readback
 is the thing that is unexplained. Not claimed either way.)
 
+## Tests
+
+`src/renderer/src/features/local/LocalReader.test.tsx` (8 tests, `renderToStaticMarkup`
+— the repo's node-environment style, no jsdom) locks the contract that was only
+eyeballed before: the stage is `relative min-h-0 flex-1 overflow-hidden` with an
+`absolute inset-0` flex centre and `p-4 sm:p-6`; the img keeps
+`max-h-full max-w-full object-contain` and is never a scroller; the header is
+`h-14`; the footer is a `grid h-14 grid-cols-3` row over an `h-0.5` track;
+Previous/Next disable at the ends and both disable on a single page; the
+progress width follows 1/2, 2/2 and 1/4; a long name truncates with a `title`.
+
+That required splitting the component: the loaded state is the exported pure
+`LocalReaderView({ archiveId, name, pages, index, onBack, onStep })` and the
+failure screens the exported `LocalReaderMessage({ message, hint, onBack })`.
+The container keeps the routing, keyboard and preload effects and now also
+guards `pages.length === 0` ("That archive has no pages." / "It unpacked, but it
+holds no page images.") instead of rendering a `1 / 0` counter.
+
 ## Gates
 
+- `npx vitest run src/renderer/src/features/local` -> 8 passed.
 - `npx eslint src/renderer/src/features/local` -> exit 0.
-- `npx tsc --noEmit -p tsconfig.web.json` -> 0 errors in this file; the two errors
-  present in the worktree are in `features/dev/DevSplash.tsx`, an untracked dev
-  scaffold that is imported by nothing and is not part of this commit.
+- `npx tsc --noEmit -p tsconfig.web.json` -> 0 errors.
 - `npx tsc --noEmit -p tsconfig.node.json` -> 0 errors.
+
