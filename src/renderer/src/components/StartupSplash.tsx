@@ -16,9 +16,16 @@ export interface StartupSplashProps {
   readonly leaving: boolean
   readonly reducedMotion: boolean
   readonly longWait: boolean
+  /** DEV preview only: slows every animation so states can be studied. */
+  readonly speed?: number
+  readonly collapsed?: boolean
 }
 
-function AnimatedDots({ reducedMotion }: { readonly reducedMotion: boolean }) {
+function scaled(speed: number, seconds: number): number {
+  return seconds / speed
+}
+
+function AnimatedDots({ reducedMotion, speed }: { readonly reducedMotion: boolean; readonly speed: number }) {
   return (
     <span className="ml-0.5 inline-flex items-end gap-[3px]" aria-hidden="true" data-testid="startup-splash-dots">
       {[0, 1, 2].map((index) => (
@@ -32,7 +39,7 @@ function AnimatedDots({ reducedMotion }: { readonly reducedMotion: boolean }) {
           transition={
             reducedMotion
               ? { duration: 0 }
-              : { duration: 1.1, repeat: Infinity, delay: index * 0.16, ease: 'easeInOut' }
+              : { duration: scaled(speed, 1.1), repeat: Infinity, delay: scaled(speed, index * 0.16), ease: 'easeInOut' }
           }
         />
       ))}
@@ -40,7 +47,8 @@ function AnimatedDots({ reducedMotion }: { readonly reducedMotion: boolean }) {
   )
 }
 
-export function StartupSplash({ leaving, reducedMotion, longWait }: StartupSplashProps) {
+export function StartupSplash({ leaving, reducedMotion, longWait, speed = 1, collapsed = false }: StartupSplashProps) {
+  const t = (seconds: number): number => seconds / speed
   // Measured once from the centred lockup: where the mark alone must land.
   const [landing] = useState(() =>
     splashLandingDelta(
@@ -60,7 +68,7 @@ export function StartupSplash({ leaving, reducedMotion, longWait }: StartupSplas
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0, transition: { duration: reducedMotion ? 0.12 : 0.4 } }}
-      transition={{ duration: 0.3 }}
+      transition={{ duration: t(0.3) }}
     >
       {/* Two soft glows drift slowly behind the lockup — CSS gradients only (D-38). */}
       <motion.div
@@ -72,7 +80,7 @@ export function StartupSplash({ leaving, reducedMotion, longWait }: StartupSplas
         }}
         animate={alive ? { opacity: [0.65, 1, 0.65], scale: [1, 1.08, 1] } : { opacity: 0.8, scale: 1 }}
         transition={
-          alive ? { duration: 5, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.3 }
+          alive ? { duration: t(5), repeat: Infinity, ease: 'easeInOut' } : { duration: t(0.3) }
         }
       />
       <motion.div
@@ -85,8 +93,8 @@ export function StartupSplash({ leaving, reducedMotion, longWait }: StartupSplas
         animate={alive ? { rotate: 360, scale: [1, 1.06, 1] } : { rotate: 0, scale: 1 }}
         transition={
           alive
-            ? { rotate: { duration: 24, repeat: Infinity, ease: 'linear' }, scale: { duration: 6, repeat: Infinity } }
-            : { duration: 0.3 }
+            ? { rotate: { duration: t(24), repeat: Infinity, ease: 'linear' }, scale: { duration: t(6), repeat: Infinity } }
+            : { duration: t(0.3) }
         }
       />
 
@@ -109,9 +117,9 @@ export function StartupSplash({ leaving, reducedMotion, longWait }: StartupSplas
           transition={
             leaving
               ? reducedMotion
-                ? { duration: 0.2 }
-                : { duration: 1, times: [0, 0.45, 1], ease: 'easeOut' }
-              : { duration: 0.5 }
+                ? { duration: t(0.2) }
+                : { duration: t(1), times: [0, 0.45, 1], ease: 'easeOut' }
+              : { duration: t(0.5) }
           }
         >
           <motion.div
@@ -120,8 +128,8 @@ export function StartupSplash({ leaving, reducedMotion, longWait }: StartupSplas
             animate={alive ? { opacity: 1, rotate: 360 } : { opacity: leaving ? 0 : 1, rotate: 0 }}
             transition={
               alive
-                ? { opacity: { duration: 0.6, delay: 0.15 }, rotate: { duration: 9, repeat: Infinity, ease: 'linear' } }
-                : { duration: 0.3 }
+                ? { opacity: { duration: t(0.6), delay: 0.15 }, rotate: { duration: t(9), repeat: Infinity, ease: 'linear' } }
+                : { duration: t(0.3) }
             }
           >
             <span className="absolute -top-[3px] left-1/2 size-1.5 -translate-x-1/2 rounded-full bg-accent" />
@@ -139,7 +147,7 @@ export function StartupSplash({ leaving, reducedMotion, longWait }: StartupSplas
               animate={
                 alive ? { scale: [1, 1.045, 1], opacity: [0.88, 1, 0.88] } : { scale: 1, opacity: 1 }
               }
-              transition={alive ? { duration: 2.6, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.2 }}
+              transition={alive ? { duration: t(2.6), repeat: Infinity, ease: 'easeInOut' } : { duration: t(0.2) }}
             />
           </motion.div>
         </motion.div>
@@ -157,15 +165,15 @@ export function StartupSplash({ leaving, reducedMotion, longWait }: StartupSplas
 
       <motion.div
         className="absolute inset-x-0 bottom-[15vh] flex flex-col items-center gap-3"
-        animate={{ opacity: leaving ? 0 : 1 }}
-        transition={{ duration: 0.25 }}
+        animate={{ opacity: collapsed && leaving ? 0 : leaving ? 0 : 1 }}
+        transition={{ duration: t(0.25) }}
       >
         <p
           data-testid="startup-splash-copy"
           className="flex items-center text-xs text-text-muted"
         >
           <span>{longWait ? 'This is taking longer than usual' : 'Starting your library'}</span>
-          <AnimatedDots reducedMotion={reducedMotion} />
+          <AnimatedDots reducedMotion={reducedMotion} speed={speed} />
         </p>
         <div className="h-px w-44 overflow-hidden bg-white/5" aria-hidden="true">
           <motion.div
@@ -175,7 +183,7 @@ export function StartupSplash({ leaving, reducedMotion, longWait }: StartupSplas
             }}
             animate={alive ? { x: ['-100%', '200%'] } : { x: '0%' }}
             transition={
-              alive ? { duration: 1.8, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.2 }
+              alive ? { duration: t(1.8), repeat: Infinity, ease: 'easeInOut' } : { duration: t(0.2) }
             }
           />
         </div>

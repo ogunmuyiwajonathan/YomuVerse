@@ -3,6 +3,7 @@ import { AppLayout } from './AppLayout'
 import { AboutScreen } from '@/features/about/AboutScreen'
 import { DevComponents } from '@/features/dev/DevComponents'
 import { DevDiscover } from '@/features/dev/DevDiscover'
+import { DevSplash } from '@/features/dev/DevSplash'
 import { ReaderFixture } from '@/features/dev/ReaderFixture'
 import { ScrollSpike } from '@/features/dev/ScrollSpike'
 import { BrowseScreen } from '@/features/browse/BrowseScreen'
@@ -97,6 +98,9 @@ export function AppRoutes({ version }: { version: string }) {
 
         {/* Hidden developer route: the Discover demo on fixture data (FR-DSC-12, D-68). */}
         <Route path="/dev/discover-fixture" element={<DevDiscover />} />
+
+        {/* Hidden developer route: the startup splash in every state, without a cold start. */}
+        {import.meta.env.DEV ? <Route path="/dev/splash" element={<DevSplash />} /> : null}
 
         {/* Hidden developer route: Stage 0 scroll-performance spike (NFR-02, D-10). */}
         <Route path="/dev/scroll-spike" element={<ScrollSpike />} />
