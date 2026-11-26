@@ -1,12 +1,23 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { AnimatePresence, useReducedMotion } from 'framer-motion'
 import { Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from '@/components/Sidebar'
 import { AppShortcutOverlay } from '@/components/AppShortcutOverlay'
+import { StartupSplash } from '@/components/StartupSplash'
+import { useEngineStatus } from '@/lib/useEngineStatus'
+import {
+  markSplashSeen,
+  shouldShowSplash,
+  splashSeenThisSession,
+  splashTakingLong,
+  SPLASH_MIN_MS
+} from '@/lib/splash'
 import { ScreenTransition } from './ScreenTransition'
 import { useExtensionUpdates } from '@/lib/extensionUpdates'
 import { useUpdatesCount } from '@/lib/updatesCount'
 import { useSettings } from '@/store/settings'
 import { GLOBAL_SHORTCUTS, matchesShortcut } from '@/lib/shortcuts'
+import { SURFACE_HEX } from '@shared/config'
 
 const SHORTCUT_PATHS: Record<string, string> = {
   'nav.library': '/library',
@@ -79,6 +90,98 @@ export function AppLayout({ version }: { version: string }) {
     return () => window.removeEventListener('resize', apply)
   }, [setAutoCollapsed])
 
+  // FR-NAV-14: the opening splash is engine-status driven, never a "first launch" flag.
+  const engineStatus = useEngineStatus()
+  const status = engineStatus?.status ?? null
+  const hasBridge = typeof window !== 'undefined' && window.api?.engineStatus !== undefined
+  const [e2e, setE2E] = useState(false)
+  const [knownE2E, setKnownE2E] = useState(() => !window.api?.appIsE2E)
+  const [splashPhase, setSplashPhase] = useState<'idle' | 'visible' | 'leaving' | 'hidden'>('idle')
+  const [splashElapsedMs, setSplashElapsedMs] = useState(0)
+  const [startedAt] = useState(() => Date.now())
+  const firstStatus = useRef<typeof status>(null)
+
+  useEffect(() => {
+    const api = window.api
+    if (!api?.appIsE2E) return
+    let active = true
+    void api
+      .appIsE2E()
+      .then((flag) => {
+        if (active) setE2E(flag)
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setKnownE2E(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (splashPhase !== 'idle' || status === null || !knownE2E) return
+    if (firstStatus.current === null) firstStatus.current = status
+    if (
+      shouldShowSplash({
+        hasBridge,
+        e2e,
+        readyOnFirstObservation: firstStatus.current === 'ready',
+        seenThisSession: splashSeenThisSession(),
+        status,
+        elapsedMs: splashElapsedMs
+      })
+    ) {
+      setSplashPhase('visible')
+    } else {
+      setSplashPhase('hidden')
+    }
+  }, [splashPhase, status, knownE2E, hasBridge, e2e, splashElapsedMs])
+
+  const motionSetting = useSettings((s) => s.reduceMotion)
+  const osReducedMotion = useReducedMotion() === true
+  const reducedMotion = motionSetting === 'system' ? osReducedMotion : motionSetting === 'on'
+
+  useEffect(() => {
+    if (splashPhase !== 'visible') return
+    const timer = setInterval(
+      () => setSplashElapsedMs(Date.now() - startedAt),
+      100
+    )
+    return () => clearInterval(timer)
+  }, [splashPhase, startedAt])
+
+  useEffect(() => {
+    if (splashPhase !== 'visible') return
+    if (status === 'failed') {
+      // EngineErrorScreen owns this; never leave a splash over the recovery screen.
+      const timer = setTimeout(() => {
+        markSplashSeen()
+        setSplashPhase('hidden')
+      }, 0)
+      return () => clearTimeout(timer)
+    }
+    if (status !== 'ready') return
+    const remaining = Math.max(0, SPLASH_MIN_MS - (Date.now() - startedAt))
+    const timer = setTimeout(() => {
+      setSplashElapsedMs(Date.now() - startedAt)
+      setSplashPhase('leaving')
+    }, remaining)
+    return () => clearTimeout(timer)
+  }, [splashPhase, status, startedAt])
+
+  useEffect(() => {
+    if (splashPhase !== 'leaving') return
+    // The mark's landing animation runs 1 s; reveal the shell only after it has arrived.
+    const timer = setTimeout(() => {
+      markSplashSeen()
+      setSplashPhase('hidden')
+    }, reducedMotion ? 250 : 1050)
+    return () => clearTimeout(timer)
+  }, [splashPhase, reducedMotion])
+
+  const showSplash = splashPhase === 'visible' || splashPhase === 'leaving'
+
   // FR-UI-07: `?` opens the app shortcut overlay outside the reader.
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   useEffect(() => {
@@ -99,7 +202,15 @@ export function AppLayout({ version }: { version: string }) {
   const isReader = location.pathname.startsWith('/read')
 
   if (!loaded) {
-    return <div className="h-full w-full bg-bg" aria-busy="true" aria-label="Loading YomuVerse" />
+    // Same surface as the splash, so settings loading can never paint the dark-blue homepage.
+    return (
+      <div
+        className="h-full w-full"
+        style={{ background: SURFACE_HEX }}
+        aria-busy="true"
+        aria-label="Loading YomuVerse"
+      />
+    )
   }
 
   if (isReader) {
@@ -110,9 +221,31 @@ export function AppLayout({ version }: { version: string }) {
     )
   }
 
+  // The shell is mounted from the first frame but stays unpainted until the splash decision is
+  // settled. That is what removes the brief homepage flash on a cold start.
+  const shellRevealed = splashPhase === 'hidden'
+
   return (
-    <div className="flex h-full min-h-0 w-full overflow-hidden bg-bg">
-      <Sidebar
+    <>
+      <AnimatePresence>
+        {showSplash ? (
+          <StartupSplash
+            key="startup-splash"
+            leaving={splashPhase === 'leaving'}
+            reducedMotion={reducedMotion}
+            longWait={splashTakingLong(splashElapsedMs)}
+          />
+        ) : null}
+      </AnimatePresence>
+      <div
+        data-testid="app-shell"
+        className="flex h-full min-h-0 w-full overflow-hidden bg-bg"
+        style={{
+          opacity: shellRevealed ? 1 : 0,
+          transition: `opacity ${reducedMotion ? 0 : 260}ms ease`
+        }}
+      >
+        <Sidebar
         collapsed={collapsed}
         onToggle={() => void setCollapsed(!collapsed)}
         version={version}
@@ -139,6 +272,7 @@ export function AppLayout({ version }: { version: string }) {
         </ScreenTransition>
       </main>
       <AppShortcutOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
-    </div>
+      </div>
+    </>
   )
 }

@@ -45,6 +45,7 @@ import type {
   LibraryEntry,
   LibraryToggleResult
 } from '@shared/library'
+import type { CategoryUpdateResult } from '@shared/categories'
 import { DOWNLOAD_BATCH_LIMIT, freeSpaceFor, type DownloadStatus } from '@shared/download'
 import { createDiscoveryService, type DiscoveryService } from '@main/discovery/service'
 import { createAniListCatalogue } from '@main/discovery/anilist'
@@ -70,6 +71,10 @@ import type {
   NovelResult,
   NovelSource,
   NovelCategory,
+  NovelCategoryDeleteResult,
+  NovelCategoryRestoreRequest,
+  NovelPlugin,
+  PluginRunResult,
 } from '@shared/novel'
 
 /**
@@ -209,6 +214,12 @@ export function setBackupScheduler(scheduler: BackupScheduler): void {
   backupScheduler = scheduler
 }
 
+/** Stage 6: the renderer and the main process share one discovery service, held inside registerIpc. */
+let updatesDiscovery: DiscoveryService | null = null
+export function getUpdatesDiscovery(): DiscoveryService | null {
+  return updatesDiscovery
+}
+
 function settingsService(): SettingsService {
   // The pointer file always lives in the default userData path (SRS 5).
   settings ??= createSettingsService(app.getPath('userData'))
@@ -238,6 +249,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
   const engine: EngineIpcHooks = { ...NO_ENGINE, ...engineHooks }
 
   ipcMain.handle('app:getVersion', () => app.getVersion())
+  ipcMain.handle('app:isE2E', () => process.env['YOMUVERSE_E2E'] === '1')
 
   // NFR-05: the screen shows a translated sentence, this keeps the real cause for View Logs.
   // Lazily created so `registerIpc` stays synchronous; the file lands next to settings.json.
@@ -700,6 +712,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     // covers both get the methods they need without an upcast.
     withClient: (run) => engine.withClient(run)
   })
+  updatesDiscovery = discovery
 
   function browseRequest(value: unknown): BrowseRequest {
     if (!isPlainObject(value)) throw new Error('discovery:browse expects a request object')
@@ -945,6 +958,29 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
         throw new Error('categories:delete expects a category id')
       }
       return discovery.deleteCategory({ categoryId })
+    }
+  )
+
+  ipcMain.handle(
+    'categories:update',
+    (_event, request: unknown): Promise<DiscoveryResult<CategoryUpdateResult>> => {
+      if (!isPlainObject(request)) throw new Error('categories:update expects a request object')
+      const value = request as { categoryId?: unknown; name?: unknown; default?: unknown }
+      const categoryId = value.categoryId
+      if (typeof categoryId !== 'number' || !Number.isInteger(categoryId) || categoryId < 0) {
+        throw new Error('categories:update expects a category id')
+      }
+      if (value.name !== undefined && typeof value.name !== 'string') {
+        throw new Error('categories:update expects name to be a string')
+      }
+      if (value.default !== undefined && typeof value.default !== 'boolean') {
+        throw new Error('categories:update expects default to be a boolean')
+      }
+      return discovery.updateCategory({
+        categoryId,
+        name: value.name,
+        default: value.default
+      })
     }
   )
 
@@ -1223,6 +1259,21 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
   )
 
   ipcMain.handle(
+    'novels:source:toggle',
+    async (_event, request: unknown): Promise<NovelResult<void>> => {
+      if (!isPlainObject(request)) throw new Error('novels:source:toggle expects a request object')
+      const value = request as { id?: unknown; enabled?: unknown }
+      if (typeof value.id !== 'string' || value.id.trim() === '') {
+        throw new Error('novels:source:toggle expects a source id')
+      }
+      if (typeof value.enabled !== 'boolean') {
+        throw new Error('novels:source:toggle expects enabled to be a boolean')
+      }
+      return novelServiceInstance().setSourceEnabled(value.id, value.enabled)
+    }
+  )
+
+  ipcMain.handle(
     'novels:categories',
     async (): Promise<NovelResult<readonly NovelCategory[]>> => {
       try {
@@ -1256,6 +1307,144 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
           error instanceof Error ? error.message : String(error)
         )
       }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:category:rename',
+    async (_event, request: unknown): Promise<NovelResult<NovelCategory>> => {
+      if (!isPlainObject(request)) throw new Error('novel:category:rename expects a request object')
+      const value = request as { id?: unknown; name?: unknown }
+      if (typeof value.id !== 'number' || !Number.isInteger(value.id) || value.id <= 0) {
+        throw new Error('novel:category:rename expects a category id')
+      }
+      if (typeof value.name !== 'string' || value.name.trim() === '') {
+        throw new Error('novel:category:rename expects a name')
+      }
+      return novelServiceInstance().renameCategory(value.id, value.name)
+    }
+  )
+
+  ipcMain.handle(
+    'novel:category:delete',
+    async (_event, request: unknown): Promise<NovelResult<NovelCategoryDeleteResult>> => {
+      if (!isPlainObject(request)) throw new Error('novel:category:delete expects a request object')
+      const value = request as { id?: unknown }
+      if (typeof value.id !== 'number' || !Number.isInteger(value.id) || value.id <= 0) {
+        throw new Error('novel:category:delete expects a category id')
+      }
+      return novelServiceInstance().deleteCategory(value.id)
+    }
+  )
+
+  ipcMain.handle(
+    'novel:category:restore',
+    async (_event, request: unknown): Promise<NovelResult<void>> => {
+      if (!isPlainObject(request)) throw new Error('novel:category:restore expects a request object')
+      return novelServiceInstance().restoreCategory(request as unknown as NovelCategoryRestoreRequest)
+    }
+  )
+
+  // --- Plugin runner (Stage B) -----------------------------------------------
+  // Plugins run in VM sandboxes in the main process only.
+
+  ipcMain.handle(
+    'novel:plugin:add',
+    async (_event, request: unknown): Promise<PluginRunResult<NovelPlugin>> => {
+      if (!isPlainObject(request)) throw new Error('novel:plugin:add expects a request object')
+      const value = request as { id?: unknown; name?: unknown; repo?: unknown; tag?: unknown }
+      if (typeof value.id !== 'string' || value.id.trim() === '') {
+        throw new Error('novel:plugin:add expects an id')
+      }
+      if (typeof value.name !== 'string' || value.name.trim() === '') {
+        throw new Error('novel:plugin:add expects a name')
+      }
+      if (typeof value.repo !== 'string' || value.repo.trim() === '') {
+        throw new Error('novel:plugin:add expects a repo')
+      }
+      if (typeof value.tag !== 'string' || value.tag.trim() === '') {
+        throw new Error('novel:plugin:add expects a tag')
+      }
+      try {
+        // The plugin manifest is fetched and compiled by the caller (renderer) and
+        // the source code is passed here. For now the add channel registers metadata;
+        // source compilation happens via novel:plugin:compile.
+        return novelSuccess({
+          id: value.id,
+          name: value.name,
+          repo: value.repo,
+          tag: value.tag,
+          enabled: false,
+          version: null,
+        })
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:plugin:compile',
+    async (_event, request: unknown): Promise<PluginRunResult<void>> => {
+      if (!isPlainObject(request)) throw new Error('novel:plugin:compile expects a request object')
+      const value = request as { id?: unknown; source?: unknown }
+      if (typeof value.id !== 'string' || value.id.trim() === '') {
+        throw new Error('novel:plugin:compile expects a plugin id')
+      }
+      if (typeof value.source !== 'string') {
+        throw new Error('novel:plugin:compile expects plugin source code')
+      }
+      try {
+        pluginServiceInstance().addPlugin({ id: value.id, name: value.id, source: value.source })
+        return novelSuccess(undefined)
+      } catch (error) {
+        return novelFailure(
+          'failed',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:plugin:toggle',
+    async (_event, request: unknown): Promise<PluginRunResult<void>> => {
+      if (!isPlainObject(request)) throw new Error('novel:plugin:toggle expects a request object')
+      const value = request as { id?: unknown; enabled?: unknown }
+      if (typeof value.id !== 'string' || value.id.trim() === '') {
+        throw new Error('novel:plugin:toggle expects a plugin id')
+      }
+      if (typeof value.enabled !== 'boolean') {
+        throw new Error('novel:plugin:toggle expects enabled to be a boolean')
+      }
+      // Toggle is stored by the renderer (sources list); the VM sandbox is already
+      // loaded via compile. Return success — enabled state drives whether Browse calls it.
+      return novelSuccess(undefined)
+    }
+  )
+
+  ipcMain.handle(
+    'novel:plugin:run',
+    async (_event, request: unknown): Promise<PluginRunResult<unknown>> => {
+      if (!isPlainObject(request)) throw new Error('novel:plugin:run expects a request object')
+      const value = request as { pluginId?: unknown; method?: unknown; args?: unknown }
+      if (typeof value.pluginId !== 'string' || value.pluginId.trim() === '') {
+        throw new Error('novel:plugin:run expects a plugin id')
+      }
+      if (typeof value.method !== 'string') {
+        throw new Error('novel:plugin:run expects a method')
+      }
+      if (!Array.isArray(value.args)) {
+        throw new Error('novel:plugin:run expects args to be an array')
+      }
+      return pluginServiceInstance().runPluginMethod(
+        value.pluginId,
+        value.method,
+        value.args
+      )
     }
   )
 

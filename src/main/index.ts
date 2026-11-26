@@ -7,6 +7,7 @@ import {
   ENGINE_DATA_DIR,
   ENGINE_DEV_PORT,
   ENGINE_JAR,
+  SURFACE_HEX,
   TOP_BAR_PX
 } from '@shared/config'
 import { IDLE_ENGINE_STATUS, type EngineStatusView } from '@shared/engine'
@@ -435,7 +436,9 @@ function createWindow(): BrowserWindow {
     // removes the solid patch a translucent bar used to expose (D-43). Height still matches
     // the renderer's bar so the drag region lines up (FR-NAV-09).
     titleBarOverlay: { color: '#00000000', symbolColor: '#FFFFFF', height: TOP_BAR_PX },
-    backgroundColor: '#050B1F',
+    // FR-NAV-14: match the splash surface so there is no white flash or darker band under the
+    // native caption buttons before the first renderer paint (D-43/D-54/D-56).
+    backgroundColor: SURFACE_HEX,
     icon: join(__dirname, '../../resources/icon.ico'),
     webPreferences: {
       // CommonJS, because a sandboxed renderer cannot load an ESM preload (SYS-07).
