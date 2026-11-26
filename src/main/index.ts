@@ -672,7 +672,9 @@ app.whenReady().then(() => {
       if (appDb === null) throw new Error('the app database is not open yet')
       const temp = join(tmpdir(), `yomuverse-snapshot-${Date.now()}.db`)
       try {
-        appDb.backup(temp)
+        // better-sqlite3's backup() is async; without awaiting here the read below races it
+        // and fails with ENOENT on the not-yet-created temp file.
+        await appDb.backup(temp)
         return await readFile(temp)
       } finally {
         await rm(temp, { force: true }).catch(() => undefined)
