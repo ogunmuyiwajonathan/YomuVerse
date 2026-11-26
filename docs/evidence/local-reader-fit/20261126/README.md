@@ -43,6 +43,26 @@ Progress bar: inline width goes 50 % -> 100 % at 2/2; the painted width is still
 50 % at +80 ms and 100 % at +780 ms, i.e. the 150 ms transition is the only
 latency (the first run measured 50 % at 2/2 because it sampled mid-transition).
 
+## Panel elevation
+
+The page sat on the stage with no edge of its own: a dark page on the dark
+surface read as a hole rather than a sheet. The panel now carries
+`shadow-[0_12px_36px_-10px_rgba(0,0,0,0.6)] ring-1 ring-white/10`. Neither is
+layout-affecting, and the art box is unchanged at every size measured above
+(`330x477` for the 900x1300 page at 1024x640, `510x737` at 1440x900). Verified
+live after a restart: the class list is on the img and computed style reports
+`0 0 0 1px #fff/10` plus the `0 12px 36px -10px rgba(0,0,0,0.6)` shadow. On this
+dark test page the shadow is barely visible by design; it reads on white manga
+pages.
+
+Nothing was added per-button for keyboard focus: `src/renderer/src/index.css`
+already paints `:focus-visible` as a 2 px accent outline with a 2 px offset, so
+a second per-button ring would double the indicator. (A readback of
+`outlineColor` on a focused footer button returned the muted text colour even
+though the rule declares `var(--color-accent)`; a clean div with the same
+shorthand resolves to `rgb(46,168,255)`, so the rule is sound and the readback
+is the thing that is unexplained. Not claimed either way.)
+
 ## Gates
 
 - `npx eslint src/renderer/src/features/local` -> exit 0.

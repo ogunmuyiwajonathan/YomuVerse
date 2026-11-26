@@ -125,7 +125,7 @@ export function LocalReader() {
             key={page}
             src={`yomu-local://archive/${archive.id}/${page}`}
             alt={`Page ${index + 1} of ${pages.length}`}
-            className="max-h-full max-w-full select-none object-contain"
+            className="max-h-full max-w-full select-none object-contain shadow-[0_12px_36px_-10px_rgba(0,0,0,0.6)] ring-1 ring-white/10"
             draggable={false}
           />
         </div>
