@@ -244,6 +244,25 @@ export function createNovelHubClient(impl: NovelHubFetch = fetch) {
         genres
       }
     },
+    /** Cover art as a data URL so it paints under the existing CSP without a remote allowlist. */
+    async fetchCoverDataUrl(url: string): Promise<string | null> {
+      if (!/^https:\/\//.test(url)) return null
+      try {
+        const response = await impl(url, { signal: AbortSignal.timeout(NOVELHUB_TIMEOUT_MS) })
+        if (!response.ok) return null
+        const declared = response.headers?.get?.('content-length')
+        if (declared !== null && declared !== undefined && Number(declared) > 4 * 1024 * 1024) {
+          return null
+        }
+        const bytes = new Uint8Array(await response.arrayBuffer())
+        if (bytes.byteLength === 0 || bytes.byteLength > 4 * 1024 * 1024) return null
+        const mime = response.headers?.get?.('content-type')?.split(';')[0] ?? 'image/jpeg'
+        if (!mime.startsWith('image/')) return null
+        return `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`
+      } catch {
+        return null
+      }
+    },
     /** One chapter's plain text from the CDN; cached chapters never hit this again. */
     async fetchChapterText(url: string): Promise<string> {
       if (!/^https:\/\//.test(url)) throw new Error('Refusing a non-HTTPS chapter URL')
