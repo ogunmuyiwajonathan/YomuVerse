@@ -8,9 +8,9 @@ type DownloadsSettings = Settings['downloads']
 
 /**
  * FR-SET-04: the downloader's four preferences. They live in `settings.json` beside the other
- * profile choices, so a restart keeps them. The engine owns the queue itself: concurrency is a
- * stored preference for the app-side scheduling passes and is shown as such, not presented as a
- * knob that silently reconfigures the running JVM.
+ * profile choices, so a restart keeps them. The engine owns the queue itself: the 1..8 concurrency
+ * preference is stored-only (D-99) and never silently reconfigures the JVM. Source parallelism is
+ * different — it is an explicit knob written to server.conf at the next launch.
  */
 export function DownloadsSettingsBoard() {
   const [settings, setSettings] = useState<DownloadsSettings | null>(null)
@@ -57,7 +57,8 @@ export function DownloadsSettingsBoard() {
         <label className="block" htmlFor="settings-downloads-concurrency">
           <span className="block text-sm font-medium">Maximum concurrent downloads</span>
           <span className="mt-1 block text-xs text-text-muted">
-            How many chapters the queue may fetch at once. 1 to 8, default 2.
+            Stored preference for app-side scheduling. 1 to 8, default 2; it does not change the
+            running engine.
           </span>
         </label>
         <input
@@ -72,6 +73,33 @@ export function DownloadsSettingsBoard() {
           onChange={(event) => {
             const value = Number(event.target.value)
             if (Number.isInteger(value) && value >= 1 && value <= 8) void write({ maxConcurrent: value })
+          }}
+          className="mt-3 w-20 rounded-card border border-border bg-surface px-2 py-1 text-sm"
+        />
+      </div>
+
+      <div className="rounded-card bg-surface-raised p-4">
+        <label className="block" htmlFor="settings-downloads-sources">
+          <span className="block text-sm font-medium">Sources downloaded in parallel</span>
+          <span className="mt-1 block text-xs text-text-muted">
+            How many sources the engine works on at once. 1 to 20, default 6 — written to the
+            engine's config at the next launch, so a change needs a restart.
+          </span>
+        </label>
+        <input
+          id="settings-downloads-sources"
+          data-testid="settings-downloads-sources"
+          type="number"
+          min={1}
+          max={20}
+          step={1}
+          value={settings.maxSourcesInParallel}
+          disabled={saving}
+          onChange={(event) => {
+            const value = Number(event.target.value)
+            if (Number.isInteger(value) && value >= 1 && value <= 20) {
+              void write({ maxSourcesInParallel: value })
+            }
           }}
           className="mt-3 w-20 rounded-card border border-border bg-surface px-2 py-1 text-sm"
         />
@@ -104,8 +132,8 @@ export function DownloadsSettingsBoard() {
         <Link className="text-accent hover:underline" to="/storage">
           Data and storage
         </Link>{' '}
-        screen. Changing a setting writes <code>settings.json</code>; the running engine keeps its own
-        queue and concurrency until the next app launch.
+        screen. Preferences are saved to <code>settings.json</code>. Source parallelism is also
+        written to the engine's <code>server.conf</code> on the next launch; it keeps its own queue.
       </p>
     </div>
   )

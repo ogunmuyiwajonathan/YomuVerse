@@ -101,6 +101,25 @@ describe('mergeServerConf', () => {
     expect(out).toContain('server.downloadsPath = "C:/Users/me/Yomu/downloads"')
     expect(mergeServerConf(out, 4571, creds, 'C:\\Users\\me\\Yomu\\downloads')).toBe(out)
   })
+
+  it('writes the engine source-parallelism key as an owned value', () => {
+    const out = mergeServerConf('server.maxSourcesInParallel = 3\n', 4571, creds, null, 12)
+    expect(out).toContain('server.maxSourcesInParallel = 12')
+    expect(out.match(/server\.maxSourcesInParallel/gu)).toHaveLength(1)
+    expect(mergeServerConf(out, 4571, creds, null, 12)).toBe(out)
+  })
+
+  it('leaves the engine default alone when no parallelism is passed', () => {
+    const out = mergeServerConf('server.maxSourcesInParallel = 6\n', 4571, creds)
+    expect(out).toContain('server.maxSourcesInParallel = 6')
+    expect(mergeServerConf('', 4571, creds)).not.toContain('maxSourcesInParallel')
+  })
+
+  it('ignores a parallelism outside the engine range', () => {
+    expect(mergeServerConf('', 4571, creds, null, 0)).not.toContain('maxSourcesInParallel')
+    expect(mergeServerConf('', 4571, creds, null, 21)).not.toContain('maxSourcesInParallel')
+    expect(mergeServerConf('', 4571, creds, null, 2.5)).not.toContain('maxSourcesInParallel')
+  })
 })
 
 describe('writeSafeAtRestConfig', () => {

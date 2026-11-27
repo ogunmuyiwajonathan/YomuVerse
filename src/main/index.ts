@@ -104,6 +104,9 @@ async function startEngine(dataDir: string): Promise<void> {
       jarPath: engineJarPath(resourcesDir, ENGINE_JAR),
       rootDir: engineDataDir,
       downloadsPath: resolveDownloadsDir(dataDir, saved.downloadsDir),
+      // Owner 2026-11-27: an explicit throughput setting, not the D-99 stored-only maxConcurrent
+      // preference. The engine reads server.conf at boot, so a change takes effect on restart.
+      maxSourcesInParallel: saved.downloads.maxSourcesInParallel,
       onStatus: broadcastEngineStatus,
       // D-01: the renderer's `<img>` tags cannot carry a header, so the engine's credential is
       // injected for the loopback origin only.

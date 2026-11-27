@@ -146,6 +146,7 @@ describe('validateSettings — the queue preferences (FR-SET-04)', () => {
   it('starts with two at a time, no auto-download, files kept, no compression', () => {
     expect(validateSettings({}).downloads).toEqual({
       maxConcurrent: 2,
+      maxSourcesInParallel: 6,
       autoDownloadNext: false,
       keepAfterRead: true,
       compress: false
@@ -158,6 +159,14 @@ describe('validateSettings — the queue preferences (FR-SET-04)', () => {
     expect(validateSettings({ downloads: { maxConcurrent: 40 } }).downloads.maxConcurrent).toBe(8)
     expect(validateSettings({ downloads: { maxConcurrent: 2.7 } }).downloads.maxConcurrent).toBe(2)
     expect(validateSettings({ downloads: { maxConcurrent: 'many' } }).downloads.maxConcurrent).toBe(2)
+  })
+
+  it('keeps source parallelism inside the engine range 1..20, default 6', () => {
+    expect(validateSettings({ downloads: { maxSourcesInParallel: 12 } }).downloads.maxSourcesInParallel).toBe(12)
+    expect(validateSettings({ downloads: { maxSourcesInParallel: 0 } }).downloads.maxSourcesInParallel).toBe(1)
+    expect(validateSettings({ downloads: { maxSourcesInParallel: 40 } }).downloads.maxSourcesInParallel).toBe(20)
+    expect(validateSettings({ downloads: { maxSourcesInParallel: 4.7 } }).downloads.maxSourcesInParallel).toBe(4)
+    expect(validateSettings({}).downloads.maxSourcesInParallel).toBe(6)
   })
 
   it('reads the two paths as real booleans, not truthy strings', () => {

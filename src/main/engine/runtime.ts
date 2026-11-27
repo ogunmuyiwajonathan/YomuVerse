@@ -31,6 +31,8 @@ export interface EngineRuntimeOptions {
   readonly rootDir: string
   /** FR-DATA-01: where the engine writes downloads; written into `server.conf` each launch. */
   readonly downloadsPath?: string | null
+  /** Owner 2026-11-27: sources the engine may download in parallel; written each launch. */
+  readonly maxSourcesInParallel?: number
   readonly credentials?: EngineCredentials
   readonly onStatus?: (view: EngineStatusView) => void
   readonly onLog?: (line: string) => void
@@ -212,7 +214,13 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
       // disk in plaintext, which is exactly what D-15 forbids — measured: a probe using the file's
       // password returned 200 against the running app. The integration test now asserts the file
       // password is rejected.
-      await writeSafeAtRestConfig(options.rootDir, port, throwawayCredentials(), options.downloadsPath)
+      await writeSafeAtRestConfig(
+        options.rootDir,
+        port,
+        throwawayCredentials(),
+        options.downloadsPath,
+        options.maxSourcesInParallel
+      )
       return spawnImpl({
         port,
         maxHeapMb: maxHeapMb ?? DEFAULT_HEAP_MB,

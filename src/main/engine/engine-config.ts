@@ -65,7 +65,8 @@ export function mergeServerConf(
   existing: string,
   port: number,
   credentials: EngineCredentials,
-  downloadsPath?: string | null
+  downloadsPath?: string | null,
+  maxSourcesInParallel?: number
 ): string {
   // The engine's keys are camelCase; `configKeyOf` lowercases what it reads, so ownership is
   // matched case-insensitively. Getting this wrong leaves the OLD password in the file next to
@@ -85,6 +86,12 @@ export function mergeServerConf(
   // engine accepts forward slashes on Windows, and they avoid HOCON escaping surprises.
   if (downloadsPath !== undefined && downloadsPath !== null) {
     entries.push(['server.downloadsPath', JSON.stringify(downloadsPath.replace(/\\/gu, '/'))])
+  }
+  // Owner ask 2026-11-27: a real throughput knob, written as an owned key so the engine cannot
+  // regenerate its default 6 underneath us. This is sources in parallel, NOT the app's stored
+  // 1..8 maxConcurrent preference (D-99), which does not reconfigure the JVM.
+  if (Number.isInteger(maxSourcesInParallel) && maxSourcesInParallel! >= 1 && maxSourcesInParallel! <= 20) {
+    entries.push(['server.maxSourcesInParallel', String(maxSourcesInParallel)])
   }
   const owned = new Set(entries.map(([key]) => key.toLowerCase()))
 
@@ -118,7 +125,8 @@ export async function writeSafeAtRestConfig(
   rootDir: string,
   port: number,
   credentials: EngineCredentials,
-  downloadsPath?: string | null
+  downloadsPath?: string | null,
+  maxSourcesInParallel?: number
 ): Promise<void> {
   const path = serverConfPath(rootDir)
 
@@ -129,7 +137,7 @@ export async function writeSafeAtRestConfig(
     // First launch: the engine has not written it yet.
   }
 
-  const body = mergeServerConf(existing, port, credentials, downloadsPath)
+  const body = mergeServerConf(existing, port, credentials, downloadsPath, maxSourcesInParallel)
   const temp = `${path}.tmp`
   await writeFile(temp, body, 'utf8')
   await rename(temp, path)

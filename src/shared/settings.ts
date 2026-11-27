@@ -128,7 +128,14 @@ export interface Settings {
   reading: ReadingState
   updates: { intervalHours: number; skipCompleted: boolean; notify: boolean }
   tray: { startMinimized: boolean; closeToTray: boolean; launchAtLogin: boolean }
-  downloads: { maxConcurrent: number; autoDownloadNext: boolean; keepAfterRead: boolean; compress: boolean }
+  downloads: {
+    maxConcurrent: number
+    /** Sources in parallel; written to the engine's server.conf at the next launch. */
+    maxSourcesInParallel: number
+    autoDownloadNext: boolean
+    keepAfterRead: boolean
+    compress: boolean
+  }
   storage: { cacheLimitMb: number; autoBackup: 'off' | 'daily' | 'weekly'; keepBackups: number; backupDir: string | null }
   shortcuts: Record<string, string>
 }
@@ -180,7 +187,13 @@ export const DEFAULT_SETTINGS: Settings = {
   reading: EMPTY_READING,
   updates: { intervalHours: 12, skipCompleted: true, notify: true },
   tray: { startMinimized: false, closeToTray: false, launchAtLogin: false },
-  downloads: { maxConcurrent: 2, autoDownloadNext: false, keepAfterRead: true, compress: false },
+  downloads: {
+    maxConcurrent: 2,
+    maxSourcesInParallel: 6,
+    autoDownloadNext: false,
+    keepAfterRead: true,
+    compress: false
+  },
   storage: { cacheLimitMb: 500, autoBackup: 'off', keepBackups: 5, backupDir: null },
   shortcuts: {}
 }
@@ -339,6 +352,10 @@ export function validateSettings(parsed: unknown): Settings {
     },
     downloads: {
       maxConcurrent: Math.min(8, Math.max(1, Math.trunc(pickNumber(downloads['maxConcurrent'], d.downloads.maxConcurrent)))),
+      maxSourcesInParallel: Math.min(
+        20,
+        Math.max(1, Math.trunc(pickNumber(downloads['maxSourcesInParallel'], d.downloads.maxSourcesInParallel)))
+      ),
       autoDownloadNext: pickBoolean(downloads['autoDownloadNext'], d.downloads.autoDownloadNext),
       keepAfterRead: pickBoolean(downloads['keepAfterRead'], d.downloads.keepAfterRead),
       compress: pickBoolean(downloads['compress'], d.downloads.compress)
