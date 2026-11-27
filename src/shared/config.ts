@@ -15,8 +15,14 @@ export const APP_NAME = 'YomuVerse'
  */
 export const SURFACE_HEX = '#0B1533'
 
-/** Height of the renderer header AND of the native caption strip, in px (D-43). */
-export const TOP_BAR_PX = 64
+/**
+ * Height of the renderer header AND of the native caption strip, in px (D-43).
+ *
+ * Owner 2026-11-27: 90 % of the original 64 px (57.6, rounded to 58) so the manga reader gives
+ * six more pixels to the pages. This single number drives `titleBarOverlay.height`, `WindowBar`,
+ * the sidebar's logo strip and the reader's own bar, so none of them can drift apart.
+ */
+export const TOP_BAR_PX = 58
 
 /**
  * Width the caption buttons (minimise / maximise / close) occupy at the top-right, in px (D-43).

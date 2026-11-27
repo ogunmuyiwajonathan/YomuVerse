@@ -7,7 +7,7 @@ import { WindowBar } from './WindowBar'
  *
  * With `titleBarStyle: 'hidden'` the caption buttons (minimise / maximise / close) float
  * over the renderer's top-right corner, so every screen's header renders inside `WindowBar`,
- * which owns the 64px height and the 160px caption reserve (D-43, D-60). Keeping the reserve in
+ * which owns the `TOP_BAR_PX` height and the 160px caption reserve (D-43, D-60). Keeping the reserve in
  * one primitive is what stops a screen from putting a title or action under the buttons.
  *
  * The reader does not render this: FR-NAV-06 gives the reader the whole window, and its own

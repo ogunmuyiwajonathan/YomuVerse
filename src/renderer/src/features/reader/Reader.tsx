@@ -121,9 +121,9 @@ import { ZoomStepper } from './ZoomStepper'
 const PAGE_GAP_PX = 0
 /**
  * The reader bar is exactly `TOP_BAR_PX` tall and reserves the same caption strip as the shell
- * (D-43): `titleBarOverlay.height` is 64, so a 56 px bar would leave 8 px of its own strip
- * unpainted and float the controls above the native buttons. Keeping one number means the
- * reader and the shell cannot drift apart (D-56).
+ * (D-43): `titleBarOverlay.height` is the same `TOP_BAR_PX`, so a shorter bar would leave part
+ * of the native strip unpainted and float the controls above the native buttons. Keeping one
+ * number means the reader and the shell cannot drift apart (D-56).
  */
 const BAR_PX = TOP_BAR_PX
 /** `pr-40` in the shell is 10rem = 160 px; the reader reserves the same on its right. */
@@ -2081,10 +2081,14 @@ export function Reader({ fixture }: ReaderProps = {}) {
 
       {!focusMode ? (
       <header
-        className={`app-drag @container absolute inset-x-0 top-0 z-10 flex h-16 items-center gap-3 border-b border-border pl-4 transition-opacity duration-200 motion-reduce:transition-none ${
+        className={`app-drag @container absolute inset-x-0 top-0 z-10 flex items-center gap-3 border-b border-border pl-4 transition-opacity duration-200 motion-reduce:transition-none ${
           chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
         } ${CAPTION_RESERVE_CLASS}`}
-        style={chromeStyle}
+        style={{
+          ...chromeStyle,
+          // Same counter-scale as WindowBar: the native caption strip is TOP_BAR_PX at every UI zoom.
+          height: `calc(${BAR_PX}px / var(--ui-zoom, 1))`
+        }}
         data-testid="reader-bar"
         data-chrome-alpha={controlsAlpha}
         data-chrome-visible={chromeVisible}
