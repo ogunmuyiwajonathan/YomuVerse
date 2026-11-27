@@ -33,6 +33,18 @@ export const DOWNLOAD_BATCH_LIMIT = 20
 /** FR-DL-07: leave this much room on the drive so a full disk cannot strand the app. */
 export const DOWNLOAD_RESERVE_BYTES = 256 * 1024 * 1024
 
+/**
+ * Owner ask 2026-11-27: downloads should feel fast. The engine owns the files; the screen's job
+ * is to show progress as it happens, so it polls once a second while running and backs off to
+ * five seconds when the downloader is paused.
+ */
+export const DOWNLOAD_POLL_RUNNING_MS = 1000
+export const DOWNLOAD_POLL_PAUSED_MS = 5000
+
+export function downloadsPollInterval(state: 'STARTED' | 'STOPPED' | undefined): number {
+  return state === 'STARTED' ? DOWNLOAD_POLL_RUNNING_MS : DOWNLOAD_POLL_PAUSED_MS
+}
+
 /** A conservative per-chapter guess when the queue has not been measured yet. */
 export const CHAPTER_BYTES_ESTIMATE = 20 * 1024 * 1024
 

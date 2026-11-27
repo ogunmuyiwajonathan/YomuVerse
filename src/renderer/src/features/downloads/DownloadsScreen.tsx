@@ -8,7 +8,7 @@ import { PageBanner } from '@/components/PageBanner'
 import { ScreenHeader } from '@/components/ScreenHeader'
 import { WindowBar } from '@/components/WindowBar'
 import { toast } from '@/store/toasts'
-import { moveTarget, summarizeQueue } from '@shared/download'
+import { downloadsPollInterval, moveTarget, summarizeQueue } from '@shared/download'
 import { retryDownload } from './retryDownload'
 
 type WriteResult = { ok: boolean; error?: { message: string } }
@@ -20,7 +20,12 @@ export function DownloadsScreen() {
   const status = useQuery({
     queryKey: ['downloads'],
     queryFn: () => window.api.downloadsStatus(),
-    refetchInterval: 3000
+    // React Query passes the current result back, so the cadence follows the engine's own state
+    // without a second copy of it in component state. Writes already invalidate this query.
+    refetchInterval: (query) =>
+      downloadsPollInterval(
+        query.state.data?.ok ? query.state.data.data.state : undefined
+      )
   })
   const queue = status.data?.ok ? status.data.data.queue : []
   const started = status.data?.ok ? status.data.data.state === 'STARTED' : false

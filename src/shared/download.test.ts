@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest'
 import {
   CHAPTER_BYTES_ESTIMATE,
   DOWNLOAD_BATCH_LIMIT,
+  DOWNLOAD_POLL_PAUSED_MS,
+  DOWNLOAD_POLL_RUNNING_MS,
   DOWNLOAD_RESERVE_BYTES,
+  downloadsPollInterval,
   freeSpaceFor,
   moveTarget,
   nextUnread,
@@ -52,6 +55,19 @@ describe('freeSpaceFor — FR-DL-07', () => {
   it('keeps the batch limit small enough to check in one pass', () => {
     expect(DOWNLOAD_BATCH_LIMIT).toBeGreaterThan(0)
     expect(DOWNLOAD_BATCH_LIMIT).toBeLessThanOrEqual(50)
+  })
+})
+
+describe('downloadsPollInterval — fast feedback', () => {
+  it('polls once a second while the downloader is running', () => {
+    expect(downloadsPollInterval('STARTED')).toBe(DOWNLOAD_POLL_RUNNING_MS)
+    expect(DOWNLOAD_POLL_RUNNING_MS).toBe(1000)
+  })
+
+  it('backs off to five seconds when paused or before the first answer', () => {
+    expect(downloadsPollInterval('STOPPED')).toBe(DOWNLOAD_POLL_PAUSED_MS)
+    expect(downloadsPollInterval(undefined)).toBe(DOWNLOAD_POLL_PAUSED_MS)
+    expect(DOWNLOAD_POLL_PAUSED_MS).toBe(5000)
   })
 })
 
