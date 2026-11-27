@@ -129,14 +129,23 @@ export const SCHEMA_V4: readonly string[] = [
   'ALTER TABLE novel_history ADD COLUMN paragraphIndex INTEGER NOT NULL DEFAULT -1'
 ]
 
+/** v5: following is separate from having files — `Remove from library` keeps the chapters and
+ *  the download on disk, and the Novels Downloads tab keeps listing what is stored, so the
+ *  novels row survives and only this flag drops (owner spec, 2026-11-27). Every row that
+ *  exists today was added by following or importing, so the default is 1. */
+export const SCHEMA_V5: readonly string[] = [
+  'ALTER TABLE novels ADD COLUMN inLibrary INTEGER NOT NULL DEFAULT 1'
+]
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', statements: SCHEMA_V1 },
   { version: 2, name: 'novels section', statements: SCHEMA_V2 },
   { version: 3, name: 'novel import dedupe', statements: SCHEMA_V3 },
-  { version: 4, name: 'novel reader position', statements: SCHEMA_V4 }
+  { version: 4, name: 'novel reader position', statements: SCHEMA_V4 },
+  { version: 5, name: 'novel library flag', statements: SCHEMA_V5 }
 ]
 
-export const CURRENT_SCHEMA_VERSION = 4
+export const CURRENT_SCHEMA_VERSION = 5
 
 /** Every table the app expects to exist once migrations have run. */
 export const EXPECTED_TABLES: readonly string[] = [

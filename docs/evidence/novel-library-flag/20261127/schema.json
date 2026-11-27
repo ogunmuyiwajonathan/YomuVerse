@@ -1,0 +1,22 @@
+{
+  "measuredAt": "2026-11-27",
+  "schema": {
+    "currentVersion": 5,
+    "statement": "ALTER TABLE novels ADD COLUMN inLibrary INTEGER NOT NULL DEFAULT 1"
+  },
+  "realDatabase": {
+    "appLog": "sqlite ready: schema v5",
+    "versions": [1, 2, 3, 4, 5],
+    "hasInLibrary": true,
+    "inLibraryGroups": [{ "inLibrary": 1, "n": 1 }],
+    "rows": { "novels": 1, "novel_chapters": 1, "novel_history": 1 }
+  },
+  "tests": {
+    "library.test.ts": "8 passed",
+    "db+novels+categories+data": "110 passed / 12 files",
+    "fullSuite": { "passed": 1275, "skipped": 1, "failed": 1, "failedTest": "src/main/images/covers.test.ts > keeps the disk cache under its byte ceiling, oldest first", "alone": "14 passed", "verdict": "flaky under parallelism, unrelated to this change" },
+    "eslint": "exit 0",
+    "tscNode": "0 errors"
+  },
+  "notDone": ["renderer/IPC wiring waits on src/shared/novel.ts, held by the other session's NovelHub work"]
+}

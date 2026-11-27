@@ -33,6 +33,21 @@ export const NOVELS_STORAGE_SUBDIR = 'novels'
 /** Novel sources known to the app. The "local" source is always present. */
 export const NOVEL_SOURCE_LOCAL = 'local'
 
+/**
+ * A novel row plus whether it is followed. Following and having files are separate: a novel can
+ * be removed from the library and still be readable from the Downloads tab, because its chapters
+ * and their files stay.
+ */
+export type NovelLibraryEntry = NovelEntry & { readonly inLibrary: boolean }
+
+const NOVEL_COLUMNS =
+  'id, source, title, author, thumbnail, status, categoryIds, source_hash AS sourceHash, inLibrary, addedAt, updatedAt'
+
+/** SQLite keeps `inLibrary` as 0/1; callers should never see the number. */
+function toLibraryEntry(row: NovelEntry & { inLibrary: number }): NovelLibraryEntry {
+  return { ...row, inLibrary: row.inLibrary === 1 }
+}
+
 interface NovelServiceDeps {
   db: Database.Database
   novelsDir: string
@@ -45,29 +60,25 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
     await mkdir(novelsDir, { recursive: true })
   }
 
-  /** List every novel, newest first. */
-  function listNovels(): NovelEntry[] {
+  /** List every novel, newest first. `inLibraryOnly` is what the shelf shows. */
+  function listNovels(options: { readonly inLibraryOnly?: boolean } = {}): NovelLibraryEntry[] {
+    const where = options.inLibraryOnly ? 'WHERE inLibrary = 1 ' : ''
     const rows = db
-      .prepare(
-        `SELECT id, source, title, author, thumbnail, status, categoryIds, source_hash AS sourceHash, addedAt, updatedAt
-         FROM novels ORDER BY addedAt DESC`
-      )
-      .all() as NovelEntry[]
-    return rows
+      .prepare(`SELECT ${NOVEL_COLUMNS} FROM novels ${where}ORDER BY addedAt DESC`)
+      .all() as (NovelEntry & { inLibrary: number })[]
+    return rows.map(toLibraryEntry)
   }
 
   /** Get one novel by id. */
-  function getNovel(id: number): NovelEntry | undefined {
-    return db
-      .prepare(
-        `SELECT id, source, title, author, thumbnail, status, categoryIds, source_hash AS sourceHash, addedAt, updatedAt
-         FROM novels WHERE id = ?`
-      )
-      .get(id) as NovelEntry | undefined
+  function getNovel(id: number): NovelLibraryEntry | undefined {
+    const row = db
+      .prepare(`SELECT ${NOVEL_COLUMNS} FROM novels WHERE id = ?`)
+      .get(id) as (NovelEntry & { inLibrary: number }) | undefined
+    return row ? toLibraryEntry(row) : undefined
   }
 
   /** Create a novel from a local import. Returns the new row. */
-  function createNovel(request: NovelCreateRequest): NovelResult<NovelEntry> {
+  function createNovel(request: NovelCreateRequest): NovelResult<NovelLibraryEntry> {
     try {
       const result = db
         .prepare(
@@ -85,7 +96,7 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
           request.addedAt,
           request.updatedAt
         )
-      const entry: NovelEntry = {
+      const entry: NovelLibraryEntry = {
         id: Number(result.lastInsertRowid),
         source: request.source,
         title: request.title,
@@ -94,6 +105,7 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
         status: request.status,
         categoryIds: request.categoryIds,
         sourceHash: request.sourceHash ?? null,
+        inLibrary: true,
         addedAt: request.addedAt,
         updatedAt: request.updatedAt,
       }
@@ -107,13 +119,11 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
   }
 
   /** The novel (if any) that already holds these exact bytes — the dedupe lookup. */
-  function findBySourceHash(hash: string): NovelEntry | undefined {
-    return db
-      .prepare(
-        `SELECT id, source, title, author, thumbnail, status, categoryIds, source_hash AS sourceHash, addedAt, updatedAt
-         FROM novels WHERE source_hash = ? LIMIT 1`
-      )
-      .get(hash) as NovelEntry | undefined
+  function findBySourceHash(hash: string): NovelLibraryEntry | undefined {
+    const row = db
+      .prepare(`SELECT ${NOVEL_COLUMNS} FROM novels WHERE source_hash = ? LIMIT 1`)
+      .get(hash) as (NovelEntry & { inLibrary: number }) | undefined
+    return row ? toLibraryEntry(row) : undefined
   }
 
   /** `"3,1,x,1"` → `"1,3"` — digits only, deduped, numeric sort; junk tokens dropped. */
@@ -149,6 +159,29 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
       db.prepare(
         `UPDATE novels SET title = ?, author = ?, status = ?, thumbnail = ?, categoryIds = ?, updatedAt = ? WHERE id = ?`
       ).run(title, author, status, thumbnail, categoryIds, updatedAt, id)
+      const entry = getNovel(id)
+      if (!entry) return novelFailure('not_found', 'That novel no longer exists')
+      return novelSuccess(entry)
+    } catch (error) {
+      return novelFailure(
+        'failed',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  }
+
+  /**
+   * Owner spec 2026-11-27: following is its own action. Removing a novel from the library keeps
+   * the row, so its chapters, history and downloaded files stay readable from Downloads; only
+   * the shelf and Updates stop listing it. `deleteNovel` remains the destructive path.
+   */
+  function setNovelInLibrary(id: number, inLibrary: boolean): NovelResult<NovelLibraryEntry> {
+    try {
+      const existing = getNovel(id)
+      if (!existing) return novelFailure('not_found', 'That novel no longer exists')
+      if (existing.inLibrary !== inLibrary) {
+        db.prepare('UPDATE novels SET inLibrary = ? WHERE id = ?').run(inLibrary ? 1 : 0, id)
+      }
       const entry = getNovel(id)
       if (!entry) return novelFailure('not_found', 'That novel no longer exists')
       return novelSuccess(entry)
@@ -499,6 +532,7 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
     getNovel,
     createNovel,
     updateNovel,
+    setNovelInLibrary,
     deleteNovel,
     listChapters,
     getChapter,
