@@ -46,15 +46,17 @@ type HubService = {
   ) => NovelResult<void>
 }
 
-type HubDb = {
-  prepare: (sql: string) => { run: (...args: unknown[]) => unknown }
-}
+type HubDb = Pick<import('better-sqlite3').Database, 'prepare'>
 
-export interface NovelHubImportDeps {
-  readonly service: HubService
-  readonly db: HubDb
+/** What lazy chapter materialization needs — no database, no service. */
+export interface NovelHubChapterDeps {
   readonly novelsDir: string
   readonly client: HubClient
+}
+
+export interface NovelHubImportDeps extends NovelHubChapterDeps {
+  readonly service: HubService
+  readonly db: HubDb
 }
 
 export const NOVELHUB_SOURCE = 'novelhub'
@@ -87,6 +89,11 @@ export function chaptersMapPath(novelsDir: string, novelId: string): string {
 
 export function chapterHtmlPath(novelsDir: string, novelId: string, seq: number): string {
   return join(novelsDir, NOVELHUB_SOURCE, novelId, `${seq}.html`)
+}
+
+/** The remote novelId is encoded in the chapter folder; recover it for lazy materialization. */
+export function novelHubIdFromPath(filePath: string): string | null {
+  return filePath.match(/[\\/]novelhub[\\/](\d+)[\\/]/)?.[1] ?? null
 }
 
 function insideNovelsDir(novelsDir: string, file: string): boolean {
@@ -193,7 +200,7 @@ export async function importNovelByNovelId(
  * mapping/file; callers keep serving the chapter row's path once it exists.
  */
 export async function materializeChapter(
-  deps: NovelHubImportDeps,
+  deps: NovelHubChapterDeps,
   novelId: string,
   chapterPath: string
 ): Promise<string | null> {

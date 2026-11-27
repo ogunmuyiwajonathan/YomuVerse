@@ -11,6 +11,7 @@ import {
   materializeChapter,
   novelStatusFromDesc,
   NOVELHUB_SOURCE,
+  novelHubIdFromPath,
   type NovelHubImportDeps
 } from './novelHubImport'
 import { chapterTextToHtml } from './novelHubHtml'
@@ -45,7 +46,14 @@ beforeEach(async () => {
   dbRuns = []
   deps = {
     novelsDir: dir,
-    db: { prepare: () => ({ run: (...args: unknown[]) => { dbRuns.push(args); return { changes: 1 } } }) },
+    db: {
+      prepare: () => ({
+        run: (...args: unknown[]) => {
+          dbRuns.push(args)
+          return { changes: 1 }
+        }
+      })
+    } as unknown as NovelHubImportDeps['db'],
     client: {
       detail: async () => detail,
       chapterList: async () => chapters,
@@ -73,6 +81,8 @@ afterEach(async () => {
 
 describe('NovelHub import', () => {
   it('maps status and dedupes by the novelId + detail stamp hash', async () => {
+    expect(novelHubIdFromPath(chapterHtmlPath('/data/novels', ID, 1))).toBe(ID)
+    expect(novelHubIdFromPath('/data/other/1.html')).toBeNull()
     expect(novelStatusFromDesc('Completed')).toBe('COMPLETED')
     expect(novelStatusFromDesc('Ongoing')).toBe('ONGOING')
     expect(novelStatusFromDesc(null)).toBe('UNKNOWN')
