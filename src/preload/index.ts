@@ -27,7 +27,7 @@ import type {
   LibraryToggleResult
 } from '@shared/library'
 import type { CategoryUpdateRequest, CategoryUpdateResult } from '@shared/categories'
-import type { DownloadStatus } from '@shared/download'
+import type { DownloadStatus, DownloadedChapters } from '@shared/download'
 import type { CatalogueData, CatalogueRequest } from '@shared/discover/catalogue'
 import type { SourceMatchResult } from '@shared/discover/types'
 import type {
@@ -147,6 +147,8 @@ const api: AppApi = {
     >,
   downloadsStatus: () =>
     ipcRenderer.invoke('downloads:status') as Promise<DiscoveryResult<DownloadStatus>>,
+  downloadsDownloaded: () =>
+    ipcRenderer.invoke('downloads:downloaded') as Promise<DiscoveryResult<DownloadedChapters>>,
   downloadsEnqueue: (chapterId: number) =>
     ipcRenderer.invoke('downloads:enqueue', chapterId) as Promise<DiscoveryResult<void>>,
   downloadsEnqueueMany: (chapterIds: readonly number[]) =>

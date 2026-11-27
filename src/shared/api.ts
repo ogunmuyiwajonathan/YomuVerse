@@ -27,7 +27,7 @@ import type {
   LibraryToggleResult
 } from '@shared/library'
 import type { CategoryUpdateRequest, CategoryUpdateResult } from '@shared/categories'
-import type { DownloadStatus } from '@shared/download'
+import type { DownloadStatus, DownloadedChapters } from '@shared/download'
 import type { CatalogueData, CatalogueRequest } from '@shared/discover/catalogue'
 import type { SourceMatchResult } from '@shared/discover/types'
 import type {
@@ -267,6 +267,8 @@ export interface AppApi {
 
   /** FR-DL-01: engine-owned queue; polled by the Downloads screen. */
   downloadsStatus(): Promise<DiscoveryResult<DownloadStatus>>
+  /** Chapters actually stored offline, independent of the queue. */
+  downloadsDownloaded(): Promise<DiscoveryResult<DownloadedChapters>>
   downloadsEnqueue(chapterId: number): Promise<DiscoveryResult<void>>
   /** FR-DL-02/07: queue a batch after the free-space check. */
   downloadsEnqueueMany(chapterIds: readonly number[]): Promise<DiscoveryResult<{ queued: number }>>

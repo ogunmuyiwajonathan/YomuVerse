@@ -27,6 +27,20 @@ export interface DownloadStatus {
   readonly queue: readonly DownloadQueueItem[]
 }
 
+/** A chapter whose files the engine holds — a different fact from "is in our download queue". */
+export interface DownloadedChapter {
+  readonly id: number
+  readonly name: string
+  readonly chapterNumber: number | null
+  readonly isDownloaded: boolean
+  readonly manga: { readonly id: number; readonly title: string }
+}
+
+export interface DownloadedChapters {
+  readonly totalCount: number
+  readonly chapters: readonly DownloadedChapter[]
+}
+
 /** FR-DL-02: the largest batch one click may queue; the free-space check runs first. */
 export const DOWNLOAD_BATCH_LIMIT = 20
 

@@ -46,7 +46,7 @@ import type {
   LibraryToggleResult
 } from '@shared/library'
 import type { CategoryUpdateResult } from '@shared/categories'
-import { DOWNLOAD_BATCH_LIMIT, freeSpaceFor, type DownloadStatus } from '@shared/download'
+import { DOWNLOAD_BATCH_LIMIT, freeSpaceFor, type DownloadStatus, type DownloadedChapters } from '@shared/download'
 import { createDiscoveryService, type DiscoveryService } from '@main/discovery/service'
 import { createAniListCatalogue } from '@main/discovery/anilist'
 import { createSourceCheckService, type SourceCheckRequest } from '@main/discovery/sourceCheck'
@@ -869,6 +869,17 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     const verdict = freeSpaceFor(count, (await meter().get()).freeBytes)
     if (!verdict.ok) throw new Error(verdict.message ?? 'Not enough free space')
   }
+
+  ipcMain.handle(
+    'downloads:downloaded',
+    async (): Promise<DiscoveryResult<DownloadedChapters>> => {
+      try {
+        return success(await engine.withClient((client) => client.downloadedChapters()))
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
 
   ipcMain.handle(
     'downloads:enqueue',

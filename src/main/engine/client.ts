@@ -32,7 +32,7 @@
 import { ENGINE_READY_TIMEOUT_MS } from '@shared/config'
 import { isRemovedSourceMessage } from '@shared/discovery'
 import { LIBRARY_PAGE_SIZE, type LibraryToggleResult } from '@shared/library'
-import type { DownloadStatus } from '@shared/download'
+import type { DownloadStatus, DownloadedChapters } from '@shared/download'
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -538,6 +538,20 @@ const DELETE_CATEGORY: Operation = {
 }
 
 /**
+ * FR-LIB-06: rename a grouping and/or mark it the default for new additions. The engine's patch
+ * takes `name` and `default` (plus update/download inclusion, which this app does not expose); the
+ * payload returns the category so the screen adopts the engine's answer, never its own guess.
+ */
+const UPDATE_CATEGORY: Operation = {
+  name: 'UpdateLibraryCategory',
+  document: `
+    mutation UpdateLibraryCategory($input: UpdateCategoryInput!) {
+      updateCategory(input: $input) { category { id name order default isDefaultCategory } }
+    }
+  `
+}
+
+/**
  * V-11 / D-20: `MangaFilterInput` supports `sourceId` and `url`, so a `manga_key`
  * resolves to an engine numeric id. The base64url route fallback is gone.
  */
@@ -629,6 +643,25 @@ const DOWNLOAD_STATUS: Operation = {
 }
 
 const DOWNLOAD_MUTATION_FIELDS = 'downloadStatus { state }'
+
+/**
+ * The real "what is stored offline" source: the engine's chapter table, filtered by
+ * `isDownloaded`. The download queue is a different fact and empties on Clear — this one survives
+ * a restart. `ChapterConditionInput` is in the schema shipped with v2.4.2366.
+ */
+const LIST_DOWNLOADED_CHAPTERS: Operation = {
+  name: 'DownloadedChapters',
+  document: `
+    query DownloadedChapters($first: Int!) {
+      chapters(condition: { isDownloaded: true }, first: $first) {
+        totalCount
+        nodes { id name chapterNumber isDownloaded manga { id title } }
+      }
+    }
+  `
+}
+
+const DOWNLOADED_PAGE_SIZE = 500
 
 const ENQUEUE_DOWNLOAD: Operation = {
   name: 'EnqueueDownload',
@@ -927,9 +960,16 @@ export interface EngineClient {
   }): Promise<{ mangaId: number; categories: readonly EngineCategory[] } | null>
   /** FR-LIB-14: delete a grouping; true when the engine accepted the id. */
   deleteLibraryCategory(categoryId: number): Promise<boolean>
+  /** FR-LIB-06: rename and/or set the default grouping; null when the engine refused the id. */
+  updateLibraryCategory(
+    categoryId: number,
+    patch: { name?: string; default?: boolean }
+  ): Promise<EngineCategory | null>
   fetchChapterPages(input: { chapterId: number; format?: string }): Promise<ChapterPages>
   /** FR-DL-01: engine-owned downloader state and queue, newest state straight from the engine. */
   downloadStatus(): Promise<DownloadStatus>
+  /** Every chapter the engine has on disk, independent of the queue. */
+  downloadedChapters(): Promise<DownloadedChapters>
   /** FR-DL-02: queue one chapter by its engine id. */
   enqueueDownload(chapterId: number): Promise<void>
   /** Remove one queued chapter (does not delete an already downloaded file). */
@@ -1323,6 +1363,13 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
       return data.deleteCategory?.category?.id === categoryId
     },
 
+    async updateLibraryCategory(categoryId, patch): Promise<EngineCategory | null> {
+      const data = await withRetry<{
+        updateCategory: { category: EngineCategory | null } | null
+      }>(UPDATE_CATEGORY, { input: { id: categoryId, patch } }, `category:${categoryId}`)
+      return data.updateCategory?.category ?? null
+    },
+
     async fetchChapterPages(input): Promise<ChapterPages> {
       const variables: Record<string, unknown> = {
         input: { chapterId: input.chapterId, format: input.format ?? 'image' }
@@ -1341,6 +1388,23 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
         'downloadStatus'
       )
       return data.downloadStatus ?? { state: 'STOPPED', queue: [] }
+    },
+
+    async downloadedChapters(): Promise<DownloadedChapters> {
+      const data = await withRetry<{
+        chapters: { totalCount: number | null; nodes: readonly DownloadedChapters['chapters'][number][] | null } | null
+      }>(LIST_DOWNLOADED_CHAPTERS, { first: DOWNLOADED_PAGE_SIZE }, 'downloadedChapters')
+      const nodes = data.chapters?.nodes ?? []
+      return {
+        totalCount: data.chapters?.totalCount ?? nodes.length,
+        chapters: nodes.map((chapter) => ({
+          id: chapter.id,
+          name: chapter.name,
+          chapterNumber: chapter.chapterNumber ?? null,
+          isDownloaded: chapter.isDownloaded === true,
+          manga: { id: chapter.manga.id, title: chapter.manga.title }
+        }))
+      }
     },
 
     async enqueueDownload(chapterId: number): Promise<void> {
