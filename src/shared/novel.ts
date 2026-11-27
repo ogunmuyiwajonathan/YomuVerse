@@ -254,3 +254,72 @@ export interface NovelPluginRunRequest {
   readonly method: 'popularNovels' | 'searchNovels' | 'parseNovel' | 'parseChapter'
   readonly args: readonly unknown[]
 }
+
+// --- NovelHub direct integration (owner handoff, no plugin index / no SDK / no migration) ---
+
+/** The subset of a NovelHub cover we actually use. Its API sometimes returns a bare URL. */
+export interface NovelHubCover {
+  readonly url: string
+  readonly width?: number
+  readonly height?: number
+}
+
+/** A book as it appears in a home/rank/genre section. */
+export interface NovelHubBook {
+  readonly novelId: string
+  readonly title: string
+  readonly author?: string | null
+  readonly cover?: NovelHubCover | string | null
+  readonly summary?: string | null
+  readonly novelStatusDesc?: string | null
+  readonly totalChapters?: number
+  readonly genres?: readonly string[] | null
+}
+
+/** A home/rank/genre row: the API nests its books in `contentList`. */
+export interface NovelHubSection {
+  readonly title?: string
+  readonly type?: string
+  readonly link?: string
+  readonly contentList?: readonly NovelHubBook[]
+  readonly list?: readonly NovelHubBook[]
+}
+
+/** Detail response for one novel. */
+export interface NovelHubDetail extends NovelHubBook {
+  readonly totalWords?: number
+  readonly firstChapterId?: string | null
+  readonly navFileUrl?: string | null
+  readonly lastUpdateTime?: number | string | null
+}
+
+/** One entry of the chapter-list response (all chapters arrive in one call). */
+export interface NovelHubChapterRef {
+  readonly chapterId?: string
+  readonly seq: number
+  readonly chapterName: string
+  readonly fileUrl: string
+  readonly totalWords?: number
+  readonly fileSize?: number
+  readonly lastUpdateTime?: number | string
+}
+
+/** The three catalogue sections rendered by the NovelHub panel. */
+export interface NovelHubCatalog {
+  readonly home: readonly NovelHubSection[]
+  readonly rankings: readonly NovelHubSection[]
+  readonly genres: readonly NovelHubSection[]
+}
+
+/** What `novelhub:import` takes. */
+export interface NovelHubImportRequest {
+  readonly novelId: string
+}
+
+/** What `novelhub:import` returns. */
+export interface NovelHubImportResult {
+  readonly novelId: number
+  readonly title: string
+  readonly chapters: number
+  readonly duplicate: boolean
+}

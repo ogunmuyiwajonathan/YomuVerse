@@ -47,6 +47,10 @@ import type {
   NovelImportOutcome,
   NovelMetadataEditRequest,
   NovelPlugin,
+  NovelHubCatalog,
+  NovelHubDetail,
+  NovelHubImportRequest,
+  NovelHubImportResult,
 } from '@shared/novel'
 
 export type PickedFolder =
@@ -367,6 +371,15 @@ export interface AppApi {
 
   /** Edit a novel's metadata (title, author, status, thumbnail). */
   novelsMetadataEdit(request: NovelMetadataEditRequest): Promise<NovelResult<NovelEntry>>
+
+  /** NovelHub catalogue sections (home, rankings, genres) for the Add panel. */
+  novelhubCatalog(): Promise<NovelResult<NovelHubCatalog>>
+
+  /** NovelHub detail for the import preview; no row is created. */
+  novelhubDetail(novelId: string): Promise<NovelResult<NovelHubDetail>>
+
+  /** Create a local novel + chapter rows from a NovelHub novelId; chapters stay lazy. */
+  novelhubImport(request: NovelHubImportRequest): Promise<NovelResult<NovelHubImportResult>>
 
   /** List known novel sources (the "local" source is always present). */
   novelsSources(): Promise<NovelResult<readonly NovelSource[]>>
