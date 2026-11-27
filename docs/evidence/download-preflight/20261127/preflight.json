@@ -1,0 +1,30 @@
+{
+  "measuredAt": "2026-11-27",
+  "engine": "v2.4.2366",
+  "rule": {
+    "perChapterBytes": 20971520,
+    "reserveBytes": 268435456,
+    "oneChapterNeedBytes": 289406976
+  },
+  "live": {
+    "freeBytes": 16980180992,
+    "fitsWithReserve": true,
+    "chapterId": 9607,
+    "alreadyDownloaded": false,
+    "enqueue": { "ok": true },
+    "queueLength": { "before": 0, "after": 1, "final": 0 },
+    "dequeue": { "ok": true }
+  },
+  "guards": {
+    "zero": { "ok": false, "message": "expected a positive chapter id" },
+    "text": { "ok": false, "message": "expected a positive chapter id" }
+  },
+  "notMeasured": ["refusal branch (needs a drive under 289406976 B free)"],
+  "gates": {
+    "download.test.ts": "12 passed",
+    "eslint src/main/ipc/index.ts": "exit 0",
+    "tsc node": "0 errors",
+    "tsc web": "0 errors",
+    "full suite": "1251 passed / 1 skipped"
+  }
+}

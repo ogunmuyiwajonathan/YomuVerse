@@ -830,8 +830,30 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     return value
   }
 
-  ipcMain.handle('downloads:enqueue', (_event, request: unknown): Promise<DiscoveryResult<void>> =>
-    downloadWrite((client) => client.enqueueDownload(chapterId(request)))
+  /**
+   * FR-DL-07: one free-space rule for every path that queues, so a single chapter is refused on
+   * the same arithmetic as a batch. Throwing keeps the message the verdict wrote, and
+   * `downloadWrite` turns it into the failure the caller toasts.
+   */
+  async function assertFreeSpace(count: number): Promise<void> {
+    const verdict = freeSpaceFor(count, (await meter().get()).freeBytes)
+    if (!verdict.ok) throw new Error(verdict.message ?? 'Not enough free space')
+  }
+
+  ipcMain.handle(
+    'downloads:enqueue',
+    async (_event, request: unknown): Promise<DiscoveryResult<void>> => {
+      let id: number
+      try {
+        id = chapterId(request)
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+      return downloadWrite(async (client) => {
+        await assertFreeSpace(1)
+        await client.enqueueDownload(id)
+      })
+    }
   )
 
   ipcMain.handle('downloads:dequeue', (_event, request: unknown): Promise<DiscoveryResult<void>> =>
@@ -871,9 +893,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
         return failure('failed', error instanceof Error ? error.message : String(error))
       }
       try {
-        const usage = await meter().get()
-        const verdict = freeSpaceFor(ids.length, usage.freeBytes)
-        if (!verdict.ok) return failure('failed', verdict.message ?? 'Not enough free space')
+        await assertFreeSpace(ids.length)
         await engine.withClient((client) => client.enqueueDownloads(ids))
         return success({ queued: ids.length })
       } catch (error) {
