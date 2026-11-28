@@ -9,12 +9,13 @@
  * Renders under the shared Novels header — no banner or ScreenHeader of its own.
  */
 
-import { AlertCircle, ShieldAlert } from 'lucide-react'
+import { ShieldAlert } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
-import { EmptyState } from '@/components/EmptyState'
 import { toast } from '@/store/toasts'
 import type { NovelSource } from '@shared/novel'
+
+import { openNovelHubPanel } from './novelEvents'
 
 const NOVEL_SOURCE_LOCAL = 'local'
 
@@ -106,6 +107,29 @@ export function NovelsSourcesScreen() {
               </span>
             </li>
           ) : null}
+          {/* NovelHub is built in and always on: it is a lookup by ID, not a plugin to install. */}
+          <li
+            className="group flex items-center justify-between px-2 py-3 transition-colors hover:bg-white/5"
+            data-testid="novels-sources-novelhub"
+          >
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <span className="block text-sm text-text">NovelHub</span>
+                <span className="text-xs text-text-subtle">Built-in · add novels by ID</span>
+              </div>
+              <span className="rounded-full bg-accent/70 px-2 py-0.5 font-semibold text-bg">
+                Enabled
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={openNovelHubPanel}
+              data-testid="novels-sources-novelhub-action"
+              className="hit-target cursor-pointer text-xs font-medium text-accent hover:underline"
+            >
+              Add novel
+            </button>
+          </li>
           {pluginSources.length === 0 ? (
             <li className="px-2 py-4 text-center text-sm text-text-subtle">
               No plugin sources installed yet. Add one from a plugin repo URL.
@@ -151,14 +175,6 @@ export function NovelsSourcesScreen() {
           )}
         </ul>
       </section>
-
-      <div className="mt-8" data-testid="novels-sources-empty">
-        <EmptyState
-          title="No sources yet"
-          description="Install a plugin repository to browse novels from the web."
-          glyph={<AlertCircle aria-hidden="true" className="size-7" />}
-        />
-      </div>
     </div>
   )
 }

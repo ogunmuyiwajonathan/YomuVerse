@@ -21,12 +21,15 @@ import { WindowBar } from '@/components/WindowBar'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
 import { importFiles } from './importFiles'
+import { onOpenNovelHubPanel } from './novelEvents'
+import { NovelHubPanel } from './NovelHubPanel'
 
 export function NovelsLayout() {
   const location = useLocation()
   const active = location.pathname.replace('/novels', '') || '/library'
   const novelsEnabled = useSettings((state) => state.novelsEnabled)
   const [importing, setImporting] = useState<string | null>(null)
+  const [hubOpen, setHubOpen] = useState(false)
   const importFileRef = useRef<HTMLInputElement>(null)
 
   // Progress events arrive on their own channel while main parses each file.
@@ -49,6 +52,9 @@ export function NovelsLayout() {
   const startImport = (): void => {
     importFileRef.current?.click()
   }
+
+  // The Sources tab's NovelHub row lives outside this component, so it asks through an event.
+  useEffect(() => onOpenNovelHubPanel(() => setHubOpen(true)), [])
 
   const onLibrary = active === '/library'
 
@@ -98,6 +104,14 @@ export function NovelsLayout() {
                   ) : null}
                   <button
                     type="button"
+                    data-testid="novels-novelhub-button"
+                    onClick={() => setHubOpen(true)}
+                    className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm font-medium text-text-muted transition-colors hover:border-accent hover:text-text"
+                  >
+                    Add from NovelHub
+                  </button>
+                  <button
+                    type="button"
                     data-testid="novels-import-button"
                     disabled={importing !== null}
                     className="hit-target btn-primary cursor-pointer rounded-pill px-4 text-sm font-semibold disabled:cursor-default disabled:opacity-60"
@@ -133,6 +147,7 @@ export function NovelsLayout() {
           <Outlet />
         </div>
       </div>
+      <NovelHubPanel open={hubOpen} onClose={() => setHubOpen(false)} />
     </div>
   )
 }
