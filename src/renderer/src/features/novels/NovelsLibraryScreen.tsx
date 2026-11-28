@@ -26,7 +26,6 @@ import { Skeleton } from '@/components/Skeleton'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
 import { importFiles } from './importFiles'
-import { onNovelShelfChange } from './novelEvents'
 import type { NovelCategory, NovelEntry } from '@shared/novel'
 
 const SHELF_GRID = 'grid gap-x-5 gap-y-8'
@@ -107,9 +106,6 @@ export function NovelsLibraryScreen() {
     })
     return unsubscribe
   }, [])
-
-  // A NovelHub import has no progress channel, so the panel announces the change instead.
-  useEffect(() => onNovelShelfChange(() => void refresh()), [])
 
   // Track the drag on the window rather than on this screen's own box. A counter
   // on dragenter/dragleave can only stay ahead of the browser if every enter has a

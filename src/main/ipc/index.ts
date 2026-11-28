@@ -57,12 +57,6 @@ import { resizeCoverToJpeg } from '@main/images/resize'
 import { createExtensionsService, type ExtensionsService } from '@main/extensions/service'
 import { createKeepAwake } from '@main/power/keepAwake'
 import { createNovelService, type NovelService, NOVELS_STORAGE_SUBDIR } from '@main/novels/service'
-import { novelHubClient } from '@main/novels/novelHubClient'
-import {
-  importNovelByNovelId,
-  materializeChapter,
-  novelHubIdFromPath
-} from '@main/novels/novelHubImport'
 import { createFavouritesService, type FavouritesService } from '@main/library/favourites'
 import { createPluginService, type PluginService } from '@main/novels/plugin'
 import { appDb } from '@main/index'
@@ -80,9 +74,6 @@ import type {
   NovelCategoryDeleteResult,
   NovelCategoryRestoreRequest,
   NovelPlugin,
-  NovelHubCatalog,
-  NovelHubDetail,
-  NovelHubImportResult,
   PluginRunResult,
 } from '@shared/novel'
 
@@ -188,27 +179,6 @@ function novelServiceInstance(): NovelService {
     novelService = createNovelService({ db: appDb, novelsDir: novelsDir() })
   }
   return novelService
-}
-
-/**
- * Chapter HTML from disk. A NovelHub chapter is a row with no file until its first open (owner
- * handoff: lazy, never bulk), so a missing file is fetched once and cached; anything else missing
- * keeps its original error.
- */
-async function readChapterHtml(full: string): Promise<string> {
-  try {
-    return await readFile(full, 'utf8')
-  } catch (error) {
-    const remoteNovelId = novelHubIdFromPath(full)
-    if (remoteNovelId === null) throw error
-    const html = await materializeChapter(
-      { novelsDir: novelsDir(), client: novelHubClient },
-      remoteNovelId,
-      full
-    )
-    if (html === null) throw error
-    return html
-  }
 }
 
 let favouritesService: FavouritesService | null = null
@@ -1276,58 +1246,6 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     }
   )
 
-  // --- NovelHub direct integration (owner handoff: no plugin index, no SDK headers) ---
-  ipcMain.handle(
-    'novelhub:catalog',
-    async (): Promise<NovelResult<NovelHubCatalog>> => {
-      try {
-        return novelSuccess(await novelHubClient.catalog())
-      } catch (error) {
-        return novelFailure('failed', error instanceof Error ? error.message : String(error))
-      }
-    }
-  )
-
-  ipcMain.handle(
-    'novelhub:detail',
-    async (_event, novelId: unknown): Promise<NovelResult<NovelHubDetail>> => {
-      if (typeof novelId !== 'string' || !/^\d+$/.test(novelId.trim())) {
-        throw new Error('novelhub:detail expects a numeric novelId')
-      }
-      try {
-        return novelSuccess(await novelHubClient.detail(novelId.trim()))
-      } catch (error) {
-        return novelFailure('failed', error instanceof Error ? error.message : String(error))
-      }
-    }
-  )
-
-  // The renderer's CSP only allows same-origin, data: and blob: images, so a NovelHub cover is
-  // fetched in main and handed over as a data URL. The client caps size and refuses non-HTTPS.
-  ipcMain.handle('novelhub:cover', async (_event, url: unknown): Promise<string | null> => {
-    if (typeof url !== 'string' || url.trim() === '') {
-      throw new Error('novelhub:cover expects a URL')
-    }
-    return novelHubClient.fetchCoverDataUrl(url.trim())
-  })
-
-  ipcMain.handle(
-    'novelhub:import',
-    async (_event, request: unknown): Promise<NovelResult<NovelHubImportResult>> => {
-      if (!isPlainObject(request) || typeof request['novelId'] !== 'string') {
-        throw new Error('novelhub:import expects a request with a novelId')
-      }
-      return importNovelByNovelId(
-        {
-          service: novelServiceInstance(),
-          novelsDir: novelsDir(),
-          client: novelHubClient
-        },
-        request['novelId']
-      )
-    }
-  )
-
   // The reader gets sanitized chapter HTML from disk. The path must resolve inside the
   // novels storage dir — never an arbitrary renderer-supplied file.
   ipcMain.handle(
@@ -1345,7 +1263,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
         if (full !== root && !full.startsWith(root + sep)) {
           return novelFailure('failed', 'Chapter file is outside the novels folder')
         }
-        const html = await readChapterHtml(full)
+        const html = await readFile(full, 'utf8')
         return novelSuccess({ html, title: chapter.title, number: chapter.number })
       } catch (error) {
         return novelFailure(

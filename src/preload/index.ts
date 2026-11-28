@@ -47,10 +47,6 @@ import type {
   NovelImportOutcome,
   NovelMetadataEditRequest,
   NovelPlugin,
-  NovelHubCatalog,
-  NovelHubDetail,
-  NovelHubImportRequest,
-  NovelHubImportResult,
 } from '@shared/novel'
 
 /**
@@ -232,14 +228,6 @@ const api: AppApi = {
   },
   novelsMetadataEdit: (request: NovelMetadataEditRequest) =>
     ipcRenderer.invoke('novels:metadata:edit', request) as Promise<NovelResult<NovelEntry>>,
-  novelhubCatalog: () =>
-    ipcRenderer.invoke('novelhub:catalog') as Promise<NovelResult<NovelHubCatalog>>,
-  novelhubDetail: (novelId: string) =>
-    ipcRenderer.invoke('novelhub:detail', novelId) as Promise<NovelResult<NovelHubDetail>>,
-  novelhubImport: (request: NovelHubImportRequest) =>
-    ipcRenderer.invoke('novelhub:import', request) as Promise<NovelResult<NovelHubImportResult>>,
-  novelhubCover: (url: string) =>
-    ipcRenderer.invoke('novelhub:cover', url) as Promise<string | null>,
   novelsSources: () =>
     ipcRenderer.invoke('novels:sources') as Promise<NovelResult<readonly NovelSource[]>>,
   novelsSourceToggle: (request: { id: string; enabled: boolean }) =>
