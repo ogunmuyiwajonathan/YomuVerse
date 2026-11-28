@@ -55,6 +55,7 @@ import {
 } from '@shared/reader/chapterNav'
 import {
   DEFAULT_PRELOAD_PAGES,
+  clampToSpan,
   planPageWindow,
   type PageSpan,
   type PageWindowPlan
@@ -420,6 +421,9 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const [chromeVisible, setChromeVisible] = useState(true)
   const hideTimerRef = useRef<number | null>(null)
   const downTravelRef = useRef(0)
+  const forwardTurnsRef = useRef(0)
+  /** Paged mode stays on this page until an explicit turn changes it (LTR and RTL alike). */
+  const lockedPageRef = useRef<number | null>(null)
   const lastScrollTopRef = useRef(0)
   const pointerYRef = useRef<number | null>(null)
   const chromeVisibleRef = useRef(true)
@@ -430,9 +434,18 @@ export function Reader({ fixture }: ReaderProps = {}) {
       hideTimerRef.current = null
     }
   }, [])
+  const armHideTimer = useCallback((): void => {
+    if (!chromeVisibleRef.current || hideTimerRef.current !== null) return
+    hideTimerRef.current = window.setTimeout(() => {
+      hideTimerRef.current = null
+      chromeVisibleRef.current = false
+      setChromeVisible(false)
+    }, AUTO_HIDE_IDLE_MS)
+  }, [])
   const revealChrome = useCallback((): void => {
     clearHideTimer()
     downTravelRef.current = 0
+    forwardTurnsRef.current = 0
     chromeVisibleRef.current = true
     setChromeVisible(true)
   }, [clearHideTimer])
@@ -1170,6 +1183,16 @@ export function Reader({ fixture }: ReaderProps = {}) {
     rafRef.current = requestAnimationFrame(() => {
       rafRef.current = 0
       computeWindow()
+      const scroller = scrollerRef.current
+      if (paged && scroller !== null) {
+        const span =
+          spansRef.current.find((entry) => entry.index === lockedPageRef.current) ??
+          spansRef.current.find((entry) => scroller.scrollTop < entry.end)
+        if (span) {
+          const clamped = clampToSpan(span, scroller.scrollTop, scroller.clientHeight)
+          if (clamped !== scroller.scrollTop) scroller.scrollTop = clamped
+        }
+      }
       // FR-RDR-37: the same scroll tick drives the page window and the chrome decision, so the
       // fade never lags the position by a frame. No layout value is changed — only opacity.
       const scrollTop = scrollerRef.current?.scrollTop ?? 0
@@ -1185,20 +1208,19 @@ export function Reader({ fixture }: ReaderProps = {}) {
         pointerY: pointerYRef.current,
         busy,
         autoMoving: auto.moving,
-        focusMode
+        focusMode,
+        pageTurns: forwardTurnsRef.current
       })
       if (decision === 'show') {
         revealChrome()
-      } else if (decision === 'hide' && chromeVisibleRef.current && hideTimerRef.current === null) {
-        hideTimerRef.current = window.setTimeout(() => {
-          hideTimerRef.current = null
-          chromeVisibleRef.current = false
-          setChromeVisible(false)
-        }, AUTO_HIDE_IDLE_MS)
+      } else if (decision === 'hide') {
+        armHideTimer()
       }
     })
   }, [
+    armHideTimer,
     computeWindow,
+    paged,
     revealChrome,
     topBarMode,
     auto.moving,
@@ -1359,10 +1381,19 @@ export function Reader({ fixture }: ReaderProps = {}) {
         if (target === current) return
         const targetSpan = spans[target - 1]
         if (!targetSpan) return
+        lockedPageRef.current = target
         el.scrollTop = targetSpan.start
         // A zoomed page can be panned sideways; the next page starts at its left edge.
         el.scrollLeft = 0
         computeWindow()
+        // FR-RDR-37: a page turn is reading progress even when the fitted page cannot scroll —
+        // this is the LTR/RTL case where auto-hide used to never arm itself.
+        if (action === 'next') {
+          forwardTurnsRef.current += 1
+          armHideTimer()
+        } else {
+          revealChrome()
+        }
         return
       }
       const reduced =
@@ -1374,7 +1405,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
         behavior: reduced ? 'auto' : 'smooth'
       })
     },
-    [auto, paged, pageLabel, spans, computeWindow]
+    [auto, paged, pageLabel, spans, computeWindow, armHideTimer, revealChrome]
   )
 
   /**
@@ -1388,6 +1419,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
       const target = Math.min(Math.max(1, Math.trunc(page)), spans.length)
       const span = spans[target - 1]
       if (!span) return
+      lockedPageRef.current = target
       auto.pause('key')
       el.scrollTop = span.start
       el.scrollLeft = 0
@@ -1637,8 +1669,11 @@ export function Reader({ fixture }: ReaderProps = {}) {
         direction: view.direction
       })
       if (action === null) return
-      const atTop = el.scrollTop <= 1
-      const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+      const span = spansRef.current.find((entry) => entry.index === lockedPageRef.current)
+      const atTop = span ? el.scrollTop <= span.start + 1 : el.scrollTop <= 1
+      const atBottom = span
+        ? el.scrollTop + el.clientHeight >= span.end - 1
+        : el.scrollTop + el.clientHeight >= el.scrollHeight - 1
       if (action === 'next' && !atBottom) return
       if (action === 'previous' && !atTop) return
       const now = performance.now()

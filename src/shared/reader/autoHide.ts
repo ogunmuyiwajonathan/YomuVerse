@@ -44,6 +44,12 @@ export interface AutoHideInput {
   readonly autoMoving: boolean
   /** True while `F` / Full screen focus mode owns visibility; auto-hide must not fight it. */
   readonly focusMode: boolean
+  /**
+   * Forward page turns since the last reveal. A fitted page can be taller than the viewport in
+   * one mode and fit it in another; when it fits there is no scroll at all, so reading progress
+   * has to arm the hide itself (owner report 2026-11-28: auto-hide dead in LTR and RTL).
+   */
+  readonly pageTurns: number
 }
 
 /**
@@ -57,9 +63,10 @@ export function autoHideDecision(input: AutoHideInput): AutoHideDecision {
   if (input.mode === 'always') return 'show'
   if (input.focusMode) return 'keep'
   if (input.busy || input.autoMoving) return 'show'
-  if (input.scrollTop <= AUTO_HIDE_CHAPTER_TOP_PX) return 'show'
   if (input.pointerY !== null && input.pointerY <= AUTO_HIDE_TOP_EDGE_PX) return 'show'
   if (input.downTravel <= -AUTO_HIDE_UP_PX) return 'show'
+  if (input.pageTurns > 0) return 'hide'
+  if (input.scrollTop <= AUTO_HIDE_CHAPTER_TOP_PX) return 'show'
   if (input.downTravel >= AUTO_HIDE_DOWN_PX) return 'hide'
   return 'keep'
 }

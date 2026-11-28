@@ -17,6 +17,7 @@ function input(overrides: Partial<AutoHideInput> = {}): AutoHideInput {
     busy: false,
     autoMoving: false,
     focusMode: false,
+    pageTurns: 0,
     ...overrides
   }
 }
@@ -64,5 +65,21 @@ describe('reader auto-hide decision (FR-RDR-37)', () => {
 
   it('uses the novel reader’s 1.5 s idle, not its 2.5 s, for manga', () => {
     expect(AUTO_HIDE_IDLE_MS).toBe(1500)
+  })
+
+  it('hides after a forward page turn even when a fitted page never scrolls', () => {
+    // Fit-to-height/original can put the whole page on screen: no scrollTop delta in either
+    // reading direction, so reading progress itself has to arm the idle hide.
+    expect(autoHideDecision(input({ scrollTop: 0, downTravel: 0, pageTurns: 1 }))).toBe('hide')
+    expect(autoHideDecision(input({ scrollTop: 0, downTravel: 0, pageTurns: 0 }))).toBe('show')
+  })
+
+  it('lets explicit intents beat a forward page turn', () => {
+    expect(autoHideDecision(input({ pageTurns: 1, busy: true }))).toBe('show')
+    expect(autoHideDecision(input({ pageTurns: 1, autoMoving: true }))).toBe('show')
+    expect(autoHideDecision(input({ pageTurns: 1, pointerY: AUTO_HIDE_TOP_EDGE_PX }))).toBe('show')
+    expect(autoHideDecision(input({ pageTurns: 1, downTravel: -20 }))).toBe('show')
+    expect(autoHideDecision(input({ pageTurns: 1, focusMode: true }))).toBe('keep')
+    expect(autoHideDecision(input({ pageTurns: 1, mode: 'always' }))).toBe('show')
   })
 })

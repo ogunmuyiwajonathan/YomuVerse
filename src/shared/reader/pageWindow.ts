@@ -18,6 +18,23 @@ export interface PageSpan {
   readonly end: number
 }
 
+/**
+ * FR-RDR-37 / owner 2026-11-28: in paged mode a turn is the only way to reach the next page.
+ * Keep `scrollTop` inside the page it is already on — a tall page can still be panned, but it can
+ * never bleed into the next one. `viewport` is the scroller's `clientHeight`. Spans are chapter
+ * order, so the same rule serves LTR and RTL; only the buttons that call `navigatePage` flip.
+ */
+export function clampToSpan(
+  span: PageSpan,
+  scrollTop: number,
+  viewport: number
+): number {
+  if (viewport <= 0) return scrollTop
+  const min = span.start
+  const max = Math.max(min, span.end - viewport)
+  return Math.min(max, Math.max(min, scrollTop))
+}
+
 export interface PageWindowOptions {
   /** Pages to keep decoded ahead of the viewport (FR-RDR-23 default 3, configurable 1..6). */
   readonly preloadPages?: number

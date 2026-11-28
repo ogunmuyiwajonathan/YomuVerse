@@ -5,6 +5,7 @@ import {
   MAX_PRELOAD_PAGES,
   MIN_PRELOAD_PAGES,
   clampPreloadPages,
+  clampToSpan,
   planPageWindow,
   type PageSpan
 } from '@shared/reader/pageWindow'
@@ -15,6 +16,25 @@ const PAGES: PageSpan[] = Array.from({ length: 10 }, (_, i) => ({
   start: i * 1000,
   end: (i + 1) * 1000
 }))
+
+describe('clampToSpan — paged turn is the only way forward', () => {
+  const page2 = PAGES[1]!
+
+  it('pins a page that fits the viewport at its own start', () => {
+    expect(clampToSpan(page2, 1400, 2000)).toBe(1000)
+    expect(clampToSpan(page2, 0, 2000)).toBe(1000)
+  })
+
+  it('allows panning inside a tall page but not into the next one', () => {
+    expect(clampToSpan(page2, 1400, 400)).toBe(1400)
+    expect(clampToSpan(page2, 1900, 400)).toBe(1600) // page 2 ends at 2000
+    expect(clampToSpan(page2, 500, 400)).toBe(1000) // cannot pan above page 2
+  })
+
+  it('tolerates a zero viewport', () => {
+    expect(clampToSpan(page2, 500, 0)).toBe(500)
+  })
+})
 
 describe('preload clamp (FR-RDR-23)', () => {
   it('clamps a stale value instead of throwing', () => {
