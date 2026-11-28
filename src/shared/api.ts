@@ -383,6 +383,9 @@ export interface AppApi {
   /** Create a local novel + chapter rows from a NovelHub novelId; chapters stay lazy. */
   novelhubImport(request: NovelHubImportRequest): Promise<NovelResult<NovelHubImportResult>>
 
+  /** Cover art as a data URL (the CSP blocks remote images); null when it cannot be read. */
+  novelhubCover(url: string): Promise<string | null>
+
   /** List known novel sources (the "local" source is always present). */
   novelsSources(): Promise<NovelResult<readonly NovelSource[]>>
 

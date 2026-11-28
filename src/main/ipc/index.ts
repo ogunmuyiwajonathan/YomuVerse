@@ -1302,6 +1302,15 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     }
   )
 
+  // The renderer's CSP only allows same-origin, data: and blob: images, so a NovelHub cover is
+  // fetched in main and handed over as a data URL. The client caps size and refuses non-HTTPS.
+  ipcMain.handle('novelhub:cover', async (_event, url: unknown): Promise<string | null> => {
+    if (typeof url !== 'string' || url.trim() === '') {
+      throw new Error('novelhub:cover expects a URL')
+    }
+    return novelHubClient.fetchCoverDataUrl(url.trim())
+  })
+
   ipcMain.handle(
     'novelhub:import',
     async (_event, request: unknown): Promise<NovelResult<NovelHubImportResult>> => {
