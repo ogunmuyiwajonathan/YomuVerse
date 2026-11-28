@@ -46,8 +46,6 @@ type HubService = {
   ) => NovelResult<void>
 }
 
-type HubDb = Pick<import('better-sqlite3').Database, 'prepare'>
-
 /** What lazy chapter materialization needs — no database, no service. */
 export interface NovelHubChapterDeps {
   readonly novelsDir: string
@@ -56,7 +54,6 @@ export interface NovelHubChapterDeps {
 
 export interface NovelHubImportDeps extends NovelHubChapterDeps {
   readonly service: HubService
-  readonly db: HubDb
 }
 
 export const NOVELHUB_SOURCE = 'novelhub'
@@ -118,13 +115,10 @@ async function fileExists(file: string): Promise<boolean> {
   }
 }
 
-/** Keep the source list honest; Local and every other source are untouched. */
-export function registerNovelHubSource(db: HubDb): void {
-  db.prepare(
-    `INSERT OR IGNORE INTO novel_sources (id, name, kind, enabled) VALUES (?, ?, ?, ?)`
-  ).run(NOVELHUB_SOURCE, 'NovelHub', 'local', 1)
-}
-
+/**
+ * Create the novel row and every chapter row from a NovelHub novelId. Chapters are rows only:
+ * their text is fetched on first open (see materializeChapter), never during import.
+ */
 export async function importNovelByNovelId(
   deps: NovelHubImportDeps,
   novelId: string
@@ -139,7 +133,6 @@ export async function importNovelByNovelId(
     const hash = novelHubHash(id, detail)
     const existing = deps.service.findBySourceHash(hash)
     if (existing !== undefined) {
-      registerNovelHubSource(deps.db)
       return novelSuccess({
         novelId: existing.id,
         title: existing.title,
@@ -182,7 +175,6 @@ export async function importNovelByNovelId(
 
     const replaced = deps.service.replaceChapters(created.data.id, rows)
     if (!replaced.ok) return replaced
-    registerNovelHubSource(deps.db)
     await atomicWrite(chaptersMapPath(deps.novelsDir, id), JSON.stringify(map))
     return novelSuccess({
       novelId: created.data.id,

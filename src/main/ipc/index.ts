@@ -1308,11 +1308,9 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       if (!isPlainObject(request) || typeof request['novelId'] !== 'string') {
         throw new Error('novelhub:import expects a request with a novelId')
       }
-      if (appDb === null) throw new Error('the app database is not open yet')
       return importNovelByNovelId(
         {
           service: novelServiceInstance(),
-          db: appDb,
           novelsDir: novelsDir(),
           client: novelHubClient
         },

@@ -10,7 +10,6 @@ import {
   importNovelByNovelId,
   materializeChapter,
   novelStatusFromDesc,
-  NOVELHUB_SOURCE,
   novelHubIdFromPath,
   type NovelHubImportDeps
 } from './novelHubImport'
@@ -36,24 +35,14 @@ let created: number
 let replaced: number
 let fetches: number
 let deps: NovelHubImportDeps
-let dbRuns: unknown[][]
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'novelhub-'))
   created = 0
   replaced = 0
   fetches = 0
-  dbRuns = []
   deps = {
     novelsDir: dir,
-    db: {
-      prepare: () => ({
-        run: (...args: unknown[]) => {
-          dbRuns.push(args)
-          return { changes: 1 }
-        }
-      })
-    } as unknown as NovelHubImportDeps['db'],
     client: {
       detail: async () => detail,
       chapterList: async () => chapters,
@@ -91,7 +80,6 @@ describe('NovelHub import', () => {
     expect(first).toEqual({ ok: true, data: { novelId: 7, title: 'Super Gene', chapters: 2, duplicate: false } })
     expect(created).toBe(1)
     expect(replaced).toBe(1)
-    expect(dbRuns.some((args) => args[0] === NOVELHUB_SOURCE)).toBe(true)
 
     const map = JSON.parse(await readFile(chaptersMapPath(deps.novelsDir, ID), 'utf8')) as Record<string, string>
     expect(map).toEqual({ 1: 'https://x/1.txt', 2: 'https://x/2.txt' })
