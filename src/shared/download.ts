@@ -41,6 +41,40 @@ export interface DownloadedChapters {
   readonly chapters: readonly DownloadedChapter[]
 }
 
+export interface DownloadedGroup {
+  readonly mangaId: number
+  readonly title: string
+  readonly chapters: readonly DownloadedChapter[]
+}
+
+/** Group stored chapters by manga for the Downloaded column; both levels sort predictably. */
+export function groupDownloaded(chapters: readonly DownloadedChapter[]): DownloadedGroup[] {
+  const byManga = new Map<number, DownloadedGroup>()
+  for (const chapter of chapters) {
+    const existing = byManga.get(chapter.manga.id)
+    if (existing) {
+      byManga.set(chapter.manga.id, {
+        ...existing,
+        chapters: [...existing.chapters, chapter]
+      })
+    } else {
+      byManga.set(chapter.manga.id, {
+        mangaId: chapter.manga.id,
+        title: chapter.manga.title,
+        chapters: [chapter]
+      })
+    }
+  }
+  return [...byManga.values()]
+    .map((group) => ({
+      ...group,
+      chapters: [...group.chapters].sort(
+        (a, b) => (a.chapterNumber ?? 0) - (b.chapterNumber ?? 0) || a.name.localeCompare(b.name)
+      )
+    }))
+    .sort((a, b) => a.title.localeCompare(b.title))
+}
+
 /** FR-DL-02: the largest batch one click may queue; the free-space check runs first. */
 export const DOWNLOAD_BATCH_LIMIT = 20
 

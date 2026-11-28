@@ -8,6 +8,7 @@ import {
   DOWNLOAD_RESERVE_BYTES,
   downloadsPollInterval,
   freeSpaceFor,
+  groupDownloaded,
   moveTarget,
   nextUnread,
   summarizeQueue,
@@ -68,6 +69,24 @@ describe('downloadsPollInterval — fast feedback', () => {
     expect(downloadsPollInterval('STOPPED')).toBe(DOWNLOAD_POLL_PAUSED_MS)
     expect(downloadsPollInterval(undefined)).toBe(DOWNLOAD_POLL_PAUSED_MS)
     expect(DOWNLOAD_POLL_PAUSED_MS).toBe(5000)
+  })
+})
+
+describe('groupDownloaded — Downloaded column', () => {
+  const chapters = [
+    { id: 2, name: 'Chapter 2', chapterNumber: 2, isDownloaded: true, manga: { id: 9, title: 'Zebra' } },
+    { id: 1, name: 'Chapter 1', chapterNumber: 1, isDownloaded: true, manga: { id: 9, title: 'Zebra' } },
+    { id: 3, name: 'Chapter 1', chapterNumber: 1, isDownloaded: true, manga: { id: 4, title: 'Alpha' } }
+  ] as const
+
+  it('groups by manga and sorts each group by chapter number', () => {
+    const groups = groupDownloaded(chapters)
+    expect(groups.map((g) => g.title)).toEqual(['Alpha', 'Zebra'])
+    expect(groups[1]?.chapters.map((c) => c.id)).toEqual([1, 2])
+  })
+
+  it('returns nothing for an empty library', () => {
+    expect(groupDownloaded([])).toEqual([])
   })
 })
 

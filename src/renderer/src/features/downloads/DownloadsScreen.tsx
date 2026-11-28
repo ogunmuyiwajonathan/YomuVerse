@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -8,7 +9,7 @@ import { PageBanner } from '@/components/PageBanner'
 import { ScreenHeader } from '@/components/ScreenHeader'
 import { WindowBar } from '@/components/WindowBar'
 import { toast } from '@/store/toasts'
-import { downloadsPollInterval, moveTarget, summarizeQueue } from '@shared/download'
+import { downloadsPollInterval, groupDownloaded, moveTarget, summarizeQueue } from '@shared/download'
 import { retryDownload } from './retryDownload'
 
 type WriteResult = { ok: boolean; error?: { message: string } }
@@ -17,6 +18,8 @@ type WriteResult = { ok: boolean; error?: { message: string } }
 export function DownloadsScreen() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  // Two tabs, the same pattern as Extensions/Repos: either job can be long enough to bury the other.
+  const [tab, setTab] = useState<'downloading' | 'downloaded'>('downloading')
   const status = useQuery({
     queryKey: ['downloads'],
     queryFn: () => window.api.downloadsStatus(),
@@ -27,7 +30,16 @@ export function DownloadsScreen() {
         query.state.data?.ok ? query.state.data.data.state : undefined
       )
   })
+  // The queue empties on Clear/restart while the files stay — two separate facts, two columns.
+  const stored = useQuery({
+    queryKey: ['downloads', 'stored'],
+    queryFn: () => window.api.downloadsDownloaded(),
+    refetchInterval: 5000
+  })
   const queue = status.data?.ok ? status.data.data.queue : []
+  const activeQueue = queue.filter((item) => item.state !== 'FINISHED')
+  const storedChapters = stored.data?.ok ? stored.data.data.chapters : []
+  const storedGroups = groupDownloaded(storedChapters)
   const started = status.data?.ok ? status.data.data.state === 'STARTED' : false
   const summary = summarizeQueue(queue)
 
@@ -141,7 +153,50 @@ export function DownloadsScreen() {
           </div>
         </div>
 
-        {queue.length === 0 ? (
+        <div className="mx-auto w-full max-w-5xl px-6">
+          <div role="tablist" aria-label="Downloads sections" className="mt-6 flex items-center gap-1 border-b border-border">
+            <button
+              type="button"
+              role="tab"
+              id="downloads-tab-downloading"
+              aria-selected={tab === 'downloading'}
+              aria-controls="downloads-panel"
+              data-testid="downloads-tab-downloading"
+              onClick={() => setTab('downloading')}
+              className={`hit-target -mb-px cursor-pointer rounded-t-card border-b-2 px-4 text-sm font-medium transition-colors ${
+                tab === 'downloading'
+                  ? 'border-accent text-text'
+                  : 'border-transparent text-text-muted hover:text-text'
+              }`}
+            >
+              Downloading
+              <span className="ml-2 text-xs text-text-subtle" data-testid="downloads-tab-downloading-count">
+                {activeQueue.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="downloads-tab-downloaded"
+              aria-selected={tab === 'downloaded'}
+              aria-controls="downloads-panel"
+              data-testid="downloads-tab-downloaded"
+              onClick={() => setTab('downloaded')}
+              className={`hit-target -mb-px cursor-pointer rounded-t-card border-b-2 px-4 text-sm font-medium transition-colors ${
+                tab === 'downloaded'
+                  ? 'border-accent text-text'
+                  : 'border-transparent text-text-muted hover:text-text'
+              }`}
+            >
+              Downloaded
+              <span className="ml-2 text-xs text-text-subtle" data-testid="downloads-tab-downloaded-count">
+                {storedChapters.length}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {queue.length === 0 && storedGroups.length === 0 ? (
           <EmptyState
             title={DOWNLOADS_EMPTY_STATE.title}
             description={DOWNLOADS_EMPTY_STATE.description}
@@ -157,9 +212,29 @@ export function DownloadsScreen() {
             }
           />
         ) : (
-          <div className="mx-auto w-full max-w-5xl px-6 py-4" data-testid="downloads-list">
-            {queue.map((item, index) => {
-              const up = moveTarget(queue, item.chapter.id, 'up')
+          <div
+            className="mx-auto w-full max-w-5xl px-6 py-4"
+            data-testid="downloads-list"
+            role="tabpanel"
+            id="downloads-panel"
+            aria-labelledby={`downloads-tab-${tab}`}
+          >
+            {tab === 'downloading' ? (
+            <section className="min-w-0 rounded-card bg-surface-raised/40 p-3" data-testid="downloads-column-downloading">
+              <div className="mb-3 flex items-baseline justify-between gap-2 px-1">
+                <h2 className="text-sm font-semibold">Downloading</h2>
+                <span className="text-xs tabular-nums text-text-subtle" data-testid="downloads-downloading-count">
+                  {activeQueue.length} {activeQueue.length === 1 ? 'chapter' : 'chapters'}
+                </span>
+              </div>
+              {activeQueue.length === 0 ? (
+                <p className="px-1 py-6 text-center text-xs text-text-subtle">
+                  Nothing in the queue right now.
+                </p>
+              ) : null}
+              {activeQueue.map((item) => {
+                const index = queue.indexOf(item)
+                const up = moveTarget(queue, item.chapter.id, 'up')
               const down = moveTarget(queue, item.chapter.id, 'down')
               return (
                 <div
@@ -244,8 +319,47 @@ export function DownloadsScreen() {
                     />
                   </div>
                 </div>
-              )
-            })}
+                )
+              })}
+            </section>
+            ) : null}
+
+            {tab === 'downloaded' ? (
+            <section className="min-w-0 rounded-card bg-surface-raised/40 p-3" data-testid="downloads-column-downloaded">
+              <div className="mb-3 flex items-baseline justify-between gap-2 px-1">
+                <h2 className="text-sm font-semibold">Downloaded</h2>
+                <span className="text-xs tabular-nums text-text-subtle" data-testid="downloads-downloaded-count">
+                  {storedChapters.length} {storedChapters.length === 1 ? 'chapter' : 'chapters'}
+                </span>
+              </div>
+              {storedGroups.length === 0 ? (
+                <p className="px-1 py-6 text-center text-xs text-text-subtle">
+                  No chapters stored on this device yet.
+                </p>
+              ) : null}
+              {storedGroups.map((group) => (
+                <div
+                  key={group.mangaId}
+                  data-testid={`downloads-stored-${group.mangaId}`}
+                  className="mb-2 rounded-card bg-surface-raised p-3"
+                >
+                  <p className="truncate text-sm font-medium" title={group.title}>
+                    {group.title}
+                  </p>
+                  <p className="mt-0.5 text-xs text-text-subtle">
+                    {group.chapters.length} {group.chapters.length === 1 ? 'chapter' : 'chapters'} stored
+                  </p>
+                  <ul className="mt-2 max-h-40 space-y-0.5 overflow-y-auto text-xs text-text-muted">
+                    {group.chapters.map((chapter) => (
+                      <li key={chapter.id} className="truncate" title={chapter.name}>
+                        {chapter.chapterNumber === null ? chapter.name : `#${chapter.chapterNumber} · ${chapter.name}`}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </section>
+            ) : null}
           </div>
         )}
       </div>
