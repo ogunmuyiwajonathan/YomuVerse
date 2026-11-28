@@ -9,10 +9,9 @@
  * Renders under the shared Novels header — no banner or ScreenHeader of its own.
  */
 
-import { AlertCircle, ShieldAlert } from 'lucide-react'
+import { ShieldAlert } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
-import { EmptyState } from '@/components/EmptyState'
 import { toast } from '@/store/toasts'
 import type { NovelSource } from '@shared/novel'
 
@@ -151,14 +150,6 @@ export function NovelsSourcesScreen() {
           )}
         </ul>
       </section>
-
-      <div className="mt-8" data-testid="novels-sources-empty">
-        <EmptyState
-          title="No sources yet"
-          description="Install a plugin repository to browse novels from the web."
-          glyph={<AlertCircle aria-hidden="true" className="size-7" />}
-        />
-      </div>
     </div>
   )
 }
