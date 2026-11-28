@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { DiscoveryChapter } from './discovery'
-import { groupUpdatesByDay, unreadUpdates, type UpdateRow } from './updatesFeed'
+import { groupUpdatesByDay, groupUpdatesByManga, unreadUpdates, type UpdateRow } from './updatesFeed'
 
 const NOW = new Date('2026-11-24T15:00:00').getTime()
 const today = new Date(NOW)
@@ -44,6 +44,42 @@ describe('unreadUpdates', () => {
   it('is empty when no title has chapters', () => {
     expect(unreadUpdates([], new Map())).toEqual([])
     expect(unreadUpdates(titles, new Map())).toEqual([])
+  })
+})
+
+describe('groupUpdatesByManga — one card per title', () => {
+  const row = (mangaId: number, chapterId: number, when: number): UpdateRow => ({
+    mangaId,
+    mangaTitle: `Title ${mangaId}`,
+    thumbnailUrl: null,
+    chapterId,
+    chapterName: `Chapter ${chapterId}`,
+    chapterNumber: chapterId,
+    uploadDate: when
+  })
+
+  it('keeps one title with several chapters as a single card headed by the newest', () => {
+    const cards = groupUpdatesByManga([
+      row(1, 306, today.getTime() - 1000),
+      row(1, 307, today.getTime()),
+      row(1, 305, today.getTime() - 2000)
+    ])
+    expect(cards).toHaveLength(1)
+    expect(cards[0]?.latest.chapterId).toBe(307)
+    expect(cards[0]?.more.map((r) => r.chapterId)).toEqual([306, 305])
+    expect(cards[0]?.total).toBe(3)
+  })
+
+  it('orders cards by each title’s newest chapter', () => {
+    const cards = groupUpdatesByManga([
+      row(1, 1, yesterday),
+      row(2, 2, today.getTime())
+    ])
+    expect(cards.map((c) => c.mangaId)).toEqual([2, 1])
+  })
+
+  it('returns nothing for an empty feed', () => {
+    expect(groupUpdatesByManga([])).toEqual([])
   })
 })
 

@@ -10,8 +10,9 @@
  * rows renders; "Show more" reveals the rest. Renders under the shared app shell.
  */
 
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, RefreshCw, Search } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { EmptyState } from '@/components/EmptyState'
@@ -21,33 +22,50 @@ import { Skeleton } from '@/components/Skeleton'
 import { WindowBar } from '@/components/WindowBar'
 import { toast } from '@/store/toasts'
 import type { DiscoveryChapter } from '@shared/discovery'
-import { groupUpdatesByDay, unreadUpdates, type UpdateRow } from '@shared/updatesFeed'
+import { groupUpdatesByDay, groupUpdatesByManga, unreadUpdates, type UpdateRow } from '@shared/updatesFeed'
 
 const PAGE_SIZE = 40
 
+/** Four title fetches at a time: the old sequential loop took 4.4 s for 14 titles. */
+async function mapWithLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = []
+  let next = 0
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const index = next++
+        results[index] = await run(items[index]!)
+      }
+    })
+  )
+  return results
+}
+
 export function UpdatesScreen() {
   const navigate = useNavigate()
-  const [rows, setRows] = useState<readonly UpdateRow[]>([])
-  const [loading, setLoading] = useState(true)
-  const [checking, setChecking] = useState(false)
+  const queryClient = useQueryClient()
   const [query, setQuery] = useState('')
   const [visible, setVisible] = useState(PAGE_SIZE)
   const [queued, setQueued] = useState<readonly number[]>([])
 
-  const load = useCallback(async (): Promise<void> => {
-    setLoading(true)
-    try {
+  const feed = useQuery({
+    queryKey: ['updates'],
+    staleTime: 60_000,
+    queryFn: async (): Promise<readonly UpdateRow[]> => {
       const library = await window.api.libraryList()
-      if (!library.ok) {
-        toast.error('Your library didn’t load', library.error.message)
-        return
-      }
+      if (!library.ok) throw new Error(library.error.message)
+      const details = await mapWithLimit(library.data, 4, (title) =>
+        window.api.discoveryDetails(title.id)
+      )
       const chapters = new Map<number, readonly DiscoveryChapter[]>()
-      for (const title of library.data) {
-        const details = await window.api.discoveryDetails(title.id)
-        if (details.ok) chapters.set(title.id, details.data.chapters)
-      }
-      const next = unreadUpdates(
+      details.forEach((detail, index) => {
+        if (detail.ok) chapters.set(library.data[index]!.id, detail.data.chapters)
+      })
+      return unreadUpdates(
         library.data.map((entry) => ({
           id: entry.id,
           title: entry.title,
@@ -55,40 +73,36 @@ export function UpdatesScreen() {
         })),
         chapters
       )
-      setRows(next)
-      setVisible(PAGE_SIZE)
-    } catch (error) {
-      toast.error('Updates didn’t load', error instanceof Error ? error.message : String(error))
-    } finally {
-      setLoading(false)
     }
-  }, [])
-
-  useEffect(() => {
-    // An initial data load is an explicit mount action, not a render-driven reaction.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load()
-  }, [load])
+  })
+  const rows = useMemo(() => feed.data ?? [], [feed.data])
+  const loading = feed.isPending
+  const checking = feed.isFetching && !feed.isPending
 
   const checkNow = useCallback(async (): Promise<void> => {
     if (checking) return
-    setChecking(true)
-    try {
-      await load()
-      toast.success('Update check complete', 'The feed is up to date.')
-    } finally {
-      setChecking(false)
-    }
-  }, [checking, load])
+    // Invalidate refetches in place: the feed stays on screen instead of dropping to skeletons.
+    await queryClient.invalidateQueries({ queryKey: ['updates'] })
+    toast.success('Update check complete', 'The feed is up to date.')
+  }, [checking, queryClient])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return q === '' ? rows : rows.filter((row) => row.mangaTitle.toLowerCase().includes(q))
   }, [rows, query])
 
-  const groups = useMemo(() => groupUpdatesByDay(filtered), [filtered])
-  const shown = groups.map((group) => ({ ...group, rows: group.rows.slice(0, visible) }))
-  const remaining = filtered.length - shown.reduce((n, group) => n + group.rows.length, 0)
+  const cards = useMemo(() => groupUpdatesByManga(filtered), [filtered])
+  const groups = useMemo(
+    () =>
+      groupUpdatesByDay(cards.map((card) => card.latest)).map((group) => ({
+        label: group.label,
+        cards: group.rows.map((row) => cards.find((card) => card.mangaId === row.mangaId)!),
+        chapters: group.rows.reduce((total, row) => total + (cards.find((c) => c.mangaId === row.mangaId)?.total ?? 0), 0)
+      })),
+    [cards]
+  )
+  const shown = groups.map((group) => ({ ...group, cards: group.cards.slice(0, visible) }))
+  const remaining = cards.length - shown.reduce((n, group) => n + group.cards.length, 0)
 
   const queue = useCallback(
     async (row: UpdateRow): Promise<void> => {
@@ -146,7 +160,7 @@ export function UpdatesScreen() {
                     data-testid="updates-count"
                     className="rounded-pill border border-border/70 bg-surface/70 px-2.5 py-0.5 text-xs font-medium text-text-muted tabular-nums"
                   >
-                    {rows.length} {rows.length === 1 ? 'chapter' : 'chapters'}
+                    {cards.length} {cards.length === 1 ? 'title' : 'titles'} · {rows.length} {rows.length === 1 ? 'chapter' : 'chapters'}
                   </span>
                 </div>
                 <p className="mt-0.5 text-sm text-text-muted">New chapters from the titles you follow.</p>
@@ -185,7 +199,19 @@ export function UpdatesScreen() {
             </label>
           ) : null}
 
-          {rows.length === 0 ? (
+          {feed.isError ? (
+            <div className="mt-6 rounded-card border border-warning/50 bg-warning/5 p-4" data-testid="updates-error">
+              <p className="text-sm text-text">Updates didn’t load.</p>
+              <p className="mt-1 text-xs text-text-muted">{String(feed.error)}</p>
+              <button
+                type="button"
+                onClick={() => void queryClient.invalidateQueries({ queryKey: ['updates'] })}
+                className="hit-target mt-3 rounded-pill border border-border px-3 py-1.5 text-xs text-text-muted transition-colors hover:border-accent hover:text-text"
+              >
+                Try again
+              </button>
+            </div>
+          ) : rows.length === 0 ? (
             <EmptyState
               title="You're all caught up"
               description="New chapters from your library will appear here."
@@ -208,16 +234,17 @@ export function UpdatesScreen() {
                       {group.label}
                     </h2>
                     <span className="text-[11px] text-text-subtle tabular-nums">
-                      {group.rows.length} {group.rows.length === 1 ? 'chapter' : 'chapters'}
+                      {group.chapters} {group.chapters === 1 ? 'chapter' : 'chapters'} · {group.cards.length} {group.cards.length === 1 ? 'title' : 'titles'}
                     </span>
                   </div>
                   <ul className="mt-1 divide-y divide-white/5">
-                    {group.rows.map((row) => {
+                    {group.cards.map((card) => {
+                      const row = card.latest
                       const label = row.chapterName ||
                         (row.chapterNumber !== null ? `Chapter ${row.chapterNumber}` : 'Chapter')
                       const isQueued = queued.includes(row.chapterId)
                       return (
-                        <li key={row.chapterId}>
+                        <li key={card.mangaId}>
                           <div
                             className="group flex items-center gap-3 px-1 py-2.5 transition-colors hover:bg-white/5"
                             data-testid={`updates-row-${row.chapterId}`}
@@ -250,6 +277,11 @@ export function UpdatesScreen() {
                                       day: 'numeric',
                                       year: 'numeric'
                                     })}
+                                  </span>
+                                ) : null}
+                                {card.more.length > 0 ? (
+                                  <span className="mt-0.5 block text-[11px] text-text-subtle">
+                                    ＋{card.more.length} more · {card.more.slice(0, 3).map((extra) => extra.chapterNumber ?? extra.chapterName).join(', ')}
                                   </span>
                                 ) : null}
                               </span>

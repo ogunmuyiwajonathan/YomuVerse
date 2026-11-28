@@ -24,6 +24,46 @@ export interface UpdateGroup {
   readonly rows: readonly UpdateRow[]
 }
 
+/**
+ * Owner 2026-11-28: one card per title, like Mangazone. A title with chapters 306 and 307 shows
+ * one card headed by 307 and a "＋1 more" summary; a new chapter moves that same card to the top
+ * instead of creating a second one. Input rows are already newest-first from `unreadUpdates`.
+ */
+export interface UpdateCard {
+  readonly mangaId: number
+  readonly mangaTitle: string
+  readonly thumbnailUrl: string | null
+  readonly latest: UpdateRow
+  readonly more: readonly UpdateRow[]
+  readonly total: number
+}
+
+export function groupUpdatesByManga(rows: readonly UpdateRow[]): UpdateCard[] {
+  const byManga = new Map<number, UpdateRow[]>()
+  for (const row of rows) {
+    const existing = byManga.get(row.mangaId)
+    if (existing) existing.push(row)
+    else byManga.set(row.mangaId, [row])
+  }
+  return [...byManga.values()]
+    .map((list) => {
+      const sorted = [...list].sort(
+        (a, b) =>
+          (b.uploadDate ?? 0) - (a.uploadDate ?? 0) ||
+          (b.chapterNumber ?? 0) - (a.chapterNumber ?? 0)
+      )
+      return {
+        mangaId: sorted[0]!.mangaId,
+        mangaTitle: sorted[0]!.mangaTitle,
+        thumbnailUrl: sorted[0]!.thumbnailUrl,
+        latest: sorted[0]!,
+        more: sorted.slice(1),
+        total: sorted.length
+      }
+    })
+    .sort((a, b) => (b.latest.uploadDate ?? 0) - (a.latest.uploadDate ?? 0))
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000
 
 export function unreadUpdates(
