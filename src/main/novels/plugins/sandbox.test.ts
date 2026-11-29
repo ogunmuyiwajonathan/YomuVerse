@@ -1,3 +1,5 @@
+import { createCipheriv } from 'node:crypto'
+
 import { describe, expect, it } from 'vitest'
 
 import { createPluginStorage } from './libs'
@@ -91,5 +93,122 @@ describe('loadPluginModule', () => {
       deps()
     )
     expect(pluginMethod(plugin, 'probe')?.()).toEqual(['undefined', 'undefined', 'undefined'])
+  })
+})
+
+describe('pluginMethod', () => {
+  // Most bundles are classes: the method lives on the prototype and reads `this.novelList`,
+  // `this.site` and friends, so a detached function would throw on the first call.
+  it('keeps a prototype method attached to its instance', () => {
+    const plugin = loadPluginModule(
+      `
+      function Plugin() { this.items = ['a', 'b']; this.site = 'https://site.test' }
+      Plugin.prototype.popularNovels = function () { return this.items.concat(this.site) }
+      exports.default = new Plugin()
+      `,
+      deps()
+    )
+    expect(pluginMethod(plugin, 'popularNovels')?.()).toEqual([
+      'a',
+      'b',
+      'https://site.test'
+    ])
+  })
+
+  it('returns null for a name the plugin does not implement', () => {
+    const plugin = loadPluginModule(`exports.default = { id: 'x' }`, deps())
+    expect(pluginMethod(plugin, 'parseNovel')).toBeNull()
+  })
+})
+
+describe('the @libs the rarer plugins import', () => {
+  it('answers isAbsoluteUrl the way the plugins ask', () => {
+    const plugin = loadPluginModule(
+      `exports.default = { probe: function () {
+        var abs = require('@libs/isAbsoluteUrl').isUrlAbsolute
+        return [abs('https://site.test/a'), abs('//cdn.test/a'), abs('/a'), abs('a/b'), abs('')]
+      } }`,
+      deps()
+    )
+    expect(pluginMethod(plugin, 'probe')?.()).toEqual([true, true, false, false, false])
+  })
+
+  it('builds a PluginError with a readable message and a code', () => {
+    const plugin = loadPluginModule(
+      `exports.default = { probe: function () {
+        var lib = require('@libs/pluginError')
+        var cloudflare = lib.createPluginError(lib.PluginError.Cloudflare)
+        var custom = lib.createPluginError('Unknown', { message: 'Nope', url: 'https://x.test' })
+        return [cloudflare.name, cloudflare.code, cloudflare.message, custom.message, custom.url]
+      } }`,
+      deps()
+    )
+    const result = pluginMethod(plugin, 'probe')?.() as string[]
+    expect(result[0]).toBe('PluginError')
+    expect(result[1]).toBe('Cloudflare')
+    expect(result[2]).toMatch(/Cloudflare/)
+    expect(result.slice(3)).toEqual(['Nope', 'https://x.test'])
+  })
+
+  it('lets a 404 through a search but not a novel fetch', () => {
+    const plugin = loadPluginModule(
+      `exports.default = { probe: function () {
+        var check = require('@libs/pluginError').checkResponse
+        var out = []
+        try { check({ ok: false, status: 404 }, { search: true }); out.push('search ok') }
+        catch (e) { out.push('search threw ' + e.code) }
+        try { check({ ok: false, status: 404 }); out.push('novel ok') }
+        catch (e) { out.push(e.code) }
+        try { check({ ok: false, status: 503 }); out.push('503 ok') }
+        catch (e) { out.push(e.code) }
+        try { check({ ok: true, status: 200 }); out.push('200 ok') }
+        catch (e) { out.push('200 threw') }
+        return out
+      } }`,
+      deps()
+    )
+    expect(pluginMethod(plugin, 'probe')?.()).toEqual([
+      'search ok',
+      'NovelNotFound',
+      'Cloudflare',
+      '200 ok'
+    ])
+  })
+
+  it('decrypts the AES-GCM payload the plugins carry', () => {
+    const key = 'k'.repeat(32)
+    const iv = Buffer.alloc(12, 1)
+    const cipher = createCipheriv('aes-256-gcm', Buffer.from(key, 'utf8'), iv)
+    const body = Buffer.concat([cipher.update('a hidden chapter', 'utf8'), cipher.final()])
+    const payload = Buffer.concat([body, cipher.getAuthTag()])
+
+    const plugin = loadPluginModule(
+      `exports.default = { go: function (key, iv, data) {
+        var out = require('@libs/aes').gcm(key, iv).decrypt(data)
+        return new TextDecoder().decode(out)
+      } }`,
+      deps()
+    )
+    const go = pluginMethod(plugin, 'go')
+    expect(go?.(key, new Uint8Array(iv), new Uint8Array(payload))).toBe('a hidden chapter')
+  })
+
+  it('refuses a payload whose tag does not match', () => {
+    const key = 'k'.repeat(32)
+    const iv = Buffer.alloc(12, 2)
+    const cipher = createCipheriv('aes-256-gcm', Buffer.from(key, 'utf8'), iv)
+    const body = Buffer.concat([cipher.update('text', 'utf8'), cipher.final()])
+    const payload = Buffer.concat([body, cipher.getAuthTag()])
+    payload[0] = payload[0] ^ 0xff
+
+    const plugin = loadPluginModule(
+      `exports.default = { go: function (key, iv, data) {
+        return require('@libs/aes').gcm(key, iv).decrypt(data).length
+      } }`,
+      deps()
+    )
+    expect(() =>
+      pluginMethod(plugin, 'go')?.(key, new Uint8Array(iv), new Uint8Array(payload))
+    ).toThrow()
   })
 })

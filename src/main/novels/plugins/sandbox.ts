@@ -16,7 +16,17 @@ import { createContext, runInContext } from 'node:vm'
 import * as cheerioNamespace from 'cheerio'
 import * as htmlparser2 from 'htmlparser2'
 
-import { FILTER_TYPES, NOVEL_STATUS, createDayjs, type PluginStorage } from './libs'
+import {
+  FILTER_TYPES,
+  NOVEL_STATUS,
+  PLUGIN_ERROR,
+  checkResponse,
+  createAes,
+  createDayjs,
+  createPluginError,
+  isUrlAbsolute,
+  type PluginStorage
+} from './libs'
 
 /** How long the bundle's own top-level code may run while loading. */
 const LOAD_TIMEOUT_MS = 5_000
@@ -55,7 +65,16 @@ export function loadPluginModule(source: string, deps: SandboxDeps): PluginModul
     '@libs/storage': { storage: deps.storage },
     '@libs/novelStatus': { NovelStatus: NOVEL_STATUS },
     '@libs/filterInputs': { FilterTypes: FILTER_TYPES },
-    '@libs/filters': { FilterTypes: FILTER_TYPES }
+    '@libs/filters': { FilterTypes: FILTER_TYPES },
+    // Census over all 374 plugins in the LNReader list: 4 import isAbsoluteUrl, 2 aes and 2
+    // pluginError. Without them those sources fail to install at all.
+    '@libs/isAbsoluteUrl': { isUrlAbsolute, isAbsoluteUrl: isUrlAbsolute },
+    '@libs/aes': createAes(),
+    '@libs/pluginError': {
+      PluginError: PLUGIN_ERROR,
+      createPluginError,
+      checkResponse
+    }
   }
 
   const moduleObject: { exports: Record<string, unknown> } = { exports: {} }
@@ -98,11 +117,18 @@ export function loadPluginModule(source: string, deps: SandboxDeps): PluginModul
   throw new Error('Plugin exported nothing')
 }
 
-/** Look up a plugin method without trusting that the property is callable. */
+/**
+ * Look up a plugin method without trusting that the property is callable.
+ *
+ * The method is bound to the plugin: most bundles are classes whose methods live on the prototype
+ * and read `this.novelList`, `this.site` and so on, so calling a detached function would throw.
+ */
 export function pluginMethod(
   plugin: PluginModule,
   name: string
 ): ((...args: unknown[]) => unknown) | null {
   const value = plugin[name]
-  return typeof value === 'function' ? (value as (...args: unknown[]) => unknown) : null
+  return typeof value === 'function'
+    ? (value as (...args: unknown[]) => unknown).bind(plugin)
+    : null
 }

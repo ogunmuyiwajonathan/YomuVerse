@@ -10,6 +10,8 @@
  * throwing, which keeps a whole source working when one date format is unusual.
  */
 
+import { createDecipheriv } from 'node:crypto'
+
 /** LNReader's `NovelStatus` values, in both naming styles plugins use. */
 export const NOVEL_STATUS = {
   Unknown: 'Unknown',
@@ -40,6 +42,102 @@ export const FILTER_TYPES = {
   Group: 7,
   RadioGroup: 8
 } as const
+
+/**
+ * `@libs/pluginError` codes. Two of the 374 plugins in the LNReader list import this, so the shim
+ * only has to be complete enough for them: a code, an Error carrying it, and the response check.
+ */
+export const PLUGIN_ERROR = {
+  Cloudflare: 'Cloudflare',
+  RateLimited: 'RateLimited',
+  NovelNotFound: 'NovelNotFound',
+  ChapterNotFound: 'ChapterNotFound',
+  InvalidResponse: 'InvalidResponse',
+  Unknown: 'Unknown'
+} as const
+
+const PLUGIN_ERROR_MESSAGE: Record<string, string> = {
+  Cloudflare: 'The source is behind a Cloudflare check and did not answer.',
+  RateLimited: 'The source is rate limiting requests. Try again in a moment.',
+  NovelNotFound: 'The source no longer has that novel.',
+  ChapterNotFound: 'The source no longer has that chapter.',
+  InvalidResponse: 'The source returned an unexpected response.',
+  Unknown: 'The source failed.'
+}
+
+/** Build the Error a plugin throws: `createPluginError(code, { message, url })`. */
+export function createPluginError(
+  code: string,
+  options: { message?: string; url?: string } = {}
+): Error {
+  const error = new Error(options.message ?? PLUGIN_ERROR_MESSAGE[code] ?? PLUGIN_ERROR_MESSAGE.Unknown)
+  error.name = 'PluginError'
+  const extra = error as Error & { code?: string; url?: string }
+  extra.code = code
+  if (options.url !== undefined) extra.url = options.url
+  return error
+}
+
+/**
+ * Reject a response the way the plugins expect before they parse it.
+ *
+ * A 404 while searching is not an error — the site answered "nothing found" — so `search: true`
+ * lets the plugin parse the page and return an empty list instead.
+ */
+export function checkResponse(
+  response: { readonly ok: boolean; readonly status: number },
+  options: { search?: boolean; notFoundCode?: string } = {}
+): void {
+  if (response.ok) return
+  if (response.status === 404) {
+    if (options.search === true) return
+    throw createPluginError(options.notFoundCode ?? PLUGIN_ERROR.NovelNotFound)
+  }
+  if (response.status === 429) throw createPluginError(PLUGIN_ERROR.RateLimited)
+  if (response.status === 403 || response.status === 503) {
+    throw createPluginError(PLUGIN_ERROR.Cloudflare)
+  }
+  throw createPluginError(PLUGIN_ERROR.InvalidResponse)
+}
+
+/** `@libs/isAbsoluteUrl`: true for a full URL or a protocol-relative one. */
+export function isUrlAbsolute(url: string): boolean {
+  const trimmed = url.trim()
+  return trimmed.startsWith('//') || /^[a-z][a-z\d+.-]*:/iu.test(trimmed)
+}
+
+/**
+ * `@libs/aes`: the two plugins that import it decrypt an AES-GCM payload with
+ * `gcm(key, iv).decrypt(ciphertextWithTag)`. Node's cipher is synchronous, which is what the
+ * plugins' non-async call sites need.
+ */
+export function createAes(): {
+  gcm: (key: string, iv: Uint8Array) => { decrypt: (data: Uint8Array) => Uint8Array }
+} {
+  return {
+    gcm(key, iv) {
+      return {
+        decrypt(data) {
+          const keyBytes = new TextEncoder().encode(key)
+          const algorithm =
+            keyBytes.length === 16
+              ? 'aes-128-gcm'
+              : keyBytes.length === 24
+                ? 'aes-192-gcm'
+                : 'aes-256-gcm'
+          if (keyBytes.length !== 16 && keyBytes.length !== 24 && keyBytes.length !== 32) {
+            throw new Error('AES-GCM needs a 16, 24 or 32 byte key')
+          }
+          if (data.length <= 16) throw new Error('AES-GCM payload is too short')
+          const decipher = createDecipheriv(algorithm, keyBytes, iv)
+          decipher.setAuthTag(data.subarray(data.length - 16))
+          const body = decipher.update(data.subarray(0, data.length - 16))
+          return new Uint8Array(Buffer.concat([body, decipher.final()]))
+        }
+      }
+    }
+  }
+}
 
 const MONTHS = [
   'January',
