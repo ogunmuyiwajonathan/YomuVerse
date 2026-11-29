@@ -27,18 +27,44 @@ function chapter(id: number, overrides: Partial<DiscoveryChapter> = {}): Discove
 const titles = [{ id: 1, title: 'Title', thumbnailUrl: null }]
 
 describe('unreadUpdates', () => {
-  it('keeps unread, not-downloaded chapters and sorts newest first', () => {
+  it('keeps only the newest chapter, newest first', () => {
     const chapters = new Map<number, readonly DiscoveryChapter[]>([
       [1, [chapter(1, { uploadDate: today.getTime() }), chapter(2, { uploadDate: yesterday })]]
     ])
-    expect(unreadUpdates(titles, chapters).map((r) => r.chapterId)).toEqual([1, 2])
+    expect(unreadUpdates(titles, chapters).map((r) => r.chapterId)).toEqual([1])
   })
 
-  it('drops read and downloaded chapters', () => {
+  it('drops the whole title once its newest chapter is read', () => {
     const chapters = new Map<number, readonly DiscoveryChapter[]>([
-      [1, [chapter(1, { isRead: true }), chapter(2, { isDownloaded: true }), chapter(3)]]
+      [
+        1,
+        [
+          chapter(1, { uploadDate: yesterday }),
+          chapter(2, { uploadDate: today.getTime(), isRead: true })
+        ]
+      ]
     ])
-    expect(unreadUpdates(titles, chapters).map((r) => r.chapterId)).toEqual([3])
+    expect(unreadUpdates(titles, chapters)).toEqual([])
+  })
+
+  it('brings the title back when a newer chapter arrives unread', () => {
+    const chapters = new Map<number, readonly DiscoveryChapter[]>([
+      [
+        1,
+        [
+          chapter(1, { uploadDate: yesterday, isRead: true }),
+          chapter(2, { uploadDate: today.getTime() })
+        ]
+      ]
+    ])
+    expect(unreadUpdates(titles, chapters).map((r) => r.chapterId)).toEqual([2])
+  })
+
+  it('drops a title whose newest chapter is downloaded', () => {
+    const chapters = new Map<number, readonly DiscoveryChapter[]>([
+      [1, [chapter(1, { isDownloaded: true }), chapter(2)]]
+    ])
+    expect(unreadUpdates(titles, chapters).map((r) => r.chapterId)).toEqual([2])
   })
 
   it('is empty when no title has chapters', () => {

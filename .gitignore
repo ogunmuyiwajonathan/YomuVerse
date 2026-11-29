@@ -51,3 +51,10 @@ test-results/
 Thumbs.db
 desktop.ini
 .DS_Store
+.coord/
+.docs
+
+# ---- Owner 2026-11-29: docs stay local, like .coord ----
+# Evidence is still written under docs/evidence/<slice>/<date>/ for measurement, but no docs file
+# is staged or committed from now on.
+docs/

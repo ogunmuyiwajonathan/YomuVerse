@@ -251,7 +251,7 @@ export function DownloadsScreen() {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">
+                      <p className="line-clamp-2 min-w-0 text-sm font-medium break-words">
                         {item.chapter.manga.title} · {item.chapter.name}
                       </p>
                       <p className="mt-0.5 text-xs tabular-nums text-text-subtle">
@@ -359,7 +359,7 @@ export function DownloadsScreen() {
                   className="mb-2 rounded-card border border-border/60 bg-surface-raised p-4 transition-colors hover:border-border"
                 >
                   <div className="flex items-baseline justify-between gap-3">
-                    <p className="truncate text-sm font-medium" title={group.title}>
+                    <p className="line-clamp-2 min-w-0 text-sm font-medium break-words" title={group.title}>
                       {group.title}
                     </p>
                     <span className="shrink-0 rounded-pill border border-border/70 px-2 py-0.5 text-[11px] tabular-nums text-text-muted">

@@ -11,7 +11,9 @@ describe('ToolbarButton (D-56 recipe, glass variant)', () => {
       </ToolbarButton>
     )
     expect(html).toContain('backdrop-blur-md')
-    expect(html).toContain('bg-surface/60')
+    expect(html).toContain('bg-surface/80')
+    expect(html).toContain('text-text')
+    expect(html).toContain('ring-white/15')
     expect(html).toContain('prefers-reduced-transparency')
     expect(html).toContain('forced-colors:bg-Canvas')
     expect(html).toContain('data-testid="refresh"')
@@ -32,7 +34,27 @@ describe('ToolbarButton (D-56 recipe, glass variant)', () => {
     expect(on).toContain('aria-pressed="true"')
     expect(on).toContain('bg-accent/25')
     expect(off).toContain('aria-pressed="false"')
-    expect(off).toContain('bg-surface/60')
+    expect(off).toContain('bg-surface/80')
+  })
+
+  it('gives the primary banner action an accent border and tint, and a distinct disabled look', () => {
+    const primary = renderToStaticMarkup(
+      <ToolbarButton variant="glass-primary" label="Check now" testId="check">
+        Check now
+      </ToolbarButton>
+    )
+    expect(primary).toContain('border-accent')
+    expect(primary).toContain('bg-surface/85')
+    expect(primary).toContain('backdrop-blur-md')
+
+    const disabled = renderToStaticMarkup(
+      <ToolbarButton variant="glass" label="Refresh" disabled>
+        Refresh
+      </ToolbarButton>
+    )
+    expect(disabled).toContain('disabled:text-text-subtle')
+    expect(disabled).toContain('disabled:opacity-100')
+    expect(disabled).not.toContain('disabled:opacity-50')
   })
 
   it('defaults to the plain bordered look', () => {

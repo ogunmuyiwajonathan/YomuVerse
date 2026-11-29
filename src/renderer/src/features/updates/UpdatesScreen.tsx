@@ -19,6 +19,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { MangaCover } from '@/components/MangaCover'
 import { PageBanner } from '@/components/PageBanner'
 import { Skeleton } from '@/components/Skeleton'
+import { ToolbarButton } from '@/components/ToolbarButton'
 import { WindowBar } from '@/components/WindowBar'
 import { toast } from '@/store/toasts'
 import type { DiscoveryChapter } from '@shared/discovery'
@@ -222,26 +223,30 @@ export function UpdatesScreen() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                data-testid="updates-read-all"
+              <ToolbarButton
+                variant="glass"
+                testId="updates-read-all"
+                label={`Mark all read (${filtered.length} chapters)`}
                 disabled={marking || filtered.length === 0}
                 onClick={() => void markAll()}
-                className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill border border-border px-3 py-1.5 text-xs text-text-muted transition-colors hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+                className="!px-3 !py-1.5 text-xs"
               >
                 {marking ? 'Marking…' : 'Mark all read'}
-                <span className="tabular-nums text-text-subtle">{filtered.length}</span>
-              </button>
-              <button
-                type="button"
-                data-testid="updates-check-now"
+                <span className="rounded-pill border border-border/70 bg-surface/70 px-1.5 py-0.5 text-[11px] tabular-nums text-text-muted">
+                  {filtered.length}
+                </span>
+              </ToolbarButton>
+              <ToolbarButton
+                variant="glass-primary"
+                testId="updates-check-now"
+                label="Check for new chapters"
                 disabled={checking}
                 onClick={() => void checkNow()}
-                className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill border border-border px-3 py-1.5 text-xs text-text-muted transition-colors hover:border-accent hover:text-text disabled:cursor-wait"
+                className="!px-3 !py-1.5 text-xs"
               >
                 <RefreshCw aria-hidden="true" className={`size-3.5 ${checking ? 'animate-spin' : ''}`} />
                 {checking ? 'Checking…' : 'Check now'}
-              </button>
+              </ToolbarButton>
             </div>
           </div>
 
