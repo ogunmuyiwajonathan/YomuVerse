@@ -24,17 +24,6 @@ export const DEFAULT_WINDOW: WindowRect = { x: 0, y: 0, width: 1280, height: 800
 export const MIN_WINDOW_WIDTH = 1100
 export const MIN_WINDOW_HEIGHT = 700
 
-/**
- * FR-NAV-04: decide whether a window event needs a work-area refit.
- *
- * A maximize is never a refit: Windows gives a hidden-titlebar window the whole monitor rect,
- * so it looks like it overflows the work area, but calling unmaximize there would cancel the
- * owner's maximize on every click. Only an unmaximized window that actually overflows is clamped.
- */
-export function needsWorkAreaRefit(maximized: boolean, fits: boolean): boolean {
-  return !maximized && !fits
-}
-
 /** True when a rect lies entirely inside the given work area. */
 export function fitsWorkArea(rect: WindowRect, area: WorkArea): boolean {
   return (

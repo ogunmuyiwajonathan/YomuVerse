@@ -16,14 +16,6 @@ export const COVER_MAX_SOURCE_BYTES = 12 * 1024 * 1024
 
 export const COVER_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,image/avif'
 
-/** Only a local novel with no cover of its own may take an imported one. */
-export function canImportCover(novel: {
-  readonly source: string
-  readonly thumbnail: string | null
-}): boolean {
-  return novel.source === 'local' && (novel.thumbnail === null || novel.thumbnail === '')
-}
-
 export type CoverFileProblem = 'not-an-image' | 'too-large' | null
 
 /** Pure guard so the UI can reject a file before touching the canvas. */

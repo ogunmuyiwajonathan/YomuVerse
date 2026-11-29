@@ -1,39 +1,136 @@
 /**
- * Novels Sources (Stage B - not in this build).
+ * Novels Sources.
  *
- * Lists known novel sources (plugin repos + the built-in "Local" import source)
- * and lets the user enable/disable each one. Sources are user-installed repos,
- * not bundled — the page shows a short disclaimer. The 18+ gate applies to novel
- * sources and covers the same way as manga (mature genre chips hidden while off).
+ * Two things live here: the plugin repos the user added (one JSON manifest each) and the sources
+ * those repos offer. Installing a source is the only way a novel can come from the web — the app
+ * ships no novels, covers or repos.
  *
- * Renders under the shared Novels header — no banner or ScreenHeader of its own.
+ * The screen always shows the whole catalogue at once, so adding, installing and uninstalling all
+ * return the same shape and the list can never drift from what is on disk.
  */
 
-import { ShieldAlert } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { AlertCircle, Download, Plus, RefreshCw, ShieldAlert, Trash2, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { toast } from '@/store/toasts'
-import type { NovelSource } from '@shared/novel'
+import type { NovelPluginCatalogue, NovelPluginCatalogueEntry, NovelSource } from '@shared/novel'
 
 const NOVEL_SOURCE_LOCAL = 'local'
+/** The catalogue has hundreds of entries; the list shows a slice and asks for a narrower search. */
+const VISIBLE_PLUGINS = 60
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
+}
 
 export function NovelsSourcesScreen() {
   const [sources, setSources] = useState<NovelSource[]>([])
+  const [catalogue, setCatalogue] = useState<NovelPluginCatalogue | null>(null)
   const [loading, setLoading] = useState(true)
+  const [repoFormOpen, setRepoFormOpen] = useState(false)
+  const [repoUrl, setRepoUrl] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+
+  const refresh = useCallback(async (): Promise<void> => {
+    const [sourceResult, catalogueResult] = await Promise.all([
+      window.api.novelsSources(),
+      window.api.novelPluginsCatalogue()
+    ])
+    if (sourceResult.ok) setSources([...sourceResult.data])
+    else toast.error('Sources didn’t load', sourceResult.error.message)
+    if (catalogueResult.ok) setCatalogue(catalogueResult.data)
+    else toast.error('Plugin repos didn’t load', catalogueResult.error.message)
+  }, [])
 
   useEffect(() => {
     let active = true
+    // Load inside an async body: a synchronous setState in the effect body would cascade
+    // renders (react-hooks/set-state-in-effect).
     ;(async () => {
-      const result = await window.api.novelsSources()
-      if (!active) return
-      if (result.ok) setSources([...result.data])
-      else toast.error('Sources didn’t load', result.error.message)
-      setLoading(false)
+      await refresh()
+      if (active) setLoading(false)
     })()
     return () => {
       active = false
     }
+  }, [refresh])
+
+  const addRepo = useCallback(async (): Promise<void> => {
+    const url = repoUrl.trim()
+    if (url === '') return
+    setBusy('repo')
+    try {
+      const result = await window.api.novelPluginRepoAdd({ url })
+      if (!result.ok) {
+        toast.error('That repo wasn’t added', result.error.message)
+        return
+      }
+      setCatalogue(result.data)
+      setRepoFormOpen(false)
+      setRepoUrl('')
+      toast.success('Repo added', `${result.data.plugins.length.toLocaleString()} plugins available`)
+    } finally {
+      setBusy(null)
+    }
+  }, [repoUrl])
+
+  const removeRepo = useCallback(async (url: string): Promise<void> => {
+    setBusy(url)
+    try {
+      const result = await window.api.novelPluginRepoRemove({ url })
+      if (!result.ok) {
+        toast.error('That repo wasn’t removed', result.error.message)
+        return
+      }
+      setCatalogue(result.data)
+      toast.success('Repo removed')
+    } finally {
+      setBusy(null)
+    }
   }, [])
+
+  const install = useCallback(async (plugin: NovelPluginCatalogueEntry): Promise<void> => {
+    setBusy(plugin.id)
+    try {
+      const result = await window.api.novelPluginInstall({
+        repoUrl: plugin.repo,
+        pluginId: plugin.id
+      })
+      if (!result.ok) {
+        toast.error(`“${plugin.name}” wasn’t installed`, result.error.message)
+        return
+      }
+      setCatalogue(result.data)
+      await refresh()
+      toast.success(`${plugin.name} installed`, 'It is on in Browse now.')
+    } finally {
+      setBusy(null)
+    }
+  }, [refresh])
+
+  const uninstall = useCallback(
+    async (plugin: NovelPluginCatalogueEntry): Promise<void> => {
+      setBusy(plugin.id)
+      try {
+        const result = await window.api.novelPluginUninstall({ pluginId: plugin.id })
+        if (!result.ok) {
+          toast.error(`“${plugin.name}” wasn’t removed`, result.error.message)
+          return
+        }
+        setCatalogue(result.data)
+        await refresh()
+        toast.success(`${plugin.name} removed`)
+      } finally {
+        setBusy(null)
+      }
+    },
+    [refresh]
+  )
 
   const setSourceEnabled = useCallback(
     async (source: NovelSource, enabled: boolean): Promise<void> => {
@@ -42,26 +139,42 @@ export function NovelsSourcesScreen() {
         toast.error("Source wasn't updated", result.error.message)
         return
       }
-      setSources((prev) =>
-        prev.map((s) => (s.id === source.id ? { ...s, enabled } : s))
-      )
-      toast.success(
-        enabled ? `“${source.name}” enabled` : `“${source.name}” disabled`
-      )
+      setSources((prev) => prev.map((s) => (s.id === source.id ? { ...s, enabled } : s)))
+      toast.success(enabled ? `“${source.name}” enabled` : `“${source.name}” disabled`)
     },
     []
   )
 
+  const pluginSources = sources.filter((s) => s.id !== NOVEL_SOURCE_LOCAL)
+  const localSource = sources.find((s) => s.id === NOVEL_SOURCE_LOCAL)
+  const repos = catalogue?.repos ?? []
+  const installed = useMemo(() => new Set(catalogue?.installed ?? []), [catalogue])
+
+  const filtered = useMemo(() => {
+    const all = catalogue?.plugins ?? []
+    const needle = query.trim().toLowerCase()
+    if (needle === '') return all
+    return all.filter(
+      (plugin) =>
+        plugin.name.toLowerCase().includes(needle) ||
+        plugin.lang.toLowerCase().includes(needle) ||
+        plugin.site.toLowerCase().includes(needle)
+    )
+  }, [catalogue, query])
+
+  const available = filtered.filter((plugin) => !installed.has(plugin.id))
+  const shown = available.slice(0, VISIBLE_PLUGINS)
+
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-24 text-sm text-text-subtle" data-testid="novels-sources-loading">
+      <div
+        className="flex items-center justify-center py-24 text-sm text-text-subtle"
+        data-testid="novels-sources-loading"
+      >
         Loading…
       </div>
     )
   }
-
-  const pluginSources = sources.filter((s) => s.id !== NOVEL_SOURCE_LOCAL)
-  const localSource = sources.find((s) => s.id === NOVEL_SOURCE_LOCAL)
 
   return (
     <div className="pb-10" data-testid="novels-sources">
@@ -71,26 +184,195 @@ export function NovelsSourcesScreen() {
             Sources
           </h2>
           <p className="mt-1 text-sm text-text-subtle">
-            Plugin repositories and local import. Sources you add show up in Browse.
+            Add a plugin repo, then install the sources you want. Installed sources appear in
+            Browse.
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => setRepoFormOpen((open) => !open)}
+          data-testid="novels-repo-add-toggle"
+          className="hit-target flex shrink-0 cursor-pointer items-center gap-1.5 rounded-pill border border-border px-4 text-sm font-medium text-text transition-colors hover:border-accent"
+        >
+          {repoFormOpen ? (
+            <X aria-hidden="true" className="size-3.5" />
+          ) : (
+            <Plus aria-hidden="true" className="size-3.5" />
+          )}
+          {repoFormOpen ? 'Cancel' : 'Add repo'}
+        </button>
       </div>
 
       <div className="mt-6 rounded-card border border-white/5 bg-surface-raised p-4" data-testid="novels-sources-disclaimer">
-        <ShieldAlert aria-hidden="true" className="mr-2 size-4 text-accent" />
+        <ShieldAlert aria-hidden="true" className="mr-2 inline size-4 text-accent" />
         <span className="text-sm text-text-muted">
-          Sources are user-installed repos, not bundled. The app does not ship with any
-          novels, covers, or plugin repositories.
+          Sources are user-installed repos, not bundled. The app does not ship with any novels,
+          covers, or plugin repositories.
         </span>
       </div>
 
-      <section className="mt-6" aria-label="Sources">
+      {repoFormOpen ? (
+        <form
+          className="mt-4 flex flex-col gap-2 rounded-card border border-white/5 bg-surface-raised p-4 sm:flex-row sm:items-center"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void addRepo()
+          }}
+        >
+          <input
+            value={repoUrl}
+            onChange={(event) => setRepoUrl(event.target.value)}
+            placeholder="https://raw.githubusercontent.com/…/plugins.min.json"
+            aria-label="Plugin repo URL"
+            autoFocus
+            data-testid="novels-repo-url-input"
+            className="hit-target min-w-0 flex-1 rounded-md bg-bg px-3 py-2 text-sm text-text ring-1 ring-white/10 placeholder:text-text-subtle focus:outline-none focus:ring-accent/60"
+          />
+          <button
+            type="submit"
+            disabled={busy !== null || repoUrl.trim() === ''}
+            data-testid="novels-repo-add-submit"
+            className="hit-target shrink-0 cursor-pointer rounded-pill btn-primary px-4 text-sm font-semibold disabled:cursor-default disabled:opacity-60"
+          >
+            {busy === 'repo' ? 'Checking…' : 'Add repo'}
+          </button>
+        </form>
+      ) : null}
+
+      {repos.length > 0 ? (
+        <section className="mt-6" aria-label="Plugin repos">
+          <h3 className="border-b border-white/5 pb-2 text-sm font-semibold text-text">Plugin repos</h3>
+          <ul className="mt-2 divide-y divide-white/5" data-testid="novels-repo-list">
+            {repos.map((repo) => (
+              <li
+                key={repo.url}
+                className="flex items-center justify-between gap-3 px-2 py-3"
+                data-testid={`novels-repo-${hostOf(repo.url)}`}
+              >
+                <div className="min-w-0 flex-1">
+                  <span className="block truncate text-sm text-text" title={repo.url}>
+                    {hostOf(repo.url)}
+                  </span>
+                  <span className="text-xs text-text-subtle">
+                    {repo.error === null
+                      ? `${repo.pluginCount.toLocaleString()} plugins`
+                      : `Last refresh failed: ${repo.error}`}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void removeRepo(repo.url)}
+                  disabled={busy !== null}
+                  aria-label="Remove repo"
+                  data-testid="novels-repo-remove"
+                  className="hit-target cursor-pointer rounded-md p-1.5 text-text-subtle transition-colors hover:bg-white/5 hover:text-danger disabled:cursor-default disabled:opacity-50"
+                >
+                  <Trash2 aria-hidden="true" className="size-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {repos.length > 0 ? (
+        <section className="mt-6" aria-label="Available sources">
+          <div className="flex items-baseline justify-between gap-3 border-b border-white/5 pb-2">
+            <h3 className="text-sm font-semibold text-text">Available sources</h3>
+            <span className="text-xs text-text-subtle" data-testid="novels-plugin-count">
+              {available.length.toLocaleString()} to install
+            </span>
+          </div>
+
+          <div className="mt-3 flex items-center gap-2">
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search by name, language or site"
+              aria-label="Search available sources"
+              data-testid="novels-plugin-search"
+              className="hit-target min-w-0 flex-1 rounded-md bg-bg px-3 py-2 text-sm text-text ring-1 ring-white/10 placeholder:text-text-subtle focus:outline-none focus:ring-accent/60"
+            />
+            {query !== '' ? (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="hit-target shrink-0 cursor-pointer rounded-md p-1.5 text-text-subtle hover:bg-white/5 hover:text-text"
+                aria-label="Clear search"
+              >
+                <X aria-hidden="true" className="size-4" />
+              </button>
+            ) : null}
+          </div>
+
+          {available.length === 0 ? (
+            <p className="mt-3 text-sm text-text-subtle" data-testid="novels-plugins-none">
+              {query === ''
+                ? 'Everything in these repos is installed.'
+                : 'No source matches that search.'}
+            </p>
+          ) : (
+            <ul className="mt-2 divide-y divide-white/5" data-testid="novels-plugin-list">
+              {shown.map((plugin) => (
+                <li
+                  key={plugin.id}
+                  className="flex items-center justify-between gap-3 px-2 py-2.5"
+                  data-testid={`novels-plugin-${plugin.id}`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="block truncate text-sm text-text">{plugin.name}</span>
+                    <span className="text-xs text-text-subtle">
+                      {[plugin.lang, hostOf(plugin.site)].filter((part) => part !== '').join(' · ')}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void install(plugin)}
+                    disabled={busy !== null}
+                    data-testid={`novels-plugin-install-${plugin.id}`}
+                    className="hit-target flex shrink-0 cursor-pointer items-center gap-1.5 rounded-pill border border-border px-3 text-xs font-medium text-text transition-colors hover:border-accent disabled:cursor-default disabled:opacity-60"
+                  >
+                    {busy === plugin.id ? (
+                      <RefreshCw aria-hidden="true" className="size-3 animate-spin" />
+                    ) : (
+                      <Download aria-hidden="true" className="size-3" />
+                    )}
+                    {busy === plugin.id ? 'Installing…' : 'Install'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {available.length > shown.length ? (
+            <p className="mt-2 px-2 text-xs text-text-subtle">
+              Showing {shown.length} of {available.length.toLocaleString()} — refine the search to
+              see the rest.
+            </p>
+          ) : null}
+        </section>
+      ) : (
+        <div
+          className="mt-6 flex items-start gap-2 rounded-card border border-white/5 bg-surface-raised px-4 py-3"
+          data-testid="novels-sources-no-repos"
+        >
+          <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-text-subtle" />
+          <p className="text-sm text-text-muted">
+            No plugin repos yet. Add one to install sources — for example the LNReader plugin list.
+          </p>
+        </div>
+      )}
+
+      <section className="mt-8" aria-label="Installed sources">
         <div className="flex items-baseline justify-between border-b border-white/5 pb-2">
           <h3 className="text-sm font-semibold text-text">Installed sources</h3>
         </div>
         <ul className="mt-2 divide-y divide-white/5" data-testid="novels-sources-list">
           {localSource ? (
-            <li key="local" className="group flex items-center justify-between px-2 py-3 transition-colors hover:bg-white/5">
+            <li
+              key="local"
+              className="group flex items-center justify-between px-2 py-3 transition-colors hover:bg-white/5"
+            >
               <div className="flex items-center gap-3">
                 <div className="min-w-0 flex-1">
                   <span className="block text-sm text-text">{localSource.name}</span>
@@ -105,48 +387,66 @@ export function NovelsSourcesScreen() {
               </span>
             </li>
           ) : null}
+
           {pluginSources.length === 0 ? (
             <li className="px-2 py-4 text-center text-sm text-text-subtle">
-              No plugin sources installed yet. Add one from a plugin repo URL.
+              No plugin sources installed yet.
             </li>
           ) : (
-            pluginSources.map((source) => (
-              <li
-                key={source.id}
-                className="group flex items-center justify-between px-2 py-3 transition-colors hover:bg-white/5"
-                data-testid={`novels-sources-source-${source.id}`}
-              >
-                <div className="flex items-center gap-3">
-                  <div className="min-w-0 flex-1">
-                    <span className="block text-sm text-text">{source.name}</span>
-                    <span className="text-xs text-text-subtle">
-                      {source.kind} source
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={source.enabled}
-                    onClick={() => void setSourceEnabled(source, !source.enabled)}
-                    className={`hit-target cursor-pointer relative inline-flex shrink-0 select-none rounded-full border border-white/20 bg-white/10 p-0.5 transition-colors focus:outline-none focus:ring-accent/60 ${
-                      source.enabled ? 'bg-accent after:translate-x-full after:border-accent' : ''
-                    }`}
-                    data-testid={`novels-sources-toggle-${source.id}`}
-                    aria-label={source.enabled ? `Disable ${source.name}` : `Enable ${source.name}`}
-                  >
-                    <span
-                      className={`block size-4 rounded-full bg-white transition-transform ${
-                        source.enabled ? 'translate-x-full' : ''
+            pluginSources.map((source) => {
+              const entry = catalogue?.plugins.find((plugin) => plugin.id === source.id)
+              return (
+                <li
+                  key={source.id}
+                  className="group flex items-center justify-between px-2 py-3 transition-colors hover:bg-white/5"
+                  data-testid={`novels-sources-source-${source.id}`}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate text-sm text-text">{source.name}</span>
+                      <span className="text-xs text-text-subtle">
+                        {entry ? [entry.lang, hostOf(entry.site)].filter((p) => p !== '').join(' · ') : 'Plugin source'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={source.enabled}
+                      onClick={() => void setSourceEnabled(source, !source.enabled)}
+                      className={`hit-target relative inline-flex shrink-0 cursor-pointer select-none rounded-full border border-white/20 bg-white/10 p-0.5 transition-colors focus:outline-none focus:ring-accent/60 ${
+                        source.enabled ? 'bg-accent' : ''
                       }`}
-                      data-testid={`novels-sources-toggle-knob-${source.id}`}
-                    />
-                  </button>
-                </div>
-                <span className={`text-xs font-medium ${source.enabled ? 'text-accent' : 'text-text-muted'}`}>
-                  {source.enabled ? 'Enabled' : 'Disabled'}
-                </span>
-              </li>
-            ))
+                      data-testid={`novels-sources-toggle-${source.id}`}
+                      aria-label={source.enabled ? `Disable ${source.name}` : `Enable ${source.name}`}
+                    >
+                      <span
+                        className={`block size-4 rounded-full bg-white transition-transform ${
+                          source.enabled ? 'translate-x-full' : ''
+                        }`}
+                        data-testid={`novels-sources-toggle-knob-${source.id}`}
+                      />
+                    </button>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <span className={`text-xs font-medium ${source.enabled ? 'text-accent' : 'text-text-muted'}`}>
+                      {source.enabled ? 'Enabled' : 'Disabled'}
+                    </span>
+                    {entry ? (
+                      <button
+                        type="button"
+                        onClick={() => void uninstall(entry)}
+                        disabled={busy !== null}
+                        aria-label={`Uninstall ${source.name}`}
+                        data-testid={`novels-plugin-uninstall-${source.id}`}
+                        className="cursor-pointer rounded-md p-1 text-text-subtle transition-colors hover:bg-white/5 hover:text-danger disabled:cursor-default disabled:opacity-50"
+                      >
+                        <Trash2 aria-hidden="true" className="size-3.5" />
+                      </button>
+                    ) : null}
+                  </div>
+                </li>
+              )
+            })
           )}
         </ul>
       </section>

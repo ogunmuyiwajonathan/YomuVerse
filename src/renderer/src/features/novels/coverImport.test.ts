@@ -1,26 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  canImportCover,
   checkCoverFile,
   COVER_MAX_HEIGHT,
   COVER_MAX_SOURCE_BYTES,
   COVER_MAX_WIDTH,
   coverTargetSize
 } from './coverImport'
-
-describe('canImportCover', () => {
-  it('offers the control only for a local novel with no cover', () => {
-    expect(canImportCover({ source: 'local', thumbnail: null })).toBe(true)
-    expect(canImportCover({ source: 'local', thumbnail: '' })).toBe(true)
-    expect(canImportCover({ source: 'local', thumbnail: 'data:image/jpeg;base64,x' })).toBe(false)
-  })
-
-  it('never offers to replace a plugin novel cover', () => {
-    expect(canImportCover({ source: 'plugin-repo', thumbnail: null })).toBe(false)
-    expect(canImportCover({ source: 'plugin-repo', thumbnail: 'https://x/cover.jpg' })).toBe(false)
-  })
-})
 
 describe('cover import guards', () => {
   it('accepts real images', () => {

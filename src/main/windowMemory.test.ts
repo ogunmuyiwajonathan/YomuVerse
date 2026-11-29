@@ -5,7 +5,6 @@ import {
   fitsWorkArea,
   MIN_WINDOW_HEIGHT,
   MIN_WINDOW_WIDTH,
-  needsWorkAreaRefit,
   restoreWindowRect,
   type WorkArea
 } from './windowMemory'
@@ -21,18 +20,6 @@ describe('fitsWorkArea', () => {
     expect(fitsWorkArea({ x: -10, y: 0, width: 1280, height: 800 }, area)).toBe(false)
     expect(fitsWorkArea({ x: 0, y: 300, width: 1280, height: 800 }, area)).toBe(false)
     expect(fitsWorkArea({ x: 100, y: 0, width: 1900, height: 800 }, area)).toBe(false)
-  })
-})
-
-describe('needsWorkAreaRefit (FR-NAV-04)', () => {
-  it('never refits a maximized window, even when it spans the taskbar', () => {
-    expect(needsWorkAreaRefit(true, false)).toBe(false)
-    expect(needsWorkAreaRefit(true, true)).toBe(false)
-  })
-
-  it('clamps only an unmaximized window that overflows', () => {
-    expect(needsWorkAreaRefit(false, false)).toBe(true)
-    expect(needsWorkAreaRefit(false, true)).toBe(false)
   })
 })
 
