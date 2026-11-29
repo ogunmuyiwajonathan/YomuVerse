@@ -88,6 +88,13 @@ export function unreadUpdates(
   return rows.sort((a, b) => (b.uploadDate ?? 0) - (a.uploadDate ?? 0))
 }
 
+/** FR-UPD-10: the IPC handler accepts at most 500 ids per call; split a large feed into batches. */
+export function chunkIds(ids: readonly number[], size = 500): number[][] {
+  const chunks: number[][] = []
+  for (let i = 0; i < ids.length; i += size) chunks.push([...ids.slice(i, i + size)])
+  return chunks
+}
+
 /** Today / Yesterday / Earlier against local calendar days; empty groups are omitted. */
 export function groupUpdatesByDay(
   rows: readonly UpdateRow[],

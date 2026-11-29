@@ -269,6 +269,8 @@ export interface AppApi {
 
   /** FR-DL-01: engine-owned queue; polled by the Downloads screen. */
   downloadsStatus(): Promise<DiscoveryResult<DownloadStatus>>
+  /** FR-UPD-10: mark a set of chapters read (or unread for Undo) in one engine call. */
+  updatesMarkRead(ids: readonly number[], isRead: boolean): Promise<DiscoveryResult<{ marked: number }>>
   /** Chapters actually stored offline, independent of the queue. */
   downloadsDownloaded(): Promise<DiscoveryResult<DownloadedChapters>>
   downloadsEnqueue(chapterId: number): Promise<DiscoveryResult<void>>

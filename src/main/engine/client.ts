@@ -484,6 +484,16 @@ const UPDATE_MANGA_LIBRARY: Operation = {
   `
 }
 
+/** FR-UPD-10: one engine call marks a whole feed's chapters read (and undoes the same set). */
+const UPDATE_CHAPTERS_READ: Operation = {
+  name: 'UpdateChaptersRead',
+  document: `
+    mutation UpdateChaptersRead($input: UpdateChaptersInput!) {
+      updateChapters(input: $input) { chapters { id isRead } }
+    }
+  `
+}
+
 /**
  * FR-LIB-14: the engine's own groupings. The shelf query already carries each title's categories,
  * so this list exists for the picker — it needs the categories a title is *not* in.
@@ -966,6 +976,8 @@ export interface EngineClient {
     patch: { name?: string; default?: boolean }
   ): Promise<EngineCategory | null>
   fetchChapterPages(input: { chapterId: number; format?: string }): Promise<ChapterPages>
+  /** FR-UPD-10: mark a set of chapters read/unread in one engine call. */
+  setChaptersRead(ids: readonly number[], isRead: boolean): Promise<void>
   /** FR-DL-01: engine-owned downloader state and queue, newest state straight from the engine. */
   downloadStatus(): Promise<DownloadStatus>
   /** Every chapter the engine has on disk, independent of the queue. */
@@ -1379,6 +1391,15 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
       }>(FETCH_CHAPTER_PAGES, variables, String(input.chapterId))
       // The payload carries no id of its own; the input is the authority (schema.graphql).
       return { chapterId: input.chapterId, pages: data.fetchChapterPages?.pages ?? [] }
+    },
+
+    async setChaptersRead(ids: readonly number[], isRead: boolean): Promise<void> {
+      if (ids.length === 0) return
+      await withRetry(
+        UPDATE_CHAPTERS_READ,
+        { input: { ids: [...ids], patch: { isRead } } },
+        'setChaptersRead'
+      )
     },
 
     async downloadStatus(): Promise<DownloadStatus> {

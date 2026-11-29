@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { DiscoveryChapter } from './discovery'
-import { groupUpdatesByDay, groupUpdatesByManga, unreadUpdates, type UpdateRow } from './updatesFeed'
+import { chunkIds, groupUpdatesByDay, groupUpdatesByManga, unreadUpdates, type UpdateRow } from './updatesFeed'
 
 const NOW = new Date('2026-11-24T15:00:00').getTime()
 const today = new Date(NOW)
@@ -44,6 +44,19 @@ describe('unreadUpdates', () => {
   it('is empty when no title has chapters', () => {
     expect(unreadUpdates([], new Map())).toEqual([])
     expect(unreadUpdates(titles, new Map())).toEqual([])
+  })
+})
+
+describe('chunkIds — Read all batches', () => {
+  it('splits a large feed into calls the IPC handler accepts', () => {
+    const ids = Array.from({ length: 1201 }, (_, i) => i + 1)
+    const chunks = chunkIds(ids)
+    expect(chunks.map((part) => part.length)).toEqual([500, 500, 201])
+    expect(chunks.flat()).toEqual(ids)
+  })
+
+  it('leaves an empty feed empty', () => {
+    expect(chunkIds([])).toEqual([])
   })
 })
 

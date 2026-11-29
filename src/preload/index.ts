@@ -149,6 +149,10 @@ const api: AppApi = {
     >,
   downloadsStatus: () =>
     ipcRenderer.invoke('downloads:status') as Promise<DiscoveryResult<DownloadStatus>>,
+  updatesMarkRead: (ids: readonly number[], isRead: boolean) =>
+    ipcRenderer.invoke('updates:markRead', { ids, isRead }) as Promise<
+      DiscoveryResult<{ marked: number }>
+    >,
   downloadsDownloaded: () =>
     ipcRenderer.invoke('downloads:downloaded') as Promise<DiscoveryResult<DownloadedChapters>>,
   downloadsEnqueue: (chapterId: number) =>

@@ -818,6 +818,36 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
 
   // --- Stage 5: the engine owns the download queue ------------------------------------------
 
+  /**
+   * FR-UPD-10: one batch write for Read all and its Undo. The engine owns `isRead`, so marking a
+   * set of chapters here is what removes them from the next feed fetch.
+   */
+  ipcMain.handle(
+    'updates:markRead',
+    async (_event, request: unknown): Promise<DiscoveryResult<{ marked: number }>> => {
+      if (!isPlainObject(request)) return failure('failed', 'updates:markRead expects a request')
+      const value = request as { ids?: unknown; isRead?: unknown }
+      if (!Array.isArray(value.ids) || value.ids.length === 0) {
+        return failure('failed', 'expected a non-empty list of chapter ids')
+      }
+      if (value.ids.length > 500) return failure('failed', 'at most 500 chapters per call')
+      if (typeof value.isRead !== 'boolean') return failure('failed', 'isRead must be a boolean')
+      const ids: number[] = []
+      for (const id of value.ids) {
+        if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
+          return failure('failed', 'expected positive chapter ids')
+        }
+        ids.push(id)
+      }
+      try {
+        await engine.withClient((client) => client.setChaptersRead(ids, value.isRead as boolean))
+        return success({ marked: ids.length })
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
   ipcMain.handle('downloads:status', async (): Promise<DiscoveryResult<DownloadStatus>> => {
     try {
       return success(await engine.withClient((client) => client.downloadStatus()))

@@ -22,7 +22,7 @@ import { Skeleton } from '@/components/Skeleton'
 import { WindowBar } from '@/components/WindowBar'
 import { toast } from '@/store/toasts'
 import type { DiscoveryChapter } from '@shared/discovery'
-import { groupUpdatesByDay, groupUpdatesByManga, unreadUpdates, type UpdateRow } from '@shared/updatesFeed'
+import { chunkIds, groupUpdatesByDay, groupUpdatesByManga, unreadUpdates, type UpdateRow } from '@shared/updatesFeed'
 
 const PAGE_SIZE = 40
 
@@ -51,6 +51,7 @@ export function UpdatesScreen() {
   const [query, setQuery] = useState('')
   const [visible, setVisible] = useState(PAGE_SIZE)
   const [queued, setQueued] = useState<readonly number[]>([])
+  const [marking, setMarking] = useState(false)
 
   const feed = useQuery({
     queryKey: ['updates'],
@@ -90,6 +91,60 @@ export function UpdatesScreen() {
     const q = query.trim().toLowerCase()
     return q === '' ? rows : rows.filter((row) => row.mangaTitle.toLowerCase().includes(q))
   }, [rows, query])
+
+  /**
+   * FR-UI-06: marking read is reversible, so it gets an Undo toast rather than a confirmation.
+   * Only the chapters in the current (filtered) list change; 500 ids per engine call.
+   */
+  const markAll = useCallback(async (): Promise<void> => {
+    const ids = filtered.map((row) => row.chapterId)
+    if (ids.length === 0 || marking) return
+    setMarking(true)
+    const refresh = async (): Promise<void> => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['updates'] }),
+        queryClient.invalidateQueries({ queryKey: ['library'] })
+      ])
+    }
+    try {
+      for (const batch of chunkIds(ids)) {
+        const result = await window.api.updatesMarkRead(batch, true)
+        if (!result.ok) {
+          toast.error('Could not mark those chapters read', result.error.message)
+          return
+        }
+      }
+      await refresh()
+      toast.info(
+        `${ids.length} ${ids.length === 1 ? 'chapter' : 'chapters'} marked read`,
+        query.trim() === '' ? 'The whole feed was cleared.' : 'Only the filtered titles changed.',
+        {
+          label: 'Undo',
+          run: () => {
+            void (async () => {
+              try {
+                for (const batch of chunkIds(ids)) {
+                  const undo = await window.api.updatesMarkRead(batch, false)
+                  if (!undo.ok) {
+                    toast.error('Could not undo that', undo.error.message)
+                    return
+                  }
+                }
+                await refresh()
+                toast.success('Restored', 'Those chapters are unread again.')
+              } catch (error) {
+                toast.error('Could not undo that', error instanceof Error ? error.message : String(error))
+              }
+            })()
+          }
+        }
+      )
+    } catch (error) {
+      toast.error('Could not mark those chapters read', error instanceof Error ? error.message : String(error))
+    } finally {
+      setMarking(false)
+    }
+  }, [filtered, marking, query, queryClient])
 
   const cards = useMemo(() => groupUpdatesByManga(filtered), [filtered])
   const groups = useMemo(
@@ -166,16 +221,28 @@ export function UpdatesScreen() {
                 <p className="mt-0.5 text-sm text-text-muted">New chapters from the titles you follow.</p>
               </div>
             </div>
-            <button
-              type="button"
-              data-testid="updates-check-now"
-              disabled={checking}
-              onClick={() => void checkNow()}
-              className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill border border-border px-3 py-1.5 text-xs text-text-muted transition-colors hover:border-accent hover:text-text disabled:cursor-wait"
-            >
-              <RefreshCw aria-hidden="true" className={`size-3.5 ${checking ? 'animate-spin' : ''}`} />
-              {checking ? 'Checking…' : 'Check now'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="updates-read-all"
+                disabled={marking || filtered.length === 0}
+                onClick={() => void markAll()}
+                className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill border border-border px-3 py-1.5 text-xs text-text-muted transition-colors hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {marking ? 'Marking…' : 'Mark all read'}
+                <span className="tabular-nums text-text-subtle">{filtered.length}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="updates-check-now"
+                disabled={checking}
+                onClick={() => void checkNow()}
+                className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill border border-border px-3 py-1.5 text-xs text-text-muted transition-colors hover:border-accent hover:text-text disabled:cursor-wait"
+              >
+                <RefreshCw aria-hidden="true" className={`size-3.5 ${checking ? 'animate-spin' : ''}`} />
+                {checking ? 'Checking…' : 'Check now'}
+              </button>
+            </div>
           </div>
 
           {rows.length > 0 ? (
