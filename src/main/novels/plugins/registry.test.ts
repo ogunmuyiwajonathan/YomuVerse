@@ -34,7 +34,10 @@ const entries = [
 const bundle = `
   var p = {
     id: 'demo', name: 'Demo', site: 'https://site.test',
-    popularNovels: function () { return [{ name: 'Book One', path: '/book/1', cover: '/c1.jpg' }] },
+    filters: { genre: { label: 'Genre', value: 'all', options: [] } },
+    popularNovels: function (page, options) {
+      return [{ name: 'Book One', path: '/book/1', cover: '/c1.jpg', author: options.filters.genre.value }]
+    },
     searchNovels: function (q) { return [{ name: 'Found ' + q, path: '/book/2' }] },
     parseNovel: function () {
       return {
@@ -146,10 +149,10 @@ describe('calls', () => {
     await registry.install(REPO, 'demo')
   })
 
-  it('lists popular novels with absolute covers', async () => {
+  it('lists popular novels with absolute covers and the filter defaults', async () => {
     const popular = await registry.popular('demo', 1)
     expect(popular).toEqual([
-      { name: 'Book One', path: '/book/1', cover: 'https://site.test/c1.jpg', author: null }
+      { name: 'Book One', path: '/book/1', cover: 'https://site.test/c1.jpg', author: 'all' }
     ])
   })
 

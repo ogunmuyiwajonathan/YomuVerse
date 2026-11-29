@@ -104,6 +104,36 @@ function normalizeStatus(value: unknown): NovelStatus {
   return STATUS_BY_LABEL[label] ?? 'UNKNOWN'
 }
 
+/**
+ * The filter values a plugin expects when the user has not chosen any.
+ *
+ * Plugins read `filters.genre.value` and friends without checking, so passing `{}` throws for
+ * every plugin that has filters at all. Each plugin publishes its own defaults on `filters`, and
+ * that object is what LNReader hands back, so it is what we hand back too.
+ */
+function defaultFilters(plugin: PluginModule): Record<string, unknown> {
+  const filters = asRecord(plugin.filters)
+  if (filters === null) return {}
+  // Each entry stays the whole filter object: plugins read `filters.genre.value`, so a flat
+  // `{ genre: 'all' }` map would make `.value` undefined and take every filtered source down.
+  return { ...filters }
+}
+
+/** A failed fetch is a `TypeError: fetch failed` whose cause names the real problem. */
+function describeError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error)
+  const cause = (error as { cause?: unknown }).cause
+  const detail =
+    cause instanceof Error
+      ? describeError(cause)
+      : typeof cause === 'string'
+        ? cause
+        : ''
+  return detail === '' || error.message.includes(detail)
+    ? error.message
+    : `${error.message} (${detail})`
+}
+
 export function createPluginRegistry({
   novelsDir,
   sources,
@@ -157,6 +187,9 @@ export function createPluginRegistry({
     })
     try {
       return await Promise.race([call(...args), timeout])
+    } catch (error) {
+      // `fetch failed` alone tells the user nothing; the cause names the real problem.
+      throw new Error(describeError(error), { cause: error })
     } finally {
       if (timer !== undefined) clearTimeout(timer)
     }
@@ -244,7 +277,7 @@ export function createPluginRegistry({
       loadPluginModule(code, { fetchApi, storage, log })
     } catch (error) {
       throw new Error(
-        `That plugin did not load: ${error instanceof Error ? error.message : String(error)}`,
+        `That plugin did not load: ${describeError(error)}`,
         { cause: error }
       )
     }
@@ -263,10 +296,11 @@ export function createPluginRegistry({
   }
 
   async function popular(pluginId: string, page: number): Promise<NovelSearchResult[]> {
-    const site = asText((await ensureLoaded(pluginId)).site)
+    const plugin = await ensureLoaded(pluginId)
+    const site = asText(plugin.site)
     const raw = await runMethod(pluginId, 'popularNovels', [
       page,
-      { filters: {}, showLatestNovels: false }
+      { filters: defaultFilters(plugin), showLatestNovels: false }
     ])
     return asArray(raw)
       .map((item) => {
