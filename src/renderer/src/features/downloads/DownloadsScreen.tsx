@@ -220,38 +220,55 @@ export function DownloadsScreen() {
             aria-labelledby={`downloads-tab-${tab}`}
           >
             {tab === 'downloading' ? (
-            <section className="min-w-0 rounded-card bg-surface-raised/40 p-3" data-testid="downloads-column-downloading">
-              <div className="mb-3 flex items-baseline justify-between gap-2 px-1">
-                <h2 className="text-sm font-semibold">Downloading</h2>
-                <span className="text-xs tabular-nums text-text-subtle" data-testid="downloads-downloading-count">
-                  {activeQueue.length} {activeQueue.length === 1 ? 'chapter' : 'chapters'}
-                </span>
-              </div>
+            <section className="min-w-0 rounded-card bg-surface-raised/40 p-4" data-testid="downloads-column-downloading">
+              <h2 className="sr-only">Downloading chapters</h2>
               {activeQueue.length === 0 ? (
-                <p className="px-1 py-6 text-center text-xs text-text-subtle">
-                  Nothing in the queue right now.
-                </p>
+                <div className="flex flex-col items-center gap-1 py-12 text-center">
+                  <Download aria-hidden="true" className="size-6 text-text-subtle" />
+                  <p className="mt-2 text-sm text-text-muted">Nothing in the queue right now.</p>
+                  <p className="text-xs text-text-subtle">
+                    Download a chapter from any manga and it will show up here.
+                  </p>
+                </div>
               ) : null}
               {activeQueue.map((item) => {
                 const index = queue.indexOf(item)
                 const up = moveTarget(queue, item.chapter.id, 'up')
-              const down = moveTarget(queue, item.chapter.id, 'down')
-              return (
+                const down = moveTarget(queue, item.chapter.id, 'down')
+                const status =
+                  item.state === 'DOWNLOADING'
+                    ? 'Downloading'
+                    : item.state === 'ERROR'
+                      ? 'Failed'
+                      : item.state === 'QUEUED'
+                        ? 'Queued'
+                        : item.state
+                return (
                 <div
                   key={item.chapter.id}
                   data-testid={`download-${item.chapter.id}`}
-                  className="mb-2 rounded-card bg-surface-raised p-3"
+                  className="mb-2 rounded-card border border-border/60 bg-surface-raised p-4 transition-colors hover:border-border"
                 >
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium">
                         {item.chapter.manga.title} · {item.chapter.name}
                       </p>
-                      <p className="mt-0.5 text-xs text-text-subtle">
-                        #{index + 1} · {item.state} · {Math.round(item.progress)}%
+                      <p className="mt-0.5 text-xs tabular-nums text-text-subtle">
+                        #{index + 1} · {Math.round(item.progress)}%
                       </p>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">
+                    <span
+                      className={`shrink-0 rounded-pill border px-2 py-0.5 text-[11px] ${
+                        item.state === 'ERROR'
+                          ? 'border-warning/50 text-warning'
+                          : 'border-border/70 text-text-muted'
+                      }`}
+                    >
+                      {status}
+                    </span>
+                  </div>
+                  <div className="mt-3 flex items-center justify-end gap-1.5">
                       <button
                         type="button"
                         data-testid={`download-up-${item.chapter.id}`}
@@ -311,8 +328,7 @@ export function DownloadsScreen() {
                         Remove
                       </button>
                     </div>
-                  </div>
-                  <div className="mt-2 h-1 overflow-hidden rounded-pill bg-black/30">
+                  <div className="mt-3 h-1.5 overflow-hidden rounded-pill bg-black/30">
                     <div
                       className="h-full bg-accent transition-[width] duration-200"
                       style={{ width: `${Math.min(100, Math.max(0, item.progress))}%` }}
@@ -325,37 +341,42 @@ export function DownloadsScreen() {
             ) : null}
 
             {tab === 'downloaded' ? (
-            <section className="min-w-0 rounded-card bg-surface-raised/40 p-3" data-testid="downloads-column-downloaded">
-              <div className="mb-3 flex items-baseline justify-between gap-2 px-1">
-                <h2 className="text-sm font-semibold">Downloaded</h2>
-                <span className="text-xs tabular-nums text-text-subtle" data-testid="downloads-downloaded-count">
-                  {storedChapters.length} {storedChapters.length === 1 ? 'chapter' : 'chapters'}
-                </span>
-              </div>
+            <section className="min-w-0 rounded-card bg-surface-raised/40 p-4" data-testid="downloads-column-downloaded">
+              <h2 className="sr-only">Downloaded chapters</h2>
               {storedGroups.length === 0 ? (
-                <p className="px-1 py-6 text-center text-xs text-text-subtle">
-                  No chapters stored on this device yet.
-                </p>
+                <div className="flex flex-col items-center gap-1 py-12 text-center">
+                  <Download aria-hidden="true" className="size-6 text-text-subtle" />
+                  <p className="mt-2 text-sm text-text-muted">No chapters stored on this device yet.</p>
+                  <p className="text-xs text-text-subtle">
+                    Downloaded chapters stay here even when the queue is cleared.
+                  </p>
+                </div>
               ) : null}
               {storedGroups.map((group) => (
                 <div
                   key={group.mangaId}
                   data-testid={`downloads-stored-${group.mangaId}`}
-                  className="mb-2 rounded-card bg-surface-raised p-3"
+                  className="mb-2 rounded-card border border-border/60 bg-surface-raised p-4 transition-colors hover:border-border"
                 >
-                  <p className="truncate text-sm font-medium" title={group.title}>
-                    {group.title}
-                  </p>
-                  <p className="mt-0.5 text-xs text-text-subtle">
-                    {group.chapters.length} {group.chapters.length === 1 ? 'chapter' : 'chapters'} stored
-                  </p>
-                  <ul className="mt-2 max-h-40 space-y-0.5 overflow-y-auto text-xs text-text-muted">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="truncate text-sm font-medium" title={group.title}>
+                      {group.title}
+                    </p>
+                    <span className="shrink-0 rounded-pill border border-border/70 px-2 py-0.5 text-[11px] tabular-nums text-text-muted">
+                      {group.chapters.length} {group.chapters.length === 1 ? 'chapter' : 'chapters'}
+                    </span>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-1.5">
                     {group.chapters.map((chapter) => (
-                      <li key={chapter.id} className="truncate" title={chapter.name}>
-                        {chapter.chapterNumber === null ? chapter.name : `#${chapter.chapterNumber} · ${chapter.name}`}
-                      </li>
+                      <span
+                        key={chapter.id}
+                        title={chapter.name}
+                        className="rounded-pill border border-border/70 bg-surface/60 px-2 py-0.5 text-[11px] tabular-nums text-text-muted"
+                      >
+                        {chapter.chapterNumber === null ? chapter.name : `#${chapter.chapterNumber}`}
+                      </span>
                     ))}
-                  </ul>
+                  </div>
                 </div>
               ))}
             </section>
