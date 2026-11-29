@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, powerSaveBlocker, shell } from 'electron'
 import { join, basename } from 'node:path'
 import { readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -27,6 +27,8 @@ import {
 import type { BackupRecord } from '@shared/api'
 import type { BackupScheduler } from '@main/data/backupScheduler'
 import { createStorageMeter, clearCacheDirectory, engineCacheRoots, measureStorage, type StorageMeter } from '@main/data/storage'
+import { createScreenshotService, SCREENSHOTS_SUBDIR, type ScreenshotService } from '@main/data/screenshots'
+import type { ScreenshotEntry, ScreenshotSaveRequest } from '@shared/screenshots'
 import type { ClearCoversResult } from '@shared/setup'
 import { resolveDataDir } from '@main/data/dataLocation'
 import { openArchiveBytes, readArchiveInfo } from '@main/local/archives'
@@ -170,6 +172,19 @@ let settings: SettingsService | null = null
 let storageMeter: StorageMeter | null = null
 let backupScheduler: BackupScheduler | null = null
 let novelService: NovelService | null = null
+let screenshotService: ScreenshotService | null = null
+
+function screenshotsDir(): string {
+  return join(app.getPath('userData'), SCREENSHOTS_SUBDIR)
+}
+
+function screenshotServiceInstance(): ScreenshotService {
+  if (screenshotService === null) {
+    if (appDb === null) throw new Error('the app database is not open yet')
+    screenshotService = createScreenshotService(appDb, screenshotsDir())
+  }
+  return screenshotService
+}
 
 function novelsDir(): string {
   return join(app.getPath('userData'), NOVELS_STORAGE_SUBDIR)
@@ -847,6 +862,93 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       }
     }
   )
+
+  // --- Local screenshots (owner 2026-11-30) --------------------------------------------------
+
+  ipcMain.handle(
+    'screenshots:save',
+    async (_event, request: unknown): Promise<DiscoveryResult<ScreenshotEntry>> => {
+      if (!isPlainObject(request)) return failure('failed', 'screenshots:save expects a request')
+      const value = request as unknown as ScreenshotSaveRequest & { bytes?: unknown }
+      if (!(value.bytes instanceof Uint8Array)) return failure('failed', 'expected page bytes')
+      if (typeof value.mangaTitle !== 'string' || typeof value.chapterTitle !== 'string') {
+        return failure('failed', 'expected a title and chapter title')
+      }
+      try {
+        const raw = Buffer.from(value.bytes)
+        const image = nativeImage.createFromBuffer(raw)
+        // Engine pages can be webp/jpeg; store one PNG format for the shelf and clipboard.
+        const png = image.isEmpty() ? raw : image.toPNG()
+        return success(
+          await screenshotServiceInstance().save({
+            mangaId: typeof value.mangaId === 'number' ? value.mangaId : null,
+            mangaTitle: value.mangaTitle,
+            chapterId: typeof value.chapterId === 'number' ? value.chapterId : null,
+            chapterTitle: value.chapterTitle,
+            pageNumber: Number.isInteger(value.pageNumber) ? value.pageNumber : 1,
+            sourceUrl: typeof value.sourceUrl === 'string' ? value.sourceUrl : null,
+            bytes: new Uint8Array(png)
+          })
+        )
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  ipcMain.handle('screenshots:list', (): DiscoveryResult<readonly ScreenshotEntry[]> => {
+    try {
+      return success(screenshotServiceInstance().list())
+    } catch (error) {
+      return failure('failed', error instanceof Error ? error.message : String(error))
+    }
+  })
+
+  ipcMain.handle(
+    'screenshots:delete',
+    async (_event, id: unknown): Promise<DiscoveryResult<void>> => {
+      if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
+        return failure('failed', 'expected a screenshot id')
+      }
+      try {
+        await screenshotServiceInstance().remove(id)
+        return success(undefined)
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'screenshots:clipboard',
+    async (_event, id: unknown): Promise<DiscoveryResult<void>> => {
+      if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
+        return failure('failed', 'expected a screenshot id')
+      }
+      try {
+        const found = screenshotServiceInstance().list().find((row) => row.id === id)
+        if (!found) return failure('not_found', 'That screenshot is gone')
+        const image = nativeImage.createFromBuffer(await readFile(found.filePath))
+        if (image.isEmpty()) return failure('failed', 'That image could not be read')
+        const png = image.toPNG()
+        const item = { 'image/png': png } as unknown as Parameters<typeof clipboard.write>[0][number]
+        await clipboard.write([item])
+        return success(undefined)
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  ipcMain.handle('screenshots:reveal', (_event, id: unknown): DiscoveryResult<void> => {
+    if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
+      return failure('failed', 'expected a screenshot id')
+    }
+    const found = screenshotServiceInstance().list().find((row) => row.id === id)
+    if (!found) return failure('not_found', 'That screenshot is gone')
+    shell.showItemInFolder(found.filePath)
+    return success(undefined)
+  })
 
   ipcMain.handle('downloads:status', async (): Promise<DiscoveryResult<DownloadStatus>> => {
     try {

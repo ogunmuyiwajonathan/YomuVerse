@@ -5,6 +5,7 @@ import type { ReadingTimeRequest, StatsEventRequest } from '@shared/stats'
 import type { EngineStatusView } from '@shared/engine'
 import type { FolderCheck, SetupInfo, SetupReposResult, StorageUsage, ClearCoversResult } from '@shared/setup'
 import type { LocalArchiveResult } from '@shared/local'
+import type { ScreenshotEntry, ScreenshotSaveRequest } from '@shared/screenshots'
 import type {
   BrowsePage,
   BrowseRequest,
@@ -269,6 +270,12 @@ export interface AppApi {
 
   /** FR-DL-01: engine-owned queue; polled by the Downloads screen. */
   downloadsStatus(): Promise<DiscoveryResult<DownloadStatus>>
+  /** FR-SHOT-01..04: capture a page image and manage the local shelf. */
+  screenshotsSave(request: ScreenshotSaveRequest): Promise<DiscoveryResult<ScreenshotEntry>>
+  screenshotsList(): Promise<DiscoveryResult<readonly ScreenshotEntry[]>>
+  screenshotsDelete(id: number): Promise<DiscoveryResult<void>>
+  screenshotsClipboard(id: number): Promise<DiscoveryResult<void>>
+  screenshotsReveal(id: number): Promise<DiscoveryResult<void>>
   /** FR-UPD-10: mark a set of chapters read (or unread for Undo) in one engine call. */
   updatesMarkRead(ids: readonly number[], isRead: boolean): Promise<DiscoveryResult<{ marked: number }>>
   /** Chapters actually stored offline, independent of the queue. */

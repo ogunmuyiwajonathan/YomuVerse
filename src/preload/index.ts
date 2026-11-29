@@ -4,6 +4,7 @@ import type { EngineStatusView } from '@shared/engine'
 import type { ReadingTimeRequest, StatsEventRequest } from '@shared/stats'
 import type { Settings } from '@shared/settings'
 import type { LocalArchiveResult } from '@shared/local'
+import type { ScreenshotEntry, ScreenshotSaveRequest } from '@shared/screenshots'
 import type { FolderCheck, SetupInfo, SetupReposResult, StorageUsage, ClearCoversResult } from '@shared/setup'
 import type {
   BrowsePage,
@@ -149,6 +150,16 @@ const api: AppApi = {
     >,
   downloadsStatus: () =>
     ipcRenderer.invoke('downloads:status') as Promise<DiscoveryResult<DownloadStatus>>,
+  screenshotsSave: (request: ScreenshotSaveRequest) =>
+    ipcRenderer.invoke('screenshots:save', request) as Promise<DiscoveryResult<ScreenshotEntry>>,
+  screenshotsList: () =>
+    ipcRenderer.invoke('screenshots:list') as Promise<DiscoveryResult<readonly ScreenshotEntry[]>>,
+  screenshotsDelete: (id: number) =>
+    ipcRenderer.invoke('screenshots:delete', id) as Promise<DiscoveryResult<void>>,
+  screenshotsClipboard: (id: number) =>
+    ipcRenderer.invoke('screenshots:clipboard', id) as Promise<DiscoveryResult<void>>,
+  screenshotsReveal: (id: number) =>
+    ipcRenderer.invoke('screenshots:reveal', id) as Promise<DiscoveryResult<void>>,
   updatesMarkRead: (ids: readonly number[], isRead: boolean) =>
     ipcRenderer.invoke('updates:markRead', { ids, isRead }) as Promise<
       DiscoveryResult<{ marked: number }>

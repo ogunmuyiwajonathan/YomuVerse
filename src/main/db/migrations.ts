@@ -137,15 +137,33 @@ export const SCHEMA_V5: readonly string[] = [
   'ALTER TABLE novels ADD COLUMN inLibrary INTEGER NOT NULL DEFAULT 1'
 ]
 
+/** v6: local manga screenshots — page images captured in the reader, with no engine dependency. */
+export const SCHEMA_V6: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS screenshots (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    mangaId       INTEGER,
+    mangaTitle    TEXT NOT NULL,
+    chapterId     INTEGER,
+    chapterTitle  TEXT NOT NULL,
+    pageNumber    INTEGER NOT NULL,
+    sourceUrl     TEXT,
+    filePath      TEXT NOT NULL,
+    bytes         INTEGER NOT NULL,
+    createdAt     INTEGER NOT NULL
+  )`,
+  'CREATE INDEX IF NOT EXISTS idx_screenshots_created ON screenshots(createdAt DESC)'
+]
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', statements: SCHEMA_V1 },
   { version: 2, name: 'novels section', statements: SCHEMA_V2 },
   { version: 3, name: 'novel import dedupe', statements: SCHEMA_V3 },
   { version: 4, name: 'novel reader position', statements: SCHEMA_V4 },
-  { version: 5, name: 'novel library flag', statements: SCHEMA_V5 }
+  { version: 5, name: 'novel library flag', statements: SCHEMA_V5 },
+  { version: 6, name: 'reader screenshots', statements: SCHEMA_V6 }
 ]
 
-export const CURRENT_SCHEMA_VERSION = 5
+export const CURRENT_SCHEMA_VERSION = 6
 
 /** Every table the app expects to exist once migrations have run. */
 export const EXPECTED_TABLES: readonly string[] = [
@@ -159,7 +177,8 @@ export const EXPECTED_TABLES: readonly string[] = [
   'novel_chapters',
   'novel_history',
   'novel_categories',
-  'novel_sources'
+  'novel_sources',
+  'screenshots'
 ]
 
 export interface RunMigrationsOptions {
