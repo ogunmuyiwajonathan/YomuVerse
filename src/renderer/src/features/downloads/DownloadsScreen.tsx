@@ -7,6 +7,7 @@ import { DOWNLOADS_EMPTY_STATE } from '@/features/empty-states'
 import { EmptyState } from '@/components/EmptyState'
 import { PageBanner } from '@/components/PageBanner'
 import { ScreenHeader } from '@/components/ScreenHeader'
+import { ToolbarButton } from '@/components/ToolbarButton'
 import { WindowBar } from '@/components/WindowBar'
 import { toast } from '@/store/toasts'
 import { downloadsPollInterval, groupDownloaded, moveTarget, summarizeQueue } from '@shared/download'
@@ -115,25 +116,27 @@ export function DownloadsScreen() {
             subtitle="Chapters kept for reading offline."
           />
           <div className="mt-4 flex flex-wrap items-center gap-2" data-testid="downloads-controls">
-            <button
-              type="button"
-              data-testid="downloads-toggle"
+            <ToolbarButton
+              variant={started ? 'glass-primary' : 'glass'}
+              testId="downloads-toggle"
+              label={started ? 'Stop downloader' : 'Start downloader'}
               onClick={() =>
                 void write(window.api.downloadsSet(!started), 'Could not change the downloader')
               }
-              className="hit-target rounded-pill border border-border px-3 py-1.5 text-xs text-text transition-colors hover:border-accent"
+              className="!px-3 !py-1.5 text-xs"
             >
               {started ? 'Stop downloader' : 'Start downloader'}
-            </button>
+            </ToolbarButton>
             {queue.length > 0 ? (
-              <button
-                type="button"
-                data-testid="downloads-clear"
+              <ToolbarButton
+                variant="glass"
+                testId="downloads-clear"
+                label="Clear queue"
                 onClick={() => void clearQueue()}
-                className="hit-target rounded-pill border border-border px-3 py-1.5 text-xs text-text-muted transition-colors hover:border-accent hover:text-text"
+                className="!px-3 !py-1.5 text-xs"
               >
                 Clear queue
-              </button>
+              </ToolbarButton>
             ) : null}
             <span className="text-xs text-text-subtle" data-testid="downloads-state">
               {started ? 'Running' : 'Paused'}

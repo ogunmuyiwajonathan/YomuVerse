@@ -419,6 +419,9 @@ export function Reader({ fixture }: ReaderProps = {}) {
    * anchor and the header's container-query measurements never move.
    */
   const [chromeVisible, setChromeVisible] = useState(true)
+  const [pageEdgeHint, setPageEdgeHint] = useState(false)
+  const edgeHintTimerRef = useRef<number | null>(null)
+  const lastEdgeHintRef = useRef(0)
   const hideTimerRef = useRef<number | null>(null)
   const downTravelRef = useRef(0)
   const forwardTurnsRef = useRef(0)
@@ -433,6 +436,18 @@ export function Reader({ fixture }: ReaderProps = {}) {
       window.clearTimeout(hideTimerRef.current)
       hideTimerRef.current = null
     }
+  }, [])
+  /** One short notice per gesture when a paged reader refuses to cross into the next page. */
+  const showPageEdgeHint = useCallback((): void => {
+    const now = Date.now()
+    if (now - lastEdgeHintRef.current < 2000) return
+    lastEdgeHintRef.current = now
+    setPageEdgeHint(true)
+    if (edgeHintTimerRef.current !== null) window.clearTimeout(edgeHintTimerRef.current)
+    edgeHintTimerRef.current = window.setTimeout(() => {
+      edgeHintTimerRef.current = null
+      setPageEdgeHint(false)
+    }, 1800)
   }, [])
   const armHideTimer = useCallback((): void => {
     if (!chromeVisibleRef.current || hideTimerRef.current !== null) return
@@ -449,7 +464,13 @@ export function Reader({ fixture }: ReaderProps = {}) {
     chromeVisibleRef.current = true
     setChromeVisible(true)
   }, [clearHideTimer])
-  useEffect(() => clearHideTimer, [clearHideTimer])
+  useEffect(
+    () => () => {
+      clearHideTimer()
+      if (edgeHintTimerRef.current !== null) window.clearTimeout(edgeHintTimerRef.current)
+    },
+    [clearHideTimer]
+  )
   useEffect(() => {
     const onPointerMove = (event: PointerEvent): void => {
       pointerYRef.current = event.clientY
@@ -567,6 +588,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     revealChrome()
     lastScrollTopRef.current = 0
+    lockedPageRef.current = null
   }, [engineChapterId, revealChrome])
 
   /**
@@ -1184,13 +1206,21 @@ export function Reader({ fixture }: ReaderProps = {}) {
       rafRef.current = 0
       computeWindow()
       const scroller = scrollerRef.current
-      if (paged && scroller !== null) {
-        const span =
-          spansRef.current.find((entry) => entry.index === lockedPageRef.current) ??
-          spansRef.current.find((entry) => scroller.scrollTop < entry.end)
+      if (paged && scroller !== null && spansRef.current.length > 0) {
+        // Establish the lock from where the reader was, not from a scrollbar jump — otherwise a
+        // big drag would pick its destination page and silently move the reader there.
+        if (lockedPageRef.current === null) {
+          lockedPageRef.current = pageAtScroll(spansRef.current, lastScrollTopRef.current)
+        }
+        const span = spansRef.current.find((entry) => entry.index === lockedPageRef.current)
         if (span) {
           const clamped = clampToSpan(span, scroller.scrollTop, scroller.clientHeight)
-          if (clamped !== scroller.scrollTop) scroller.scrollTop = clamped
+          if (clamped !== scroller.scrollTop) {
+            // The page is locked. Tell the reader once per gesture that the edge is the limit;
+            // turning pages is the left/right buttons (or their arrow-key equivalents).
+            if (clamped < scroller.scrollTop) showPageEdgeHint()
+            scroller.scrollTop = clamped
+          }
         }
       }
       // FR-RDR-37: the same scroll tick drives the page window and the chrome decision, so the
@@ -1222,6 +1252,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
     computeWindow,
     paged,
     revealChrome,
+    showPageEdgeHint,
     topBarMode,
     auto.moving,
     focusMode,
@@ -2408,7 +2439,18 @@ export function Reader({ fixture }: ReaderProps = {}) {
         offset mapping, so the thumb sits where the reader actually is. Auto-hide is the default,
         which for v1 means the thin idle line.
       */}
-      {!focusMode && loadState === 'ready' && spans.length > 1 && (!auto.moving || scrubberRevealed) ? (
+      {pageEdgeHint && !focusMode && paged ? (
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-5 z-20 flex justify-center"
+          data-testid="reader-page-edge-hint"
+        >
+          <span className="rounded-pill border border-border bg-surface/90 px-3 py-1.5 text-xs text-text shadow-md backdrop-blur-sm">
+            End of page — use the left / right buttons to turn
+          </span>
+        </div>
+      ) : null}
+
+      {!focusMode && !paged && loadState === 'ready' && spans.length > 1 && (!auto.moving || scrubberRevealed) ? (
         <div
           className={`absolute inset-x-0 bottom-0 z-20 px-4 pb-1.5 transition-opacity duration-200 motion-reduce:transition-none ${
             chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
