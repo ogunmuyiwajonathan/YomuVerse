@@ -4,7 +4,7 @@
   "description": "Desktop manga reader for Windows",
   "main": "./out/main/index.js",
   "author": "Jonathan Ogunmuyiwa",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "engines": {
@@ -22,7 +22,8 @@
     "test:watch": "vitest",
     "spike": "node scripts/spike-runner.mjs",
     "engine:fetch": "node scripts/fetch-engine.mjs",
-    "engine:codegen": "node scripts/generate-engine-client.mjs"
+    "engine:codegen": "node scripts/generate-engine-client.mjs",
+    "readme:check": "node scripts/readme-check.mjs"
   },
   "build": {
     "appId": "com.ogunmuyiwajonathan.yomuverse",
@@ -103,9 +104,11 @@
     "@tanstack/react-query": "^5.104.5",
     "@tanstack/react-virtual": "3.14.25",
     "better-sqlite3": "^13.0.3",
+    "cheerio": "^1.2.0",
     "framer-motion": "^14.2.0",
     "jszip": "^3.10.2",
     "lucide-react": "^1.57.0",
+    "mammoth": "^1.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.4",

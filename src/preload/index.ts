@@ -46,7 +46,13 @@ import type {
   NovelImportProgress,
   NovelImportOutcome,
   NovelMetadataEditRequest,
-  NovelPlugin,
+  NovelPluginAddNovelRequest,
+  NovelPluginCatalogue,
+  NovelPluginDetail,
+  NovelPluginInstallRequest,
+  NovelPluginRepoRequest,
+  NovelPluginUninstallRequest,
+  NovelSearchResult,
 } from '@shared/novel'
 
 /**
@@ -242,17 +248,26 @@ const api: AppApi = {
     ipcRenderer.invoke('novel:category:delete', request) as Promise<NovelResult<NovelCategoryDeleteResult>>,
   novelCategoryRestore: (request: NovelCategoryRestoreRequest) =>
     ipcRenderer.invoke('novel:category:restore', request) as Promise<NovelResult<void>>,
-  novelPluginAdd: (request: { id: string; name: string; repo: string; tag: string }) =>
-    ipcRenderer.invoke('novel:plugin:add', request) as Promise<NovelResult<NovelPlugin>>,
-  novelPluginCompile: (request: { id: string; source: string }) =>
-    ipcRenderer.invoke('novel:plugin:compile', request) as Promise<NovelResult<void>>,
-  novelPluginToggle: (request: { id: string; enabled: boolean }) =>
-    ipcRenderer.invoke('novel:plugin:toggle', request) as Promise<NovelResult<void>>,
-  novelPluginRun: (request: {
-    pluginId: string
-    method: 'popularNovels' | 'searchNovels' | 'parseNovel' | 'parseChapter'
-    args: readonly unknown[]
-  }) => ipcRenderer.invoke('novel:plugin:run', request) as Promise<NovelResult<unknown>>,
+  novelPluginsCatalogue: () =>
+    ipcRenderer.invoke('novel:plugins:catalogue') as Promise<NovelResult<NovelPluginCatalogue>>,
+  novelPluginRepoAdd: (request: NovelPluginRepoRequest) =>
+    ipcRenderer.invoke('novel:repo:add', request) as Promise<NovelResult<NovelPluginCatalogue>>,
+  novelPluginRepoRemove: (request: NovelPluginRepoRequest) =>
+    ipcRenderer.invoke('novel:repo:remove', request) as Promise<NovelResult<NovelPluginCatalogue>>,
+  novelPluginInstall: (request: NovelPluginInstallRequest) =>
+    ipcRenderer.invoke('novel:plugin:install', request) as Promise<NovelResult<NovelPluginCatalogue>>,
+  novelPluginUninstall: (request: NovelPluginUninstallRequest) =>
+    ipcRenderer.invoke('novel:plugin:uninstall', request) as Promise<NovelResult<NovelPluginCatalogue>>,
+  novelPluginPopular: (request: { pluginId: string; page: number }) =>
+    ipcRenderer.invoke('novel:plugin:popular', request) as Promise<NovelResult<readonly NovelSearchResult[]>>,
+  novelPluginSearch: (request: { pluginId: string; query: string; page: number }) =>
+    ipcRenderer.invoke('novel:plugin:search', request) as Promise<NovelResult<readonly NovelSearchResult[]>>,
+  novelPluginDetail: (request: { pluginId: string; path: string }) =>
+    ipcRenderer.invoke('novel:plugin:detail', request) as Promise<NovelResult<NovelPluginDetail>>,
+  novelPluginAddNovel: (request: NovelPluginAddNovelRequest) =>
+    ipcRenderer.invoke('novel:plugin:add-novel', request) as Promise<NovelResult<NovelEntry>>,
+  novelCover: (url: string) =>
+    ipcRenderer.invoke('novel:cover', url) as Promise<NovelResult<string | null>>,
   onEngineStatus: (listener: (view: EngineStatusView) => void) => {
     // The handler is wrapped so the renderer never receives the Electron event object, and the
     // returned function removes exactly this listener (no blanket removeAllListeners).

@@ -56,11 +56,12 @@ import { createCoverCache, type CoverCache } from '@main/images/covers'
 import { resizeCoverToJpeg } from '@main/images/resize'
 import { createExtensionsService, type ExtensionsService } from '@main/extensions/service'
 import { createKeepAwake } from '@main/power/keepAwake'
-import { createNovelService, type NovelService, NOVELS_STORAGE_SUBDIR } from '@main/novels/service'
+import { createNovelService, type NovelService, NOVELS_STORAGE_SUBDIR, NOVEL_SOURCE_LOCAL } from '@main/novels/service'
 import { createFavouritesService, type FavouritesService } from '@main/library/favourites'
-import { createPluginService, type PluginService } from '@main/novels/plugin'
+import { createPluginRegistry, type PluginRegistry } from '@main/novels/plugins/registry'
+import { fetchCoverDataUrl } from '@main/novels/plugins/covers'
 import { appDb } from '@main/index'
-import { novelFailure, novelSuccess } from '@shared/novel'
+import { novelFailure, novelSuccess, type PluginRunResult } from '@shared/novel'
 import type {
   NovelCreateRequest,
   NovelChapterProgressRequest,
@@ -73,8 +74,9 @@ import type {
   NovelCategory,
   NovelCategoryDeleteResult,
   NovelCategoryRestoreRequest,
-  NovelPlugin,
-  PluginRunResult,
+  NovelPluginCatalogue,
+  NovelPluginDetail,
+  NovelSearchResult,
 } from '@shared/novel'
 
 /**
@@ -191,13 +193,25 @@ function favouritesInstance(): FavouritesService {
   return favouritesService
 }
 
-let pluginService: PluginService | null = null
+let pluginRegistry: PluginRegistry | null = null
 
-function pluginServiceInstance(): PluginService {
-  if (pluginService === null) {
-    pluginService = createPluginService()
+/**
+ * The plugin registry is the only writer of plugin sources: it adds the `novel_sources` row
+ * after a bundle compiles, and removes it together with the bundle and the plugin's storage.
+ */
+function pluginRegistryInstance(): PluginRegistry {
+  if (pluginRegistry === null) {
+    pluginRegistry = createPluginRegistry({
+      novelsDir: novelsDir(),
+      sources: {
+        add: (id, name) => novelServiceInstance().addSource(id, name),
+        remove: (id) => novelServiceInstance().removeSource(id),
+        ids: () => novelServiceInstance().sourceIds(),
+      },
+      log: (message) => console.log(message),
+    })
   }
-  return pluginService
+  return pluginRegistry
 }
 
 let statsServiceInstanceValue: StatsService | null = null
@@ -1257,6 +1271,15 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       try {
         const chapter = novelServiceInstance().getChapter(chapterId)
         if (!chapter) return novelFailure('not_found', 'That chapter no longer exists')
+
+        // A plugin chapter has no file of its own: `path` is the source's own chapter path, and
+        // the text is fetched on first open (the registry caches the sanitized HTML after that).
+        const novel = novelServiceInstance().getNovel(chapter.novelId)
+        if (novel !== null && novel !== undefined && novel.source !== NOVEL_SOURCE_LOCAL) {
+          const html = await pluginRegistryInstance().chapterHtml(novel.source, chapter.path)
+          return novelSuccess({ html, title: chapter.title, number: chapter.number })
+        }
+
         const { resolve, sep } = await import('node:path')
         const root = resolve(novelsDir())
         const full = resolve(chapter.path)
@@ -1376,84 +1399,206 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     }
   )
 
-  // --- Plugin runner (Stage B) -----------------------------------------------
-  // Plugins run in VM sandboxes in the main process only.
+  // --- Novel plugin sources (Stage B) -----------------------------------------
+  // Plugins run in VM sandboxes in the main process only; the renderer never evaluates plugin code.
 
   ipcMain.handle(
-    'novel:plugin:add',
-    async (_event, request: unknown): Promise<PluginRunResult<NovelPlugin>> => {
-      if (!isPlainObject(request)) throw new Error('novel:plugin:add expects a request object')
-      const value = request as { id?: unknown; name?: unknown; repo?: unknown; tag?: unknown }
-      if (typeof value.id !== 'string' || value.id.trim() === '') {
-        throw new Error('novel:plugin:add expects an id')
+    'novel:plugins:catalogue',
+    async (): Promise<NovelResult<NovelPluginCatalogue>> => {
+      try {
+        return novelSuccess(await pluginRegistryInstance().catalogue())
+      } catch (error) {
+        return novelFailure('failed', error instanceof Error ? error.message : String(error))
       }
-      if (typeof value.name !== 'string' || value.name.trim() === '') {
-        throw new Error('novel:plugin:add expects a name')
-      }
-      if (typeof value.repo !== 'string' || value.repo.trim() === '') {
-        throw new Error('novel:plugin:add expects a repo')
-      }
-      if (typeof value.tag !== 'string' || value.tag.trim() === '') {
-        throw new Error('novel:plugin:add expects a tag')
+    }
+  )
+
+  ipcMain.handle(
+    'novel:repo:add',
+    async (_event, request: unknown): Promise<NovelResult<NovelPluginCatalogue>> => {
+      if (!isPlainObject(request)) throw new Error('novel:repo:add expects a request object')
+      const value = request as { url?: unknown }
+      if (typeof value.url !== 'string' || value.url.trim() === '') {
+        throw new Error('novel:repo:add expects a url')
       }
       try {
-        // The plugin manifest is fetched and compiled by the caller (renderer) and
-        // the source code is passed here. For now the add channel registers metadata;
-        // source compilation happens via novel:plugin:compile.
-        return novelSuccess({
-          id: value.id,
-          name: value.name,
-          repo: value.repo,
-          tag: value.tag,
-          enabled: false,
-          version: null,
+        return novelSuccess(await pluginRegistryInstance().addRepo(value.url))
+      } catch (error) {
+        return novelFailure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:repo:remove',
+    async (_event, request: unknown): Promise<NovelResult<NovelPluginCatalogue>> => {
+      if (!isPlainObject(request)) throw new Error('novel:repo:remove expects a request object')
+      const value = request as { url?: unknown }
+      if (typeof value.url !== 'string' || value.url.trim() === '') {
+        throw new Error('novel:repo:remove expects a url')
+      }
+      try {
+        return novelSuccess(await pluginRegistryInstance().removeRepo(value.url))
+      } catch (error) {
+        return novelFailure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:plugin:install',
+    async (_event, request: unknown): Promise<NovelResult<NovelPluginCatalogue>> => {
+      if (!isPlainObject(request)) throw new Error('novel:plugin:install expects a request object')
+      const value = request as { repoUrl?: unknown; pluginId?: unknown }
+      if (typeof value.repoUrl !== 'string' || value.repoUrl.trim() === '') {
+        throw new Error('novel:plugin:install expects a repoUrl')
+      }
+      if (typeof value.pluginId !== 'string' || value.pluginId.trim() === '') {
+        throw new Error('novel:plugin:install expects a pluginId')
+      }
+      try {
+        await pluginRegistryInstance().install(value.repoUrl, value.pluginId)
+        return novelSuccess(await pluginRegistryInstance().catalogue())
+      } catch (error) {
+        return novelFailure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:plugin:uninstall',
+    async (_event, request: unknown): Promise<NovelResult<NovelPluginCatalogue>> => {
+      if (!isPlainObject(request)) throw new Error('novel:plugin:uninstall expects a request object')
+      const value = request as { pluginId?: unknown }
+      if (typeof value.pluginId !== 'string' || value.pluginId.trim() === '') {
+        throw new Error('novel:plugin:uninstall expects a pluginId')
+      }
+      try {
+        await pluginRegistryInstance().uninstall(value.pluginId)
+        return novelSuccess(await pluginRegistryInstance().catalogue())
+      } catch (error) {
+        return novelFailure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:plugin:popular',
+    async (_event, request: unknown): Promise<NovelResult<readonly NovelSearchResult[]>> => {
+      if (!isPlainObject(request)) throw new Error('novel:plugin:popular expects a request object')
+      const value = request as { pluginId?: unknown; page?: unknown }
+      if (typeof value.pluginId !== 'string' || value.pluginId.trim() === '') {
+        throw new Error('novel:plugin:popular expects a pluginId')
+      }
+      const page = typeof value.page === 'number' && Number.isInteger(value.page) && value.page > 0 ? value.page : 1
+      try {
+        return novelSuccess(await pluginRegistryInstance().popular(value.pluginId, page))
+      } catch (error) {
+        return novelFailure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:plugin:search',
+    async (_event, request: unknown): Promise<NovelResult<readonly NovelSearchResult[]>> => {
+      if (!isPlainObject(request)) throw new Error('novel:plugin:search expects a request object')
+      const value = request as { pluginId?: unknown; query?: unknown; page?: unknown }
+      if (typeof value.pluginId !== 'string' || value.pluginId.trim() === '') {
+        throw new Error('novel:plugin:search expects a pluginId')
+      }
+      if (typeof value.query !== 'string' || value.query.trim() === '') {
+        throw new Error('novel:plugin:search expects a query')
+      }
+      const page = typeof value.page === 'number' && Number.isInteger(value.page) && value.page > 0 ? value.page : 1
+      try {
+        return novelSuccess(
+          await pluginRegistryInstance().search(value.pluginId, value.query.trim(), page)
+        )
+      } catch (error) {
+        return novelFailure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:plugin:detail',
+    async (_event, request: unknown): Promise<NovelResult<NovelPluginDetail>> => {
+      if (!isPlainObject(request)) throw new Error('novel:plugin:detail expects a request object')
+      const value = request as { pluginId?: unknown; path?: unknown }
+      if (typeof value.pluginId !== 'string' || value.pluginId.trim() === '') {
+        throw new Error('novel:plugin:detail expects a pluginId')
+      }
+      if (typeof value.path !== 'string' || value.path.trim() === '') {
+        throw new Error('novel:plugin:detail expects a path')
+      }
+      try {
+        return novelSuccess(await pluginRegistryInstance().detail(value.pluginId, value.path))
+      } catch (error) {
+        return novelFailure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  // One plugin novel becomes a normal library row: the novel and its chapter list are written
+  // once here, and only the chapter text is fetched later, on first open.
+  ipcMain.handle(
+    'novel:plugin:add-novel',
+    async (_event, request: unknown): Promise<NovelResult<NovelEntry>> => {
+      if (!isPlainObject(request)) throw new Error('novel:plugin:add-novel expects a request object')
+      const value = request as { pluginId?: unknown; path?: unknown }
+      if (typeof value.pluginId !== 'string' || value.pluginId.trim() === '') {
+        throw new Error('novel:plugin:add-novel expects a pluginId')
+      }
+      if (typeof value.path !== 'string' || value.path.trim() === '') {
+        throw new Error('novel:plugin:add-novel expects a path')
+      }
+      try {
+        const registry = pluginRegistryInstance()
+        const detail = await registry.detail(value.pluginId, value.path)
+        const thumbnail = detail.cover === null ? null : await fetchCoverDataUrl(detail.cover)
+        const now = Date.now()
+        const created = novelServiceInstance().createNovel({
+          source: value.pluginId,
+          title: detail.name,
+          author: detail.author,
+          thumbnail,
+          status: detail.status,
+          categoryIds: '',
+          addedAt: now,
+          updatedAt: now
         })
-      } catch (error) {
-        return novelFailure(
-          'failed',
-          error instanceof Error ? error.message : String(error)
+        if (!created.ok) return created
+        const replaced = novelServiceInstance().replaceChapters(
+          created.data.id,
+          detail.chapters.map((chapter) => ({
+            number: chapter.number,
+            title: chapter.name,
+            path: chapter.path,
+            wordCount: 0,
+            updatedAt: now
+          }))
         )
+        if (!replaced.ok) return replaced
+        return novelSuccess(created.data)
+      } catch (error) {
+        return novelFailure('failed', error instanceof Error ? error.message : String(error))
       }
     }
   )
 
+  // Remote covers never reach the renderer directly: its CSP allows `data:` but no remote host.
   ipcMain.handle(
-    'novel:plugin:compile',
-    async (_event, request: unknown): Promise<PluginRunResult<void>> => {
-      if (!isPlainObject(request)) throw new Error('novel:plugin:compile expects a request object')
-      const value = request as { id?: unknown; source?: unknown }
-      if (typeof value.id !== 'string' || value.id.trim() === '') {
-        throw new Error('novel:plugin:compile expects a plugin id')
-      }
-      if (typeof value.source !== 'string') {
-        throw new Error('novel:plugin:compile expects plugin source code')
+    'novel:cover',
+    async (_event, url: unknown): Promise<NovelResult<string | null>> => {
+      if (typeof url !== 'string' || url.trim() === '') {
+        throw new Error('novel:cover expects a url')
       }
       try {
-        pluginServiceInstance().addPlugin({ id: value.id, name: value.id, source: value.source })
-        return novelSuccess(undefined)
+        return novelSuccess(await fetchCoverDataUrl(url))
       } catch (error) {
-        return novelFailure(
-          'failed',
-          error instanceof Error ? error.message : String(error)
-        )
+        return novelFailure('failed', error instanceof Error ? error.message : String(error))
       }
-    }
-  )
-
-  ipcMain.handle(
-    'novel:plugin:toggle',
-    async (_event, request: unknown): Promise<PluginRunResult<void>> => {
-      if (!isPlainObject(request)) throw new Error('novel:plugin:toggle expects a request object')
-      const value = request as { id?: unknown; enabled?: unknown }
-      if (typeof value.id !== 'string' || value.id.trim() === '') {
-        throw new Error('novel:plugin:toggle expects a plugin id')
-      }
-      if (typeof value.enabled !== 'boolean') {
-        throw new Error('novel:plugin:toggle expects enabled to be a boolean')
-      }
-      // Toggle is stored by the renderer (sources list); the VM sandbox is already
-      // loaded via compile. Return success — enabled state drives whether Browse calls it.
-      return novelSuccess(undefined)
     }
   )
 
@@ -1471,11 +1616,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       if (!Array.isArray(value.args)) {
         throw new Error('novel:plugin:run expects args to be an array')
       }
-      return pluginServiceInstance().runPluginMethod(
-        value.pluginId,
-        value.method,
-        value.args
-      )
+      return pluginRegistryInstance().run(value.pluginId, value.method, value.args)
     }
   )
 

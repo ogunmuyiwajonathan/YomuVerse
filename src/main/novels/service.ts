@@ -418,6 +418,26 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
     }
   }
 
+  /** Record an installed plugin as a source. Re-installing keeps one row and refreshes its name. */
+  function addSource(id: string, name: string): void {
+    db.prepare(
+      `INSERT INTO novel_sources (id, name, kind, enabled) VALUES (?, ?, 'plugin', 1)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name`
+    ).run(id, name)
+  }
+
+  /** Drop a source row. Chapters and novels already imported from it are left alone. */
+  function removeSource(id: string): void {
+    db.prepare(`DELETE FROM novel_sources WHERE id = ?`).run(id)
+  }
+
+  /** Ids of every installed plugin source, for the registry's installed list. */
+  function sourceIds(): string[] {
+    return (
+      db.prepare(`SELECT id FROM novel_sources ORDER BY id ASC`).all() as { id: string }[]
+    ).map((row) => row.id)
+  }
+
   /** List user categories. */
   function listCategories(): NovelCategory[] {
     return db
@@ -545,6 +565,9 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
     findBySourceHash,
     listSources,
     setSourceEnabled,
+    addSource,
+    removeSource,
+    sourceIds,
     listCategories,
     createCategory,
     renameCategory,

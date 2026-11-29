@@ -217,28 +217,95 @@ export function novelSuccess<T>(data: T): { ok: true; data: T } {
   return { ok: true, data }
 }
 
-/** A plugin repository added as a novel source (LNReader-compatible). */
-export interface NovelPlugin {
+/**
+ * One plugin in a repo list (LNReader v3 `plugins.min.json`).
+ *
+ * `url` is the bundle to download when the plugin is installed; `iconUrl` is the only image a
+ * repo ships, and it is remote — the renderer cannot load it directly under its CSP, so it is
+ * fetched in main and handed over as a data URL when the UI asks.
+ */
+export interface NovelPluginManifestEntry {
   readonly id: string
   readonly name: string
-  readonly repo: string        // 'user/repo' on GitHub
-  readonly tag: string         // release tag, e.g. 'v1.0.0'
-  readonly enabled: boolean
-  readonly version: string | null
+  readonly site: string
+  readonly lang: string
+  readonly version: string
+  readonly url: string
+  readonly iconUrl: string | null
 }
 
-/** What `novel:plugin:add` takes. */
-export interface NovelPluginAddRequest {
-  readonly id: string
-  readonly name: string
+/** A repo the user added, as the Sources screen shows it. */
+export interface NovelPluginRepo {  readonly url: string
+  readonly addedAt: number
+  /** How many plugins its last successful list had; 0 before the first fetch. */
+  readonly pluginCount: number
+  readonly fetchedAt: number | null
+  /** Why the last refresh failed, or null. A stale list still works. */
+  readonly error: string | null
+}
+
+/** A manifest entry plus the repo it came from, which is what installing needs. */
+export interface NovelPluginCatalogueEntry extends NovelPluginManifestEntry {
   readonly repo: string
-  readonly tag: string
 }
 
-/** What `novel:plugin:toggle` takes. */
-export interface NovelPluginToggleRequest {
-  readonly id: string
-  readonly enabled: boolean
+/** Everything the Sources screen needs in one call. */
+export interface NovelPluginCatalogue {
+  readonly repos: readonly NovelPluginRepo[]
+  /** Union of every cached repo list, deduped by id, sorted by name. */
+  readonly plugins: readonly NovelPluginCatalogueEntry[]
+  /** Ids already installed (they also appear in `novelsSources`). */
+  readonly installed: readonly string[]
+}
+
+/** One row of a plugin's popular or search list. */
+export interface NovelSearchResult {
+  readonly name: string
+  readonly path: string
+  readonly cover: string | null
+  readonly author: string | null
+}
+
+/** One chapter as a plugin reports it. `path` is what `parseChapter` takes. */
+export interface NovelPluginChapter {
+  readonly name: string
+  readonly path: string
+  readonly number: number
+  readonly releaseTime: string | null
+}
+
+/** A plugin's parsed novel, before the user adds it to the library. */
+export interface NovelPluginDetail {
+  readonly name: string
+  readonly path: string
+  readonly cover: string | null
+  readonly summary: string | null
+  readonly author: string | null
+  readonly status: NovelStatus
+  readonly genres: readonly string[]
+  readonly chapters: readonly NovelPluginChapter[]
+}
+
+/** What `novel:repo:add` and `novel:repo:remove` take. */
+export interface NovelPluginRepoRequest {
+  readonly url: string
+}
+
+/** What `novel:plugin:install` takes. */
+export interface NovelPluginInstallRequest {
+  readonly repoUrl: string
+  readonly pluginId: string
+}
+
+/** What `novel:plugin:uninstall` takes. */
+export interface NovelPluginUninstallRequest {
+  readonly pluginId: string
+}
+
+/** What `novel:plugin:add-novel` takes: a plugin's detail, turned into a library row. */
+export interface NovelPluginAddNovelRequest {
+  readonly pluginId: string
+  readonly path: string
 }
 
 /** Result of running a plugin method inside the VM sandbox. */

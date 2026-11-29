@@ -46,7 +46,13 @@ import type {
   NovelImportProgress,
   NovelImportOutcome,
   NovelMetadataEditRequest,
-  NovelPlugin,
+  NovelPluginAddNovelRequest,
+  NovelPluginCatalogue,
+  NovelPluginDetail,
+  NovelPluginInstallRequest,
+  NovelPluginRepoRequest,
+  NovelPluginUninstallRequest,
+  NovelSearchResult,
 } from '@shared/novel'
 
 export type PickedFolder =
@@ -391,26 +397,47 @@ export interface AppApi {
   /** Undo a category delete: re-inserts the category and restores shelf assignments. */
   novelCategoryRestore(request: NovelCategoryRestoreRequest): Promise<NovelResult<void>>
 
-  /** Register plugin metadata (id, name, repo, tag). Source compilation is separate. */
-  novelPluginAdd(request: {
-    id: string
-    name: string
-    repo: string
-    tag: string
-  }): Promise<NovelResult<NovelPlugin>>
+  // --- Novel plugin sources (LNReader-compatible, Stage B) ---------------------------------
 
-  /** Compile plugin source into a VM sandbox (main process only). */
-  novelPluginCompile(request: { id: string; source: string }): Promise<NovelResult<void>>
+  /** Every added repo, every plugin those repos list, and which plugin ids are installed. */
+  novelPluginsCatalogue(): Promise<NovelResult<NovelPluginCatalogue>>
 
-  /** Toggle a plugin enabled/disabled. */
-  novelPluginToggle(request: { id: string; enabled: boolean }): Promise<NovelResult<void>>
+  /** Fetch a repo manifest, remember it, and return the refreshed catalogue. */
+  novelPluginRepoAdd(request: NovelPluginRepoRequest): Promise<NovelResult<NovelPluginCatalogue>>
 
-  /** Run a plugin method inside its VM sandbox (popularNovels | searchNovels | parseNovel | parseChapter). */
-  novelPluginRun(request: {
+  /** Forget a repo (its plugins stay installed until uninstalled). */
+  novelPluginRepoRemove(request: NovelPluginRepoRequest): Promise<NovelResult<NovelPluginCatalogue>>
+
+  /** Download, compile and record one plugin as a source. */
+  novelPluginInstall(request: NovelPluginInstallRequest): Promise<NovelResult<NovelPluginCatalogue>>
+
+  /** Remove a plugin source, its bundle and its storage. */
+  novelPluginUninstall(request: NovelPluginUninstallRequest): Promise<NovelResult<NovelPluginCatalogue>>
+
+  /** A source's popular list (page is 1-based, as LNReader plugins expect). */
+  novelPluginPopular(request: {
     pluginId: string
-    method: 'popularNovels' | 'searchNovels' | 'parseNovel' | 'parseChapter'
-    args: readonly unknown[]
-  }): Promise<NovelResult<unknown>>
+    page: number
+  }): Promise<NovelResult<readonly NovelSearchResult[]>>
+
+  /** Search one source. */
+  novelPluginSearch(request: {
+    pluginId: string
+    query: string
+    page: number
+  }): Promise<NovelResult<readonly NovelSearchResult[]>>
+
+  /** One novel's full record from its source, chapters included. */
+  novelPluginDetail(request: {
+    pluginId: string
+    path: string
+  }): Promise<NovelResult<NovelPluginDetail>>
+
+  /** Put a plugin novel on the shelf: the row plus its chapter list, no chapter text yet. */
+  novelPluginAddNovel(request: NovelPluginAddNovelRequest): Promise<NovelResult<NovelEntry>>
+
+  /** A remote image as a data URL — the renderer's CSP forbids remote images. */
+  novelCover(url: string): Promise<NovelResult<string | null>>
 
   // --- Discover catalogue (Stage 4.5, FR-DSC-01..22) ---------------------------------------
 
