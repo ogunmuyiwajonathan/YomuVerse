@@ -208,8 +208,8 @@ export function NovelsSourcesScreen() {
 
   return (
     <div className="pb-10" data-testid="novels-sources">
-      <div className="flex items-start justify-between gap-3">
-        <div>
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0 flex-1">
           <h2 className="text-xl font-semibold text-text" data-testid="novels-sources-title">
             Sources
           </h2>
@@ -218,19 +218,23 @@ export function NovelsSourcesScreen() {
             Browse.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setRepoFormOpen((open) => !open)}
-          data-testid="novels-repo-add-toggle"
-          className="hit-target flex shrink-0 cursor-pointer items-center gap-1.5 rounded-pill border border-border px-4 text-sm font-medium text-text transition-colors hover:border-accent"
-        >
-          {repoFormOpen ? (
-            <X aria-hidden="true" className="size-3.5" />
-          ) : (
-            <Plus aria-hidden="true" className="size-3.5" />
-          )}
-          {repoFormOpen ? 'Cancel' : 'Add repo'}
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setRepoFormOpen((open) => !open)}
+            data-testid="novels-repo-add-toggle"
+            aria-expanded={repoFormOpen}
+            aria-label={repoFormOpen ? 'Cancel adding a repo' : 'Add repo'}
+            className="hit-target flex shrink-0 cursor-pointer items-center gap-1.5 rounded-pill border border-border px-4 text-sm font-medium text-text transition-colors hover:border-accent"
+          >
+            {repoFormOpen ? (
+              <X aria-hidden="true" className="size-3.5" />
+            ) : (
+              <Plus aria-hidden="true" className="size-3.5" />
+            )}
+            {repoFormOpen ? 'Cancel' : 'Add repo'}
+          </button>
+        </div>
       </div>
 
       <div className="mt-6 rounded-card border border-white/5 bg-surface-raised p-4" data-testid="novels-sources-disclaimer">
@@ -279,7 +283,7 @@ export function NovelsSourcesScreen() {
                 className="flex flex-wrap items-center justify-between gap-3 px-2 py-3"
                 data-testid={`novels-repo-${hostOf(repo.url)}`}
               >
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 pr-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="block truncate text-sm text-text" title={repo.url}>
                       {hostOf(repo.url)}
@@ -304,7 +308,7 @@ export function NovelsSourcesScreen() {
                       : `Last refresh failed: ${repo.error}`}
                   </span>
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 items-center gap-3 whitespace-nowrap pl-2">
                   <button
                     type="button"
                     role="switch"
@@ -491,13 +495,13 @@ export function NovelsSourcesScreen() {
                   className="group flex items-center justify-between px-2 py-3 transition-colors hover:bg-white/5"
                   data-testid={`novels-sources-source-${source.id}`}
                 >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate text-sm text-text">{source.name}</span>
-                      <span className="text-xs text-text-subtle">
-                        {entry ? [entry.lang, hostOf(entry.site)].filter((p) => p !== '').join(' · ') : 'Plugin source'}
-                      </span>
-                    </div>
+                  <div className="min-w-0 flex-1 pr-3">
+                    <span className="block truncate text-sm text-text">{source.name}</span>
+                    <span className="text-xs text-text-subtle">
+                      {entry ? [entry.lang, hostOf(entry.site)].filter((p) => p !== '').join(' · ') : 'Plugin source'}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">
                     <button
                       type="button"
                       role="switch"
@@ -516,8 +520,6 @@ export function NovelsSourcesScreen() {
                         data-testid={`novels-sources-toggle-knob-${source.id}`}
                       />
                     </button>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-3">
                     <span className={`text-xs font-medium ${source.enabled ? 'text-accent' : 'text-text-muted'}`}>
                       {source.enabled ? 'Enabled' : 'Disabled'}
                     </span>
