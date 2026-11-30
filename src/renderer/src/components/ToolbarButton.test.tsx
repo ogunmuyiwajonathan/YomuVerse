@@ -63,4 +63,16 @@ describe('ToolbarButton (D-56 recipe, glass variant)', () => {
     expect(html).not.toContain('backdrop-blur-md')
     expect(html).not.toContain('aria-pressed')
   })
+
+  it('uses the themed tooltip instead of the native title popup', () => {
+    const html = renderToStaticMarkup(
+      <ToolbarButton label="Refresh" testId="refresh" variant="glass">
+        Refresh
+      </ToolbarButton>
+    )
+    expect(html).toContain('role="tooltip"')
+    expect(html).toContain('group-hover/tt:opacity-100')
+    expect(html).toContain('Refresh')
+    expect(html).not.toContain('title="Refresh"')
+  })
 })

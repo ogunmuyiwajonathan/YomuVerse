@@ -9,6 +9,7 @@ import { Bookmark, BookOpen, Camera, ChevronLeft, ChevronRight, Download } from 
 
 import chapterNotFoundArt from '@/assets/errors/chapter-not-found.webp'
 import { ErrorState } from '@/components/ErrorState'
+import { ThemedTooltip } from '@/components/ThemedTooltip'
 import { TOP_BAR_PX } from '@shared/config'
 import { restoreProgress, chapterKey as progressChapterKey, lastKey } from '@shared/reading'
 import { describeFailure, reportFailure } from '@/lib/errors'
@@ -2280,55 +2281,59 @@ export function Reader({ fixture }: ReaderProps = {}) {
             explains that the feature is coming and writes nothing. The test ids and `data-demo` flag
             are the contract for the real handlers.
           */}
-          <button
-            type="button"
-            aria-label="Download chapter (coming soon)"
-            title="Download chapter — coming soon"
-            data-testid="reader-download"
-            data-demo="true"
-            onClick={() => announceDemo('Chapter download')}
-            className={`app-no-drag ${TOOL_ICON_BUTTON}`}
-          >
-            <Download className="size-[18px]" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            aria-label="Bookmark page (coming soon)"
-            title="Bookmark page — coming soon"
-            data-testid="reader-bookmark"
-            data-demo="true"
-            onClick={() => announceDemo('Bookmarking')}
-            className={`app-no-drag ${TOOL_ICON_BUTTON}`}
-          >
-            <Bookmark className="size-[18px]" aria-hidden="true" />
-          </button>
-
-          {!incognito ? (
+          <ThemedTooltip label="Download chapter — coming soon" align="end">
             <button
               type="button"
-              aria-label="Save page screenshot"
-              title="Save page screenshot"
-              data-testid="reader-screenshot"
-              onClick={() => void capturePage()}
+              aria-label="Download chapter (coming soon)"
+              data-testid="reader-download"
+              data-demo="true"
+              onClick={() => announceDemo('Chapter download')}
               className={`app-no-drag ${TOOL_ICON_BUTTON}`}
             >
-              <Camera className="size-[18px]" aria-hidden="true" />
+              <Download className="size-[18px]" aria-hidden="true" />
             </button>
+          </ThemedTooltip>
+          <ThemedTooltip label="Bookmark page — coming soon" align="end">
+            <button
+              type="button"
+              aria-label="Bookmark page (coming soon)"
+              data-testid="reader-bookmark"
+              data-demo="true"
+              onClick={() => announceDemo('Bookmarking')}
+              className={`app-no-drag ${TOOL_ICON_BUTTON}`}
+            >
+              <Bookmark className="size-[18px]" aria-hidden="true" />
+            </button>
+          </ThemedTooltip>
+
+          {!incognito ? (
+            <ThemedTooltip label="Save page screenshot" align="end">
+              <button
+                type="button"
+                aria-label="Save page screenshot"
+                data-testid="reader-screenshot"
+                onClick={() => void capturePage()}
+                className={`app-no-drag ${TOOL_ICON_BUTTON}`}
+              >
+                <Camera className="size-[18px]" aria-hidden="true" />
+              </button>
+            </ThemedTooltip>
           ) : null}
 
           {/* The gear opens the reader panel: how to start, keys, and the built settings. */}
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            aria-expanded={settingsOpen}
-            aria-label="Reader settings"
-            title="Reader settings"
-            data-testid="reader-settings-button"
-            onClick={() => setSettingsOpen(true)}
-            className={`app-no-drag ${TOOL_ICON_BUTTON}`}
-          >
-            ⚙
-          </button>
+          <ThemedTooltip label="Reader settings" align="end">
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={settingsOpen}
+              aria-label="Reader settings"
+              data-testid="reader-settings-button"
+              onClick={() => setSettingsOpen(true)}
+              className={`app-no-drag ${TOOL_ICON_BUTTON}`}
+            >
+              ⚙
+            </button>
+          </ThemedTooltip>
         </div>
 
         {/*

@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 
+import { ThemedTooltip } from './ThemedTooltip'
+
 /**
  * The one toolbar-button recipe (D-56 look, shared shape).
  *
@@ -63,19 +65,20 @@ export function ToolbarButton({
   children: ReactNode
 }) {
   return (
-    <button
-      type="button"
-      data-testid={testId}
-      aria-label={label}
-      title={label}
-      aria-pressed={pressed}
-      onClick={onClick}
-      disabled={disabled}
-      className={`${BASE} ${square ? 'size-9' : 'px-4'} ${
-        pressed === true ? PRESSED : VARIANTS[variant]
-      } ${className}`}
-    >
-      {children}
-    </button>
+    <ThemedTooltip label={label}>
+      <button
+        type="button"
+        data-testid={testId}
+        aria-label={label}
+        aria-pressed={pressed}
+        onClick={onClick}
+        disabled={disabled}
+        className={`${BASE} ${square ? 'size-9' : 'px-4'} ${
+          pressed === true ? PRESSED : VARIANTS[variant]
+        } ${className}`}
+      >
+        {children}
+      </button>
+    </ThemedTooltip>
   )
 }
