@@ -8,7 +8,7 @@
  * Novel cards follow the manga card geometry so the shelf feels like part of the app.
  */
 
-import { LayoutGrid, List, Plus, Search } from 'lucide-react'
+import { Heart, LayoutGrid, List, Plus, Search, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -21,9 +21,17 @@ import {
   filterAndSortNovels,
   NOVEL_SORTS,
   NOVEL_SOURCE_FILTERS,
+  type NovelReadState,
+  type NovelShelfFilter,
   type NovelSortKey,
   type NovelSourceFilter
 } from './novelShelfFilters'
+import {
+  LIBRARY_GRID_SIZES,
+  isLibraryGridSize,
+  libraryGridColumns,
+  type LibraryGridSize
+} from '@shared/libraryView'
 import { Skeleton } from '@/components/Skeleton'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
@@ -34,6 +42,13 @@ const SHELF_GRID = 'grid gap-x-5 gap-y-8'
 
 /** Five columns on a wide window; the pane decides how many fit, matching the manga shelf. */
 const GRID_MIN_WIDTH_PX = 168
+
+const SHELF_FILTERS: readonly { readonly key: NovelShelfFilter; readonly label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'unread', label: 'Unread' },
+  { key: 'completed', label: 'Completed' },
+  { key: 'favourites', label: 'Favourites' }
+]
 
 type ViewMode = 'grid' | 'list'
 
@@ -65,6 +80,20 @@ export function NovelsLibraryScreen() {
   const [deleting, setDeleting] = useState<NovelEntry | null>(null)
   /** A guard so a double-click on Delete cannot fire two deletes for one novel. */
   const removePending = useRef(false)
+  const [shelfFilter, setShelfFilter] = useState<NovelShelfFilter>('all')
+  const [readStateById, setReadStateById] = useState<ReadonlyMap<number, NovelReadState>>(
+    () => new Map()
+  )
+  const [selecting, setSelecting] = useState(false)
+  const [selected, setSelected] = useState<readonly number[]>([])
+  const [bulkDeleting, setBulkDeleting] = useState(false)
+  const [dragOverId, setDragOverId] = useState<number | null>(null)
+  const viewPrefs = useSettings((state) => state.viewPrefs)
+  const setViewPref = useSettings((state) => state.setViewPref)
+  const incognito = useSettings((state) => state.incognito)
+  const setIncognito = useSettings((state) => state.setIncognito)
+  const storedGridSize = viewPrefs.libraryGridSize ?? ''
+  const gridSize: LibraryGridSize = isLibraryGridSize(storedGridSize) ? storedGridSize : '6'
 
   const refresh = async (): Promise<void> => {
     try {
@@ -115,6 +144,28 @@ export function NovelsLibraryScreen() {
     }
   }, [])
 
+  // One history call feeds the All-titles chips; a failed read just leaves everything "all".
+  useEffect(() => {
+    let active = true
+    ;(async () => {
+      try {
+        const result = await window.api.novelHistoryListAll()
+        if (!active || !result.ok) return
+        const next = new Map<number, NovelReadState>()
+        for (const row of result.data) {
+          if (row.finished) next.set(row.novelId, 'completed')
+          else if (next.get(row.novelId) !== 'completed') next.set(row.novelId, 'reading')
+        }
+        setReadStateById(next)
+      } catch {
+        // chips are optional decoration; ignore a failed history read
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [])
+
   // The header owns the import button; this screen just refreshes when one finishes.
   useEffect(() => {
     const unsubscribe = window.api.onNovelsImportProgress((progress) => {
@@ -158,9 +209,33 @@ export function NovelsLibraryScreen() {
   }, [])
 
   const visible = useMemo(
-    () => filterAndSortNovels(novels, { query, category, sourceFilter, sort }),
-    [novels, query, sort, category, sourceFilter]
+    () =>
+      filterAndSortNovels(novels, {
+        query,
+        category,
+        sourceFilter,
+        sort,
+        shelfFilter,
+        readStateById
+      }),
+    [novels, query, sort, category, sourceFilter, shelfFilter, readStateById]
   )
+
+  const shelfCounts = useMemo(() => {
+    const counts: Record<NovelShelfFilter, number> = {
+      all: novels.length,
+      unread: 0,
+      completed: 0,
+      favourites: 0
+    }
+    for (const entry of novels) {
+      if (entry.favourite) counts.favourites += 1
+      const state = readStateById.get(entry.id) ?? 'unread'
+      if (state === 'unread') counts.unread += 1
+      if (state === 'completed') counts.completed += 1
+    }
+    return counts
+  }, [novels, readStateById])
 
   const needsCoverCount = useMemo(
     () => novels.filter((entry) => entry.source === 'local' && !entry.thumbnail).length,
@@ -217,6 +292,95 @@ export function NovelsLibraryScreen() {
       removePending.current = false
     }
   }
+
+  const toggleSelect = (id: number): void => {
+    setSelected((prev) => (prev.includes(id) ? prev.filter((entry) => entry !== id) : [...prev, id]))
+  }
+
+  const bulkFavourite = async (favourite: boolean): Promise<void> => {
+    let changed = 0
+    for (const id of selected) {
+      const result = await window.api.novelsFavourite({ id, favourite })
+      if (result.ok) changed += 1
+    }
+    if (changed > 0) {
+      await refresh()
+      toast.success(favourite ? `Favourited ${changed} novels` : `Unfavourited ${changed} novels`)
+    } else {
+      toast.error('Could not update those novels')
+    }
+    setSelected([])
+    setSelecting(false)
+  }
+
+  const bulkDelete = async (): Promise<void> => {
+    let deleted = 0
+    for (const id of selected) {
+      const result = await window.api.novelsDelete(id)
+      if (result.ok) deleted += 1
+    }
+    setBulkDeleting(false)
+    if (deleted > 0) {
+      await refresh()
+      toast.success(`Deleted ${deleted} novels`)
+    } else {
+      toast.error('Could not delete those novels')
+    }
+    setSelected([])
+    setSelecting(false)
+  }
+
+  /** Drag reorder writes the full id order once; a failed write leaves the shelf untouched. */
+  const moveCard = async (fromId: number, toId: number): Promise<void> => {
+    if (fromId === toId) return
+    const ids = [...novels]
+      .sort((a, b) => a.sortOrder - b.sortOrder || b.addedAt - a.addedAt)
+      .map((entry) => entry.id)
+    const from = ids.indexOf(fromId)
+    const to = ids.indexOf(toId)
+    if (from < 0 || to < 0) return
+    ids.splice(to, 0, ...ids.splice(from, 1))
+    const result = await window.api.novelsReorder(ids)
+    if (!result.ok) {
+      toast.error('Could not save that order', result.error.message)
+      return
+    }
+    setSort('manual')
+    await refresh()
+  }
+
+  const cardInteraction = (entry: NovelEntry) => ({
+    'data-novel-id': entry.id,
+    'data-selected': selected.includes(entry.id),
+    className: `${
+      selected.includes(entry.id) ? 'rounded-card ring-2 ring-accent' : ''
+    } ${dragOverId === entry.id ? 'shadow-[inset_3px_0_0_var(--color-accent)]' : ''}`,
+    onClickCapture: (event: React.MouseEvent<HTMLDivElement>): void => {
+      if (!selecting) return
+      event.preventDefault()
+      event.stopPropagation()
+      toggleSelect(entry.id)
+    },
+    draggable: sort === 'manual' && !selecting,
+    onDragStart: (event: React.DragEvent<HTMLDivElement>): void => {
+      event.dataTransfer.setData('text/plain', String(entry.id))
+      event.dataTransfer.effectAllowed = 'move'
+    },
+    onDragOver: (event: React.DragEvent<HTMLDivElement>): void => {
+      if (sort !== 'manual' || selecting) return
+      event.preventDefault()
+      setDragOverId(entry.id)
+    },
+    onDragLeave: (): void => {
+      setDragOverId((current) => (current === entry.id ? null : current))
+    },
+    onDrop: (event: React.DragEvent<HTMLDivElement>): void => {
+      event.preventDefault()
+      setDragOverId(null)
+      const from = Number(event.dataTransfer.getData('text/plain'))
+      if (Number.isInteger(from)) void moveCard(from, entry.id)
+    }
+  })
 
   if (!novelsEnabled) {
     return (
@@ -354,6 +518,129 @@ export function NovelsLibraryScreen() {
         ) : null}
       </div>
 
+      {/* All-titles controls, styled after the manga shelf. */}
+      <div
+        className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3"
+        data-testid="novels-all-titles-controls"
+      >
+        <div
+          role="group"
+          aria-label="Filter all titles"
+          data-testid="novels-shelf-filters"
+          className="inline-flex items-center rounded-pill border border-border p-0.5"
+        >
+          {SHELF_FILTERS.map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              aria-pressed={shelfFilter === option.key}
+              data-testid={`novels-shelf-filter-${option.key}`}
+              onClick={() => setShelfFilter(option.key)}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-pill px-2.5 py-1 text-xs transition-colors ${
+                shelfFilter === option.key ? 'bg-accent/15 text-accent' : 'text-text-muted hover:text-text'
+              }`}
+            >
+              {option.label}
+              <span className="tabular-nums opacity-70">{shelfCounts[option.key]}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <label
+            className="flex items-center gap-2 text-xs text-text-muted"
+            title="Cards get smaller to the left; the right end is the shipped shelf size"
+          >
+            <span>Cards</span>
+            <input
+              type="range"
+              min={Number(LIBRARY_GRID_SIZES[0])}
+              max={Number(LIBRARY_GRID_SIZES[LIBRARY_GRID_SIZES.length - 1])}
+              step={1}
+              value={Number(gridSize)}
+              aria-label="Novel card size"
+              aria-valuetext={`${libraryGridColumns(gridSize)} covers per row on a wide window`}
+              data-testid="novels-grid-size"
+              onChange={(event) => {
+                const next = event.target.value
+                if (isLibraryGridSize(next)) void setViewPref('libraryGridSize', next)
+              }}
+              className="w-24 cursor-pointer accent-[var(--color-accent)]"
+            />
+          </label>
+
+          <button
+            type="button"
+            aria-pressed={incognito}
+            data-testid="novels-incognito"
+            title={
+              incognito
+                ? 'Incognito is on: reading writes no progress, Recent entry or statistics'
+                : 'Read incognito: no progress, Recent entry or statistics is written'
+            }
+            onClick={() => void setIncognito(!incognito)}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-pill border px-2.5 py-1 text-xs transition-colors ${
+              incognito
+                ? 'border-accent/50 bg-accent/15 text-accent'
+                : 'border-border text-text-muted hover:text-text'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`size-1.5 rounded-full ${incognito ? 'bg-accent' : 'bg-text-subtle/60'}`}
+            />
+            Incognito
+          </button>
+
+          <button
+            type="button"
+            data-testid="novels-select-toggle"
+            onClick={() => {
+              setSelecting((current) => !current)
+              setSelected([])
+            }}
+            className={`hit-target cursor-pointer rounded-pill border px-3 text-xs font-medium transition-colors ${
+              selecting ? 'border-accent bg-accent/15 text-accent' : 'border-border text-text-muted hover:text-text'
+            }`}
+          >
+            {selecting ? 'Cancel selection' : 'Select'}
+          </button>
+        </div>
+      </div>
+
+      {selecting && selected.length > 0 ? (
+        <div
+          className="mt-3 flex flex-wrap items-center gap-2 rounded-card border border-border bg-surface-raised px-3 py-2"
+          data-testid="novels-bulk-bar"
+        >
+          <span className="mr-1 text-xs text-text-muted">{selected.length} selected</span>
+          <button
+            type="button"
+            onClick={() => void bulkFavourite(true)}
+            className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill border border-border px-3 text-xs transition-colors hover:border-accent"
+          >
+            <Heart aria-hidden="true" className="size-3.5" />
+            Favourite
+          </button>
+          <button
+            type="button"
+            onClick={() => void bulkFavourite(false)}
+            className="hit-target cursor-pointer rounded-pill border border-border px-3 text-xs text-text-muted transition-colors hover:border-accent hover:text-text"
+          >
+            Unfavourite
+          </button>
+          <button
+            type="button"
+            onClick={() => setBulkDeleting(true)}
+            className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill border border-danger/40 px-3 text-xs text-danger transition-colors hover:bg-danger/10"
+            data-testid="novels-bulk-delete"
+          >
+            <Trash2 aria-hidden="true" className="size-3.5" />
+            Delete
+          </button>
+        </div>
+      ) : null}
+
       {loading ? (
         <LibrarySkeleton view={view} />
       ) : novels.length === 0 ? (
@@ -389,9 +676,9 @@ export function NovelsLibraryScreen() {
           />
         </div>
       ) : (
-        <section aria-label="All novels" className="mt-6">
+        <section aria-label="All titles" className="mt-6">
           <div className="flex items-baseline justify-between border-b border-white/5 pb-2">
-            <h2 className="text-sm font-semibold text-text">All novels</h2>
+            <h2 className="text-sm font-semibold text-text">All titles</h2>
             <span className="text-xs text-text-subtle tabular-nums">
               {visible.length === 1 ? '1 novel' : `${visible.length} novels`}
             </span>
@@ -401,18 +688,24 @@ export function NovelsLibraryScreen() {
               ref={gridRef}
               className={`mt-5 ${SHELF_GRID} select-none`}
               style={{
-                gridTemplateColumns: `repeat(auto-fill, minmax(${GRID_MIN_WIDTH_PX}px, 1fr))`
+                gridTemplateColumns: `repeat(auto-fill, minmax(${
+                  GRID_MIN_WIDTH_PX + (6 - libraryGridColumns(gridSize)) * 60
+                }px, 1fr))`
               }}
               data-testid="novels-grid"
             >
               {visible.map((entry) => (
-                <NovelCard key={entry.id} entry={entry} onMenu={openMenu} />
+                <div key={entry.id} {...cardInteraction(entry)}>
+                  <NovelCard entry={entry} onMenu={openMenu} />
+                </div>
               ))}
             </div>
           ) : (
             <div className="mt-3 flex flex-col" data-testid="novels-list">
               {visible.map((entry) => (
-                <NovelRow key={entry.id} entry={entry} onMenu={openMenu} />
+                <div key={entry.id} {...cardInteraction(entry)}>
+                  <NovelRow entry={entry} onMenu={openMenu} />
+                </div>
               ))}
             </div>
           )}
@@ -443,6 +736,16 @@ export function NovelsLibraryScreen() {
         cancelLabel="Keep novel"
         onCancel={() => setDeleting(null)}
         onConfirm={() => void confirmDelete()}
+      />
+      <ConfirmDialog
+        open={bulkDeleting}
+        destructive
+        title={`Delete ${selected.length} novels?`}
+        description="Every selected novel, its chapters and its reading progress will be removed. This cannot be undone."
+        confirmLabel="Delete novels"
+        cancelLabel="Keep them"
+        onCancel={() => setBulkDeleting(false)}
+        onConfirm={() => void bulkDelete()}
       />
     </div>
   )
