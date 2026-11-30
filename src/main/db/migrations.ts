@@ -154,16 +154,24 @@ export const SCHEMA_V6: readonly string[] = [
   'CREATE INDEX IF NOT EXISTS idx_screenshots_created ON screenshots(createdAt DESC)'
 ]
 
+/** v7: novel shelf favourites and a persisted manual card order. */
+export const SCHEMA_V7: readonly string[] = [
+  'ALTER TABLE novels ADD COLUMN favourite INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE novels ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 0',
+  'CREATE INDEX IF NOT EXISTS idx_novels_sort_order ON novels(sortOrder)'
+]
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', statements: SCHEMA_V1 },
   { version: 2, name: 'novels section', statements: SCHEMA_V2 },
   { version: 3, name: 'novel import dedupe', statements: SCHEMA_V3 },
   { version: 4, name: 'novel reader position', statements: SCHEMA_V4 },
   { version: 5, name: 'novel library flag', statements: SCHEMA_V5 },
-  { version: 6, name: 'reader screenshots', statements: SCHEMA_V6 }
+  { version: 6, name: 'reader screenshots', statements: SCHEMA_V6 },
+  { version: 7, name: 'novel favourites and shelf order', statements: SCHEMA_V7 }
 ]
 
-export const CURRENT_SCHEMA_VERSION = 6
+export const CURRENT_SCHEMA_VERSION = 7
 
 /** Every table the app expects to exist once migrations have run. */
 export const EXPECTED_TABLES: readonly string[] = [

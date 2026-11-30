@@ -37,6 +37,10 @@ export interface NovelEntry {
   readonly sourceHash: string | null
   readonly addedAt: number
   readonly updatedAt: number
+  /** Starred on the novel shelf; independent of its category chips. */
+  readonly favourite: boolean
+  /** Position in the manual shelf order; drag-to-reorder writes this. */
+  readonly sortOrder: number
 }
 
 /** One chapter of a novel. */

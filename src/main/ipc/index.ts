@@ -1271,6 +1271,39 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
   )
 
   ipcMain.handle(
+    'novels:favourite',
+    async (_event, request: unknown): Promise<NovelResult<NovelEntry>> => {
+      if (!isPlainObject(request)) throw new Error('novels:favourite expects a request object')
+      const value = request as { id?: unknown; favourite?: unknown }
+      if (typeof value.id !== 'number' || !Number.isInteger(value.id) || value.id <= 0) {
+        throw new Error('novels:favourite expects a novel id')
+      }
+      if (typeof value.favourite !== 'boolean') {
+        throw new Error('novels:favourite expects a boolean favourite')
+      }
+      try {
+        return novelServiceInstance().setNovelFavourite(value.id, value.favourite)
+      } catch (error) {
+        return novelFailure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novels:reorder',
+    async (_event, ids: unknown): Promise<NovelResult<void>> => {
+      if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'number' && Number.isInteger(id))) {
+        throw new Error('novels:reorder expects an array of novel ids')
+      }
+      try {
+        return novelServiceInstance().reorderNovels(ids as number[])
+      } catch (error) {
+        return novelFailure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  ipcMain.handle(
     'novel:chapters',
     async (_event, novelId: unknown): Promise<NovelResult<readonly NovelChapter[]>> => {
       if (typeof novelId !== 'number' || !Number.isInteger(novelId) || novelId <= 0) {

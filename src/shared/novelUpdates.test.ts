@@ -19,7 +19,9 @@ function novel(id: number): NovelEntry {
     categoryIds: '',
     sourceHash: null,
     addedAt: today.getTime(),
-    updatedAt: NOW
+    updatedAt: NOW,
+    favourite: false,
+    sortOrder: 0
   }
 }
 

@@ -14,6 +14,8 @@ function entry(overrides: Partial<NovelEntry> & { id: number }): NovelEntry {
     sourceHash: null,
     addedAt: overrides.id * 100,
     updatedAt: overrides.id * 100,
+    favourite: false,
+    sortOrder: 0,
     ...overrides
   }
 }
@@ -60,5 +62,39 @@ describe('novel shelf filters', () => {
     const copy = [...rows]
     expect(filterAndSortNovels(rows, base).map((r) => r.id)).toEqual([3, 2, 1])
     expect(rows).toEqual(copy)
+  })
+
+  it('filters the All-titles chips by favourite and reading state', () => {
+    const starred = rows.map((row) => (row.id === 2 ? { ...row, favourite: true } : row))
+    expect(filterAndSortNovels(starred, { ...base, shelfFilter: 'favourites' }).map((r) => r.id)).toEqual([
+      2
+    ])
+    const states = new Map([
+      [1, 'completed' as const],
+      [2, 'reading' as const]
+    ])
+    expect(
+      filterAndSortNovels(rows, { ...base, shelfFilter: 'unread', readStateById: states }).map(
+        (r) => r.id
+      )
+    ).toEqual([3])
+    expect(
+      filterAndSortNovels(rows, { ...base, shelfFilter: 'completed', readStateById: states }).map(
+        (r) => r.id
+      )
+    ).toEqual([1])
+  })
+
+  it('sorts by the persisted manual order', () => {
+    const ordered = rows.map((row) =>
+      row.id === 1
+        ? { ...row, sortOrder: 2 }
+        : row.id === 2
+          ? { ...row, sortOrder: 0 }
+          : { ...row, sortOrder: 1 }
+    )
+    expect(filterAndSortNovels(ordered, { ...base, sort: 'manual' }).map((r) => r.id)).toEqual([
+      2, 3, 1
+    ])
   })
 })

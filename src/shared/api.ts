@@ -345,6 +345,15 @@ export interface AppApi {
   /** Delete a novel and all of its chapters and history. */
   novelsDelete(id: number): Promise<NovelResult<void>>
 
+  /** Star or unstar a novel on the shelf. */
+  novelsFavourite(request: {
+    id: number
+    favourite: boolean
+  }): Promise<NovelResult<NovelEntry>>
+
+  /** Persist a drag-to-reorder of the shelf. */
+  novelsReorder(ids: readonly number[]): Promise<NovelResult<void>>
+
   /** List chapters for one novel, ordered by number. */
   novelChapters(novelId: number): Promise<NovelResult<readonly NovelChapter[]>>
 

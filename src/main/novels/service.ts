@@ -41,11 +41,13 @@ export const NOVEL_SOURCE_LOCAL = 'local'
 export type NovelLibraryEntry = NovelEntry & { readonly inLibrary: boolean }
 
 const NOVEL_COLUMNS =
-  'id, source, title, author, thumbnail, status, categoryIds, source_hash AS sourceHash, inLibrary, addedAt, updatedAt'
+  'id, source, title, author, thumbnail, status, categoryIds, source_hash AS sourceHash, inLibrary, favourite, sortOrder, addedAt, updatedAt'
 
-/** SQLite keeps `inLibrary` as 0/1; callers should never see the number. */
-function toLibraryEntry(row: NovelEntry & { inLibrary: number }): NovelLibraryEntry {
-  return { ...row, inLibrary: row.inLibrary === 1 }
+/** SQLite returns 0/1 for these two booleans; the public entry uses real booleans. */
+type NovelRow = Omit<NovelEntry, 'favourite'> & { inLibrary: number; favourite: number }
+
+function toLibraryEntry(row: NovelRow): NovelLibraryEntry {
+  return { ...row, inLibrary: row.inLibrary === 1, favourite: row.favourite === 1 }
 }
 
 interface NovelServiceDeps {
@@ -65,7 +67,7 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
     const where = options.inLibraryOnly ? 'WHERE inLibrary = 1 ' : ''
     const rows = db
       .prepare(`SELECT ${NOVEL_COLUMNS} FROM novels ${where}ORDER BY addedAt DESC`)
-      .all() as (NovelEntry & { inLibrary: number })[]
+      .all() as NovelRow[]
     return rows.map(toLibraryEntry)
   }
 
@@ -73,7 +75,7 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
   function getNovel(id: number): NovelLibraryEntry | undefined {
     const row = db
       .prepare(`SELECT ${NOVEL_COLUMNS} FROM novels WHERE id = ?`)
-      .get(id) as (NovelEntry & { inLibrary: number }) | undefined
+      .get(id) as NovelRow | undefined
     return row ? toLibraryEntry(row) : undefined
   }
 
@@ -106,6 +108,8 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
         categoryIds: request.categoryIds,
         sourceHash: request.sourceHash ?? null,
         inLibrary: true,
+        favourite: false,
+        sortOrder: 0,
         addedAt: request.addedAt,
         updatedAt: request.updatedAt,
       }
@@ -122,7 +126,7 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
   function findBySourceHash(hash: string): NovelLibraryEntry | undefined {
     const row = db
       .prepare(`SELECT ${NOVEL_COLUMNS} FROM novels WHERE source_hash = ? LIMIT 1`)
-      .get(hash) as (NovelEntry & { inLibrary: number }) | undefined
+      .get(hash) as NovelRow | undefined
     return row ? toLibraryEntry(row) : undefined
   }
 
@@ -190,6 +194,35 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
         'failed',
         error instanceof Error ? error.message : String(error)
       )
+    }
+  }
+
+  /** Star a novel on the shelf. Independent of categories and of being in the library. */
+  function setNovelFavourite(id: number, favourite: boolean): NovelResult<NovelLibraryEntry> {
+    try {
+      const existing = getNovel(id)
+      if (!existing) return novelFailure('not_found', 'That novel no longer exists')
+      if (existing.favourite !== favourite) {
+        db.prepare('UPDATE novels SET favourite = ? WHERE id = ?').run(favourite ? 1 : 0, id)
+      }
+      const entry = getNovel(id)
+      if (!entry) return novelFailure('not_found', 'That novel no longer exists')
+      return novelSuccess(entry)
+    } catch (error) {
+      return novelFailure('failed', error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  /** Persist a drag-to-reorder of the shelf. One transaction, so a partial order cannot land. */
+  function reorderNovels(ids: readonly number[]): NovelResult<void> {
+    try {
+      const statement = db.prepare('UPDATE novels SET sortOrder = ? WHERE id = ?')
+      db.transaction(() => {
+        ids.forEach((id, index) => statement.run(index, id))
+      })()
+      return novelSuccess(undefined)
+    } catch (error) {
+      return novelFailure('failed', error instanceof Error ? error.message : String(error))
     }
   }
 
@@ -553,6 +586,8 @@ export function createNovelService({ db, novelsDir }: NovelServiceDeps) {
     createNovel,
     updateNovel,
     setNovelInLibrary,
+    setNovelFavourite,
+    reorderNovels,
     deleteNovel,
     listChapters,
     getChapter,

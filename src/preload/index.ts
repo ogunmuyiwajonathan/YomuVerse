@@ -209,6 +209,10 @@ const api: AppApi = {
     ipcRenderer.invoke('novels:create', request) as Promise<NovelResult<NovelEntry>>,
   novelsDelete: (id: number) =>
     ipcRenderer.invoke('novels:delete', id) as Promise<NovelResult<void>>,
+  novelsFavourite: (request: { id: number; favourite: boolean }) =>
+    ipcRenderer.invoke('novels:favourite', request) as Promise<NovelResult<NovelEntry>>,
+  novelsReorder: (ids: readonly number[]) =>
+    ipcRenderer.invoke('novels:reorder', ids) as Promise<NovelResult<void>>,
   novelChapters: (novelId: number) =>
     ipcRenderer.invoke('novel:chapters', novelId) as Promise<NovelResult<readonly NovelChapter[]>>,
   novelChapter: (chapterId: number) =>

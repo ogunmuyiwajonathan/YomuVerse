@@ -7,15 +7,19 @@
 
 import type { NovelEntry } from '@shared/novel'
 
-export type NovelSortKey = 'added' | 'title' | 'titleDesc' | 'updated' | 'author'
+export type NovelSortKey = 'added' | 'title' | 'titleDesc' | 'updated' | 'author' | 'manual'
 export type NovelSourceFilter = 'all' | 'local' | 'plugin' | 'no-cover'
+/** The All-titles chips; reading state comes from the history rows the screen loads. */
+export type NovelShelfFilter = 'all' | 'unread' | 'completed' | 'favourites'
+export type NovelReadState = 'unread' | 'reading' | 'completed'
 
 export const NOVEL_SORTS: readonly { readonly key: NovelSortKey; readonly label: string }[] = [
   { key: 'added', label: 'Recently added' },
   { key: 'title', label: 'Title A–Z' },
   { key: 'titleDesc', label: 'Title Z–A' },
   { key: 'updated', label: 'Recently updated' },
-  { key: 'author', label: 'Author A–Z' }
+  { key: 'author', label: 'Author A–Z' },
+  { key: 'manual', label: 'My order (drag to rearrange)' }
 ]
 
 export const NOVEL_SOURCE_FILTERS: readonly {
@@ -33,6 +37,10 @@ export interface NovelShelfControls {
   readonly category: number | null
   readonly sourceFilter: NovelSourceFilter
   readonly sort: NovelSortKey
+  /** Defaults to 'all'. */
+  readonly shelfFilter?: NovelShelfFilter
+  /** Per-novel reading state, derived from `novel:history:list-all`. */
+  readonly readStateById?: ReadonlyMap<number, NovelReadState>
 }
 
 export function filterAndSortNovels(
@@ -41,6 +49,13 @@ export function filterAndSortNovels(
 ): NovelEntry[] {
   const needle = controls.query.trim().toLowerCase()
   let list = novels.filter((entry) => {
+    const shelfFilter = controls.shelfFilter ?? 'all'
+    if (shelfFilter === 'favourites' && !entry.favourite) return false
+    if (shelfFilter !== 'all' && shelfFilter !== 'favourites') {
+      const state = controls.readStateById?.get(entry.id) ?? 'unread'
+      if (shelfFilter === 'unread' && state !== 'unread') return false
+      if (shelfFilter === 'completed' && state !== 'completed') return false
+    }
     if (controls.sourceFilter === 'local' && entry.source !== 'local') return false
     if (controls.sourceFilter === 'plugin' && entry.source === 'local') return false
     if (controls.sourceFilter === 'no-cover' && (entry.source !== 'local' || entry.thumbnail)) {
@@ -73,6 +88,9 @@ export function filterAndSortNovels(
         (a, b) =>
           (a.author ?? '').localeCompare(b.author ?? '') || a.title.localeCompare(b.title)
       )
+      break
+    case 'manual':
+      list.sort((a, b) => a.sortOrder - b.sortOrder || b.addedAt - a.addedAt)
       break
     default:
       list.sort((a, b) => b.addedAt - a.addedAt)
