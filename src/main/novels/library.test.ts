@@ -90,7 +90,9 @@ describe('novels.inLibrary — schema v5', () => {
       )
       .run(Date.now(), Date.now())
     const upgraded = runMigrations(old)
-    expect(upgraded.to).toBe(5)
+    // The list grows (v6 arrived for screenshots after this test was written), so assert the
+    // upgrade ran to the end of it rather than hard-coding one version number.
+    expect(upgraded.to).toBe(MIGRATIONS[MIGRATIONS.length - 1]?.version)
     const row = old.prepare('SELECT inLibrary FROM novels').get() as { inLibrary: number }
     expect(row.inLibrary).toBe(1)
     old.close()

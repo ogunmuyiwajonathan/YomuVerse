@@ -940,8 +940,24 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     }
   )
 
-  ipcMain.handle('screenshots:reveal', (_event, id: unknown): DiscoveryResult<void> => {
-    if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
+  ipcMain.handle(
+    'screenshots:data',
+    async (_event, id: unknown): Promise<DiscoveryResult<string>> => {
+      if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
+        return failure('failed', 'expected a screenshot id')
+      }
+      try {
+        const found = screenshotServiceInstance().list().find((row) => row.id === id)
+        if (!found) return failure('not_found', 'That screenshot is gone')
+        const png = await readFile(found.filePath)
+        return success(`data:image/png;base64,${png.toString('base64')}`)
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  ipcMain.handle('screenshots:reveal', (_event, id: unknown): DiscoveryResult<void> => {    if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
       return failure('failed', 'expected a screenshot id')
     }
     const found = screenshotServiceInstance().list().find((row) => row.id === id)
@@ -1226,7 +1242,25 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
         throw new Error('novels:delete expects a novel id')
       }
       try {
-        return novelServiceInstance().deleteNovel(id)
+        const service = novelServiceInstance()
+        // The row names the files that outlive it: imported chapter HTML for a local novel, and
+        // the plugin's own chapter paths for a source novel. Both are read before the delete.
+        const novel = service.getNovel(id) ?? null
+        const chapterPaths =
+          novel === null ? [] : service.listChapters(id).map((chapter) => chapter.path)
+        const result = service.deleteNovel(id)
+        if (result.ok && novel !== null) {
+          if (novel.source === 'local') {
+            void rm(join(novelsDir(), 'imports', String(id)), { recursive: true, force: true })
+              .catch(() => {})
+          } else {
+            // A failed cache sweep must never turn a successful delete into an error.
+            void pluginRegistryInstance()
+              .forgetChapters(novel.source, chapterPaths)
+              .catch(() => {})
+          }
+        }
+        return result
       } catch (error) {
         return novelFailure(
           'failed',

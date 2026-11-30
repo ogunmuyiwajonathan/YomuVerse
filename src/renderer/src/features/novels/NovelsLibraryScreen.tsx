@@ -12,8 +12,10 @@ import { LayoutGrid, List, Plus, Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { SelectMenu } from '@/components/SelectMenu'
+import { NovelCardMenu } from './NovelCardMenu'
 import { NovelCover } from './NovelCover'
 import {
   filterAndSortNovels,
@@ -35,7 +37,15 @@ const GRID_MIN_WIDTH_PX = 168
 
 type ViewMode = 'grid' | 'list'
 
+/** Where the right-click menu is anchored, and the card that should get focus back. */
+interface NovelMenuState {
+  entry: NovelEntry
+  point: { x: number; y: number }
+  trigger: HTMLElement
+}
+
 export function NovelsLibraryScreen() {
+  const navigate = useNavigate()
   const novelsEnabled = useSettings((state) => state.novelsEnabled)
   const [novels, setNovels] = useState<NovelEntry[]>([])
   const [categories, setCategories] = useState<NovelCategory[]>([])
@@ -49,6 +59,12 @@ export function NovelsLibraryScreen() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   /** True while files are being dragged anywhere over the window. */
   const [dragging, setDragging] = useState(false)
+  /** The right-click menu, or null when it is closed. */
+  const [menu, setMenu] = useState<NovelMenuState | null>(null)
+  /** The novel the delete confirmation is asking about. */
+  const [deleting, setDeleting] = useState<NovelEntry | null>(null)
+  /** A guard so a double-click on Delete cannot fire two deletes for one novel. */
+  const removePending = useRef(false)
 
   const refresh = async (): Promise<void> => {
     try {
@@ -169,6 +185,36 @@ export function NovelsLibraryScreen() {
     const files = event.dataTransfer.files
     if (files.length > 0) {
       void importFiles(Array.from(files))
+    }
+  }
+
+  const openMenu = (entry: NovelEntry, point: { x: number; y: number }, trigger: HTMLElement): void => {
+    setMenu({ entry, point, trigger })
+  }
+
+  // Deleting is permanent (FR-UI-02/FR-UI-06): the menu asks first, then this runs once.
+  const confirmDelete = async (): Promise<void> => {
+    const target = deleting
+    if (target === null || removePending.current) return
+    removePending.current = true
+    try {
+      const result = await window.api.novelsDelete(target.id)
+      if (!result.ok) {
+        toast.error('Could not delete that novel', result.error.message)
+        setDeleting(null)
+        return
+      }
+      setDeleting(null)
+      await refresh()
+      toast.success('Novel deleted', target.title)
+    } catch (error) {
+      toast.error(
+        'Could not delete that novel',
+        error instanceof Error ? error.message : String(error)
+      )
+      setDeleting(null)
+    } finally {
+      removePending.current = false
     }
   }
 
@@ -360,18 +406,44 @@ export function NovelsLibraryScreen() {
               data-testid="novels-grid"
             >
               {visible.map((entry) => (
-                <NovelCard key={entry.id} entry={entry} />
+                <NovelCard key={entry.id} entry={entry} onMenu={openMenu} />
               ))}
             </div>
           ) : (
             <div className="mt-3 flex flex-col" data-testid="novels-list">
               {visible.map((entry) => (
-                <NovelRow key={entry.id} entry={entry} />
+                <NovelRow key={entry.id} entry={entry} onMenu={openMenu} />
               ))}
             </div>
           )}
         </section>
       )}
+      {menu !== null ? (
+        <NovelCardMenu
+          title={menu.entry.title}
+          point={menu.point}
+          trigger={menu.trigger}
+          onOpen={() => {
+            navigate(`/novels/novel/${menu.entry.id}`)
+            setMenu(null)
+          }}
+          onDelete={() => {
+            setDeleting(menu.entry)
+            setMenu(null)
+          }}
+          onClose={() => setMenu(null)}
+        />
+      ) : null}
+      <ConfirmDialog
+        open={deleting !== null}
+        destructive
+        title={`Delete “${deleting?.title ?? ''}”?`}
+        description="This removes the novel, its chapters and your reading progress for it. It cannot be undone."
+        confirmLabel="Delete novel"
+        cancelLabel="Keep novel"
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => void confirmDelete()}
+      />
     </div>
   )
 }
@@ -410,13 +482,36 @@ function CategoryChip({
   )
 }
 
-function NovelCard({ entry }: { entry: NovelEntry }) {
+type NovelMenuOpener = (
+  entry: NovelEntry,
+  point: { x: number; y: number },
+  trigger: HTMLElement
+) => void
+
+/** Right-click and the keyboard menu key both open the card's menu at the same anchor. */
+function menuHandlers(entry: NovelEntry, onMenu: NovelMenuOpener) {
+  return {
+    onContextMenu: (event: React.MouseEvent<HTMLButtonElement>): void => {
+      event.preventDefault()
+      onMenu(entry, { x: event.clientX, y: event.clientY }, event.currentTarget)
+    },
+    onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>): void => {
+      if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+      event.preventDefault()
+      const rect = event.currentTarget.getBoundingClientRect()
+      onMenu(entry, { x: rect.left + 8, y: rect.top + 8 }, event.currentTarget)
+    }
+  }
+}
+
+function NovelCard({ entry, onMenu }: { entry: NovelEntry; onMenu: NovelMenuOpener }) {
   const navigate = useNavigate()
   return (
     <button
       type="button"
       data-testid={`novel-open-${entry.id}`}
       onClick={() => navigate(`/novels/novel/${entry.id}`)}
+      {...menuHandlers(entry, onMenu)}
       className="group block w-full cursor-pointer text-left"
     >
       <span className="relative block overflow-hidden rounded-card bg-surface-raised ring-1 ring-white/5 transition duration-200 group-hover:-translate-y-1 group-hover:shadow-lg group-hover:ring-accent/40 motion-reduce:group-hover:translate-y-0">
@@ -451,13 +546,14 @@ function NovelCard({ entry }: { entry: NovelEntry }) {
   )
 }
 
-function NovelRow({ entry }: { entry: NovelEntry }) {
+function NovelRow({ entry, onMenu }: { entry: NovelEntry; onMenu: NovelMenuOpener }) {
   const navigate = useNavigate()
   return (
     <button
       type="button"
       data-testid={`novel-open-${entry.id}`}
       onClick={() => navigate(`/novels/novel/${entry.id}`)}
+      {...menuHandlers(entry, onMenu)}
       className="group flex w-full cursor-pointer items-center gap-4 border-b border-white/5 px-1 py-3 text-left transition-colors hover:bg-white/5"
     >
       <span className="w-10 shrink-0 overflow-hidden rounded-card bg-surface-raised ring-1 ring-white/5">

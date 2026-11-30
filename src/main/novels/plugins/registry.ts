@@ -57,6 +57,11 @@ export interface PluginRegistry {
   removeRepo(url: string): Promise<NovelPluginCatalogue>
   install(repoUrl: string, pluginId: string): Promise<NovelPluginManifestEntry>
   uninstall(pluginId: string): Promise<void>
+  /**
+   * Drop the cached chapter HTML of a novel being deleted. A cache miss is not an error — the
+   * files are a speed-up, never the source of truth.
+   */
+  forgetChapters(pluginId: string, chapterPaths: readonly string[]): Promise<void>
   popular(pluginId: string, page: number): Promise<NovelSearchResult[]>
   search(pluginId: string, query: string, page: number): Promise<NovelSearchResult[]>
   detail(pluginId: string, path: string): Promise<NovelPluginDetail>
@@ -295,6 +300,18 @@ export function createPluginRegistry({
     sources.remove(pluginId)
   }
 
+  /**
+   * Deleting a novel is a permanent action in the UI; its cached chapter HTML must not outlive it.
+   * The files are keyed by the plugin's own chapter path, so the caller can name them exactly —
+   * and a path that was never cached simply does not exist, which `force` treats as success.
+   */
+  async function forgetChapters(
+    pluginId: string,
+    chapterPaths: readonly string[]
+  ): Promise<void> {
+    await Promise.allSettled(chapterPaths.map((path) => store.removeChapterHtml(pluginId, path)))
+  }
+
   async function popular(pluginId: string, page: number): Promise<NovelSearchResult[]> {
     const plugin = await ensureLoaded(pluginId)
     const site = asText(plugin.site)
@@ -409,6 +426,7 @@ export function createPluginRegistry({
     removeRepo,
     install,
     uninstall,
+    forgetChapters,
     popular,
     search,
     detail,

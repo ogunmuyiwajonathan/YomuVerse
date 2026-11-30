@@ -53,6 +53,8 @@ export interface PluginStore {
   /** Chapter HTML a plugin already fetched, keyed by the plugin's own chapter path. */
   readChapterHtml(id: string, chapterPath: string): Promise<string | null>
   writeChapterHtml(id: string, chapterPath: string, html: string): Promise<void>
+  /** Drop one cached chapter file; a missing file is not an error. */
+  removeChapterHtml(id: string, chapterPath: string): Promise<void>
 }
 
 async function writeAtomic(path: string, contents: string): Promise<void> {
@@ -196,6 +198,10 @@ export function createPluginStore(novelsDir: string): PluginStore {
       const file = chapterFile(id, chapterPath)
       await mkdir(dirname(file), { recursive: true })
       await writeAtomic(file, html)
+    },
+
+    async removeChapterHtml(id, chapterPath): Promise<void> {
+      await rm(chapterFile(id, chapterPath), { force: true })
     }
   }
 }
