@@ -27,7 +27,7 @@ import { createPluginStorage } from './libs'
 import { chapterHtml as chapterHtmlFromText } from './html'
 import { fetchManifest, pluginIdProblem, repoUrlProblem } from './manifest'
 import { loadPluginModule, pluginMethod, type PluginModule } from './sandbox'
-import { createPluginStore, type PluginStore } from './store'
+import { createPluginStore, BUILTIN_NOVEL_REPO_URL, type PluginStore } from './store'
 
 /** One method call may take this long before it is abandoned. */
 const RUN_TIMEOUT_MS = 25_000
@@ -55,6 +55,8 @@ export interface PluginRegistry {
   catalogue(): Promise<NovelPluginCatalogue>
   addRepo(url: string): Promise<NovelPluginCatalogue>
   removeRepo(url: string): Promise<NovelPluginCatalogue>
+  /** Disable stays local: installed sources keep working, the repo just stops showing plugins. */
+  setRepoEnabled(url: string, enabled: boolean): Promise<NovelPluginCatalogue>
   install(repoUrl: string, pluginId: string): Promise<NovelPluginManifestEntry>
   uninstall(pluginId: string): Promise<void>
   /**
@@ -225,13 +227,17 @@ export function createPluginRegistry({
         addedAt: repo.addedAt,
         pluginCount: manifest?.entries.length ?? 0,
         fetchedAt: manifest?.fetchedAt ?? null,
-        error: null
+        error: null,
+        enabled: repo.enabled ?? true,
+        builtin: repo.url === BUILTIN_NOVEL_REPO_URL
       }
     })
 
     const seen = new Set<string>()
     const plugins: NovelPluginCatalogueEntry[] = []
     for (const repo of stored) {
+      // A disabled repo is hidden, not uninstalled: its already-installed sources stay live.
+      if ((repo.enabled ?? true) === false) continue
       const manifest = byUrl.get(repo.url)
       if (manifest === undefined) continue
       for (const entry of manifest.entries) {
@@ -261,9 +267,28 @@ export function createPluginRegistry({
 
   async function removeRepo(url: string): Promise<NovelPluginCatalogue> {
     const trimmed = url.trim()
+    if (trimmed === BUILTIN_NOVEL_REPO_URL) {
+      throw new Error('The built-in LNReader repo cannot be removed. Disable it instead.')
+    }
     const stored = await store.readRepos()
     await store.writeRepos(stored.filter((repo) => repo.url !== trimmed))
     await store.removeManifest(trimmed)
+    return catalogue()
+  }
+
+  async function setRepoEnabled(
+    url: string,
+    enabled: boolean
+  ): Promise<NovelPluginCatalogue> {
+    const trimmed = url.trim()
+    const stored = await store.readRepos()
+    if (!stored.some((repo) => repo.url === trimmed)) {
+      throw new Error('That repo is not added.')
+    }
+    await store.writeRepos(
+      stored.map((repo) => (repo.url === trimmed ? { ...repo, enabled } : repo))
+    )
+    log(`[plugins] repo ${trimmed} ${enabled ? 'enabled' : 'disabled'}`)
     return catalogue()
   }
 
@@ -424,6 +449,7 @@ export function createPluginRegistry({
     catalogue,
     addRepo,
     removeRepo,
+    setRepoEnabled,
     install,
     uninstall,
     forgetChapters,

@@ -1612,6 +1612,27 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
   )
 
   ipcMain.handle(
+    'novel:repo:set-enabled',
+    async (_event, request: unknown): Promise<NovelResult<NovelPluginCatalogue>> => {
+      if (!isPlainObject(request)) throw new Error('novel:repo:set-enabled expects a request object')
+      const value = request as { url?: unknown; enabled?: unknown }
+      if (typeof value.url !== 'string' || value.url.trim() === '') {
+        throw new Error('novel:repo:set-enabled expects a url')
+      }
+      if (typeof value.enabled !== 'boolean') {
+        throw new Error('novel:repo:set-enabled expects a boolean enabled')
+      }
+      try {
+        return novelSuccess(
+          await pluginRegistryInstance().setRepoEnabled(value.url, value.enabled)
+        )
+      } catch (error) {
+        return novelFailure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  ipcMain.handle(
     'novel:plugin:install',
     async (_event, request: unknown): Promise<NovelResult<NovelPluginCatalogue>> => {
       if (!isPlainObject(request)) throw new Error('novel:plugin:install expects a request object')

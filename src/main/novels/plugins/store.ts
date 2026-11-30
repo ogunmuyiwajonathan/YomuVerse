@@ -20,9 +20,15 @@ import type { NovelPluginManifestEntry } from '@shared/novel'
 
 import { pluginIdProblem } from './manifest'
 
+/** The one repo the app always offers. It can be disabled, but never removed. */
+export const BUILTIN_NOVEL_REPO_URL =
+  'https://raw.githubusercontent.com/LNReader/lnreader-plugins/plugins/v3.0.0/.dist/plugins.min.json'
+
 export interface StoredRepo {
   readonly url: string
   readonly addedAt: number
+  /** Absent means enabled, so old repos.json files keep working. */
+  readonly enabled?: boolean
 }
 
 export interface CachedManifest {
@@ -111,12 +117,20 @@ export function createPluginStore(novelsDir: string): PluginStore {
   return {
     async readRepos(): Promise<StoredRepo[]> {
       const text = await readFile(reposFile, 'utf8').catch(() => null)
-      if (text === null) return []
-      const parsed = parseJson<ReposFile>(text)
-      if (parsed === null || !Array.isArray(parsed.repos)) return []
-      return parsed.repos.filter(
-        (repo) => typeof repo?.url === 'string' && typeof repo?.addedAt === 'number'
-      )
+      const parsed = text === null ? null : parseJson<ReposFile>(text)
+      const stored: StoredRepo[] = parsed !== null && Array.isArray(parsed.repos)
+        ? parsed.repos
+            .filter(
+              (repo) => typeof repo?.url === 'string' && typeof repo?.addedAt === 'number'
+            )
+            .map((repo) => ({ ...repo, enabled: repo.enabled ?? true }))
+        : []
+      // The built-in list is always present, even on a fresh install or after a hand-edited
+      // repos.json. Its disabled state, if any, is still read back from disk.
+      if (!stored.some((repo) => repo.url === BUILTIN_NOVEL_REPO_URL)) {
+        return [{ url: BUILTIN_NOVEL_REPO_URL, addedAt: 0, enabled: true }, ...stored]
+      }
+      return stored
     },
 
     async writeRepos(repos): Promise<void> {

@@ -94,6 +94,36 @@ export function NovelsSourcesScreen() {
     }
   }, [])
 
+  const refreshRepo = useCallback(async (url: string): Promise<void> => {
+    setBusy(url)
+    try {
+      const result = await window.api.novelPluginRepoAdd({ url })
+      if (!result.ok) {
+        toast.error('Repo didn’t refresh', result.error.message)
+        return
+      }
+      setCatalogue(result.data)
+      toast.success('Repo refreshed')
+    } finally {
+      setBusy(null)
+    }
+  }, [])
+
+  const setRepoEnabled = useCallback(async (url: string, enabled: boolean): Promise<void> => {
+    setBusy(url)
+    try {
+      const result = await window.api.novelPluginRepoSetEnabled({ url, enabled })
+      if (!result.ok) {
+        toast.error('That repo wasn’t updated', result.error.message)
+        return
+      }
+      setCatalogue(result.data)
+      toast.success(enabled ? 'Repo enabled' : 'Repo disabled', 'Installed sources are unaffected.')
+    } finally {
+      setBusy(null)
+    }
+  }, [])
+
   const install = useCallback(async (plugin: NovelPluginCatalogueEntry): Promise<void> => {
     setBusy(plugin.id)
     try {
@@ -206,8 +236,8 @@ export function NovelsSourcesScreen() {
       <div className="mt-6 rounded-card border border-white/5 bg-surface-raised p-4" data-testid="novels-sources-disclaimer">
         <ShieldAlert aria-hidden="true" className="mr-2 inline size-4 text-accent" />
         <span className="text-sm text-text-muted">
-          Sources are user-installed repos, not bundled. The app does not ship with any novels,
-          covers, or plugin repositories.
+          The app ships no novels or covers. Sources come from the built-in LNReader plugin list
+          and any repos you add yourself.
         </span>
       </div>
 
@@ -246,29 +276,78 @@ export function NovelsSourcesScreen() {
             {repos.map((repo) => (
               <li
                 key={repo.url}
-                className="flex items-center justify-between gap-3 px-2 py-3"
+                className="flex flex-wrap items-center justify-between gap-3 px-2 py-3"
                 data-testid={`novels-repo-${hostOf(repo.url)}`}
               >
                 <div className="min-w-0 flex-1">
-                  <span className="block truncate text-sm text-text" title={repo.url}>
-                    {hostOf(repo.url)}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="block truncate text-sm text-text" title={repo.url}>
+                      {hostOf(repo.url)}
+                    </span>
+                    {repo.builtin ? (
+                      <span
+                        className="rounded-full border border-border px-2 py-0.5 text-[10px] font-medium tracking-wide text-text-subtle uppercase"
+                        data-testid="novels-repo-builtin"
+                      >
+                        Built in
+                      </span>
+                    ) : null}
+                    {repo.enabled ? null : (
+                      <span className="text-[11px] font-medium text-text-subtle">Disabled</span>
+                    )}
+                  </div>
                   <span className="text-xs text-text-subtle">
                     {repo.error === null
-                      ? `${repo.pluginCount.toLocaleString()} plugins`
+                      ? `${repo.pluginCount.toLocaleString()} plugins${
+                          repo.fetchedAt === null ? ' · not fetched yet' : ''
+                        }`
                       : `Last refresh failed: ${repo.error}`}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void removeRepo(repo.url)}
-                  disabled={busy !== null}
-                  aria-label="Remove repo"
-                  data-testid="novels-repo-remove"
-                  className="hit-target cursor-pointer rounded-md p-1.5 text-text-subtle transition-colors hover:bg-white/5 hover:text-danger disabled:cursor-default disabled:opacity-50"
-                >
-                  <Trash2 aria-hidden="true" className="size-4" />
-                </button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={repo.enabled}
+                    aria-label={repo.enabled ? `Disable ${hostOf(repo.url)}` : `Enable ${hostOf(repo.url)}`}
+                    onClick={() => void setRepoEnabled(repo.url, !repo.enabled)}
+                    disabled={busy !== null}
+                    className={`hit-target relative inline-flex shrink-0 cursor-pointer select-none rounded-full border border-white/20 bg-white/10 p-0.5 transition-colors focus:outline-none focus:ring-accent/60 disabled:cursor-default disabled:opacity-50 ${
+                      repo.enabled ? 'bg-accent' : ''
+                    }`}
+                    data-testid={`novels-repo-toggle-${hostOf(repo.url)}`}
+                  >
+                    <span
+                      className={`block size-4 rounded-full bg-white transition-transform ${
+                        repo.enabled ? 'translate-x-full' : ''
+                      }`}
+                    />
+                  </button>
+                  {repo.enabled ? (
+                    <button
+                      type="button"
+                      onClick={() => void refreshRepo(repo.url)}
+                      disabled={busy !== null}
+                      aria-label={`Refresh ${hostOf(repo.url)}`}
+                      className="hit-target cursor-pointer rounded-md p-1.5 text-text-subtle transition-colors hover:bg-white/5 hover:text-text disabled:cursor-default disabled:opacity-50"
+                      data-testid={`novels-repo-refresh-${hostOf(repo.url)}`}
+                    >
+                      <RefreshCw aria-hidden="true" className="size-4" />
+                    </button>
+                  ) : null}
+                  {repo.builtin ? null : (
+                    <button
+                      type="button"
+                      onClick={() => void removeRepo(repo.url)}
+                      disabled={busy !== null}
+                      aria-label="Remove repo"
+                      className="hit-target cursor-pointer rounded-md p-1.5 text-text-subtle transition-colors hover:bg-white/5 hover:text-danger disabled:cursor-default disabled:opacity-50"
+                      data-testid="novels-repo-remove"
+                    >
+                      <Trash2 aria-hidden="true" className="size-4" />
+                    </button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
@@ -307,9 +386,11 @@ export function NovelsSourcesScreen() {
 
           {available.length === 0 ? (
             <p className="mt-3 text-sm text-text-subtle" data-testid="novels-plugins-none">
-              {query === ''
-                ? 'Everything in these repos is installed.'
-                : 'No source matches that search.'}
+              {query !== ''
+                ? 'No source matches that search.'
+                : repos.every((repo) => !repo.enabled)
+                  ? 'Every repo is disabled. Enable one above to see its sources.'
+                  : 'Everything in these repos is installed.'}
             </p>
           ) : (
             <ul className="mt-2 divide-y divide-white/5" data-testid="novels-plugin-list">
@@ -357,9 +438,18 @@ export function NovelsSourcesScreen() {
           data-testid="novels-sources-no-repos"
         >
           <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-text-subtle" />
-          <p className="text-sm text-text-muted">
-            No plugin repos yet. Add one to install sources — for example the LNReader plugin list.
-          </p>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm text-text-muted">
+              Plugin repos didn’t load, so their lists are unavailable right now.
+            </p>
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              className="hit-target mt-1 cursor-pointer rounded-md px-2 text-xs font-medium text-accent hover:bg-white/5"
+            >
+              Try again
+            </button>
+          </div>
         </div>
       )}
 

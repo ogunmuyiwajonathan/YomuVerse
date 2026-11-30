@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { createPluginRegistry, type PluginRegistry } from './registry'
+import { BUILTIN_NOVEL_REPO_URL } from './store'
 
 const REPO = 'https://repo.test/plugins.min.json'
 const BUNDLE = 'https://repo.test/demo.js'
@@ -94,8 +95,18 @@ afterEach(async () => {
 describe('repos', () => {
   it('adds a repo and lists its plugins', async () => {
     const catalogue = await registry.addRepo(REPO)
-    expect(catalogue.repos).toHaveLength(1)
-    expect(catalogue.repos[0]).toMatchObject({ url: REPO, pluginCount: 2, error: null })
+    expect(catalogue.repos).toHaveLength(2)
+    expect(catalogue.repos.find((repo) => repo.url === REPO)).toMatchObject({
+      pluginCount: 2,
+      error: null,
+      enabled: true,
+      builtin: false
+    })
+    expect(catalogue.repos.find((repo) => repo.url === BUILTIN_NOVEL_REPO_URL)).toMatchObject({
+      pluginCount: 0,
+      enabled: true,
+      builtin: true
+    })
     expect(catalogue.plugins.map((plugin) => plugin.id).sort()).toEqual(['bad', 'demo'])
     expect(catalogue.plugins[0].repo).toBe(REPO)
     expect(catalogue.installed).toEqual([])
@@ -104,14 +115,31 @@ describe('repos', () => {
   it('does not store the same repo twice', async () => {
     await registry.addRepo(REPO)
     const catalogue = await registry.addRepo(REPO)
-    expect(catalogue.repos).toHaveLength(1)
+    expect(catalogue.repos).toHaveLength(2)
   })
 
-  it('removes a repo and its cached list', async () => {
+  it('removes a repo and its cached list, but keeps the built-in one', async () => {
     await registry.addRepo(REPO)
     const catalogue = await registry.removeRepo(REPO)
-    expect(catalogue.repos).toEqual([])
+    expect(catalogue.repos.map((repo) => repo.url)).toEqual([BUILTIN_NOVEL_REPO_URL])
     expect(catalogue.plugins).toEqual([])
+  })
+
+  it('refuses to remove the built-in repo', async () => {
+    await expect(registry.removeRepo(BUILTIN_NOVEL_REPO_URL)).rejects.toThrow(/cannot be removed/)
+    const catalogue = await registry.catalogue()
+    expect(catalogue.repos.some((repo) => repo.url === BUILTIN_NOVEL_REPO_URL)).toBe(true)
+  })
+
+  it('hides a disabled repo’s plugins without disabling its installed sources', async () => {
+    await registry.addRepo(REPO)
+    await registry.install(REPO, 'demo')
+    const disabled = await registry.setRepoEnabled(REPO, false)
+    expect(disabled.plugins).toEqual([])
+    expect(disabled.installed).toEqual(['demo'])
+    expect(disabled.repos.find((repo) => repo.url === REPO)?.enabled).toBe(false)
+    const enabled = await registry.setRepoEnabled(REPO, true)
+    expect(enabled.plugins.map((plugin) => plugin.id).sort()).toEqual(['bad', 'demo'])
   })
 
   it('refuses a repo that is not an https .json link', async () => {

@@ -234,14 +234,19 @@ export interface NovelPluginManifestEntry {
   readonly iconUrl: string | null
 }
 
-/** A repo the user added, as the Sources screen shows it. */
-export interface NovelPluginRepo {  readonly url: string
+/** A plugin repo, as the Sources screen shows it. */
+export interface NovelPluginRepo {
+  readonly url: string
   readonly addedAt: number
   /** How many plugins its last successful list had; 0 before the first fetch. */
   readonly pluginCount: number
   readonly fetchedAt: number | null
   /** Why the last refresh failed, or null. A stale list still works. */
   readonly error: string | null
+  /** Disabling hides its plugins and stops refreshing it; installed sources are untouched. */
+  readonly enabled: boolean
+  /** The built-in LNReader list: it can be disabled, but never removed. */
+  readonly builtin: boolean
 }
 
 /** A manifest entry plus the repo it came from, which is what installing needs. */
@@ -289,6 +294,12 @@ export interface NovelPluginDetail {
 /** What `novel:repo:add` and `novel:repo:remove` take. */
 export interface NovelPluginRepoRequest {
   readonly url: string
+}
+
+/** What `novel:repo:set-enabled` takes. */
+export interface NovelPluginRepoSetEnabledRequest {
+  readonly url: string
+  readonly enabled: boolean
 }
 
 /** What `novel:plugin:install` takes. */
