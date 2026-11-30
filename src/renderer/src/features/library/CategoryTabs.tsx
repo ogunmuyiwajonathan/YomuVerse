@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 
 import {
   tabMoveTarget,
@@ -16,6 +16,8 @@ interface CategoryTabsProps {
   readonly onSelect: (id: CategoryTabId) => void
   /** Move the category at `from` to `to`, indexes into the category chips (All excluded). */
   readonly onReorder: (from: number, to: number) => void
+  /** Extra chips in the same strip, e.g. the virtual Screenshots shelf. */
+  readonly extraTabs?: ReactNode
 }
 
 /**
@@ -25,7 +27,7 @@ interface CategoryTabsProps {
  * or moved with `Alt` + arrows when one has focus. The order is stored locally — the engine has no
  * `order` field on `UpdateCategoryPatch`, so a drag here is a view choice, not a library edit.
  */
-export function CategoryTabs({ tabs, active, onSelect, onReorder }: CategoryTabsProps) {
+export function CategoryTabs({ tabs, active, onSelect, onReorder, extraTabs }: CategoryTabsProps) {
   const [press, setPress] = useState<{
     from: number
     x: number
@@ -158,6 +160,7 @@ export function CategoryTabs({ tabs, active, onSelect, onReorder }: CategoryTabs
           </button>
         )
       })}
+      {extraTabs}
     </div>
   )
 }

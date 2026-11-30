@@ -15,6 +15,8 @@ import { LIBRARY_EMPTY_STATE } from '@/features/empty-states'
 import { ContinueRow } from '@/features/library/ContinueRow'
 import { CategoryTabs } from '@/features/library/CategoryTabs'
 import { LibraryControls } from '@/features/library/LibraryControls'
+import { ScreenshotGrid } from '@/features/library/ScreenshotShelf'
+import { useScreenshotCount } from '@/features/library/useScreenshotCount'
 import { ShelfCardMenu } from '@/features/library/ShelfCardMenu'
 import { useShelfReorder } from '@/features/library/useShelfReorder'
 import { useViewPref } from '@/lib/useViewPref'
@@ -93,6 +95,9 @@ export function LibraryScreen() {
     return Number.isSafeInteger(id) && id >= 0 ? id : 'all'
   })
   const [categoryOrderRaw, setCategoryOrder] = useViewPref('libraryCategoryOrder')
+  // The virtual Screenshots shelf sits in the category strip; it is a local view, not an engine category.
+  const [showScreenshots, setShowScreenshots] = useState(false)
+  const shotCount = useScreenshotCount()
   const reading = useSettings((state) => state.reading)
   const incognito = useSettings((state) => state.incognito)
   const setIncognito = useSettings((state) => state.setIncognito)
@@ -417,15 +422,50 @@ export function LibraryScreen() {
               {/* The continue row answers "pick up where I left off"; a filter or a category is a
                   question about the shelf, so the row would sit above a grid with a title that is
                   not in it. It comes back with All on both. */}
-              {tabs.length >= MIN_CATEGORY_TABS ? (
+              {tabs.length >= MIN_CATEGORY_TABS || shotCount > 0 ? (
                 <CategoryTabs
                   tabs={tabs}
                   active={activeCategory}
-                  onSelect={setCategory}
+                  onSelect={(id) => {
+                    setCategory(id)
+                    setShowScreenshots(false)
+                  }}
                   onReorder={reorderTabs}
+                  extraTabs={
+                    shotCount > 0 ? (
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={showScreenshots}
+                        data-testid="library-category-screenshots"
+                        onClick={() => setShowScreenshots(true)}
+                        className={`inline-flex items-center gap-1.5 rounded-pill border px-3 py-1 text-xs font-medium transition-colors ${
+                          showScreenshots
+                            ? 'border-accent/60 bg-accent/15 text-text'
+                            : 'border-border/70 text-text-muted hover:bg-hover-tint hover:text-text'
+                        }`}
+                      >
+                        Screenshots
+                        <span className="tabular-nums opacity-70">{shotCount}</span>
+                      </button>
+                    ) : null
+                  }
                 />
               ) : null}
-              {filter === 'all' && activeCategory === 'all' ? <ContinueRow shelf={entries} /> : null}
+              {filter === 'all' && activeCategory === 'all' && !showScreenshots ? <ContinueRow shelf={entries} /> : null}
+              {showScreenshots ? (
+                <section className="mt-8" data-testid="library-section" data-category="screenshots">
+                  <div className="flex items-center justify-between border-b border-white/5 pb-2">
+                    <h2 className="text-sm font-semibold text-text">Screenshots</h2>
+                    <span className="text-xs text-text-subtle tabular-nums">
+                      {shotCount} {shotCount === 1 ? 'image' : 'images'}
+                    </span>
+                  </div>
+                  <div className="mt-5">
+                    <ScreenshotGrid />
+                  </div>
+                </section>
+              ) : (
               <section
                 aria-label={heading}
                 data-testid="library-section"
@@ -571,6 +611,7 @@ export function LibraryScreen() {
                   />
                 ) : null}
               </section>
+              )}
             </>
           )}
         </div>

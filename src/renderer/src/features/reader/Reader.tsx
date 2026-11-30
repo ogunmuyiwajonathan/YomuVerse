@@ -5,13 +5,14 @@ import type {
   SyntheticEvent
 } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Bookmark, BookOpen, ChevronLeft, ChevronRight, Download } from 'lucide-react'
+import { Bookmark, BookOpen, Camera, ChevronLeft, ChevronRight, Download } from 'lucide-react'
 
 import chapterNotFoundArt from '@/assets/errors/chapter-not-found.webp'
 import { ErrorState } from '@/components/ErrorState'
 import { TOP_BAR_PX } from '@shared/config'
 import { restoreProgress, chapterKey as progressChapterKey, lastKey } from '@shared/reading'
 import { describeFailure, reportFailure } from '@/lib/errors'
+import { toast } from '@/store/toasts'
 import { readerChromeFill, readerChromeStyle } from '@/lib/readerChrome'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import {
@@ -554,6 +555,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
     if (demoNoticeTimer.current !== null) window.clearTimeout(demoNoticeTimer.current)
     demoNoticeTimer.current = window.setTimeout(() => setDemoNotice(null), 2400)
   }, [])
+
   useEffect(
     () => () => {
       if (demoNoticeTimer.current !== null) window.clearTimeout(demoNoticeTimer.current)
@@ -581,6 +583,36 @@ export function Reader({ fixture }: ReaderProps = {}) {
     const value = Number(raw)
     return Number.isSafeInteger(value) && value > 0 ? value : null
   }, [searchParams])
+
+  /**
+   * FR-SHOT-01: capture the current *page image* at its original resolution, not the UI. The
+   * renderer fetch carries the engine's per-launch auth header (D-01), so the bytes are the same
+   * ones the <img> painted. Incognito writes nothing, including screenshots.
+   */
+  const capturePage = useCallback(async (): Promise<void> => {
+    if (incognito) return
+    const page = Math.max(1, scrub.page)
+    const url = chapter?.pages[page - 1]?.url
+    if (!url || !chapter) return
+    try {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      const result = await window.api.screenshotsSave({
+        mangaId,
+        mangaTitle: chapter.mangaTitle || 'Untitled',
+        chapterId: engineChapterId ?? null,
+        chapterTitle: chapter.chapterLabel || pageLabel,
+        pageNumber: page,
+        sourceUrl: null,
+        bytes
+      })
+      if (!result.ok) toast.error('Could not save that screenshot', result.error.message)
+      else toast.success('Screenshot saved', `Page ${page} is on your Library shelf.`)
+    } catch (error) {
+      toast.error('Could not save that screenshot', error instanceof Error ? error.message : String(error))
+    }
+  }, [chapter, engineChapterId, incognito, mangaId, pageLabel, scrub.page])
 
   /** A new chapter starts at the top with its bar visible, however the last one ended. */
   useEffect(() => {
@@ -2270,6 +2302,19 @@ export function Reader({ fixture }: ReaderProps = {}) {
           >
             <Bookmark className="size-[18px]" aria-hidden="true" />
           </button>
+
+          {!incognito ? (
+            <button
+              type="button"
+              aria-label="Save page screenshot"
+              title="Save page screenshot"
+              data-testid="reader-screenshot"
+              onClick={() => void capturePage()}
+              className={`app-no-drag ${TOOL_ICON_BUTTON}`}
+            >
+              <Camera className="size-[18px]" aria-hidden="true" />
+            </button>
+          ) : null}
 
           {/* The gear opens the reader panel: how to start, keys, and the built settings. */}
           <button

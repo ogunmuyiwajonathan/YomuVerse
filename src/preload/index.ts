@@ -52,6 +52,7 @@ import type {
   NovelPluginDetail,
   NovelPluginInstallRequest,
   NovelPluginRepoRequest,
+  NovelPluginRepoSetEnabledRequest,
   NovelPluginUninstallRequest,
   NovelSearchResult,
 } from '@shared/novel'
@@ -158,6 +159,8 @@ const api: AppApi = {
     ipcRenderer.invoke('screenshots:delete', id) as Promise<DiscoveryResult<void>>,
   screenshotsClipboard: (id: number) =>
     ipcRenderer.invoke('screenshots:clipboard', id) as Promise<DiscoveryResult<void>>,
+  screenshotsData: (id: number) =>
+    ipcRenderer.invoke('screenshots:data', id) as Promise<DiscoveryResult<string>>,
   screenshotsReveal: (id: number) =>
     ipcRenderer.invoke('screenshots:reveal', id) as Promise<DiscoveryResult<void>>,
   updatesMarkRead: (ids: readonly number[], isRead: boolean) =>
@@ -269,6 +272,8 @@ const api: AppApi = {
     ipcRenderer.invoke('novel:repo:add', request) as Promise<NovelResult<NovelPluginCatalogue>>,
   novelPluginRepoRemove: (request: NovelPluginRepoRequest) =>
     ipcRenderer.invoke('novel:repo:remove', request) as Promise<NovelResult<NovelPluginCatalogue>>,
+  novelPluginRepoSetEnabled: (request: NovelPluginRepoSetEnabledRequest) =>
+    ipcRenderer.invoke('novel:repo:set-enabled', request) as Promise<NovelResult<NovelPluginCatalogue>>,
   novelPluginInstall: (request: NovelPluginInstallRequest) =>
     ipcRenderer.invoke('novel:plugin:install', request) as Promise<NovelResult<NovelPluginCatalogue>>,
   novelPluginUninstall: (request: NovelPluginUninstallRequest) =>

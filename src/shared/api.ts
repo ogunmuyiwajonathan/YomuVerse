@@ -52,6 +52,7 @@ import type {
   NovelPluginDetail,
   NovelPluginInstallRequest,
   NovelPluginRepoRequest,
+  NovelPluginRepoSetEnabledRequest,
   NovelPluginUninstallRequest,
   NovelSearchResult,
 } from '@shared/novel'
@@ -275,6 +276,7 @@ export interface AppApi {
   screenshotsList(): Promise<DiscoveryResult<readonly ScreenshotEntry[]>>
   screenshotsDelete(id: number): Promise<DiscoveryResult<void>>
   screenshotsClipboard(id: number): Promise<DiscoveryResult<void>>
+  screenshotsData(id: number): Promise<DiscoveryResult<string>>
   screenshotsReveal(id: number): Promise<DiscoveryResult<void>>
   /** FR-UPD-10: mark a set of chapters read (or unread for Undo) in one engine call. */
   updatesMarkRead(ids: readonly number[], isRead: boolean): Promise<DiscoveryResult<{ marked: number }>>
@@ -416,6 +418,11 @@ export interface AppApi {
 
   /** Forget a repo (its plugins stay installed until uninstalled). */
   novelPluginRepoRemove(request: NovelPluginRepoRequest): Promise<NovelResult<NovelPluginCatalogue>>
+
+  /** Disable a repo: its plugins disappear from Browse's install list, installed sources stay. */
+  novelPluginRepoSetEnabled(
+    request: NovelPluginRepoSetEnabledRequest
+  ): Promise<NovelResult<NovelPluginCatalogue>>
 
   /** Download, compile and record one plugin as a source. */
   novelPluginInstall(request: NovelPluginInstallRequest): Promise<NovelResult<NovelPluginCatalogue>>
