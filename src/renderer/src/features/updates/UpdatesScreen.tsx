@@ -54,7 +54,7 @@ export function UpdatesScreen() {
   const [queued, setQueued] = useState<readonly number[]>([])
   const [marking, setMarking] = useState(false)
   // Real progress from the parallel title fetches, so an empty screen never looks stalled.
-  const [progress, setProgress] = useState({ done: 0, total: 0 })
+  const [progress, setProgress] = useState({ done: 0, total: 0, current: '' })
 
   const feed = useQuery({
     queryKey: ['updates'],
@@ -62,10 +62,10 @@ export function UpdatesScreen() {
     queryFn: async (): Promise<readonly UpdateRow[]> => {
       const library = await window.api.libraryList()
       if (!library.ok) throw new Error(library.error.message)
-      setProgress({ done: 0, total: library.data.length })
+      setProgress({ done: 0, total: library.data.length, current: '' })
       const details = await mapWithLimit(library.data, 4, async (title) => {
         const result = await window.api.discoveryDetails(title.id)
-        setProgress((prev) => ({ ...prev, done: prev.done + 1 }))
+        setProgress((prev) => ({ ...prev, done: prev.done + 1, current: title.title }))
         return result
       })
       const chapters = new Map<number, readonly DiscoveryChapter[]>()
@@ -194,37 +194,65 @@ export function UpdatesScreen() {
             role="status"
             aria-live="polite"
             data-testid="updates-progress"
-            className="rounded-card border border-border/70 bg-surface/85 px-4 py-3 shadow-md backdrop-blur-md"
+            className="rounded-card border border-border/70 bg-surface/90 px-4 py-4 shadow-lg backdrop-blur-xl ring-1 ring-white/5"
           >
             <div className="flex items-center gap-3">
-              <Loader2 aria-hidden="true" className="size-4 shrink-0 animate-spin text-accent" />
+              <span className="grid size-9 shrink-0 place-items-center rounded-pill bg-accent/15 text-accent ring-1 ring-accent/30">
+                <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+              </span>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-text">Checking your library…</p>
-                <p
-                  data-testid="updates-progress-count"
-                  className="mt-0.5 text-xs tabular-nums text-text-muted"
-                >
-                  {progress.total > 0
-                    ? `${progress.done} of ${progress.total} titles checked`
-                    : 'Reading your shelf'}
+                <p className="text-sm font-semibold text-text">Checking your library…</p>
+                <p data-testid="updates-progress-count" className="mt-0.5 truncate text-xs text-text-muted">
+                  {progress.current ? `Reading ${progress.current}` : 'Reading your shelf'}
                 </p>
               </div>
-              <span className="text-xs tabular-nums text-text-subtle">
+              <span className="rounded-pill border border-accent/40 bg-accent/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-accent">
                 {progress.total > 0 ? `${Math.round((progress.done / progress.total) * 100)}%` : '—'}
               </span>
             </div>
-            <div className="mt-3 h-1 overflow-hidden rounded-pill bg-black/30">
+            <div className="mt-3 h-1.5 overflow-hidden rounded-pill bg-black/30">
               <div
-                className="h-full rounded-pill bg-accent transition-[width] duration-200"
+                className="h-full rounded-pill bg-accent shadow-[0_0_12px_var(--color-accent)] transition-[width] duration-200"
                 style={{
                   width: progress.total > 0 ? `${(progress.done / progress.total) * 100}%` : '8%'
                 }}
               />
             </div>
+            <div className="mt-2 flex items-center justify-between text-[11px] text-text-subtle">
+              <span className="tabular-nums">
+                {progress.total > 0 ? `${progress.done} of ${progress.total} titles checked` : 'Reading your shelf'}
+              </span>
+              <span className="tabular-nums">
+                {progress.total > 0 ? `${progress.total - progress.done} left` : ''}
+              </span>
+            </div>
           </div>
-          <Skeleton className="mt-3 h-16 w-full" height="auto" radius="card" />
-          <Skeleton className="mt-3 h-24 w-full" height="auto" radius="card" />
-          <Skeleton className="mt-2 h-24 w-full" height="auto" radius="card" />
+          <div className="mt-4 space-y-2" aria-hidden="true">
+            <div className="flex items-center gap-3 rounded-card border border-border/50 bg-surface-raised/60 p-3">
+              <Skeleton className="size-12 shrink-0" height="auto" radius="card" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <Skeleton className="h-3.5 w-1/3" height="auto" radius="pill" />
+                <Skeleton className="h-3 w-1/5" height="auto" radius="pill" />
+              </div>
+              <Skeleton className="size-8 shrink-0" height="auto" radius="pill" />
+            </div>
+            <div className="flex items-center gap-3 rounded-card border border-border/50 bg-surface-raised/60 p-3">
+              <Skeleton className="size-12 shrink-0" height="auto" radius="card" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <Skeleton className="h-3.5 w-1/4" height="auto" radius="pill" />
+                <Skeleton className="h-3 w-1/6" height="auto" radius="pill" />
+              </div>
+              <Skeleton className="size-8 shrink-0" height="auto" radius="pill" />
+            </div>
+            <div className="flex items-center gap-3 rounded-card border border-border/50 bg-surface-raised/60 p-3">
+              <Skeleton className="size-12 shrink-0" height="auto" radius="card" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <Skeleton className="h-3.5 w-2/5" height="auto" radius="pill" />
+                <Skeleton className="h-3 w-1/4" height="auto" radius="pill" />
+              </div>
+              <Skeleton className="size-8 shrink-0" height="auto" radius="pill" />
+            </div>
+          </div>
         </div>
       </div>
     )
