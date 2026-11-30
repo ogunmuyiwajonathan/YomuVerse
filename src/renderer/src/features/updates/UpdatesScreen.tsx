@@ -11,7 +11,7 @@
  */
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, RefreshCw, Search } from 'lucide-react'
+import { Download, Loader2, RefreshCw, Search } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -53,6 +53,8 @@ export function UpdatesScreen() {
   const [visible, setVisible] = useState(PAGE_SIZE)
   const [queued, setQueued] = useState<readonly number[]>([])
   const [marking, setMarking] = useState(false)
+  // Real progress from the parallel title fetches, so an empty screen never looks stalled.
+  const [progress, setProgress] = useState({ done: 0, total: 0 })
 
   const feed = useQuery({
     queryKey: ['updates'],
@@ -60,9 +62,12 @@ export function UpdatesScreen() {
     queryFn: async (): Promise<readonly UpdateRow[]> => {
       const library = await window.api.libraryList()
       if (!library.ok) throw new Error(library.error.message)
-      const details = await mapWithLimit(library.data, 4, (title) =>
-        window.api.discoveryDetails(title.id)
-      )
+      setProgress({ done: 0, total: library.data.length })
+      const details = await mapWithLimit(library.data, 4, async (title) => {
+        const result = await window.api.discoveryDetails(title.id)
+        setProgress((prev) => ({ ...prev, done: prev.done + 1 }))
+        return result
+      })
       const chapters = new Map<number, readonly DiscoveryChapter[]>()
       details.forEach((detail, index) => {
         if (detail.ok) chapters.set(library.data[index]!.id, detail.data.chapters)
@@ -185,7 +190,39 @@ export function UpdatesScreen() {
           {null}
         </WindowBar>
         <div className="mx-auto w-full max-w-[960px] px-6 pt-5 pb-10">
-          <Skeleton className="h-16 w-full" height="auto" radius="card" />
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="updates-progress"
+            className="rounded-card border border-border/70 bg-surface/85 px-4 py-3 shadow-md backdrop-blur-md"
+          >
+            <div className="flex items-center gap-3">
+              <Loader2 aria-hidden="true" className="size-4 shrink-0 animate-spin text-accent" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-text">Checking your library…</p>
+                <p
+                  data-testid="updates-progress-count"
+                  className="mt-0.5 text-xs tabular-nums text-text-muted"
+                >
+                  {progress.total > 0
+                    ? `${progress.done} of ${progress.total} titles checked`
+                    : 'Reading your shelf'}
+                </p>
+              </div>
+              <span className="text-xs tabular-nums text-text-subtle">
+                {progress.total > 0 ? `${Math.round((progress.done / progress.total) * 100)}%` : '—'}
+              </span>
+            </div>
+            <div className="mt-3 h-1 overflow-hidden rounded-pill bg-black/30">
+              <div
+                className="h-full rounded-pill bg-accent transition-[width] duration-200"
+                style={{
+                  width: progress.total > 0 ? `${(progress.done / progress.total) * 100}%` : '8%'
+                }}
+              />
+            </div>
+          </div>
+          <Skeleton className="mt-3 h-16 w-full" height="auto" radius="card" />
           <Skeleton className="mt-3 h-24 w-full" height="auto" radius="card" />
           <Skeleton className="mt-2 h-24 w-full" height="auto" radius="card" />
         </div>
