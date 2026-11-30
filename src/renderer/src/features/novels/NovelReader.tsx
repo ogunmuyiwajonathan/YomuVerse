@@ -771,38 +771,41 @@ export function NovelReader() {
           <ChevronLeft aria-hidden="true" className="size-4" />
           Back
         </button>
-        <div className="min-w-0 flex-1 px-2 text-center">
-          <p className="truncate text-[13px] font-medium leading-tight" data-testid="reader-chapter-title">
-            {chapterTitle}
-          </p>
-          {novel ? (
-            <p className="truncate text-[10px] leading-tight opacity-55" data-testid="reader-novel-title">
-              {novel.title}
+        {/* Chapter arrows flank the title itself, not the far right of the bar. */}
+        <div className="flex min-w-0 flex-1 items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => goSibling(siblingIds.prev)}
+            disabled={siblingIds.prev === null}
+            className={`app-no-drag hit-target shrink-0 cursor-pointer rounded-lg p-1.5 ${readingChrome} transition-colors hover:bg-black/10 dark:hover:bg-white/10 disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent`}
+            aria-label="Previous chapter"
+            title="Previous chapter ([)"
+            data-testid="reader-prev-chapter"
+          >
+            <ChevronLeft aria-hidden="true" className="size-4" />
+          </button>
+          <div className="min-w-0 text-center">
+            <p className="truncate text-[13px] font-medium leading-tight" data-testid="reader-chapter-title">
+              {chapterTitle}
             </p>
-          ) : null}
+            {novel ? (
+              <p className="truncate text-[10px] leading-tight opacity-55" data-testid="reader-novel-title">
+                {novel.title}
+              </p>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            onClick={() => goSibling(siblingIds.next)}
+            disabled={siblingIds.next === null}
+            className={`app-no-drag hit-target shrink-0 cursor-pointer rounded-lg p-1.5 ${readingChrome} transition-colors hover:bg-black/10 dark:hover:bg-white/10 disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent`}
+            aria-label="Next chapter"
+            title="Next chapter (])"
+            data-testid="reader-next-chapter"
+          >
+            <ChevronRight aria-hidden="true" className="size-4" />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => goSibling(siblingIds.prev)}
-          disabled={siblingIds.prev === null}
-          className={`app-no-drag hit-target cursor-pointer rounded-lg p-1.5 ${readingChrome} transition-colors hover:bg-black/10 dark:hover:bg-white/10 disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent`}
-          aria-label="Previous chapter"
-          title="Previous chapter ([)"
-          data-testid="reader-prev-chapter"
-        >
-          <ChevronLeft aria-hidden="true" className="size-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => goSibling(siblingIds.next)}
-          disabled={siblingIds.next === null}
-          className={`app-no-drag hit-target cursor-pointer rounded-lg p-1.5 ${readingChrome} transition-colors hover:bg-black/10 dark:hover:bg-white/10 disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent`}
-          aria-label="Next chapter"
-          title="Next chapter (])"
-          data-testid="reader-next-chapter"
-        >
-          <ChevronRight aria-hidden="true" className="size-4" />
-        </button>
         <button
           type="button"
           onClick={() => {
@@ -947,35 +950,38 @@ export function NovelReader() {
         onMouseEnter={clearHideTimer}
         onMouseLeave={scheduleHide}
       >
-        {pagesMode ? (
-          <button
-            type="button"
-            onClick={() => turnPage(-1)}
-            disabled={pageIndex <= 0}
-            className={`absolute left-2 hit-target cursor-pointer rounded-lg p-1.5 ${readingChrome} transition-colors hover:bg-black/10 dark:hover:bg-white/10 disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent`}
-            aria-label="Previous page"
-            title="Previous page"
-            data-testid="reader-prev-page"
-          >
-            <ChevronLeft aria-hidden="true" className="size-3.5" />
-          </button>
-        ) : null}
-        <p className="text-[11px] tabular-nums tracking-wide opacity-70" data-testid="reader-position">
-          {positionLabel}
-        </p>
-        {pagesMode ? (
-          <button
-            type="button"
-            onClick={() => turnPage(1)}
-            disabled={pageIndex >= totalPages - 1}
-            className={`absolute right-2 hit-target cursor-pointer rounded-lg p-1.5 ${readingChrome} transition-colors hover:bg-black/10 dark:hover:bg-white/10 disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent`}
-            aria-label="Next page"
-            title="Next page"
-            data-testid="reader-next-page"
-          >
-            <ChevronRight aria-hidden="true" className="size-3.5" />
-          </button>
-        ) : null}
+        {/* Page arrows sit either side of the indicator, so the whole control is one centred group. */}
+        <div className="flex items-center justify-center gap-3">
+          {pagesMode ? (
+            <button
+              type="button"
+              onClick={() => turnPage(-1)}
+              disabled={pageIndex <= 0}
+              className={`hit-target shrink-0 cursor-pointer rounded-lg p-1.5 ${readingChrome} transition-colors hover:bg-black/10 dark:hover:bg-white/10 disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent`}
+              aria-label="Previous page"
+              title="Previous page"
+              data-testid="reader-prev-page"
+            >
+              <ChevronLeft aria-hidden="true" className="size-3.5" />
+            </button>
+          ) : null}
+          <p className="text-[11px] tabular-nums tracking-wide opacity-70" data-testid="reader-position">
+            {positionLabel}
+          </p>
+          {pagesMode ? (
+            <button
+              type="button"
+              onClick={() => turnPage(1)}
+              disabled={pageIndex >= totalPages - 1}
+              className={`hit-target shrink-0 cursor-pointer rounded-lg p-1.5 ${readingChrome} transition-colors hover:bg-black/10 dark:hover:bg-white/10 disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent`}
+              aria-label="Next page"
+              title="Next page"
+              data-testid="reader-next-page"
+            >
+              <ChevronRight aria-hidden="true" className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
         <span
           aria-hidden="true"
           className="absolute inset-x-0 bottom-0 h-[2px]"

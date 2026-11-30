@@ -208,7 +208,9 @@ export function NovelsSourcesScreen() {
 
   return (
     <div className="pb-10" data-testid="novels-sources">
-      <div className="flex items-center justify-between gap-4">
+      {/* The frameless window's caption buttons float over the top-right; reserve their width so
+          Add repo/Cancel never sits under the X when this pane is scrolled up. */}
+      <div className="flex items-center justify-between gap-4 pr-40">
         <div className="min-w-0 flex-1">
           <h2 className="text-xl font-semibold text-text" data-testid="novels-sources-title">
             Sources
