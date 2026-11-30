@@ -489,9 +489,14 @@ const UPDATE_CHAPTERS_READ: Operation = {
   name: 'UpdateChaptersRead',
   document: `
     mutation UpdateChaptersRead($input: UpdateChaptersInput!) {
-      updateChapters(input: $input) { chapters { id isRead } }
+      updateChapters(input: $input) { chapters { id isRead isBookmarked } }
     }
   `
+}
+
+const CHAPTER_BOOKMARK: Operation = {
+  name: 'ChapterBookmark',
+  document: `query ChapterBookmark($id: Int!) { chapter(id: $id) { id isBookmarked } }`
 }
 
 /**
@@ -978,6 +983,9 @@ export interface EngineClient {
   fetchChapterPages(input: { chapterId: number; format?: string }): Promise<ChapterPages>
   /** FR-UPD-10: mark a set of chapters read/unread in one engine call. */
   setChaptersRead(ids: readonly number[], isRead: boolean): Promise<void>
+  /** FR-RDR-56: engine-owned bookmark on the open chapter. */
+  chapterBookmarked(id: number): Promise<boolean>
+  setChapterBookmarked(id: number, bookmarked: boolean): Promise<void>
   /** FR-DL-01: engine-owned downloader state and queue, newest state straight from the engine. */
   downloadStatus(): Promise<DownloadStatus>
   /** Every chapter the engine has on disk, independent of the queue. */
@@ -1399,6 +1407,23 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
         UPDATE_CHAPTERS_READ,
         { input: { ids: [...ids], patch: { isRead } } },
         'setChaptersRead'
+      )
+    },
+
+    async chapterBookmarked(id: number): Promise<boolean> {
+      const data = await withRetry<{ chapter: { isBookmarked: boolean } | null }>(
+        CHAPTER_BOOKMARK,
+        { id },
+        'chapterBookmark'
+      )
+      return data.chapter?.isBookmarked === true
+    },
+
+    async setChapterBookmarked(id: number, bookmarked: boolean): Promise<void> {
+      await withRetry(
+        UPDATE_CHAPTERS_READ,
+        { input: { ids: [id], patch: { isBookmarked: bookmarked } } },
+        'setChapterBookmarked'
       )
     },
 

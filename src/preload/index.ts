@@ -151,6 +151,10 @@ const api: AppApi = {
     >,
   downloadsStatus: () =>
     ipcRenderer.invoke('downloads:status') as Promise<DiscoveryResult<DownloadStatus>>,
+  readerBookmarkState: (chapterId: number) =>
+    ipcRenderer.invoke('reader:bookmarkState', chapterId) as Promise<DiscoveryResult<boolean>>,
+  readerBookmarkSet: (chapterId: number, bookmarked: boolean) =>
+    ipcRenderer.invoke('reader:bookmarkSet', { id: chapterId, bookmarked }) as Promise<DiscoveryResult<void>>,
   screenshotsSave: (request: ScreenshotSaveRequest) =>
     ipcRenderer.invoke('screenshots:save', request) as Promise<DiscoveryResult<ScreenshotEntry>>,
   screenshotsList: () =>

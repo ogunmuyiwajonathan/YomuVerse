@@ -5,7 +5,7 @@ import type {
   SyntheticEvent
 } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Bookmark, BookOpen, Camera, ChevronLeft, ChevronRight, Download } from 'lucide-react'
+import { Bookmark, BookmarkCheck, BookOpen, Camera, ChevronLeft, ChevronRight, Download } from 'lucide-react'
 
 import chapterNotFoundArt from '@/assets/errors/chapter-not-found.webp'
 import { ErrorState } from '@/components/ErrorState'
@@ -544,25 +544,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
       }
     }
   }, [])
-  /**
-   * DEMO ONLY: Download and Bookmark are visible so the bar reads complete, but the real work
-   * lands with Session 1's Downloads and bookmarks stages. Until then a click explains itself;
-   * there is no fake success and nothing is written anywhere.
-   */
-  const [demoNotice, setDemoNotice] = useState<string | null>(null)
-  const demoNoticeTimer = useRef<number | null>(null)
-  const announceDemo = useCallback((feature: string) => {
-    setDemoNotice(`${feature} is coming in a later stage.`)
-    if (demoNoticeTimer.current !== null) window.clearTimeout(demoNoticeTimer.current)
-    demoNoticeTimer.current = window.setTimeout(() => setDemoNotice(null), 2400)
-  }, [])
 
-  useEffect(
-    () => () => {
-      if (demoNoticeTimer.current !== null) window.clearTimeout(demoNoticeTimer.current)
-    },
-    []
-  )
   // FR-RDR-04: the bar's fit menu closes on the next click anywhere else, like the old popover.
   useEffect(() => {
     if (!fitOpen) return
@@ -614,6 +596,50 @@ export function Reader({ fixture }: ReaderProps = {}) {
       toast.error('Could not save that screenshot', error instanceof Error ? error.message : String(error))
     }
   }, [chapter, engineChapterId, incognito, mangaId, pageLabel, scrub.page])
+
+  const [bookmarked, setBookmarked] = useState(false)
+  const [busyAction, setBusyAction] = useState<'download' | 'bookmark' | null>(null)
+  useEffect(() => {
+    let active = true
+    // A chapter change is an explicit reset of the reading surface, not a render-driven reaction.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setBookmarked(false)
+    if (engineChapterId === null) return
+    void window.api.readerBookmarkState(engineChapterId).then((result) => {
+      if (active && result.ok) setBookmarked(result.data)
+    })
+    return () => {
+      active = false
+    }
+  }, [engineChapterId])
+
+  const downloadChapter = useCallback(async (): Promise<void> => {
+    if (engineChapterId === null || busyAction !== null) return
+    setBusyAction('download')
+    try {
+      const result = await window.api.downloadsEnqueue(engineChapterId)
+      if (!result.ok) toast.error('Could not queue that chapter', result.error.message)
+      else toast.success('Queued for download', chapter?.chapterLabel ?? 'Chapter')
+    } finally {
+      setBusyAction(null)
+    }
+  }, [busyAction, chapter, engineChapterId])
+
+  const toggleBookmark = useCallback(async (): Promise<void> => {
+    if (engineChapterId === null || busyAction !== null) return
+    setBusyAction('bookmark')
+    const next = !bookmarked
+    try {
+      const result = await window.api.readerBookmarkSet(engineChapterId, next)
+      if (!result.ok) toast.error('Could not change the bookmark', result.error.message)
+      else {
+        setBookmarked(next)
+        toast.success(next ? 'Bookmark added' : 'Bookmark removed')
+      }
+    } finally {
+      setBusyAction(null)
+    }
+  }, [bookmarked, busyAction, engineChapterId])
 
   /** A new chapter starts at the top with its bar visible, however the last one ended. */
   useEffect(() => {
@@ -2275,34 +2301,28 @@ export function Reader({ fixture }: ReaderProps = {}) {
             />
           </div>
 
-          {/*
-            DEMO ONLY — Session 1 stage handoff. These are the two actions a reader expects once
-            the Downloads stage and the bookmarks stage land. They are presentational today: a click
-            explains that the feature is coming and writes nothing. The test ids and `data-demo` flag
-            are the contract for the real handlers.
-          */}
-          <ThemedTooltip label="Download chapter — coming soon" align="end">
+          {/* Reader toolbar: queued download and an engine-owned bookmark on the open chapter. */}
+          <ThemedTooltip label="Download chapter" align="end">
             <button
               type="button"
-              aria-label="Download chapter (coming soon)"
+              aria-label="Download chapter"
               data-testid="reader-download"
-              data-demo="true"
-              onClick={() => announceDemo('Chapter download')}
+
+              onClick={() => void downloadChapter()}
               className={`app-no-drag ${TOOL_ICON_BUTTON}`}
             >
               <Download className="size-[18px]" aria-hidden="true" />
             </button>
           </ThemedTooltip>
-          <ThemedTooltip label="Bookmark page — coming soon" align="end">
-            <button
-              type="button"
-              aria-label="Bookmark page (coming soon)"
-              data-testid="reader-bookmark"
-              data-demo="true"
-              onClick={() => announceDemo('Bookmarking')}
+            <ThemedTooltip label={bookmarked ? 'Remove bookmark' : 'Bookmark page'} align="end">
+              <button
+                type="button"
+                aria-label={bookmarked ? 'Remove page bookmark' : 'Bookmark page'}
+                data-testid="reader-bookmark"
+                onClick={() => void toggleBookmark()}
               className={`app-no-drag ${TOOL_ICON_BUTTON}`}
             >
-              <Bookmark className="size-[18px]" aria-hidden="true" />
+              {bookmarked ? <BookmarkCheck className="size-[18px] text-accent" aria-hidden="true" /> : <Bookmark className="size-[18px]" aria-hidden="true" />}
             </button>
           </ThemedTooltip>
 
@@ -2456,17 +2476,6 @@ export function Reader({ fixture }: ReaderProps = {}) {
         </button>
       ) : null}
 
-      {/* DEMO ONLY: transient feedback for the two not-yet-wired bar actions above. */}
-      {demoNotice !== null ? (
-        <div
-          role="status"
-          aria-live="polite"
-          data-testid="reader-demo-toast"
-          className="absolute right-4 top-[4.5rem] z-30 rounded-md border border-border bg-surface-raised/95 px-3 py-1.5 text-xs text-text shadow-lg backdrop-blur"
-        >
-          {demoNotice}
-        </div>
-      ) : null}
 
       {/*
         FR-RDR-49: auto-scroll has no chrome of its own yet (the drawer slider is step D3), but a

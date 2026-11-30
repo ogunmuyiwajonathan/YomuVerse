@@ -271,6 +271,8 @@ export interface AppApi {
 
   /** FR-DL-01: engine-owned queue; polled by the Downloads screen. */
   downloadsStatus(): Promise<DiscoveryResult<DownloadStatus>>
+  readerBookmarkState(chapterId: number): Promise<DiscoveryResult<boolean>>
+  readerBookmarkSet(chapterId: number, bookmarked: boolean): Promise<DiscoveryResult<void>>
   /** FR-SHOT-01..04: capture a page image and manage the local shelf. */
   screenshotsSave(request: ScreenshotSaveRequest): Promise<DiscoveryResult<ScreenshotEntry>>
   screenshotsList(): Promise<DiscoveryResult<readonly ScreenshotEntry[]>>

@@ -863,6 +863,40 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     }
   )
 
+  // --- Reader toolbar actions ---------------------------------------------------------------
+
+  ipcMain.handle(
+    'reader:bookmarkState',
+    async (_event, id: unknown): Promise<DiscoveryResult<boolean>> => {
+      if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
+        return failure('failed', 'expected a chapter id')
+      }
+      try {
+        return success(await engine.withClient((client) => client.chapterBookmarked(id)))
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'reader:bookmarkSet',
+    async (_event, request: unknown): Promise<DiscoveryResult<void>> => {
+      if (!isPlainObject(request)) return failure('failed', 'reader:bookmarkSet expects a request')
+      const value = request as { id?: unknown; bookmarked?: unknown }
+      if (typeof value.id !== 'number' || !Number.isInteger(value.id) || value.id <= 0) {
+        return failure('failed', 'expected a chapter id')
+      }
+      if (typeof value.bookmarked !== 'boolean') return failure('failed', 'bookmarked must be a boolean')
+      try {
+        await engine.withClient((client) => client.setChapterBookmarked(value.id as number, value.bookmarked as boolean))
+        return success(undefined)
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
   // --- Local screenshots (owner 2026-11-30) --------------------------------------------------
 
   ipcMain.handle(
