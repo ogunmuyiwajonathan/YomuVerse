@@ -17,7 +17,7 @@
  * ever inserts it with dangerouslySetInnerHTML and never executes it.
  */
 
-import { ChevronLeft, Focus, Settings2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Settings2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
@@ -74,7 +74,7 @@ export function NovelReader() {
   const [prefs, setPrefs] = useState<ReaderPrefs>(loadPrefs)
   const [showSettings, setShowSettings] = useState(false)
   const [chromeVisible, setChromeVisible] = useState(true)
-  const [focusMode, setFocusMode] = useState(false)
+
   const [percent, setPercent] = useState(0)
   const [autoScrolling, setAutoScrolling] = useState(false)
   const [splash, setSplash] = useState<SplashState>(() => (splashSeenThisSession ? 'closed' : 'open'))
@@ -508,15 +508,14 @@ export function NovelReader() {
   const scheduleHide = useCallback(() => {
     clearHideTimer()
     hideTimerRef.current = window.setTimeout(() => {
-      if (!focusMode) setChromeVisible(false)
+      setChromeVisible(false)
     }, CHROME_HIDE_MS)
-  }, [clearHideTimer, focusMode])
+  }, [clearHideTimer])
 
   const revealChrome = useCallback(() => {
-    if (focusMode) return
     setChromeVisible(true)
     scheduleHide()
-  }, [focusMode, scheduleHide])
+  }, [scheduleHide])
 
   useEffect(() => {
     scheduleHide()
@@ -525,29 +524,13 @@ export function NovelReader() {
 
   useEffect(() => {
     const onMouseMove = (event: MouseEvent): void => {
-      if (focusMode) return
       if (event.clientY <= EDGE_HOVER_PX || event.clientY >= window.innerHeight - EDGE_HOVER_PX) {
         revealChrome()
       }
     }
     window.addEventListener('mousemove', onMouseMove)
     return () => window.removeEventListener('mousemove', onMouseMove)
-  }, [focusMode, revealChrome])
-
-  const toggleFocusMode = useCallback(() => {
-    setFocusMode((current) => {
-      const next = !current
-      if (next) {
-        setChromeVisible(false)
-        setShowSettings(false)
-        clearHideTimer()
-      } else {
-        setChromeVisible(true)
-        scheduleHide()
-      }
-      return next
-    })
-  }, [clearHideTimer, scheduleHide])
+  }, [revealChrome])
 
   // ---- Splash ------------------------------------------------------------
   const reducedMotion = useMemo(
@@ -652,8 +635,6 @@ export function NovelReader() {
         goSibling(siblingIds.prev)
       } else if (event.key === ']') {
         goSibling(siblingIds.next)
-      } else if (event.key === 'f' || event.key === 'F') {
-        toggleFocusMode()
       } else if (event.key === '+' || event.key === '=') {
         patchPrefs({ fontSize: Math.min(FONT_SIZE_MAX, prefs.fontSize + 1) })
       } else if (event.key === '-' || event.key === '_') {
@@ -671,8 +652,6 @@ export function NovelReader() {
           dismissSplash()
         } else if (showSettings) {
           setShowSettings(false)
-        } else if (focusMode) {
-          toggleFocusMode()
         } else {
           leaveReader()
         }
@@ -682,7 +661,6 @@ export function NovelReader() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [
     dismissSplash,
-    focusMode,
     goSibling,
     leaveReader,
     pagesMode,
@@ -693,7 +671,6 @@ export function NovelReader() {
     siblingIds,
     splash,
     toggleAutoScroll,
-    toggleFocusMode,
     turnPage
   ])
 
@@ -706,7 +683,6 @@ export function NovelReader() {
   const onSurfaceClick = (event: React.MouseEvent): void => {
     const target = event.target as HTMLElement
     if (target.closest('button, a, input, select, textarea, [data-testid="reader-end-card"]')) return
-    if (focusMode) return
     if (pagesMode) {
       const surface = scrollRef.current
       if (surface) {
@@ -804,6 +780,28 @@ export function NovelReader() {
         </div>
         <button
           type="button"
+          onClick={() => goSibling(siblingIds.prev)}
+          disabled={siblingIds.prev === null}
+          className={`app-no-drag hit-target cursor-pointer rounded-lg p-1.5 ${readingChrome} transition-colors hover:bg-black/10 dark:hover:bg-white/10 disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent`}
+          aria-label="Previous chapter"
+          title="Previous chapter ([)"
+          data-testid="reader-prev-chapter"
+        >
+          <ChevronLeft aria-hidden="true" className="size-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => goSibling(siblingIds.next)}
+          disabled={siblingIds.next === null}
+          className={`app-no-drag hit-target cursor-pointer rounded-lg p-1.5 ${readingChrome} transition-colors hover:bg-black/10 dark:hover:bg-white/10 disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent`}
+          aria-label="Next chapter"
+          title="Next chapter (])"
+          data-testid="reader-next-chapter"
+        >
+          <ChevronRight aria-hidden="true" className="size-4" />
+        </button>
+        <button
+          type="button"
           onClick={() => {
             setShowSettings((current) => !current)
             revealChrome()
@@ -814,16 +812,6 @@ export function NovelReader() {
           data-testid="reader-settings-toggle"
         >
           <Settings2 aria-hidden="true" className="size-4" />
-        </button>
-        <button
-          type="button"
-          onClick={toggleFocusMode}
-          className={`app-no-drag hit-target cursor-pointer rounded-lg p-1.5 ${readingChrome} transition-colors hover:bg-black/10 dark:hover:bg-white/10 ${focusMode ? 'opacity-100' : 'opacity-80'}`}
-          aria-label={focusMode ? 'Leave focus mode' : 'Focus mode'}
-          aria-pressed={focusMode}
-          data-testid="reader-focus-toggle"
-        >
-          <Focus aria-hidden="true" className="size-4" />
         </button>
       </header>
 
@@ -956,9 +944,35 @@ export function NovelReader() {
         onMouseEnter={clearHideTimer}
         onMouseLeave={scheduleHide}
       >
+        {pagesMode ? (
+          <button
+            type="button"
+            onClick={() => turnPage(-1)}
+            disabled={pageIndex <= 0}
+            className={`absolute left-2 hit-target cursor-pointer rounded-lg p-1.5 ${readingChrome} transition-colors hover:bg-black/10 dark:hover:bg-white/10 disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent`}
+            aria-label="Previous page"
+            title="Previous page"
+            data-testid="reader-prev-page"
+          >
+            <ChevronLeft aria-hidden="true" className="size-3.5" />
+          </button>
+        ) : null}
         <p className="text-[11px] tabular-nums tracking-wide opacity-70" data-testid="reader-position">
           {positionLabel}
         </p>
+        {pagesMode ? (
+          <button
+            type="button"
+            onClick={() => turnPage(1)}
+            disabled={pageIndex >= totalPages - 1}
+            className={`absolute right-2 hit-target cursor-pointer rounded-lg p-1.5 ${readingChrome} transition-colors hover:bg-black/10 dark:hover:bg-white/10 disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent`}
+            aria-label="Next page"
+            title="Next page"
+            data-testid="reader-next-page"
+          >
+            <ChevronRight aria-hidden="true" className="size-3.5" />
+          </button>
+        ) : null}
         <span
           aria-hidden="true"
           className="absolute inset-x-0 bottom-0 h-[2px]"
