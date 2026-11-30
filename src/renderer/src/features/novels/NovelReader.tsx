@@ -772,7 +772,7 @@ export function NovelReader() {
           Back
         </button>
         {/* Chapter arrows flank the title itself, not the far right of the bar. */}
-        <div className="flex min-w-0 flex-1 items-center justify-center gap-3">
+        <div className="absolute left-1/2 flex -translate-x-1/2 items-center justify-center gap-3">
           <button
             type="button"
             onClick={() => goSibling(siblingIds.prev)}
