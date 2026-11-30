@@ -745,8 +745,11 @@ export function NovelReader() {
       }
     >
       {/* Top bar: drag region + caption reserve for the frameless window. */}
+      {/* A slim drag strip keeps the frameless window movable; the bar below it must be
+          clickable, so it is explicitly no-drag (a drag parent eats real mouse clicks). */}
+      <div className="app-drag absolute inset-x-0 top-0 z-40 h-2" aria-hidden="true" />
       <header
-        className="app-drag absolute inset-x-0 top-0 z-30 flex items-center gap-2 border-b px-2 transition-transform duration-200 ease-out"
+        className="app-no-drag absolute inset-x-0 top-0 z-30 flex items-center gap-2 border-b px-2 transition-transform duration-200 ease-out"
         style={{
           height: `calc(${TOP_BAR_PX}px / var(--ui-zoom, 1))`,
           paddingRight: `calc(${CAPTION_RESERVE_PX}px / var(--ui-zoom, 1))`,
