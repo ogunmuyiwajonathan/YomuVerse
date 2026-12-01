@@ -87,8 +87,8 @@ export function TraySettingsBoard() {
               }`}
             >
               <span
-                className={`absolute top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${
-                  toggle.value ? 'translate-x-5' : 'translate-x-0.5'
+                className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${
+                  toggle.value ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
             </button>
