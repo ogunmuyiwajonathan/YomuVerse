@@ -58,6 +58,8 @@ import {
   heroFlingDone,
   heroFlingFrame,
   heroSnapTarget,
+  HERO_DRAG_CLICK_WINDOW_MS,
+  heroClickSuppressed,
   isHeroMounted,
   isHeroVisible,
   visibleRadius,
@@ -624,7 +626,7 @@ function HeroCarousel({
   const [position, setPosition] = useState(0)
   const positionRef = useRef(0)
   const [dragging, setDragging] = useState(false)
-  const suppressClick = useRef(false)
+  const suppressClickUntil = useRef(0)
   const rafRef = useRef(0)
   const dragRef = useRef<{
     pointerId: number
@@ -745,7 +747,7 @@ function HeroCarousel({
     } catch {
       /* the drag still works inside the frame */
     }
-    suppressClick.current = false
+    suppressClickUntil.current = 0
     setDragging(true)
   }, [cancelAnim])
 
@@ -768,10 +770,13 @@ function HeroCarousel({
     dragRef.current = null
     setDragging(false)
     if (drag.moved >= 5) {
-      suppressClick.current = true
-      window.setTimeout(() => { suppressClick.current = false }, 0)
+      // The click that follows this drag may arrive a frame later; swallow it for a short window.
+      suppressClickUntil.current = performance.now() + HERO_DRAG_CLICK_WINDOW_MS
       spin(drag.velocity)
-    } else springTo(Math.round(positionRef.current))
+    } else {
+      suppressClickUntil.current = 0
+      springTo(heroSnapTarget(positionRef.current))
+    }
   }, [spin, springTo])
 
   if (!current) return null
@@ -822,7 +827,7 @@ function HeroCarousel({
               type="button"
               draggable={false}
               onClick={() => {
-                if (suppressClick.current) return
+                if (heroClickSuppressed(performance.now(), suppressClickUntil.current)) return
                 if (isCurrent) onOpen(title)
                 else springTo(rounded + offset)
               }}

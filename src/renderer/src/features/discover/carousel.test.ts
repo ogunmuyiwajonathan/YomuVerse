@@ -4,8 +4,10 @@ import {
   HERO_MOUNT_RADIUS,
   HERO_SCALES,
   HERO_SIZE,
+  HERO_DRAG_CLICK_WINDOW_MS,
   HERO_VISIBLE_RADIUS,
   HERO_MAX_STEPS_PER_MS,
+  heroClickSuppressed,
   heroDragVelocity,
   heroFlingDone,
   heroFlingFrame,
@@ -162,6 +164,14 @@ describe('coverflow flick maths', () => {
     expect(heroSnapTarget(1.5625)).toBe(2)
     expect(heroSnapTarget(1.49)).toBe(1)
     expect(heroSnapTarget(-0.6)).toBe(-1)
+  })
+
+  it('swallows only the click born of the drag, then lets taps through again', () => {
+    const until = 1000 + HERO_DRAG_CLICK_WINDOW_MS
+    expect(heroClickSuppressed(1010, until)).toBe(true)
+    expect(heroClickSuppressed(until, until)).toBe(false)
+    expect(heroClickSuppressed(until + 1, until)).toBe(false)
+    expect(heroClickSuppressed(500, 0)).toBe(false)
   })
 })
 

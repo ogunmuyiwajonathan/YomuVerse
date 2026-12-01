@@ -118,6 +118,17 @@ export function heroSnapTarget(position: number): number {
   return Math.round(position)
 }
 
+/**
+ * A browser can deliver the click that belongs to a drag slightly after pointerup. A zero-delay
+ * timer is too eager: the wheel would treat that click as a tap on the card under the pointer and
+ * jump to it. This short window swallows only the click born of the same gesture.
+ */
+export const HERO_DRAG_CLICK_WINDOW_MS = 350
+
+export function heroClickSuppressed(now: number, until: number): boolean {
+  return until > 0 && now < until
+}
+
 /** The outermost card of the ladder melts into the page; everything inside it is solid. */
 export function heroOpacity(distance: number): number {
   const d = Math.abs(distance)
