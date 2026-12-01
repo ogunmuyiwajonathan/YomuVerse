@@ -88,6 +88,7 @@ export function GeneratedCover({
         src={src}
         alt=""
         aria-hidden="true"
+        draggable={false}
         data-testid="cover-image"
         className={`rounded-card border border-border object-cover select-none ${className}`}
       />

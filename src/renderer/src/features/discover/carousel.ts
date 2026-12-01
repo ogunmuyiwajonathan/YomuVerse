@@ -48,6 +48,76 @@ export function heroScale(distance: number): number {
   return HERO_SCALES[step]
 }
 
+/** Continuous version of the ladder: a fractional offset lands between two steps, not on one. */
+export function heroScaleAt(distance: number): number {
+  const d = Math.abs(distance)
+  const low = Math.min(Math.floor(d), HERO_SCALES.length - 1)
+  const high = Math.min(low + 1, HERO_SCALES.length - 1)
+  const t = low === high ? 0 : d - low
+  return HERO_SCALES[low]! + (HERO_SCALES[high]! - HERO_SCALES[low]!) * t
+}
+
+/** Opacity fades continuously from the third card to the fifth. */
+export function heroOpacityAt(distance: number): number {
+  const d = Math.abs(distance)
+  if (d <= 2) return 1
+  if (d < 3) return 1 - (d - 2) * 0.1
+  if (d < 4) return 0.9 * (4 - d)
+  return 0
+}
+
+/** The coverflow turn: left cards face right, right cards face left. */
+export function heroRotateY(distance: number): number {
+  return -Math.max(-4, Math.min(4, distance)) * 14
+}
+
+/** Side cards sit slightly back, which is what gives the wheel its depth. */
+export function heroTranslateZ(distance: number): number {
+  return -Math.min(Math.abs(distance), 4) * 36
+}
+
+/**
+ * The wheel is thrown by the pointer, so the flick physics is pixels-per-millisecond turned into
+ * carousel steps per millisecond. The cap keeps one violent swipe from crossing half the shelf.
+ */
+export const HERO_MAX_STEPS_PER_MS = 0.012
+
+/** How fast a flick loses speed: one time constant, in milliseconds. */
+export const HERO_FLING_TAU_MS = 200
+
+/** Below this the fling is over and the wheel locks onto a card. */
+export const HERO_FLING_MIN_STEPS_PER_MS = 0.0004
+
+/** A frame longer than this is a stall (a hidden window, a GC pause), not a frame. */
+export const HERO_FLING_MAX_FRAME_MS = 32
+
+/** Pointer movement over time, as carousel steps per millisecond, capped both ways. */
+export function heroDragVelocity(dxPx: number, dtMs: number): number {
+  if (dtMs <= 0) return 0
+  const velocity = -dxPx / dtMs / HERO_STEP_PX
+  return Math.max(-HERO_MAX_STEPS_PER_MS, Math.min(HERO_MAX_STEPS_PER_MS, velocity))
+}
+
+/** One frame of the fling: advance the position, then decay the velocity. */
+export function heroFlingFrame(
+  position: number,
+  velocity: number,
+  dtMs: number
+): { position: number; velocity: number } {
+  const dt = Math.min(Math.max(0, dtMs), HERO_FLING_MAX_FRAME_MS)
+  const next = velocity * Math.exp(-dt / HERO_FLING_TAU_MS)
+  return { position: position + next * dt, velocity: next }
+}
+
+export function heroFlingDone(velocity: number): boolean {
+  return Math.abs(velocity) < HERO_FLING_MIN_STEPS_PER_MS
+}
+
+/** Every fling ends on a card: the wheel never comes to rest between two titles. */
+export function heroSnapTarget(position: number): number {
+  return Math.round(position)
+}
+
 /** The outermost card of the ladder melts into the page; everything inside it is solid. */
 export function heroOpacity(distance: number): number {
   const d = Math.abs(distance)

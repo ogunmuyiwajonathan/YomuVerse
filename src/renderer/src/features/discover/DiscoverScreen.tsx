@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Loader2, Search, Star } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 
@@ -39,6 +39,7 @@ import { allTargetHref, type AllTarget } from './allTitles'
 import { DiscoverRail } from './DiscoverRail'
 import { genreRowId, orderGenres } from './genreRows'
 import { createLimiter } from './lazyQueue'
+import { EMPTY_ROWS, catalogueRetry, searchRetry, type CatalogueRows as Rows } from './retryState'
 import { scoreOutOfTen, scoreOutOfTenLabel } from '@/lib/score'
 import { ROW_HEADING_CLASS, SEE_ALL_LINK_CLASS, seeAllAriaLabel } from './rowHeading'
 import { TITLE_CARD_ART_PX, TITLE_CARD_WIDTH_PX, TitleCard } from './TitleCard'
@@ -47,10 +48,16 @@ import {
   HERO_STEP_PX,
   HERO_VISIBLE_RADIUS,
   heroIndex,
-  heroOpacity,
-  heroScale,
+  heroOpacityAt,
+  heroRotateY,
+  heroScaleAt,
+  heroTranslateZ,
   heroTitles,
   heroWindow,
+  heroDragVelocity,
+  heroFlingDone,
+  heroFlingFrame,
+  heroSnapTarget,
   isHeroMounted,
   isHeroVisible,
   visibleRadius,
@@ -78,13 +85,6 @@ export interface DiscoverScreenProps {
   onOpenTitle?: (title: DiscoverTitle) => void
   className?: string
 }
-
-interface Rows {
-  readonly genres: readonly string[]
-  readonly featured: readonly DiscoverTitle[]
-}
-
-const EMPTY_ROWS: Rows = { genres: [], featured: [] }
 
 /**
  * `Discover` remembers its search text and chips while the user is on a title page and comes
@@ -311,8 +311,25 @@ export function DiscoverScreen({
   }, [catalogue, activeFilters, searching, settledTerm, scenario, attempt])
 
   const view = searchView({ term: searchTerm, answer: searchAnswer, matches: searchMatches })
-  const retrySearch = useCallback(() => setAttempt((value) => value + 1), [])
 
+  /**
+   * Catalogue retry paints the skeleton the moment the click lands; search retry puts the answer
+   * back to idle so the existing searching panel shows its spinner and placeholders. Both keep
+   * the term and the chips exactly where the reader left them.
+   */
+  const retryCatalogue = useCallback(() => {
+    const next = catalogueRetry(attempt)
+    setFailure(next.failure)
+    setLoading(next.loading)
+    setRows(next.rows)
+    setAttempt(next.attempt)
+  }, [attempt])
+
+  const retrySearch = useCallback(() => {
+    const next = searchRetry(attempt)
+    setSearchAnswer(next.searchAnswer)
+    setAttempt(next.attempt)
+  }, [attempt])
 
   const genre = filters.genre
 
@@ -449,7 +466,7 @@ export function DiscoverScreen({
           title="Discover didn't load"
           message="The catalogue didn't answer."
           cause={failure}
-          onRetry={retrySearch}
+          onRetry={retryCatalogue}
         />
       ) : loading ? (
         <LoadingRows />
@@ -590,13 +607,10 @@ function ChipScroller({ label, children }: { label: string; children: ReactNode 
 }
 
 /**
- * The hero carousel (D-73, owner 2026-11-15): twenty titles in an endless loop, seven cards
- * visible at the 960 px content width, and only nine of them mounted at all.
- *
- * It never advances on its own — the reference site's auto-move was explicitly not copied — so a
- * title cannot walk out from under a pointer that is about to click it. The loop is pure index
- * arithmetic (`wrapOffset`), so the last title is one step left of the first and nothing is
- * duplicated in the DOM.
+ * The hero coverflow wheel (D-73, owner 2026-11-15 and 2026-12-01): twenty titles in an endless
+ * loop, nine mounted, and a continuous fractional position so a drag moves every visible card in
+ * real time. Release adds momentum with exponential decay, then a spring locks onto the nearest
+ * card. A tap under 5 px still opens the title; a drag suppresses the click.
  */
 function HeroCarousel({
   titles: allTitles,
@@ -607,18 +621,30 @@ function HeroCarousel({
 }) {
   const titles = heroTitles(allTitles)
   const count = titles.length
-  const [active, setActive] = useState(0)
+  const [position, setPosition] = useState(0)
+  const positionRef = useRef(0)
+  const [dragging, setDragging] = useState(false)
+  const suppressClick = useRef(false)
+  const rafRef = useRef(0)
+  const dragRef = useRef<{
+    pointerId: number
+    startX: number
+    lastX: number
+    lastT: number
+    velocity: number
+    startPos: number
+    moved: number
+  } | null>(null)
   const reduceMotion = useMemo(
     () =>
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches,
     []
   )
-  const index = heroIndex(active, count)
+  const rounded = Math.round(position)
+  const index = heroIndex(rounded, count)
   const current = titles[index]
 
-  // Seven cards at the content width, more on a wider window and fewer on a narrow one. Measured
-  // rather than guessed, because the same carousel runs beside the expanded sidebar.
   const [width, setWidth] = useState(0)
   const frameRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
@@ -633,13 +659,123 @@ function HeroCarousel({
   }, [])
   const radius = width > 0 ? visibleRadius(width) : HERO_VISIBLE_RADIUS
 
-  const move = useCallback(
-    (step: number) => setActive((value) => heroIndex(value + step, count)),
-    [count]
+  const setPos = useCallback((value: number): void => {
+    positionRef.current = value
+    setPosition(value)
+  }, [])
+  const cancelAnim = useCallback((): void => {
+    if (rafRef.current !== 0) cancelAnimationFrame(rafRef.current)
+    rafRef.current = 0
+  }, [])
+  useEffect(() => () => cancelAnim(), [cancelAnim])
+
+  /** Crisp ease-out lock onto a card, used by arrows, taps and the end of momentum. */
+  const springTo = useCallback(
+    (target: number): void => {
+      cancelAnim()
+      if (reduceMotion) {
+        setPos(target)
+        return
+      }
+      const from = positionRef.current
+      const started = performance.now()
+      const tick = (now: number): void => {
+        const t = Math.min(1, (now - started) / 340)
+        const eased = 1 - (1 - t) ** 3
+        setPos(from + (target - from) * eased)
+        if (t < 1) rafRef.current = requestAnimationFrame(tick)
+        else {
+          rafRef.current = 0
+          setPos(target)
+        }
+      }
+      rafRef.current = requestAnimationFrame(tick)
+    },
+    [cancelAnim, reduceMotion, setPos]
   )
 
+  /** A flick keeps spinning with exponential deceleration, then locks onto a card. */
+  const spin = useCallback(
+    (velocity: number): void => {
+      cancelAnim()
+      if (reduceMotion || heroFlingDone(velocity)) {
+        springTo(heroSnapTarget(positionRef.current))
+        return
+      }
+      let last = performance.now()
+      let v = velocity
+      const tick = (now: number): void => {
+        const frame = heroFlingFrame(positionRef.current, v, now - last)
+        last = now
+        v = frame.velocity
+        setPos(frame.position)
+        if (!heroFlingDone(v)) rafRef.current = requestAnimationFrame(tick)
+        else {
+          rafRef.current = 0
+          springTo(heroSnapTarget(frame.position))
+        }
+      }
+      rafRef.current = requestAnimationFrame(tick)
+    },
+    [cancelAnim, reduceMotion, setPos, springTo]
+  )
+
+  const move = useCallback(
+    (step: number) => springTo(heroSnapTarget(positionRef.current) + step),
+    [springTo]
+  )
+
+  const onPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    cancelAnim()
+    const now = performance.now()
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      lastX: event.clientX,
+      lastT: now,
+      velocity: 0,
+      startPos: positionRef.current,
+      moved: 0
+    }
+    // Capture keeps the drag alive when the pointer leaves the frame. It can throw for a pointer
+    // that is already gone, and losing the drag is worse than losing the capture.
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId)
+    } catch {
+      /* the drag still works inside the frame */
+    }
+    suppressClick.current = false
+    setDragging(true)
+  }, [cancelAnim])
+
+  const onPointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    if (drag === null || drag.pointerId !== event.pointerId) return
+    const now = performance.now()
+    const dx = event.clientX - drag.lastX
+    const dt = Math.max(1, now - drag.lastT)
+    drag.velocity = heroDragVelocity(dx, dt)
+    drag.moved = Math.max(drag.moved, Math.abs(event.clientX - drag.startX))
+    drag.lastX = event.clientX
+    drag.lastT = now
+    setPos(drag.startPos - (event.clientX - drag.startX) / HERO_STEP_PX)
+  }, [setPos])
+
+  const onPointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    if (drag === null || drag.pointerId !== event.pointerId) return
+    dragRef.current = null
+    setDragging(false)
+    if (drag.moved >= 5) {
+      suppressClick.current = true
+      window.setTimeout(() => { suppressClick.current = false }, 0)
+      spin(drag.velocity)
+    } else springTo(Math.round(positionRef.current))
+  }, [spin, springTo])
+
   if (!current) return null
-  const mounted = heroWindow(index, count)
+  const mounted = heroWindow(rounded, count)
 
   return (
     <section
@@ -647,65 +783,62 @@ function HeroCarousel({
       aria-label={`Featured titles, ${count} titles`}
       data-testid="discover-hero"
       data-hero-count={count}
-      data-hero-visible={count === 0 ? 0 : Math.min(count, radius * 2 + 1)}
-      data-hero-radius={radius}
+      data-hero-position={position}
       data-hero-mounted={mounted.length}
       className="relative focus-visible:outline-none"
       tabIndex={0}
       onKeyDown={(event) => {
-        if (event.key === 'ArrowLeft') {
-          event.preventDefault()
-          move(-1)
-        }
-        if (event.key === 'ArrowRight') {
-          event.preventDefault()
-          move(1)
-        }
+        if (event.key === 'ArrowLeft') { event.preventDefault(); move(-1) }
+        if (event.key === 'ArrowRight') { event.preventDefault(); move(1) }
       }}
     >
       <div
         ref={frameRef}
-        className="relative flex h-[320px] items-center justify-center overflow-hidden sm:h-[360px]"
+        data-testid="discover-hero-frame"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        className={`relative flex h-80 touch-pan-y select-none items-center justify-center overflow-hidden sm:h-90 ${
+          dragging ? 'cursor-grabbing' : 'cursor-grab'
+        }`}
+        style={{ perspective: '900px' }}
       >
-        {/* Vignette so the peeking covers melt into the page instead of being cut off. */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-0 z-30 w-20 bg-gradient-to-r from-bg to-transparent"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 z-30 w-20 bg-gradient-to-l from-bg to-transparent"
-        />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 z-30 w-20 bg-linear-to-r from-bg to-transparent" />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 z-30 w-20 bg-linear-to-l from-bg to-transparent" />
 
-        {mounted.map((position) => {
-          const title = titles[position]
+        {mounted.map((cardPosition) => {
+          const title = titles[cardPosition]
           if (!title) return null
-          const offset = wrapOffset(position, index, count)
+          const offset = wrapOffset(cardPosition, position, count)
           const distance = Math.abs(offset)
           if (!isHeroMounted(distance)) return null
-          const isCurrent = distance === 0
+          const isCurrent = distance < 0.5
           const visible = isHeroVisible(distance, radius)
           const score = scoreOutOfTen(title.rating)
           return (
             <button
               key={title.id}
               type="button"
-              onClick={() => (isCurrent ? onOpen(title) : setActive(position))}
+              draggable={false}
+              onClick={() => {
+                if (suppressClick.current) return
+                if (isCurrent) onOpen(title)
+                else springTo(rounded + offset)
+              }}
               aria-current={isCurrent ? 'true' : undefined}
               aria-label={isCurrent ? title.title : `Show ${title.title}`}
               aria-hidden={visible ? undefined : true}
               title={title.title}
               data-testid={isCurrent ? 'discover-hero-card' : 'discover-hero-side'}
               tabIndex={isCurrent ? 0 : -1}
-              className="absolute cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="absolute cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               style={{
                 width: HERO_CARD_PX,
-                transform: `translateX(${offset * HERO_STEP_PX}px) scale(${heroScale(distance)})`,
+                transform: `translateX(${offset * HERO_STEP_PX}px) translateZ(${heroTranslateZ(offset)}px) rotateY(${heroRotateY(offset)}deg) scale(${heroScaleAt(offset)})`,
                 zIndex: 20 - distance,
-                opacity: visible ? heroOpacity(distance) : 0,
-                transition: reduceMotion
-                  ? 'none'
-                  : 'transform 420ms ease, opacity 420ms ease',
+                opacity: visible ? heroOpacityAt(offset) : 0,
+                transition: reduceMotion ? 'none' : 'opacity 160ms ease-out',
                 pointerEvents: visible ? 'auto' : 'none'
               }}
             >
@@ -714,15 +847,9 @@ function HeroCarousel({
                   isCurrent ? 'ring-accent/40' : 'ring-border/60'
                 }`}
               >
-                <GeneratedCover
-                  cover={title.cover}
-                  url={title.coverUrl ?? null}
-                  className="aspect-[2/3] w-full"
-                />
+                <GeneratedCover cover={title.cover} url={title.coverUrl ?? null} className="aspect-2/3 w-full" />
                 {title.adult ? (
-                  <span className="absolute top-2 left-2 rounded-pill bg-danger/90 px-1.5 py-0.5 text-[0.625rem] font-semibold text-white">
-                    18+
-                  </span>
+                  <span className="absolute top-2 left-2 rounded-pill bg-danger/90 px-1.5 py-0.5 text-[0.625rem] font-semibold text-white">18+</span>
                 ) : null}
                 {isCurrent ? (
                   <>
@@ -736,13 +863,9 @@ function HeroCarousel({
                         {score}
                       </span>
                     ) : null}
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-3 pt-8 pb-3 text-left">
-                      <p className="line-clamp-2 text-sm leading-snug font-semibold text-white">
-                        {title.title}
-                      </p>
-                      <p className="mt-0.5 text-[0.6875rem] text-white/70">
-                        {title.format} · {title.status}
-                      </p>
+                    <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/95 via-black/70 to-transparent px-3 pt-8 pb-3 text-left">
+                      <p className="line-clamp-2 text-sm leading-snug font-semibold text-white">{title.title}</p>
+                      <p className="mt-0.5 text-[0.6875rem] text-white/70">{title.format} · {title.status}</p>
                     </div>
                   </>
                 ) : null}
@@ -756,6 +879,7 @@ function HeroCarousel({
             <button
               type="button"
               aria-label="Previous featured title"
+              onPointerDown={(event) => event.stopPropagation()}
               onClick={() => move(-1)}
               className="absolute top-1/2 left-2 z-40 grid size-9 -translate-y-1/2 cursor-pointer place-items-center rounded-pill border border-border bg-surface/80 text-text-muted backdrop-blur transition-colors hover:border-accent hover:text-text"
             >
@@ -764,6 +888,7 @@ function HeroCarousel({
             <button
               type="button"
               aria-label="Next featured title"
+              onPointerDown={(event) => event.stopPropagation()}
               onClick={() => move(1)}
               className="absolute top-1/2 right-2 z-40 grid size-9 -translate-y-1/2 cursor-pointer place-items-center rounded-pill border border-border bg-surface/80 text-text-muted backdrop-blur transition-colors hover:border-accent hover:text-text"
             >
@@ -775,7 +900,6 @@ function HeroCarousel({
     </section>
   )
 }
-
 /**
  * The search area, and the one rule it exists for: **a term that has not been answered is never
  * reported as empty** (FR-DSC-21).
@@ -826,7 +950,7 @@ function SearchPanel({
           >
             {Array.from({ length: 4 }, (_, index) => (
               <div key={index} style={{ width: TITLE_CARD_WIDTH_PX }} className="shrink-0">
-                <Skeleton className="aspect-[2/3] w-full" height="auto" radius="card" />
+                <Skeleton className="aspect-2/3 w-full" height="auto" radius="card" />
                 <Skeleton className="mt-3 w-4/5" height={12} />
                 <Skeleton className="mt-2 w-2/5" height={10} />
               </div>
@@ -1051,10 +1175,11 @@ function RowSkeleton() {
   )
 }
 
-function LoadingRows() {
+export function LoadingRows() {
   return (
-    <div className="space-y-6" data-testid="discover-loading">
-      <div className="flex h-[320px] items-center justify-center sm:h-[360px]">
+    <div data-testid="discover-loading" aria-busy="true" className="space-y-6">
+      <p role="status" className="sr-only">Loading the catalogue…</p>
+      <div className="flex h-80 items-center justify-center sm:h-90">
         <Skeleton width={HERO_CARD_PX} height={HERO_CARD_PX * 1.5} radius="card" />
       </div>
       {[0, 1, 2].map((row) => (

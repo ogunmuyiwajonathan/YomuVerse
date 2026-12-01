@@ -5,9 +5,18 @@ import {
   HERO_SCALES,
   HERO_SIZE,
   HERO_VISIBLE_RADIUS,
+  HERO_MAX_STEPS_PER_MS,
+  heroDragVelocity,
+  heroFlingDone,
+  heroFlingFrame,
   heroIndex,
   heroOpacity,
+  heroOpacityAt,
+  heroRotateY,
   heroScale,
+  heroScaleAt,
+  heroSnapTarget,
+  heroTranslateZ,
   heroTitles,
   heroWindow,
   isHeroMounted,
@@ -97,6 +106,62 @@ describe('hero carousel maths', () => {
     expect(heroTitles(titles)[0]).toBe(0)
     expect(heroTitles(titles).at(-1)).toBe(19)
     expect(heroTitles(titles.slice(0, 3))).toHaveLength(3)
+  })
+})
+
+describe('continuous coverflow interpolation', () => {
+  it('interpolates scale between ladder steps instead of jumping', () => {
+    expect(heroScaleAt(0)).toBeCloseTo(1.15)
+    expect(heroScaleAt(0.5)).toBeCloseTo(1.075)
+    expect(heroScaleAt(1)).toBeCloseTo(1)
+    expect(heroScaleAt(9)).toBeCloseTo(HERO_SCALES[HERO_SCALES.length - 1]!)
+  })
+
+  it('fades and turns cards smoothly across the wheel', () => {
+    expect(heroOpacityAt(2.5)).toBeCloseTo(0.95)
+    expect(heroOpacityAt(3.5)).toBeCloseTo(0.45)
+    expect(heroOpacityAt(4)).toBe(0)
+    expect(heroRotateY(-2)).toBe(28)
+    expect(heroRotateY(2)).toBe(-28)
+    expect(heroTranslateZ(2)).toBe(-72)
+  })
+
+  it('wraps a fractional position the same way it wraps an index', () => {
+    expect(wrapOffset(0, -0.25, 5)).toBeCloseTo(0.25)
+    expect(wrapOffset(4, 0.25, 5)).toBeCloseTo(-1.25)
+  })
+})
+
+describe('coverflow flick maths', () => {
+  it('turns pointer speed into steps and caps a violent swipe', () => {
+    expect(heroDragVelocity(-20, 32)).toBeCloseTo(20 / 32 / 128)
+    expect(heroDragVelocity(20, 32)).toBeCloseTo(-20 / 32 / 128)
+    expect(heroDragVelocity(-10000, 16)).toBe(HERO_MAX_STEPS_PER_MS)
+    expect(heroDragVelocity(10000, 16)).toBe(-HERO_MAX_STEPS_PER_MS)
+    expect(heroDragVelocity(-40, 0)).toBe(0)
+  })
+
+  it('coasts forward and loses speed on every frame', () => {
+    const first = heroFlingFrame(2, 0.01, 16)
+    expect(first.position).toBeGreaterThan(2)
+    expect(first.velocity).toBeLessThan(0.01)
+    const second = heroFlingFrame(first.position, first.velocity, 16)
+    expect(second.position).toBeGreaterThan(first.position)
+    expect(second.velocity).toBeLessThan(first.velocity)
+  })
+
+  it('does not teleport after a stalled frame, and finishes below the threshold', () => {
+    const stalled = heroFlingFrame(1, 0.01, 5000)
+    // One capped frame, not the whole five seconds: a stall must not teleport the wheel.
+    expect(stalled.position - 1).toBeLessThan(1)
+    expect(heroFlingDone(0)).toBe(true)
+    expect(heroFlingDone(0.01)).toBe(false)
+  })
+
+  it('always locks onto a whole card', () => {
+    expect(heroSnapTarget(1.5625)).toBe(2)
+    expect(heroSnapTarget(1.49)).toBe(1)
+    expect(heroSnapTarget(-0.6)).toBe(-1)
   })
 })
 
