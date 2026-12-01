@@ -5,8 +5,9 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, FolderOpen, Trash2, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
+import { ItemContextMenu, type ItemContextMenuItem } from '@/components/ItemContextMenu'
 import { toast } from '@/store/toasts'
 import { SCREENSHOTS_QUERY_KEY, fetchScreenshots, type ScreenshotEntry } from './useScreenshotCount'
 
@@ -50,25 +51,43 @@ function ShotImage({ shot }: { shot: ScreenshotEntry }) {
   )
 }
 
-function ShotButtons({ shot, onChanged }: { shot: ScreenshotEntry; onChanged: () => void }) {
+type ShotAction = 'copy' | 'reveal' | 'remove'
+
+/** One runner per tile: the visible buttons and the right-click menu call the same handlers. */
+function useShotRunner(shot: ScreenshotEntry, onChanged: () => void) {
   const [busy, setBusy] = useState(false)
-  const run = async (kind: 'copy' | 'reveal' | 'remove') => {
-    setBusy(true)
-    try {
-      await shotActions(shot, onChanged)[kind]()
-    } catch (error) {
-      toast.error('Could not complete that', error instanceof Error ? error.message : String(error))
-    } finally {
-      setBusy(false)
-    }
-  }
+  const run = useCallback(
+    async (kind: ShotAction) => {
+      setBusy(true)
+      try {
+        await shotActions(shot, onChanged)[kind]()
+      } catch (error) {
+        toast.error('Could not complete that', error instanceof Error ? error.message : String(error))
+      } finally {
+        setBusy(false)
+      }
+    },
+    [shot, onChanged]
+  )
+  return { busy, run }
+}
+
+function ShotButtons({
+  shotId,
+  busy,
+  run
+}: {
+  shotId: number
+  busy: boolean
+  run: (kind: ShotAction) => Promise<void>
+}) {
   return (
     <div className="flex items-center gap-1">
       <button
         type="button"
         aria-label="Copy screenshot image"
         title="Copy image"
-        data-testid={`screenshot-copy-${shot.id}`}
+        data-testid={`screenshot-copy-${shotId}`}
         disabled={busy}
         onClick={() => void run('copy')}
         className="hit-target grid size-7 place-items-center rounded-pill border border-border text-text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-40"
@@ -79,7 +98,7 @@ function ShotButtons({ shot, onChanged }: { shot: ScreenshotEntry; onChanged: ()
         type="button"
         aria-label="Show screenshot in folder"
         title="Show in folder"
-        data-testid={`screenshot-reveal-${shot.id}`}
+        data-testid={`screenshot-reveal-${shotId}`}
         onClick={() => void run('reveal')}
         className="hit-target grid size-7 place-items-center rounded-pill border border-border text-text-muted transition-colors hover:border-accent hover:text-text"
       >
@@ -89,7 +108,7 @@ function ShotButtons({ shot, onChanged }: { shot: ScreenshotEntry; onChanged: ()
         type="button"
         aria-label="Delete screenshot"
         title="Delete screenshot"
-        data-testid={`screenshot-delete-${shot.id}`}
+        data-testid={`screenshot-delete-${shotId}`}
         onClick={() => void run('remove')}
         className="hit-target ml-auto grid size-7 place-items-center rounded-pill border border-border text-text-muted transition-colors hover:border-warning hover:text-warning"
       >
@@ -100,6 +119,7 @@ function ShotButtons({ shot, onChanged }: { shot: ScreenshotEntry; onChanged: ()
 }
 
 function Lightbox({ shot, onClose, onChanged }: { shot: ScreenshotEntry; onClose: () => void; onChanged: () => void }) {
+  const { busy, run } = useShotRunner(shot, onChanged)
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()
@@ -130,7 +150,7 @@ function Lightbox({ shot, onClose, onChanged }: { shot: ScreenshotEntry; onClose
           <p className="truncate text-xs text-text-muted">{shot.chapterTitle} · page {shot.pageNumber}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2 rounded-pill border border-border bg-surface/90 px-2 py-1 shadow-md backdrop-blur-md">
-          <ShotButtons shot={shot} onChanged={onChanged} />
+          <ShotButtons shotId={shot.id} busy={busy} run={run} />
           <button
             type="button"
             aria-label="Close screenshot"
@@ -147,6 +167,85 @@ function Lightbox({ shot, onClose, onChanged }: { shot: ScreenshotEntry; onClose
   )
 }
 
+function ShotTile({
+  shot,
+  onOpen,
+  onChanged
+}: {
+  shot: ScreenshotEntry
+  onOpen: () => void
+  onChanged: () => void
+}) {
+  const { busy, run } = useShotRunner(shot, onChanged)
+  const [menu, setMenu] = useState<{
+    point: { x: number; y: number }
+    trigger: HTMLElement
+  } | null>(null)
+  const items: readonly ItemContextMenuItem[] = [
+    { id: 'copy', label: 'Copy image', icon: <Copy aria-hidden="true" />, onSelect: () => void run('copy') },
+    {
+      id: 'reveal',
+      label: 'Show in folder',
+      icon: <FolderOpen aria-hidden="true" />,
+      onSelect: () => void run('reveal')
+    },
+    {
+      id: 'remove',
+      label: 'Delete screenshot',
+      icon: <Trash2 aria-hidden="true" />,
+      danger: true,
+      onSelect: () => void run('remove')
+    }
+  ]
+  const openMenu = (point: { x: number; y: number }, trigger: HTMLElement): void => setMenu({ point, trigger })
+
+  return (
+    <div className="overflow-hidden rounded-card border border-border/60 bg-surface-raised" data-testid={`screenshot-${shot.id}`}>
+      <button
+        type="button"
+        aria-label={`View screenshot of ${shot.mangaTitle} page ${shot.pageNumber}`}
+        title="View screenshot"
+        aria-haspopup="menu"
+        aria-expanded={menu !== null}
+        data-testid={`screenshot-open-${shot.id}`}
+        onClick={onOpen}
+        onContextMenu={(event) => {
+          event.preventDefault()
+          openMenu({ x: event.clientX, y: event.clientY }, event.currentTarget)
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+          event.preventDefault()
+          const rect = event.currentTarget.getBoundingClientRect()
+          openMenu({ x: rect.left + 24, y: rect.bottom - 8 }, event.currentTarget)
+        }}
+        className="relative block aspect-[2/3] w-full cursor-pointer overflow-hidden bg-surface"
+      >
+        <ShotImage shot={shot} />
+        <span className="absolute right-1.5 bottom-1.5 rounded-pill border border-border bg-surface/85 px-1.5 py-0.5 text-[11px] tabular-nums text-text">
+          p{shot.pageNumber}
+        </span>
+      </button>
+      <div className="p-2">
+        <p className="line-clamp-1 text-xs font-medium" title={shot.mangaTitle}>{shot.mangaTitle}</p>
+        <p className="mt-0.5 line-clamp-1 text-[11px] text-text-subtle" title={shot.chapterTitle}>{shot.chapterTitle}</p>
+        <div className="mt-2">
+          <ShotButtons shotId={shot.id} busy={busy} run={run} />
+        </div>
+      </div>
+      {menu ? (
+        <ItemContextMenu
+          title={`${shot.mangaTitle} page ${shot.pageNumber}`}
+          point={menu.point}
+          trigger={menu.trigger}
+          items={items}
+          onClose={() => setMenu(null)}
+        />
+      ) : null}
+    </div>
+  )
+}
+
 export function ScreenshotGrid() {
   const queryClient = useQueryClient()
   const [openId, setOpenId] = useState<number | null>(null)
@@ -158,28 +257,12 @@ export function ScreenshotGrid() {
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6" data-testid="screenshots-grid">
       {items.map((shot) => (
-        <div key={shot.id} className="overflow-hidden rounded-card border border-border/60 bg-surface-raised" data-testid={`screenshot-${shot.id}`}>
-          <button
-            type="button"
-            aria-label={`View screenshot of ${shot.mangaTitle} page ${shot.pageNumber}`}
-            title="View screenshot"
-            data-testid={`screenshot-open-${shot.id}`}
-            onClick={() => setOpenId(shot.id)}
-            className="relative block aspect-[2/3] w-full cursor-pointer overflow-hidden bg-surface"
-          >
-            <ShotImage shot={shot} />
-            <span className="absolute right-1.5 bottom-1.5 rounded-pill border border-border bg-surface/85 px-1.5 py-0.5 text-[11px] tabular-nums text-text">
-              p{shot.pageNumber}
-            </span>
-          </button>
-          <div className="p-2">
-            <p className="line-clamp-1 text-xs font-medium" title={shot.mangaTitle}>{shot.mangaTitle}</p>
-            <p className="mt-0.5 line-clamp-1 text-[11px] text-text-subtle" title={shot.chapterTitle}>{shot.chapterTitle}</p>
-            <div className="mt-2">
-              <ShotButtons shot={shot} onChanged={changed} />
-            </div>
-          </div>
-        </div>
+        <ShotTile
+          key={shot.id}
+          shot={shot}
+          onOpen={() => setOpenId(shot.id)}
+          onChanged={changed}
+        />
       ))}
       {open ? <Lightbox shot={open} onClose={() => setOpenId(null)} onChanged={changed} /> : null}
     </div>
