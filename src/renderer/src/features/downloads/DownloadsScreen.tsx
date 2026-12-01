@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download } from 'lucide-react'
+import { ChevronDown, ChevronUp, Download, RotateCcw, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
 import { DOWNLOADS_EMPTY_STATE } from '@/features/empty-states'
 import { EmptyState } from '@/components/EmptyState'
+import { ItemContextMenu, type ItemContextMenuItem } from '@/components/ItemContextMenu'
 import { PageBanner } from '@/components/PageBanner'
 import { ScreenHeader } from '@/components/ScreenHeader'
 import { ToolbarButton } from '@/components/ToolbarButton'
@@ -43,6 +44,11 @@ export function DownloadsScreen() {
   const storedGroups = groupDownloaded(storedChapters)
   const started = status.data?.ok ? status.data.data.state === 'STARTED' : false
   const summary = summarizeQueue(queue)
+  const [menu, setMenu] = useState<{
+    chapterId: number
+    point: { x: number; y: number }
+    trigger: HTMLElement
+  } | null>(null)
 
   const write = async (run: Promise<WriteResult>, message: string): Promise<boolean> => {
     const result = await run
@@ -98,6 +104,50 @@ export function DownloadsScreen() {
     }
     void queryClient.invalidateQueries({ queryKey: ['downloads'] })
   }
+
+  /** The row's right-click menu calls the very same handlers as its visible buttons. */
+  const menuActions: readonly ItemContextMenuItem[] = (() => {
+    if (menu === null) return []
+    const item = queue.find((entry) => entry.chapter.id === menu.chapterId)
+    if (!item) return []
+    const id = item.chapter.id
+    const up = moveTarget(queue, id, 'up')
+    const down = moveTarget(queue, id, 'down')
+    const actions: ItemContextMenuItem[] = [
+      {
+        id: 'up',
+        label: 'Move earlier',
+        icon: <ChevronUp aria-hidden="true" />,
+        onSelect: () => {
+          if (up !== null) void write(window.api.downloadsReorder(id, up), 'Could not reorder that download')
+        }
+      },
+      {
+        id: 'down',
+        label: 'Move later',
+        icon: <ChevronDown aria-hidden="true" />,
+        onSelect: () => {
+          if (down !== null) void write(window.api.downloadsReorder(id, down), 'Could not reorder that download')
+        }
+      }
+    ]
+    if (item.state === 'ERROR') {
+      actions.push({
+        id: 'retry',
+        label: 'Retry download',
+        icon: <RotateCcw aria-hidden="true" />,
+        onSelect: () => void retry(id)
+      })
+    }
+    actions.push({
+      id: 'remove',
+      label: 'Remove from queue',
+      icon: <X aria-hidden="true" />,
+      danger: true,
+      onSelect: () => void write(window.api.downloadsDequeue(id), 'Could not remove that download')
+    })
+    return actions
+  })()
 
   return (
     <div className="relative h-full">
@@ -250,7 +300,28 @@ export function DownloadsScreen() {
                 <div
                   key={item.chapter.id}
                   data-testid={`download-${item.chapter.id}`}
-                  className="mb-2 rounded-card border border-border/60 bg-surface-raised p-4 transition-colors hover:border-border"
+                  role="group"
+                  aria-label={`Queue actions for ${item.chapter.name}`}
+                  tabIndex={0}
+                  onContextMenu={(event) => {
+                    event.preventDefault()
+                    setMenu({
+                      chapterId: item.chapter.id,
+                      point: { x: event.clientX, y: event.clientY },
+                      trigger: event.currentTarget
+                    })
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+                    event.preventDefault()
+                    const rect = event.currentTarget.getBoundingClientRect()
+                    setMenu({
+                      chapterId: item.chapter.id,
+                      point: { x: rect.left + 24, y: rect.top + 24 },
+                      trigger: event.currentTarget
+                    })
+                  }}
+                  className="mb-2 rounded-card border border-border/60 bg-surface-raised p-4 transition-colors hover:border-border focus-visible:outline-2 focus-visible:outline-accent"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -384,6 +455,15 @@ export function DownloadsScreen() {
               ))}
             </section>
             ) : null}
+          {menu ? (
+            <ItemContextMenu
+              title={`Queue actions for chapter ${menu.chapterId}`}
+              point={menu.point}
+              trigger={menu.trigger}
+              items={menuActions}
+              onClose={() => setMenu(null)}
+            />
+          ) : null}
           </div>
         )}
       </div>
