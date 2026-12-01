@@ -9,6 +9,7 @@ import {
   HERO_MAX_STEPS_PER_MS,
   heroClickSuppressed,
   heroDragVelocity,
+  heroDepthRank,
   heroFlingDone,
   heroFlingFrame,
   heroIndex,
@@ -131,6 +132,25 @@ describe('continuous coverflow interpolation', () => {
   it('wraps a fractional position the same way it wraps an index', () => {
     expect(wrapOffset(0, -0.25, 5)).toBeCloseTo(0.25)
     expect(wrapOffset(4, 0.25, 5)).toBeCloseTo(-1.25)
+  })
+})
+
+describe('coverflow depth order', () => {
+  it('always ranks the nearest card highest, with integer, unique levels', () => {
+    expect(heroDepthRank([0, 1, -1, 2, -2])).toEqual([5, 4, 3, 2, 1])
+    const fractional = heroDepthRank([0.5, -0.5, 1.25, -1.25])
+    expect(fractional.every(Number.isInteger)).toBe(true)
+    expect(new Set(fractional).size).toBe(fractional.length)
+    expect(Math.max(...fractional)).toBe(fractional[0])
+  })
+
+  it('never leaves the centre below a card behind it during a drag', () => {
+    const offsets = [-3, -2, -1, 0.25, 1.25, 2.25, 3.25]
+    const ranks = heroDepthRank(offsets)
+    const centre = ranks[3]!
+    expect(centre).toBe(Math.max(...ranks))
+    expect(ranks[2]!).toBeGreaterThan(ranks[1]!)
+    expect(ranks[4]!).toBeGreaterThan(ranks[5]!)
   })
 })
 

@@ -47,6 +47,7 @@ import {
   HERO_CARD_PX,
   HERO_STEP_PX,
   HERO_VISIBLE_RADIUS,
+  heroDepthRank,
   heroIndex,
   heroOpacityAt,
   heroRotateY,
@@ -781,6 +782,9 @@ function HeroCarousel({
 
   if (!current) return null
   const mounted = heroWindow(rounded, count)
+  const offsets = mounted.map((cardPosition) => wrapOffset(cardPosition, position, count))
+  // Integer ranks keep the wheel a physical deck at every fractional position, not just on snap.
+  const depths = heroDepthRank(offsets)
 
   return (
     <section
@@ -812,10 +816,10 @@ function HeroCarousel({
         <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 z-30 w-20 bg-linear-to-r from-bg to-transparent" />
         <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 z-30 w-20 bg-linear-to-l from-bg to-transparent" />
 
-        {mounted.map((cardPosition) => {
+        {mounted.map((cardPosition, cardIndex) => {
           const title = titles[cardPosition]
           if (!title) return null
-          const offset = wrapOffset(cardPosition, position, count)
+          const offset = offsets[cardIndex]!
           const distance = Math.abs(offset)
           if (!isHeroMounted(distance)) return null
           const isCurrent = distance < 0.5
@@ -841,7 +845,7 @@ function HeroCarousel({
               style={{
                 width: HERO_CARD_PX,
                 transform: `translateX(${offset * HERO_STEP_PX}px) translateZ(${heroTranslateZ(offset)}px) rotateY(${heroRotateY(offset)}deg) scale(${heroScaleAt(offset)})`,
-                zIndex: 20 - distance,
+                zIndex: depths[cardIndex],
                 opacity: visible ? heroOpacityAt(offset) : 0,
                 transition: reduceMotion ? 'none' : 'opacity 160ms ease-out',
                 pointerEvents: visible ? 'auto' : 'none'
@@ -851,6 +855,7 @@ function HeroCarousel({
                 className={`relative overflow-hidden rounded-card bg-surface shadow-2xl ring-1 ${
                   isCurrent ? 'ring-accent/40' : 'ring-border/60'
                 }`}
+                style={{ filter: `brightness(${Math.max(0.65, 1 - distance * 0.09).toFixed(2)})` }}
               >
                 <GeneratedCover cover={title.cover} url={title.coverUrl ?? null} className="aspect-2/3 w-full" />
                 {title.adult ? (

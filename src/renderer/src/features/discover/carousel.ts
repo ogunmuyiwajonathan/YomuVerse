@@ -119,6 +119,22 @@ export function heroSnapTarget(position: number): number {
 }
 
 /**
+ * CSS `z-index` takes integers only: `20 - 1.5` is invalid, so the browser drops it and paints by
+ * DOM order instead — a back card can then cover the active one. Ranking the mounted cards by
+ * distance gives a strict, integer depth order that survives fractional drag positions.
+ */
+export function heroDepthRank(offsets: readonly number[]): readonly number[] {
+  const ranked = offsets
+    .map((offset, index) => ({ index, distance: Math.abs(offset) }))
+    .sort((a, b) => a.distance - b.distance || a.index - b.index)
+  const ranks = new Array<number>(offsets.length)
+  ranked.forEach((entry, rank) => {
+    ranks[entry.index] = offsets.length - rank
+  })
+  return ranks
+}
+
+/**
  * A browser can deliver the click that belongs to a drag slightly after pointerup. A zero-delay
  * timer is too eager: the wheel would treat that click as a tap on the card under the pointer and
  * jump to it. This short window swallows only the click born of the same gesture.
@@ -127,6 +143,24 @@ export const HERO_DRAG_CLICK_WINDOW_MS = 350
 
 export function heroClickSuppressed(now: number, until: number): boolean {
   return until > 0 && now < until
+}
+
+/**
+ * Front-to-back order for the mounted deck, as indices into the given cards. CSS z-index accepts
+ * integers only, so a fractional distance cannot be used directly (`20 - 1.5` is invalid and the
+ * browser falls back to DOM order, letting a back card paint over the current one). Ranking the
+ * cards by distance first keeps the stack physical at every point of a drag, with no ties.
+ */
+export function heroDepthOrder(
+  cards: readonly { readonly offset: number }[]
+): readonly number[] {
+  return cards
+    .map((card, index) => ({ index, offset: card.offset }))
+    .sort(
+      (a, b) =>
+        Math.abs(a.offset) - Math.abs(b.offset) || a.offset - b.offset || a.index - b.index
+    )
+    .map((card) => card.index)
 }
 
 /** The outermost card of the ladder melts into the page; everything inside it is solid. */
