@@ -21,7 +21,7 @@ This document defines what YomuVerse must do and the constraints it must respect
 YomuVerse is a local-first desktop manga reader inspired by Mihon (Android). It lets a user install source extensions, browse and search manga, read with a first-class auto-scroll reader, keep a library with categories and favourites, download chapters for offline reading, and receive notifications when new chapters appear. All user data lives on the user's own laptop, in folders the user can choose.
 
 ### 1.3 Scope
-**In scope (v1):** Windows 10/11 x64 desktop app; extension-based sources via a bundled Suwayomi-Server; library, updates, recent, browse, reader, downloads, categories, statistics, data and storage, settings, extensions management, 18+ content gate, About page, tray behaviour, auto-update, and a feature-flagged Community UI demo (likes and comments, mock data only).
+**In scope (v1):** Windows 10/11 x64 desktop app; extension-based sources via a bundled Suwayomi-Server; library, updates, recent, browse, reader, downloads, categories, statistics, data and storage, settings, extensions management, 18+ content gate, About page, tray behaviour, auto-update (**Final Stage only, locked until the owner says they are pushing to GitHub**), and a feature-flagged Community UI demo (likes and comments, mock data only).
 
 **Out of scope (v1):** accounts and sign-in, cloud sync, Trending, real likes/comments, tracking services (AniList/MAL), plugin system of our own, translation/OCR, mobile apps, macOS/Linux builds, and any content hosting by us.
 
@@ -111,7 +111,7 @@ There is one local user. No roles or permissions in v1.
 | UI | React 19, TypeScript (strict), Tailwind v4, Zustand, Framer Motion, React Router (**HashRouter** — required so `loadURL` works against `file://` in production) |
 | Own data | SQLite via `better-sqlite3` (rebuilt for Electron with `electron-builder install-app-deps`) |
 | Engine | Suwayomi-Server v2.4.2366 (verified) with a bundled JRE 21+ (verified: 21.0.9), launched as a child process |
-| Packaging | electron-builder, NSIS installer, `electron-updater` via GitHub Releases |
+| Packaging | electron-builder, NSIS installer; `electron-updater` via GitHub Releases belongs to the **Final Stage**, not Stage 8 |
 | Forbidden | `localStorage`/`sessionStorage` for app data; `nodeIntegration`; remote code loading; binding the engine to non-loopback addresses |
 
 ### 2.6 Assumptions and dependencies
@@ -429,7 +429,7 @@ Settings has its own inner menu (not part of the sidebar): Appearance, Reader, K
 
 | ID | Requirement | Pri |
 |---|---|---|
-| FR-SYS-01 | System tray icon with menu: Open, Check for updates, Pause downloads, Quit. Closing to tray is a setting | P1 |
+| FR-SYS-01 | System tray icon with menu: Open, Check for updates (**wired in the Final Stage**), Pause downloads, Quit. Closing to tray is a setting | P1 |
 | FR-SYS-02 | **Boss key** (Ctrl+Shift+H, global): hides the window to tray; pressing again restores | P1 |
 | FR-SYS-03 | Windows notifications via Electron `Notification`, one aggregated notification per update check | P1 |
 | FR-SYS-04 | Installer creates desktop and Start menu shortcuts named "YomuVerse" | P1 |
@@ -465,15 +465,17 @@ Settings has its own inner menu (not part of the sidebar): Appearance, Reader, K
 |---|---|---|
 | FR-ABOUT-01 | About screen: app version, engine version, runtime version, and the **`logo-full.png` full lockup** (a horizontal mark + wordmark asset). The **sidebar** lockup is a different thing and is composed in code from `logo-mark.png` plus styled text — see FR-NAV-02a | P1 |
 | FR-NAV-02a | The sidebar wordmark MUST be rendered as a component (`<img src={logoMark}>` + styled text, "Yomu" in primary text colour and "Verse" in the accent colour), NOT as an image. It must stay crisp at any DPI and follow the theme. `logo-full.png` is used only on About and splash | P0 |
-| FR-ABOUT-02 | Buttons: Check for updates, Open data folder, View logs, Copy diagnostics (versions, OS, paths, engine state, no personal data) | P1 |
+| FR-ABOUT-02 | Buttons: Check for updates (**wired in the Final Stage**), Open data folder, View logs, Copy diagnostics (versions, OS, paths, engine state, no personal data) | P1 |
 | FR-ABOUT-03 | Credits and licenses: built on Suwayomi-Server (license notice included), inspired by Mihon, open-source libraries list generated at build time | P1 |
 | FR-ABOUT-04 | Disclaimer text: "YomuVerse does not host or provide any manga content. Sources come from extensions you install yourself." | P1 |
-| FR-ABOUT-05 | App auto-update via `electron-updater` (GitHub Releases): check on start and from About, download in background, prompt to restart | P1 |
+| FR-ABOUT-05 | App auto-update via `electron-updater` (GitHub Releases): check on start and from About, download in background, prompt to restart. Scheduled in the **Final Stage: GitHub release and auto-updater**, executed **only when the owner says they are pushing to GitHub** | P1 |
 | FR-ABOUT-05a | The updater MUST be a no-op when `!app.isPackaged` — it MUST NOT run in `npm run dev`, where a stale release would replace the developer's working tree | P0 |
 | FR-ABOUT-05b | Before calling `quitAndInstall()`, the app MUST **stop the engine and wait for the process to exit**, so no Java process is orphaned by a crash-and-replace mid-update | P0 |
 | FR-ABOUT-05c | When an update would also change the **bundled engine version**, the app MUST take an engine-data backup first and tell the user. Engine upgrades can migrate or drop data (see SYS-12) | P1 |
 | FR-ABOUT-05d | `nsis.differentialPackage=true` is enabled to cut download size (**VERIFY** the real installer and download sizes before relying on it; report both numbers) | P1 |
-| FR-ABOUT-05e | **Release hosting is decided in Stage 8**, not now. GitHub Releases is the current assumption. The choice MUST be recorded in `docs/engine-api-notes.md` when made | P1 |
+| FR-ABOUT-05e | **Release hosting is decided in the Final Stage: GitHub release and auto-updater**, not earlier. GitHub Releases is the current assumption. The choice MUST be recorded in `docs/engine-api-notes.md` when made | P1 |
+
+**Final Stage constraints (recorded 2026-12-01, docs only):** updates work only from the installed NSIS build — not dev mode or a portable exe; the version must be strictly higher; releases must not be draft or pre-release; no code signing in v1 (SmartScreen warning accepted); the installer/updater must never touch the user data folder. No GitHub repo, workflow file or release may be created until the owner says they are pushing to GitHub — until then, local git only.
 
 ### 4.19 Shared UI states (FR-UI)
 
@@ -926,3 +928,4 @@ Every item below is answered by running the real engine and recorded in `docs/en
 | 0.13 | 2026-11-06 | **FR-DSC-21 added — the Discover search box had no row — docs only, no code.** The behaviour was already in Stage 4.5 and the ROADMAP prompt but missing from §4.20; recorded now: debounced ~400 ms, 3-character minimum, no request per keystroke, a short term keeps the rows and says "Type at least 3 characters", search applies the origin/genre/18+ filters and the same three states with a "No matches" empty state |
 | 0.14 | 2026-11-08 | **Sidebar order changed: Browse moved directly under Library; Ctrl+1..6 renumbered — code + docs.** FR-NAV-01 is now **Library (Ctrl+1), Browse (Ctrl+2), Updates (Ctrl+3), Recent (Ctrl+4)** / Downloads (Ctrl+5), Extensions (Ctrl+6), Categories, Statistics, Data and storage / Settings (Ctrl+,), About. Downloads and Extensions keep their numbers; routes, icons, badges, labels and active styling are unchanged. The order and shortcuts live in one place (`src/renderer/src/lib/nav.ts`, `shortcuts.ts`); the sidebar, tooltips, aria labels, key handler and menu all read them. FR-UI-09's Part 2 tour copy and the shortcut table follow the new order. D-70 |
 | 0.15 | 2026-11-11 | **Discover source checking promoted to v1 — FR-DSC-16/17/19 revised, FR-DSC-22 added, D-72 — docs only, no code.** Clicking a card now opens a full title page, not an overlay; the installed-source check ("Where to read it") ships with v1 instead of Phase 2, and a found source opens that manga's details page directly ("Continue Ch N" from saved progress). Uninstalled extensions are still never named as a result: "Check more sources" (FR-DSC-22, Phase 2b) is the opt-in way to install up to 3, search, then keep or remove them, and it is dropped if the engine does not release the memory on removal. The prefilled search handoff stays as "Search manually". |
+| 0.153 | 2026-12-01 | **Auto-updater moved to a locked Final Stage — docs only, no code.** Owner order: GitHub release and auto-updater are the final stage, after the splash, tours, tray engine and everything else, and start only when the owner says they are pushing to GitHub. Stage 8 in STAGES/ROADMAP no longer delivers or gates an updater; a new **Final Stage: GitHub release and auto-updater** section records tasks a–h in order (public releases repo through MCP with the separate-repo question, `electron-updater` + publish block, main-process module, preload bridge, UI, tag workflow, README release procedure, install test), the constraints (installed NSIS only, strictly higher version, no draft/pre-release, no v1 signing, user data untouched) and a locked-until-instruction status. SRS FR-ABOUT-02/05/05e, FR-SYS-01 and the packaging table now point to the Final Stage. No repo, workflow file or updater code created. |

@@ -27,7 +27,8 @@ How to use this file: build **one stage at a time**. Paste the **Shared prompt h
 | — | Offline | Downloads screen, offline reading, `.cbz` drag-drop, cache controls | v1 |
 | — | Updates | Update checker, Updates feed, notifications, tray, boss key, startup | v1 |
 | — | Polish and data safety | Statistics, backup/restore, **Data-folder move (FR-DATA-03)**, themes, rebindable shortcuts, About, settings | v1 |
-| — | Ship | Installer, auto-update, public build variant, QA pass | v1 |
+| — | Ship | Installer, public build variant, QA pass | v1 |
+| — | Final Stage: GitHub release and auto-updater 🔒 | Repo, `electron-updater`, CI release, install test — **only on the owner's push-to-GitHub instruction** | locked |
 | — | Backend (later) | Sign-in, Trending, real likes/comments, sync | Later |
 
 **MVP = Stages 0 to 4.** Stop after Stage 4 and use the app for real reading before continuing.
@@ -660,7 +661,7 @@ Implement SRS IDs: FR-STAT-01..05; FR-DATA-02,03,06..09; FR-SET-01,03,04,06; FR-
 3. Data-folder move (FR-DATA-03) — this is where it lives now: stop engine, copy, verify sizes/checksums, update data-location.json, restart engine, only then offer to delete the old folder, rollback on any failure. Unit-test the move and rollback logic (NFR-15).
 4. Downloads-folder change (FR-DATA-02) with optional move of existing downloads.
 5. Settings: Appearance (Dark/Light/System, accent, font scale 80-130%, sidebar style), Keyboard shortcuts (rebindable table, record-a-key, conflict detection, reset to defaults, Esc fixed), Downloads, Content, Advanced (engine status pill, debug mode, GPU acceleration toggle with restart, update channel, Re-run setup, Reset to defaults, Clear app data with typed confirmation).
-6. About (/about): **logo-full.png** full lockup, versions (app, engine, runtime), Check for updates (wired in Stage 8), Open data folder, View logs, Copy diagnostics (no personal data), credits and licenses list generated at build time, disclaimer text from FR-ABOUT-04.
+6. About (/about): **logo-full.png** full lockup, versions (app, engine, runtime), Check for updates (wired in the **Final Stage: GitHub release and auto-updater**), Open data folder, View logs, Copy diagnostics (no personal data), credits and licenses list generated at build time, disclaimer text from FR-ABOUT-04.
 7. Window and sidebar — implement FR-NAV-10, 11, 12 **together**: remember size/position/maximized; drag-to-resize sidebar (64 px min, ~400-480 px cap and never >~40 % of window width, width persisted in settings.json, double-click resets to 264 px); below the chosen width threshold the sidebar floats over a blurred/dimmed backdrop instead of pushing content, closed by backdrop click or Esc; test the whole layout, then choose and document the new minimum window size (no longer 1100x700) at 100 % and 150 % scaling, with overlay mode guaranteed below it; titleBarStyle hidden with titleBarOverlay.
 8. Accessibility: contrast >= 4.5:1, visible focus rings, hit targets >= 32 px, prefers-reduced-motion respected. Light theme for every screen.
 9. Startup splash (FR-NAV-14), after item 7 and **before the tours**: engine status decides visibility (cold start / Task-Manager reopen only); CSS-gradient glow + pulsing `logo-mark`; on ready the pulse stops, "YomuVerse" slides out and the lockup glides into the sidebar header (collapsed: mark only) while the shell fades in; ~1 s minimum; ~20 s "taking longer than usual"; the 60 s failure screen still applies; reduced motion is a plain fade; `SURFACE_HEX` over the 64 px caption strip (reconcile with the `#050B1F` window background); `YOMUVERSE_E2E=1` skips it.
@@ -678,9 +679,9 @@ Verify with the Stage 7 "Done when" checks.
 **SRS IDs:** SRS 6.4 (installer); FR-SYS-04; FR-ABOUT-05, 05a to 05e; SYS-08, **SYS-15**; NFR-12, NFR-15; SRS 8.2 (build variants); SRS 12.1 (MVP checklist); remaining P1 gaps; D-69.
 
 **Deliverables**
-- **Background engine (SYS-15) — the FIRST item, built last before packaging:** the app's main process in the tray plus the engine it manages (never a Windows service); window close only hides; Quit stops the whole engine tree (D-14); "Keep running in the background when the window is closed" setting with the default as an **open question** (recommendation ON); a second launch raises the hidden window (D-58); same-PID reopen with no splash; installer/updater/uninstaller stop both and wait; no idle-timeout kill; Stage 7.5 does a real Quit and asserts no engine process remains.
+- **Background engine (SYS-15) — the FIRST item, built last before packaging:** the app's main process in the tray plus the engine it manages (never a Windows service); window close only hides; Quit stops the whole engine tree (D-14); "Keep running in the background when the window is closed" setting with the default as an **open question** (recommendation ON); a second launch raises the hidden window (D-58); same-PID reopen with no splash; installer and uninstaller (and the final-stage updater) stop both and wait; no idle-timeout kill; Stage 7.5 does a real Quit and asserts no engine process remains.
 - electron-builder NSIS installer (per-user, directory choice, desktop and Start menu shortcuts, icon, no data deletion on uninstall).
-- `electron-updater` via GitHub Releases, with a Check for updates flow.
+- **No updater in this stage.** Auto-update moved to the Final Stage below; it is locked until the owner says they are pushing to GitHub.
 - Runtime trimmed with `jlink` if the installer exceeds about 350 MB.
 - Two build scripts: `dist:private` (uses `seed-repos.json`) and `dist:public` (no seed file, adult off, placeholder art, Community off).
 - Smoke test (app starts, engine ready, GraphQL ping) and the unit tests from NFR-15.
@@ -689,10 +690,9 @@ Verify with the Stage 7 "Done when" checks.
 **Done when**
 1. The installer works on a clean Windows 11 machine with no Java or other prerequisites.
 2. Uninstalling leaves the Data and Downloads folders intact.
-3. An update published to GitHub Releases is detected, downloaded, and installed.
-4. `dist:public` output contains no seed repos and no real manga art, and the app starts with adult content off and an empty repo list.
-5. The full SRS 12.1 checklist passes on the installed build.
-6. **Background engine (SYS-15):** closing the window leaves the engine on the same PID; the window-close setting exists with the recorded default; a second launch raises the hidden window; the installer/updater/uninstaller stop the tray app and the engine before replacing files; reopening attaches with no splash; `npm run e2e` performs a real Quit and leaves no engine process.
+3. `dist:public` output contains no seed repos and no real manga art, and the app starts with adult content off and an empty repo list.
+4. The full SRS 12.1 checklist passes on the installed build.
+5. **Background engine (SYS-15):** closing the window leaves the engine on the same PID; the window-close setting exists with the recorded default; a second launch raises the hidden window; the installer/uninstaller (and the final-stage updater) stop the tray app and the engine before replacing files; reopening attaches with no splash; `npm run e2e` performs a real Quit and leaves no engine process.
 
 **Prompt**
 ```
@@ -701,20 +701,15 @@ Implement SRS 6.4; FR-SYS-04; FR-ABOUT-05; SYS-08; SYS-14; FR-EXT-09 (now P2); N
 
 1. electron-builder NSIS config: appId com.ogunmuyiwajonathan.yomuverse, productName YomuVerse, per-user install, allowToChangeInstallationDirectory, createDesktopShortcut always, createStartMenuShortcut, shortcutName YomuVerse, icon resources/icon.ico, deleteAppDataOnUninstall false; bundled runtime and engine as extraResources. The bundled engine stays pinned to v2.4.2366 with its SHA256 in the build config (SYS-14, D-26).
 6. Local extension install (FR-EXT-09, P2): dialog filter `.jar` ONLY. `.apk` files fail with java.lang.VerifyError because the engine loads extensions on the JVM. GraphQL multipart upload to installExternalExtension with the Upload declared as a TOP-LEVEL variable; no REST route exists. Untrusted-code warning naming the file first. Copy the recipe verbatim from docs/engine-api-notes.md §6.1.
-2. electron-updater: check on start and from About, download in background, prompt to restart.
-   MUST be a no-op when !app.isPackaged (FR-ABOUT-05a). MUST stop the engine and wait for exit before
-   quitAndInstall (FR-ABOUT-05b). MUST back up engine data first when an update also bumps the engine
-   version (FR-ABOUT-05c). Enable nsis.differentialPackage and report full vs differential download
-   size (FR-ABOUT-05d). Decide release hosting and record the decision in
-   docs/engine-api-notes.md (FR-ABOUT-05e).
+2. **No updater here.** electron-updater, release hosting and the Check for updates flow are the Final Stage; they start only when the owner says they are pushing to GitHub. The FR-ABOUT-05a..05e rules stay in the SRS and move with them.
 3. Measure installer size; if above ~350 MB, trim the runtime with jlink and report before/after.
 4. Scripts: dist:private (includes seed-repos.json from a local path) and dist:public (no seed file, ADULT_DEFAULT false, FEATURE_COMMUNITY false, placeholder art only). Prove the public build has no seed repos and no real manga art.
 5. Tests per NFR-15 (auto-scroll math, migrations, key mapping, settings validation, folder-move logic) plus a smoke test: start app, wait for engine ready, GraphQL ping.
-6. Write docs/QA-checklist.md (the SRS 12.1 items plus install/uninstall/update checks) and docs/KNOWN-ISSUES.md; update README with build and release steps and SmartScreen/antivirus notes.
+6. Write docs/QA-checklist.md (the SRS 12.1 items plus install/uninstall checks) and docs/KNOWN-ISSUES.md; update README with build steps. Release steps and SmartScreen/antivirus notes belong to the Final Stage.
 7. Verify the engine jar SHA256 at build time and at launch against the pinned v2.4.2366 value; a mismatch must fail loudly (SYS-14, D-26).
-8. Background engine (SYS-15, D-69) **FIRST**, before the installer: tray app + managed engine (not a service); window close hides, Quit stops the engine tree (D-14); "Keep running in the background when the window is closed" with the default left as the recorded open question; second launch raises the hidden window (D-58); same-PID reopen with no splash; installer/updater/uninstaller stop both and wait; no idle-timeout kill; the E2E suite does a real Quit and asserts no engine process remains.
+8. Background engine (SYS-15, D-69) **FIRST**, before the installer: tray app + managed engine (not a service); window close hides, Quit stops the engine tree (D-14); "Keep running in the background when the window is closed" with the default left as the recorded open question; second launch raises the hidden window (D-58); same-PID reopen with no splash; installer and uninstaller (and the final-stage updater) stop both and wait; no idle-timeout kill; the E2E suite does a real Quit and asserts no engine process remains.
 
-Verify with the five "Done when" checks for Stage 8 plus item 6 above (local .jar install) and item 7 (hash verification).
+Verify with the five "Done when" checks for Stage 8 plus item 6 above (local .jar install) and item 7 (hash verification). The updater is not part of this gate.
 ```
 
 ---
@@ -737,6 +732,28 @@ Reading never requires an account, and no community call may block Details, the 
 
 ---
 
+## Final Stage — GitHub release and auto-updater 🔒
+
+**Status:** locked. Do **not** create the GitHub repo, workflow file or release until the owner says they are pushing to GitHub. Until then: local git only.
+
+**Order:** last, after Stage 7's splash and tours, Stage 8's background engine and installer, and Stage 9.
+
+**SRS IDs:** FR-ABOUT-05, 05a–05e; FR-ABOUT-02; FR-SYS-01; SYS-15.
+
+**Tasks, in order**
+
+1. **a.** Create the GitHub repo through MCP — public releases repo; **ask the owner whether to use a separate releases-only repo so the source stays private** first.
+2. **b.** Install `electron-updater`; add electron-builder `publish` (`github`, owner `ogunmuyiwajonathan`, repo as chosen). NSIS, `oneClick: false`, `deleteAppDataOnUninstall: false`.
+3. **c.** Main-process module: `autoDownload: false`, `autoInstallOnAppQuit: true`, check 5 s after launch only when `app.isPackaged`; check/download/install IPC; forward checking / available / none / progress / ready / error to the renderer.
+4. **d.** Preload `window.updater` (`check`, `download`, `install`, `on`), `contextIsolation` on.
+5. **e.** UI: "Update available" toast, About "Check for updates", progress bar, "Restart to update" — existing design system.
+6. **f.** GitHub Actions on tag `v*`: windows-latest, `npm ci`, build, `electron-builder --win --publish always`, `GH_TOKEN: secrets.GITHUB_TOKEN`, `permissions: contents: write`.
+7. **g.** README release procedure: `npm version patch`, `git push`, `git push --tags`.
+8. **h.** Test plan: install v0.1.0 from the installer, publish v0.1.1, verify detect → download → install → relaunch and that library, settings and downloaded manga survive.
+
+**Constraints:** installed NSIS build only (not dev or portable); version strictly higher; releases not draft or pre-release; no code signing in v1 (SmartScreen warning accepted); user data folder never touched; stop and wait for the engine before `quitAndInstall`, back up engine data on an engine bump.
+
+---
 ## Dependency and order notes
 
 - Stages 0 to 4 are strictly sequential.
@@ -762,3 +779,4 @@ Reading never requires an account, and no community call may block Details, the 
 | 0.12 | 2026-11-06 | **Stage 7 splash + Stage 8 background engine specified (FR-NAV-14 expanded, SYS-15 expanded, D-69) — docs only, no code.** Splash is engine-status driven (cold start and Task-Manager reopen only; never after the wizard — step 2 starts the engine and gates Continue on `ready`; never with the engine already running; never on an in-app crash), lands the wordmark in the sidebar header (~1 s minimum, ~20 s message, 60 s timeout still applies, reduced motion plain fade, `SURFACE_HEX` over the caption strip, `YOMUVERSE_E2E=1` skips it), and is built **before** the tours. Stage 7.5 prerequisite now skips the splash too. Background engine is the **first Stage 8 item, built last before packaging**: tray app + managed engine (not a Windows service), Quit stops the tree (D-14), close only hides, window-close setting with an **open default** (recommendation ON), launch-at-startup OFF, installer/updater/uninstaller stop both and wait, second launch raises the hidden window (D-58), same-PID reopen with no splash, no idle-timeout kill, real-Quit E2E assertion |
 | 0.13 | 2026-11-06 | **FR-DSC-21 added — the Discover search box had no requirement row — docs only, no code.** Debounced ~400 ms with a 3-character minimum, no request per keystroke, a short term keeps the current rows, search respects origin/genre/18+, same three states, "No matches" is an empty state |
 | 0.14 | 2026-11-08 | **Sidebar order changed (D-70) — Browse moved directly under Library, Ctrl+1..6 renumbered.** Group 1: Library (Ctrl+1), Browse (Ctrl+2), Updates (Ctrl+3), Recent (Ctrl+4); Downloads and Extensions keep Ctrl+5/Ctrl+6. One source of truth (`nav.ts` + `shortcuts.ts`), routes/icons/badges unchanged, built-app check at 100 %/150 % in `docs/evidence/nav/20261108/` |
+| 0.153 | 2026-12-01 | **Auto-updater moved to a locked Final Stage — docs only, no code.** Owner order: GitHub release and auto-updater are the final stage, after the splash, tours, tray engine and everything else, and start only when the owner says they are pushing to GitHub. Stage 8 in STAGES/ROADMAP no longer delivers or gates an updater; a new **Final Stage: GitHub release and auto-updater** section records tasks a–h in order (public releases repo through MCP with the separate-repo question, `electron-updater` + publish block, main-process module, preload bridge, UI, tag workflow, README release procedure, install test), the constraints (installed NSIS only, strictly higher version, no draft/pre-release, no v1 signing, user data untouched) and a locked-until-instruction status. SRS FR-ABOUT-02/05/05e, FR-SYS-01 and the packaging table now point to the Final Stage. No repo, workflow file or updater code created. |

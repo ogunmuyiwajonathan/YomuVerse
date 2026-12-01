@@ -846,27 +846,23 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 
 **Status:** ⬜ Not started
 
+**Auto-updater is NOT part of this stage.** It moved to **Final Stage: GitHub release and auto-updater** below. Stage 8 builds no updater, no GitHub repo, no workflow and no release; that stage starts only when the owner says they are pushing to GitHub.
+
 ### Background engine (SYS-15) — the FIRST Stage 8 item, built last before packaging (docs-only, 2026-11-06)
 
 **Decision:** D-69. Build it **last**: the first item of Stage 8, immediately before the installer is created. Do not build it earlier. It shares the engine-status rule with the startup splash (FR-NAV-14) and the two must agree.
 
 1. **What stays alive.** The app's **main process in the tray** and the engine it manages — **not** a separate Windows service. SYS-04's "no orphan Java process" still holds: **Quit** from the tray stops the whole engine tree (D-14); closing the window only hides the window.
 2. **Setting.** "Keep running in the background when the window is closed", in Settings (the section that fits the built Settings structure). **Default — OPEN QUESTION for the owner**; the recommendation is **ON**, with a one-time "YomuVerse is still running in the tray" note on the first close and a tray menu that clearly offers Quit. Launch at Windows startup stays **OFF** by default (Stage 6, FR-UPD-07).
-3. **Packaging and launch.** The installer, updater and uninstaller must stop the tray app **and** the engine and wait for exit before replacing files (link the existing Stage 8 stop-engine item). A second launch while the app is hidden in the tray shows the hidden window (D-58 single-instance handler). Reopening attaches to the live engine on the **same PID**, with **no splash** and no "Starting the engine…" wait. The **no idle-timeout kill** order stays.
+3. **Packaging and launch.** The installer and uninstaller (and the final-stage updater once built) must stop the tray app **and** the engine and wait for exit before replacing files (link the existing Stage 8 stop-engine item). A second launch while the app is hidden in the tray shows the hidden window (D-58 single-instance handler). Reopening attaches to the live engine on the **same PID**, with **no splash** and no "Starting the engine…" wait. The **no idle-timeout kill** order stays.
 4. **E2E.** The Stage 7.5 harness must always perform a real Quit and assert that no engine process is left, so the same suite works before and after this item.
 5. **Acceptance** lives in the existing Stage 8 SYS-15 done-when line; only the wording needed to agree with the splash rule changes.
 ### Done when
 - [ ] The installer works on a clean Windows 11 machine with no Java or other prerequisites
 - [ ] Uninstalling leaves the Data and Downloads folders intact
-- [ ] An update published to GitHub Releases is detected, downloaded, and installed
-- [ ] Before install, the app stops the engine and waits for it to exit; no locked-file error during update
-- [ ] The updater is disabled when `!app.isPackaged`; a failed update check never crashes the app
-- [ ] `nsis.differentialPackage` setting verified; actual update download size recorded (do not assume savings)
-- [ ] Unsigned-installer update tested and the SmartScreen behavior documented
-- [ ] Engine data is backed up before an engine version bump; extension list verified after the bump
 - [ ] `dist:public` contains no seed repos and no real manga art; adult content off, empty repo list
 - [ ] About lists licenses (including Suwayomi's) with a source link; the exact license obligations were checked
-- [ ] **SYS-15: the engine outlives the window** — close the window with X, Alt+F4 and the taskbar close in turn: the engine process stays alive on the **same PID** and keeps listening. Reopen the app: it reconnects to that PID with **no "Starting the engine…" wait and no splash**. Quit from the tray: the engine process exits. **Background engine:** the "Keep running in the background when the window is closed" setting exists with the default recorded from D-69's open question; a second launch while the app is hidden raises the hidden window (D-58); the installer, updater and uninstaller stop the tray app and the engine and wait for exit; the Stage 7.5 suite performs a real Quit and leaves no engine process. (Docs-only until built here by owner order; do not add an idle-timeout kill.)
+- [ ] **SYS-15: the engine outlives the window** — close the window with X, Alt+F4 and the taskbar close in turn: the engine process stays alive on the **same PID** and keeps listening. Reopen the app: it reconnects to that PID with **no "Starting the engine…" wait and no splash**. Quit from the tray: the engine process exits. **Background engine:** the "Keep running in the background when the window is closed" setting exists with the default recorded from D-69's open question; a second launch while the app is hidden raises the hidden window (D-58); the installer and uninstaller (and the final-stage updater) stop the tray app and the engine and wait for exit; the Stage 7.5 suite performs a real Quit and leaves no engine process. (Docs-only until built here by owner order; do not add an idle-timeout kill.)
 - [ ] The full MVP checkpoint passes on the installed build
 
 ### Release gate (revised)
@@ -931,6 +927,47 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 
 ---
 
+## Final Stage: GitHub release and auto-updater 🔒
+
+**Status:** 🔒 Locked — do **not** start until the owner says they are pushing to GitHub. Until then: local git only; no GitHub repo, no workflow file, no release.
+
+**Order:** the **last** stage, after Stage 7's startup splash and first-run tours, Stage 8's background/tray engine and installer, and Stage 9. Nothing here begins before all of those are done.
+
+**SRS IDs:** FR-ABOUT-05, 05a–05e; FR-ABOUT-02; FR-SYS-01; SYS-15.
+
+### Tasks, in order
+
+1. **a. GitHub repo through MCP.** Create the public releases repo. **Ask the owner first whether to use a separate releases-only repo so the source stays private**, and record the chosen owner/repo before configuring anything else.
+2. **b. Updater dependency and publish config.** Install `electron-updater`. Add the electron-builder `publish` block: provider `github`, owner `ogunmuyiwajonathan`, repo as chosen in (a). NSIS target, `oneClick: false`, `deleteAppDataOnUninstall: false`.
+3. **c. Main-process updater module.** `autoDownload: false`, `autoInstallOnAppQuit: true`; check 5 s after launch **only when `app.isPackaged`**; IPC handlers for check / download / install; forward events to the renderer — checking, available, none, progress, ready, error.
+4. **d. Preload bridge.** Expose `window.updater` with `check`, `download`, `install`, `on`. Keep `contextIsolation` on.
+5. **e. UI.** "Update available" toast, About page "Check for updates" button, download progress bar, "Restart to update" button. Match the existing design system.
+6. **f. GitHub Actions workflow on tag `v*`.** windows-latest, `npm ci`, build, `electron-builder --win --publish always`, `GH_TOKEN` from `secrets.GITHUB_TOKEN`, permissions `contents: write`.
+7. **g. Release procedure in README.** `npm version patch`, `git push`, `git push --tags`.
+8. **h. Test plan.** Install v0.1.0 from the built installer, publish v0.1.1, confirm the installed app detects, downloads, installs, relaunches, and that library, settings and downloaded manga survive.
+
+### Constraints
+
+- Updates work **only from the installed NSIS build** — not dev mode, not a portable exe.
+- The version must be **strictly higher** than the installed one.
+- Releases must **not** be draft or pre-release.
+- **No code signing in v1**; the SmartScreen warning is accepted and documented.
+- The installer/updater must **never touch the user data folder**.
+- Before `quitAndInstall`, stop the engine and wait (FR-ABOUT-05b); back up engine data when an update also bumps the engine version (FR-ABOUT-05c).
+
+### Done when
+
+- [ ] The owner said they are pushing to GitHub and chose the repo layout
+- [ ] Tasks a–h above are complete, in that order
+- [ ] No repo, workflow file, updater code or release exists before this stage was unlocked
+- [ ] The v0.1.0 → v0.1.1 install test passes with library, settings and downloaded manga intact
+
+### Report
+
+- Requirement IDs covered:
+- VERIFY results:
+
+---
 ## VERIFY tracker
 
 | # | Item | Status | Answer (from `docs/engine-api-notes.md`) |
@@ -1283,3 +1320,4 @@ Owner: "add these to stagemd we will do that later." Nothing here blocks the cur
 
 | 0.151 | 2026-12-01 | **Coverflow cards stack like a physical deck.** Owner: "is there a way to make the card like physical so back cards cant overlay over the other". `zIndex: 20 - distance` became a fractional number as soon as a drag put the wheel between cards; CSS rejects fractional z-index, so the value was dropped and DOM order decided which card painted on top. `heroDepthRank` now gives the nine mounted cards strict integer ranks by distance from centre, and each card gets a depth-scaled `brightness` so the outer covers visibly tuck behind the active one. Measured live: z-index 16/17/18/19/20/19/18/17/16 across the deck with the centre highest; screenshot at 1280x719 shows real covers overlapping under the active card. 19 carousel tests passed, eslint 0, tsc web 0. |
 | 0.152 | 2026-12-01 | **Screenshot tiles gained a right-click menu that reuses their own actions.** A shared `ItemContextMenu` primitive portals a themed, viewport-clamped menu, focuses its first row, supports arrows/Home/End/Escape/Tab, dismisses on click-away/scroll/resize and returns focus to the tile. Screenshot tiles now open it by right-click or Shift+F10/ContextMenu, with Copy image / Show in folder / Delete screenshot wired to the same `useShotRunner` handlers as the visible buttons; the lightbox shares that runner too. Geometry is pure and unit-tested (3 tests). Measured live after a fresh CDP launch: menu labelled `Actions for Eleceed page 2`, first item focused, three rows (Copy image / Show in folder / Delete screenshot, delete in warning colour), Escape closed it and Shift+F10 reopened it; capture at 1280x719 shows it clamped inside the tile. Clicking Copy closed the menu and reached the shared handler; the save file on this machine is no longer readable, so both the menu item and the existing button report `That image could not be read` — same behaviour, not a regression. eslint 0, tsc web 0. |
+| 0.153 | 2026-12-01 | **Auto-updater moved to a locked Final Stage — docs only, no code.** Owner order: GitHub release and auto-updater are the final stage, after the splash, tours, tray engine and everything else, and start only when the owner says they are pushing to GitHub. Stage 8 in STAGES/ROADMAP no longer delivers or gates an updater; a new **Final Stage: GitHub release and auto-updater** section records tasks a–h in order (public releases repo through MCP with the separate-repo question, `electron-updater` + publish block, main-process module, preload bridge, UI, tag workflow, README release procedure, install test), the constraints (installed NSIS only, strictly higher version, no draft/pre-release, no v1 signing, user data untouched) and a locked-until-instruction status. SRS FR-ABOUT-02/05/05e, FR-SYS-01 and the packaging table now point to the Final Stage. No repo, workflow file or updater code created. |
