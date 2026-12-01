@@ -311,6 +311,9 @@ export function NovelsSourcesScreen() {
                   </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-3 whitespace-nowrap pl-2">
+                  {/* The button is only the hit target; the pill is the fixed 36×20 track inside it.
+                      A knob translated inside the button itself would paint over the label beside
+                      it, because the track would be exactly as wide as the knob. */}
                   <button
                     type="button"
                     role="switch"
@@ -318,16 +321,21 @@ export function NovelsSourcesScreen() {
                     aria-label={repo.enabled ? `Disable ${hostOf(repo.url)}` : `Enable ${hostOf(repo.url)}`}
                     onClick={() => void setRepoEnabled(repo.url, !repo.enabled)}
                     disabled={busy !== null}
-                    className={`hit-target relative inline-flex shrink-0 cursor-pointer select-none rounded-full border border-white/20 bg-white/10 p-0.5 transition-colors focus:outline-none focus:ring-accent/60 disabled:cursor-default disabled:opacity-50 ${
-                      repo.enabled ? 'bg-accent' : ''
-                    }`}
+                    className="hit-target inline-flex shrink-0 cursor-pointer items-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:cursor-default disabled:opacity-50"
                     data-testid={`novels-repo-toggle-${hostOf(repo.url)}`}
                   >
-                    <span
-                      className={`block size-4 rounded-full bg-white transition-transform ${
-                        repo.enabled ? 'translate-x-full' : ''
-                      }`}
-                    />
+                      <span
+                        aria-hidden="true"
+                        className={`relative block h-5 w-9 rounded-full border transition-colors ${
+                          repo.enabled ? 'border-accent bg-accent/70' : 'border-white/20 bg-white/10'
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow-sm transition-transform ${
+                            repo.enabled ? 'translate-x-4' : ''
+                          }`}
+                        />
+                      </span>
                   </button>
                   {repo.enabled ? (
                     <button
@@ -396,7 +404,9 @@ export function NovelsSourcesScreen() {
                 ? 'No source matches that search.'
                 : repos.every((repo) => !repo.enabled)
                   ? 'Every repo is disabled. Enable one above to see its sources.'
-                  : 'Everything in these repos is installed.'}
+                  : repos.some((repo) => repo.enabled && repo.fetchedAt === null)
+                    ? 'A repo has not been fetched yet. Press Refresh on it to load its source list.'
+                    : 'Everything in these repos is installed.'}
             </p>
           ) : (
             <ul className="mt-2 divide-y divide-white/5" data-testid="novels-plugin-list">
@@ -469,18 +479,39 @@ export function NovelsSourcesScreen() {
               key="local"
               className="group flex items-center justify-between px-2 py-3 transition-colors hover:bg-white/5"
             >
-              <div className="flex items-center gap-3">
-                <div className="min-w-0 flex-1">
-                  <span className="block text-sm text-text">{localSource.name}</span>
-                  <span className="text-xs text-text-subtle">Built-in import source</span>
-                </div>
-                <span className="rounded-full bg-accent/70 px-2 py-0.5 font-semibold text-bg">
-                  Enabled
-                </span>
+              <div className="min-w-0 flex-1 pr-3">
+                <span className="block truncate text-sm text-text">{localSource.name}</span>
+                <span className="text-xs text-text-subtle">Built-in import source</span>
               </div>
-              <span className="text-xs text-text-muted" data-testid="novels-sources-local-fixed">
-                Always on
-              </span>
+              {/* Same three-slot cluster as the plugin rows below — switch, status, action slot — so
+                  every row's switch sits in one column. Local cannot be switched off, so its switch is
+                  shown checked and disabled and the status says why. */}
+              <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={true}
+                  disabled
+                  aria-label={`${localSource.name} is always enabled`}
+                  title="Always on"
+                  data-testid="novels-sources-toggle-local"
+                  className="hit-target inline-flex shrink-0 items-center rounded-full disabled:cursor-default disabled:opacity-60"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="relative block h-5 w-9 rounded-full border border-accent bg-accent/70"
+                  >
+                    <span className="absolute top-0.5 left-0.5 size-4 translate-x-4 rounded-full bg-white shadow-sm" />
+                  </span>
+                </button>
+                <span
+                  className="w-16 text-right text-xs font-medium text-text-muted"
+                  data-testid="novels-sources-local-fixed"
+                >
+                  Always on
+                </span>
+                <span aria-hidden="true" className="w-[22px]" />
+              </div>
             </li>
           ) : null}
 
@@ -509,20 +540,28 @@ export function NovelsSourcesScreen() {
                       role="switch"
                       aria-checked={source.enabled}
                       onClick={() => void setSourceEnabled(source, !source.enabled)}
-                      className={`hit-target relative inline-flex shrink-0 cursor-pointer select-none rounded-full border border-white/20 bg-white/10 p-0.5 transition-colors focus:outline-none focus:ring-accent/60 ${
-                        source.enabled ? 'bg-accent' : ''
-                      }`}
+                      disabled={busy !== null}
+                      className="hit-target inline-flex shrink-0 cursor-pointer items-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:cursor-default disabled:opacity-50"
                       data-testid={`novels-sources-toggle-${source.id}`}
                       aria-label={source.enabled ? `Disable ${source.name}` : `Enable ${source.name}`}
                     >
                       <span
-                        className={`block size-4 rounded-full bg-white transition-transform ${
-                          source.enabled ? 'translate-x-full' : ''
+                        aria-hidden="true"
+                        className={`relative block h-5 w-9 rounded-full border transition-colors ${
+                          source.enabled ? 'border-accent bg-accent/70' : 'border-white/20 bg-white/10'
                         }`}
-                        data-testid={`novels-sources-toggle-knob-${source.id}`}
-                      />
+                      >
+                        <span
+                          className={`absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow-sm transition-transform ${
+                            source.enabled ? 'translate-x-4' : ''
+                          }`}
+                          data-testid={`novels-sources-toggle-knob-${source.id}`}
+                        />
+                      </span>
                     </button>
-                    <span className={`text-xs font-medium ${source.enabled ? 'text-accent' : 'text-text-muted'}`}>
+                    <span
+                      className={`w-16 text-right text-xs font-medium ${source.enabled ? 'text-accent' : 'text-text-muted'}`}
+                    >
                       {source.enabled ? 'Enabled' : 'Disabled'}
                     </span>
                     {entry ? (
@@ -536,7 +575,9 @@ export function NovelsSourcesScreen() {
                       >
                         <Trash2 aria-hidden="true" className="size-3.5" />
                       </button>
-                    ) : null}
+                    ) : (
+                      <span aria-hidden="true" className="w-[22px]" />
+                    )}
                   </div>
                 </li>
               )
