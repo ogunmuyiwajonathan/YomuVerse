@@ -28,6 +28,7 @@ import {
   type DownloadedChapter
 } from '@shared/download'
 import { retryDownload } from './retryDownload'
+import { ChapterPageThumb } from './ChapterPageThumb'
 import { DownloadStateCount, DownloadStateIcon } from './DownloadStateIcon'
 
 type WriteResult = { ok: boolean; error?: { message: string } }
@@ -463,6 +464,12 @@ export function DownloadsScreen() {
               data-testid={`downloads-chapter-${row.id}`}
               className="flex items-center gap-3 rounded-card border border-border/60 bg-surface-raised p-3"
             >
+              {row.state === 'downloaded' ? (
+                <ChapterPageThumb
+                  chapterId={row.id}
+                  label={row.chapterNumber === null ? '#' : `#${row.chapterNumber}`}
+                />
+              ) : null}
               {selecting && row.state === 'downloaded' ? (
                 <button
                   type="button"
