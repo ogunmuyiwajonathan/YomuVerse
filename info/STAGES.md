@@ -544,7 +544,7 @@ All ten items must pass before Stage 5.
 
 **SRS IDs:** FR-DSC-01..22 (new section 4.20; 21 added by the 2026-11-06 revision, 22 by the 2026-11-11 revision); reuses FR-BRW-01..05 (the Sources tab is untouched), FR-NSFW-05 (the existing 18+ switch), FR-UI-01/05 (three states, empty states), FR-RDR-49 / `readButtonState` ("Continue Ch N"), FR-EXT (Extensions route target); decisions D-17, D-28, D-38, D-61, D-62, D-67, D-68, D-72.
 
-**Status:** 🟨 Demo built on fixture data (2026-11-08); **v1 scope revised 2026-11-11** — the installed-source check is now v1 (FR-DSC-19) and "Check more sources" is Phase 2b (FR-DSC-22, D-72); the real provider is not started. **2026-11-15:** every genre now has its own poster row and `See all` is a real page with a `Load more` list and a one-step Back (evidence `docs/evidence/discover-genre-rows/20261115/`).
+**Status:** 🟩 v1 shipped on the real provider — installed-source check, title-page route, lazy rows, See all and themed retry (0.59, 0.147–0.160). Owner approval of the original fixture demo and the backend provider remain open.
 
 **Placement:** Fractional **4.5**, added the way Stage 7.5 was added (D-62) — no stage is renumbered — because the "In library" badge and "Continue Ch N" reuse Stage 4's library and saved progress (FR-BRW-09, FR-DET-10, FR-RDR-49); nothing before Stage 4 depends on it and it gates neither the MVP nor Stage 5.
 
@@ -620,7 +620,7 @@ With discovery on, the **search/browse terms and the user's IP address reach Ani
 
 **SRS IDs:** FR-DL-01..05, 07; FR-DATA-05; FR-SET-04; FR-LIB-03 (Downloaded-only wiring)
 
-**Status:** 🟨 In progress — queue, preferences, filter, offline reading and both cache Clears (0.99–0.109); `.cbz` drop and the low-disk surface remain. The cache-size limit is P2 (D-18).
+**Status:** 🟩 Shipped — queue, preferences, filter, offline reading, both cache Clears, `.cbz` drop and the low-disk preflight (0.99–0.124, 0.155–0.159). The cache-size limit remains P2 (D-18); the refusal branch itself was never exercised on a nearly-full drive.
 
 ### Planned additions (docs-only, 2026-10-26 — nothing built)
 
@@ -629,9 +629,9 @@ With discovery on, the **search/browse terms and the user's IP address reach Ani
 ### Done when
 - [x] A chapter downloaded with Wi-Fi on opens and reads with Wi-Fi off — measured with the source host unreachable rather than an OS Wi-Fi toggle (0.103; the toggle stays a human check)
 - [x] Pause, reorder, retry, and clear work on a queue of five chapters (0.101)
-- [ ] Dropping a `.cbz` onto the window opens it in the reader
+- [x] Dropping a `.cbz` onto the window opens it in the reader — unpacker in 0.114, gesture and route in 0.119 (107 ms to route, 134 ms to first page)
 - [x] Clear empties both caches — page cache 19,331,568 → 0 B (46 files → 0) and cover cache 70,467,241 → 0 B (engine 33 files + app 972 files → 0), downloads untouched (0.106). There is no cache-size limit to measure: the engine exposes none and D-18 demotes app-side eviction to P2.
-- [ ] Low disk space shows a clear error instead of failing silently
+- [x] Low disk space shows a clear error instead of failing silently — one `assertFreeSpace` rule on every queue path in 0.124; refusal message names the needed and free bytes (branch unmeasurable on this drive)
 
 ### Report
 - Requirement IDs covered:
@@ -646,21 +646,21 @@ With discovery on, the **search/browse terms and the user's IP address reach Ani
 
 **SRS IDs:** FR-UPD-01..08; FR-SYS-01, 02, 03; FR-EXT-06; FR-NAV-05 (live badges)
 
-**Status:** ⬜ Not started
+**Status:** 🟨 Mostly shipped — scheduled checks, tray/notification wiring, grouped Updates and the reversible Mark all read (0.112, 0.113, 0.132, 0.143). Remaining: a live short-interval notification proof and the Windows-restart launch checks.
 
 ### Carried in from Stage 2 (owner order, 2026-11-02 — do not build before this stage)
 - [ ] **Extensions while offline** — with the network down, the Extensions tab must show the installed/cached list instead of a failure, filter to installed only, and reload the catalogue by itself once the connection returns. Today a failed catalogue fetch renders the error state, which is the right Stage 2 answer but the wrong offline one; the retry-on-reconnect belongs with the update checks and tray work here.
 
 ### Planned additions (docs-only, 2026-10-26 — nothing built)
 
-- [ ] **Updates grouped by day (FR-UPD-09).** Today / Yesterday / Earlier groups, each with a "Mark all as read" action; the reversible-action Undo-toast rule (FR-UI-06) applies instead of a confirmation dialog.
+- [x] **Updates grouped by day (FR-UPD-09).** Today / Yesterday / Earlier groups, each with a "Mark all as read" action; the reversible-action Undo-toast rule (FR-UI-06) applies instead of a confirmation dialog.
 
 ### Done when
 - [ ] With the interval set to a short test value, a new chapter appears in Updates and triggers one notification
 - [ ] Clicking the notification opens that chapter
-- [ ] Closing to tray keeps checks running; the tray menu works; the boss key hides and restores the window
+- [x] Closing to tray keeps checks running; the tray menu works; the boss key hides and restores the window — tray wiring in 0.113 (boss key live proof still open)
 - [ ] Launch-at-startup and start-minimized work after a Windows restart
-- [ ] Completed manga are skipped when the setting is on
+- [x] Completed manga are skipped when the setting is on — `skipCompleted` in the scheduler (0.112)
 
 ### Report
 - Requirement IDs covered:
@@ -675,7 +675,7 @@ With discovery on, the **search/browse terms and the user's IP address reach Ani
 
 **SRS IDs:** FR-STAT-01..05; FR-DATA-03 (**moved here, now P1**), FR-DATA-06..09; FR-SET-01, 03, 04, 06; FR-ABOUT-01..04; FR-NAV-04, 09, **10, 11, 12**; FR-SYS-05; FR-ENG-01; NFR-03, 10, 11; FR-UI-09, FR-RDR-50 (tours, built last)
 
-**Status:** ⬜ Not started
+**Status:** 🟨 In progress — reduce-motion override (0.117), startup splash (0.121/0.123), tray engine (0.113) and titlebar truncation (0.156) are shipped; the remaining boxes below are still open.
 
 ### Planned additions (docs-only, 2026-10-26 — nothing built)
 
@@ -1328,3 +1328,4 @@ Owner: "add these to stagemd we will do that later." Nothing here blocks the cur
 | 0.158 | 2026-12-02 | **Downloads page: real download states only, Download all, delete with confirm, and a manga right-click menu.** Owner follow-ups to 0.155/0.157. `Available` catalogue rows are no longer shown — only downloaded, downloading, queued and failed chapters appear — and the manga summary ends with `N not downloaded` from its real chapter list. `Pause all` and `Start all` are both visible with the inapplicable one disabled; `Clear queue` is a separate control with Undo. `Download unread` was replaced by `Download all`, which queues the missing chapters in existing 20-chapter batches. Stored chapters gained a per-row delete and a Select mode for bulk delete, both behind a destructive ConfirmDialog. The engine already exposes `deleteDownloadedChapter(s)` in GraphQL, so a small client/IPC/preload/API bridge was added — no second queue. Right-clicking a manga card opens the shared themed menu with Open chapters / Download all / Delete all for this manga (stored files + its queued chapters) / Clear the whole queue. Detail view now leads with the Details-page-style cover, title, status and author before the chapter list. Measured live at 1280x719: both controls present with Pause disabled and Start enabled, Clear queue disabled when empty, no tabs, right-click items exactly as above, 10 downloaded rows and no Available rows, `10 downloaded · 0 downloading · 0 queued · 431 not downloaded`, and the delete ConfirmDialog appeared with the destructive wording before being cancelled. eslint 0, both typechecks clean, 22 targeted tests passed. |
 | 0.159 | 2026-12-02 | **Stored chapters show their first page as a thumbnail.** Owner: "when you download a chapter ... showing every scene like show the intro". New `ChapterPageThumb` asks `readerChapterPages` only when a row nears the viewport, takes page 0, and caches it per chapter for the session so a long list never fires hundreds of IPC calls. No new bridge was needed — the reader already exposes engine page URLs. Downloaded rows lead with a 48 px page image instead of a bare number; queued, downloading and failed rows keep their status icons. Measured live: two page images loaded from loopback (`naturalWidth: 900`) beside `#1` and `#110`, aligned with the title and status pill at 1280x719. 3 targeted test files / 23 tests passed, eslint 0, tsc web 0. |
 | 0.160 | 2026-12-02 | **Final YomuVerse stage gate: full suite and production build green.** After the Downloads, titlebar and stage-evidence slices (0.155–0.159), `npm test` reported **155 test files passed / 1 skipped, 1405 tests passed / 1 skipped** (exit 0) and `npm run build` completed main, preload and renderer builds with exit 0. Together with the CDP and OS-level caption-zone captures recorded in the screen inventory, this closes the YomuVerse UI pass. The GitHub release / auto-updater remains the locked Final Stage and was not started. |
+| 0.161 | 2026-12-02 | **Stage tracker brought in line with shipped code (docs only).** Stage 4.5 now records v1 on the real provider; Stage 5 is marked shipped with `.cbz` drop (0.114/0.119) and the single low-disk preflight (0.124) ticked; Stage 6 records scheduled checks, tray wiring, grouped Updates and Mark all read as shipped with the live notification/boss-key proofs still open; Stage 7 records the reduce-motion override, splash, tray engine and titlebar truncation as shipped while leaving its other boxes open. No stage was marked done without a dated changelog row; Stage 7.5, Stage 8 and the locked Final Stage are unchanged. |
