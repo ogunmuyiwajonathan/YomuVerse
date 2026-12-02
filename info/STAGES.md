@@ -1117,7 +1117,7 @@ Every screen with a top bar must render `TopBar` (which renders `WindowBar`, own
 | Recent | /recent | `PageBanner` + `ScreenHeader`, `WindowBar` drag strip (no `TopBar`) | — banner at 80/100/150 in CDP shots; caption strip not OS-captured |
 | Discover (dev fixture) | /dev/discover-fixture | `TopBar` → `WindowBar` (inside `AppLayout`, like `/dev/components`) | 2026-11-08 (same bar as Browse, `11-window-150.png`) |
 | Discover title page | /discover/:id | `TopBar` → `WindowBar`, title in the bar, `Back to Discover` | 2026-12-02 (OS shot `titlebar-os.png`: 105-character title ellipsized, minimise/maximise/close visible and clear after the shared truncation fix) |
-| Downloads | /downloads | `PageBanner` + `ScreenHeader`, `WindowBar` drag strip (no `TopBar`) | — unverified (banner header, not captured) |
+| Downloads | /downloads | `PageBanner` + `ScreenHeader`, `WindowBar` drag strip (no `TopBar`) | 2026-12-02 (OS shot `downloads-os2.png`: single-page header, both controls and summary inside the banner area, native caption buttons clear) |
 | Extensions | /extensions | `PageBanner` + `ScreenHeader`, `WindowBar` drag strip (no `TopBar`) | 2026-11-10 (`shell-80.png`, `shell-100.png`, `shell-150.png`) |
 | Categories | /categories | `PageBanner` + `ScreenHeader`, `WindowBar` drag strip (no `TopBar`) | — unverified (banner header, not captured) |
 | Statistics | /statistics | `PageBanner` + `ScreenHeader`, `WindowBar` drag strip (no `TopBar`) | — banner at 80/100/150 in CDP shots; caption strip not OS-captured |
