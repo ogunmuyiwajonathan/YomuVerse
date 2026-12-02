@@ -410,6 +410,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const fitMenuRef = useRef<HTMLDivElement | null>(null)
   /** The chapter picker under the title: jump anywhere without leaving the reader. */
   const [chapterMenuOpen, setChapterMenuOpen] = useState(false)
+  /** The picker's own popover, so a click anywhere else can close it like the fit menu does. */
+  const chapterMenuRef = useRef<HTMLDivElement | null>(null)
   /** The page counter doubles as a jump field; `pageDraft` holds what is being typed. */
   const [pageJumpOpen, setPageJumpOpen] = useState(false)
   const [pageDraft, setPageDraft] = useState('1')
@@ -554,6 +556,29 @@ export function Reader({ fixture }: ReaderProps = {}) {
     window.addEventListener('pointerdown', onPointerDown)
     return () => window.removeEventListener('pointerdown', onPointerDown)
   }, [fitOpen])
+
+  /**
+   * The chapter picker dismisses the same way Settings and the fit menu do: the next click
+   * anywhere else closes it. Its own trigger is exempt — it toggles on click, so closing on the
+   * pointerdown that precedes that click would close and immediately reopen it.
+   *
+   * Dismissing must not also act on the page underneath (turn a page, toggle the chrome), which
+   * `handleScrollerClick` enforces while the picker is open.
+   */
+  useEffect(() => {
+    if (!chapterMenuOpen) return
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target as Node | null
+      if (chapterMenuRef.current?.contains(target)) return
+      if ((target as HTMLElement | null)?.closest?.('[data-testid="reader-chapter-menu-button"]')) {
+        return
+      }
+      setChapterMenuOpen(false)
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    return () => window.removeEventListener('pointerdown', onPointerDown)
+  }, [chapterMenuOpen])
+
   const [pageLabel, setPageLabel] = useState('1')
   /** FR-RDR-38: the scrubber follows the page+fraction anchor, not raw scroll. */
   const [scrub, setScrub] = useState<ScrubPosition>({ page: 1, fraction: 0 })
@@ -698,6 +723,23 @@ export function Reader({ fixture }: ReaderProps = {}) {
     () => chapterTargets(chapterList, engineChapterId),
     [chapterList, engineChapterId]
   )
+  /**
+   * Open the picker at the chapter being read, not at Chapter 1. A 430-chapter title otherwise
+   * opens a list of the first fifteen entries with its "Reading" row hundreds below the fold, so
+   * the picker says nothing about where you are. `scrollTop` is written directly: `scrollIntoView`
+   * would also scroll the page behind the popover.
+   *
+   * `chapterList.length` is a dependency because the popover only exists once there are rows: a
+   * deep link can open the flag before the list arrives.
+   */
+  useEffect(() => {
+    if (!chapterMenuOpen) return
+    const menu = chapterMenuRef.current
+    if (menu === null) return
+    const row = menu.querySelector<HTMLElement>('[aria-current="true"]')
+    if (row === null) return
+    menu.scrollTop = Math.max(0, row.offsetTop - menu.clientHeight / 2 + row.clientHeight / 2)
+  }, [chapterMenuOpen, chapterList.length])
 
   // React's "adjusting state when a prop changes" pattern, done during render rather than in an
   // effect: opening another chapter (or the first mount, when `zoomChapter` is still null) puts
@@ -1614,10 +1656,13 @@ export function Reader({ fixture }: ReaderProps = {}) {
 
   const handleScrollerClick = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
+      // The click that dismissed the chapter picker only dismisses it: on the same click it must
+      // not also turn a page or toggle the chrome, or the page moves under the pointer.
+      if (chapterMenuOpen) return
       handlePageClick(event)
       handleCenterTap(event)
     },
-    [handlePageClick, handleCenterTap]
+    [chapterMenuOpen, handlePageClick, handleCenterTap]
   )
 
   /**
@@ -1783,7 +1828,13 @@ export function Reader({ fixture }: ReaderProps = {}) {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         event.preventDefault()
-        // Chrome layers close first: fit menu, then gear, then focus mode, then leave.
+        // Chrome layers close first: chapter picker, fit menu, gear, then focus mode, then leave.
+        if (chapterMenuOpen) {
+          setChapterMenuOpen(false)
+          // Esc closed a layer, as it would in Settings; put focus back where it came from.
+          document.querySelector<HTMLElement>('[data-testid="reader-chapter-menu-button"]')?.focus()
+          return
+        }
         if (fitOpen) {
           setFitOpen(false)
           return
@@ -1881,6 +1932,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
     targets,
     openChapter,
     fitOpen,
+    chapterMenuOpen,
     focusMode,
     topBarMode,
     toggleFullscreen,
@@ -2232,6 +2284,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
           chapterMenu={
             chapterMenuOpen && chapterList.length > 0 ? (
               <div
+                ref={chapterMenuRef}
                 role="menu"
                 data-testid="reader-chapter-menu"
                 className="app-no-drag absolute left-0 top-full z-30 mt-1 max-h-[60vh] w-72 overflow-y-auto rounded-card border border-border bg-surface-raised p-1 shadow-xl [scrollbar-width:thin]"
