@@ -1,54 +1,112 @@
-import { useState } from 'react'
+/**
+ * Downloads, one page: manga cards with their chapter states, and a chapter list behind each card.
+ * The engine still owns the queue and the files; this screen joins the two facts into cards and
+ * follows them while the downloader runs.
+ */
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronUp, Download, RotateCcw, X } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { ArrowLeft, Download, Loader2, RotateCcw } from 'lucide-react'
+import { useNavigate, useParams } from 'react-router-dom'
 
-import { DOWNLOADS_EMPTY_STATE } from '@/features/empty-states'
 import { EmptyState } from '@/components/EmptyState'
-import { ItemContextMenu, type ItemContextMenuItem } from '@/components/ItemContextMenu'
+import { MangaCover } from '@/components/MangaCover'
 import { PageBanner } from '@/components/PageBanner'
 import { ScreenHeader } from '@/components/ScreenHeader'
 import { ToolbarButton } from '@/components/ToolbarButton'
 import { WindowBar } from '@/components/WindowBar'
 import { toast } from '@/store/toasts'
-import { downloadsPollInterval, groupDownloaded, moveTarget, summarizeQueue } from '@shared/download'
+import {
+  DOWNLOAD_BATCH_LIMIT,
+  downloadsPollInterval,
+  groupDownloadCards,
+  mergeDownloadChapters,
+  nextUnread,
+  summarizeQueue,
+  type DownloadChapterRow,
+  type DownloadQueueItem,
+  type DownloadedChapter
+} from '@shared/download'
 import { retryDownload } from './retryDownload'
 
 type WriteResult = { ok: boolean; error?: { message: string } }
 
-/** FR-DL-01: the engine-owned download queue, polled while the screen is open. */
+const STATE_LABEL: Record<DownloadChapterRow['state'], string> = {
+  downloaded: 'Downloaded',
+  downloading: 'Downloading',
+  queued: 'Queued',
+  failed: 'Failed',
+  available: 'Available'
+}
+
 export function DownloadsScreen() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  // Two tabs, the same pattern as Extensions/Repos: either job can be long enough to bury the other.
-  const [tab, setTab] = useState<'downloading' | 'downloaded'>('downloading')
+  const { mangaId: mangaIdParam } = useParams()
+  const parsed = Number(mangaIdParam)
+  const selected = Number.isFinite(parsed) && parsed > 0 ? parsed : null
+  const [busy, setBusy] = useState(false)
+
   const status = useQuery({
     queryKey: ['downloads'],
     queryFn: () => window.api.downloadsStatus(),
-    // React Query passes the current result back, so the cadence follows the engine's own state
-    // without a second copy of it in component state. Writes already invalidate this query.
     refetchInterval: (query) =>
-      downloadsPollInterval(
-        query.state.data?.ok ? query.state.data.data.state : undefined
-      )
+      downloadsPollInterval(query.state.data?.ok ? query.state.data.data.state : undefined)
   })
-  // The queue empties on Clear/restart while the files stay — two separate facts, two columns.
   const stored = useQuery({
     queryKey: ['downloads', 'stored'],
     queryFn: () => window.api.downloadsDownloaded(),
     refetchInterval: 5000
   })
-  const queue = status.data?.ok ? status.data.data.queue : []
-  const activeQueue = queue.filter((item) => item.state !== 'FINISHED')
-  const storedChapters = stored.data?.ok ? stored.data.data.chapters : []
-  const storedGroups = groupDownloaded(storedChapters)
-  const started = status.data?.ok ? status.data.data.state === 'STARTED' : false
+  // One library call supplies every cover: the download types carry only an engine id and title.
+  const library = useQuery({
+    queryKey: ['library'],
+    queryFn: () => window.api.libraryList(),
+    staleTime: 60_000
+  })
+  const details = useQuery({
+    queryKey: ['downloads', 'details', selected],
+    queryFn: () => window.api.discoveryDetails(selected!),
+    enabled: selected !== null,
+    staleTime: 60_000
+  })
+
+  const queue = useMemo<readonly DownloadQueueItem[]>(
+    () => (status.data?.ok ? status.data.data.queue : []),
+    [status.data]
+  )
+  const storedChapters = useMemo<readonly DownloadedChapter[]>(
+    () => (stored.data?.ok ? stored.data.data.chapters : []),
+    [stored.data]
+  )
+  const covers = useMemo(
+    () =>
+      new Map(
+        (library.data?.ok ? library.data.data : []).map((entry) => [entry.id, entry.thumbnailUrl] as const)
+      ),
+    [library.data]
+  )
+  const cards = useMemo(
+    () => groupDownloadCards(queue, storedChapters, covers),
+    [queue, storedChapters, covers]
+  )
   const summary = summarizeQueue(queue)
-  const [menu, setMenu] = useState<{
-    chapterId: number
-    point: { x: number; y: number }
-    trigger: HTMLElement
-  } | null>(null)
+  const started = status.data?.ok ? status.data.data.state === 'STARTED' : false
+
+  const detail = details.data?.ok ? details.data.data : null
+  const rows = useMemo(
+    () => (selected === null ? [] : mergeDownloadChapters(queue, storedChapters, detail?.chapters ?? [])),
+    [selected, queue, storedChapters, detail]
+  )
+  const detailTitle =
+    detail?.manga.title ?? cards.find((card) => card.mangaId === selected)?.title ?? `Manga ${selected}`
+  const detailCover = detail?.manga.thumbnailUrl ?? (selected === null ? null : covers.get(selected) ?? null)
+
+  const refresh = useCallback(async (): Promise<void> => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['downloads'] }),
+      queryClient.invalidateQueries({ queryKey: ['downloads', 'stored'] })
+    ])
+  }, [queryClient])
 
   const write = async (run: Promise<WriteResult>, message: string): Promise<boolean> => {
     const result = await run
@@ -56,38 +114,8 @@ export function DownloadsScreen() {
       toast.error(message, result.error?.message ?? '')
       return false
     }
-    void queryClient.invalidateQueries({ queryKey: ['downloads'] })
+    await refresh()
     return true
-  }
-
-  /**
-   * FR-UI-06: clearing the queue is reversible — the files stay and the ids are still here — so
-   * it offers Undo instead of a confirmation dialog. Undo re-queues in the same order and resumes
-   * the downloader only if it was running when the queue was cleared.
-   */
-  async function clearQueue(): Promise<void> {
-    const ids = queue.map((item) => item.chapter.id)
-    const wasStarted = started
-    const cleared = await write(window.api.downloadsClear(), 'Could not clear the queue')
-    if (!cleared || ids.length === 0) return
-    toast.info(
-      'Queue cleared',
-      ids.length === 1 ? '1 chapter left the queue' : `${ids.length} chapters left the queue`,
-      {
-        label: 'Undo',
-        run: () => {
-          void (async () => {
-            const restored = await window.api.downloadsEnqueueMany(ids)
-            if (!restored.ok) {
-              toast.error('Could not restore the queue', restored.error.message)
-              return
-            }
-            if (wasStarted) await window.api.downloadsSet(true)
-            void queryClient.invalidateQueries({ queryKey: ['downloads'] })
-          })()
-        }
-      }
-    )
   }
 
   async function retry(chapterId: number): Promise<void> {
@@ -102,61 +130,40 @@ export function DownloadsScreen() {
       toast.error('Could not retry that chapter', result.message)
       return
     }
-    void queryClient.invalidateQueries({ queryKey: ['downloads'] })
+    await refresh()
   }
 
-  /** The row's right-click menu calls the very same handlers as its visible buttons. */
-  const menuActions: readonly ItemContextMenuItem[] = (() => {
-    if (menu === null) return []
-    const item = queue.find((entry) => entry.chapter.id === menu.chapterId)
-    if (!item) return []
-    const id = item.chapter.id
-    const up = moveTarget(queue, id, 'up')
-    const down = moveTarget(queue, id, 'down')
-    const actions: ItemContextMenuItem[] = [
-      {
-        id: 'up',
-        label: 'Move earlier',
-        icon: <ChevronUp aria-hidden="true" />,
-        onSelect: () => {
-          if (up !== null) void write(window.api.downloadsReorder(id, up), 'Could not reorder that download')
-        }
-      },
-      {
-        id: 'down',
-        label: 'Move later',
-        icon: <ChevronDown aria-hidden="true" />,
-        onSelect: () => {
-          if (down !== null) void write(window.api.downloadsReorder(id, down), 'Could not reorder that download')
-        }
-      }
-    ]
-    if (item.state === 'ERROR') {
-      actions.push({
-        id: 'retry',
-        label: 'Retry download',
-        icon: <RotateCcw aria-hidden="true" />,
-        onSelect: () => void retry(id)
-      })
+  async function queueUnread(): Promise<void> {
+    if (selected === null || busy) return
+    const picked = nextUnread(
+      rows.filter((row) => row.state === 'available').map((row) => ({ id: row.id, isRead: row.isRead })),
+      DOWNLOAD_BATCH_LIMIT
+    )
+    if (picked.length === 0) {
+      toast.info('Nothing left to queue', 'Every chapter here is already downloaded, queued or read.')
+      return
     }
-    actions.push({
-      id: 'remove',
-      label: 'Remove from queue',
-      icon: <X aria-hidden="true" />,
-      danger: true,
-      onSelect: () => void write(window.api.downloadsDequeue(id), 'Could not remove that download')
-    })
-    return actions
-  })()
+    setBusy(true)
+    try {
+      const result = await window.api.downloadsEnqueueMany(picked.map((row) => row.id))
+      if (result.ok) {
+        toast.success(`Queued ${result.data.queued} chapters`, 'Follow them on this page.')
+        await refresh()
+      } else toast.error('Could not queue those chapters', result.error.message)
+    } finally {
+      setBusy(false)
+    }
+  }
 
-  return (
+  async function startAll(next: boolean): Promise<void> {
+    await write(window.api.downloadsSet(next), 'Could not change the downloader')
+  }
+
+  const shell = (children: ReactNode): ReactNode => (
     <div className="relative h-full">
-      <div className="relative isolate h-full overflow-y-auto">
+      <div className="relative isolate h-full overflow-y-auto" data-browse-scroller>
         <PageBanner heightClassName="h-[190px]" />
-        <WindowBar
-          testid="downloads-drag-bar"
-          className="absolute inset-x-0 top-0 border-0 bg-transparent"
-        >
+        <WindowBar testid="downloads-drag-bar" className="absolute inset-x-0 top-0 border-0 bg-transparent">
           {null}
         </WindowBar>
         <div className="mx-auto w-full max-w-5xl px-6 pt-5">
@@ -169,304 +176,220 @@ export function DownloadsScreen() {
             <ToolbarButton
               variant={started ? 'glass-primary' : 'glass'}
               testId="downloads-toggle"
-              label={started ? 'Stop downloader' : 'Start downloader'}
-              onClick={() =>
-                void write(window.api.downloadsSet(!started), 'Could not change the downloader')
-              }
+              label={started ? 'Pause all downloads' : 'Start all downloads'}
+              onClick={() => void startAll(!started)}
               className="!px-3 !py-1.5 text-xs"
             >
-              {started ? 'Stop downloader' : 'Start downloader'}
+              {started ? 'Pause all' : 'Start all'}
             </ToolbarButton>
-            {queue.length > 0 ? (
-              <ToolbarButton
-                variant="glass"
-                testId="downloads-clear"
-                label="Clear queue"
-                onClick={() => void clearQueue()}
-                className="!px-3 !py-1.5 text-xs"
-              >
-                Clear queue
-              </ToolbarButton>
-            ) : null}
-            <span className="text-xs text-text-subtle" data-testid="downloads-state">
-              {started ? 'Running' : 'Paused'}
+            <ToolbarButton
+              variant="glass"
+              testId="downloads-refresh"
+              label="Refresh downloads"
+              onClick={() => void refresh()}
+              className="!px-3 !py-1.5 text-xs"
+            >
+              Refresh
+            </ToolbarButton>
+            <span className="text-xs text-text-subtle" data-testid="downloads-summary">
+              {[
+                summary.downloading > 0 ? `${summary.downloading} downloading` : null,
+                summary.waiting > 0 ? `${summary.waiting} queued` : null,
+                summary.failed > 0 ? `${summary.failed} failed` : null,
+                storedChapters.length > 0 ? `${storedChapters.length} stored` : null
+              ]
+                .filter(Boolean)
+                .join(' · ') || 'Nothing queued'}
             </span>
-            {queue.length > 0 ? (
-              <span className="text-xs text-text-subtle" data-testid="downloads-summary">
-                {[
-                  summary.downloading > 0 ? `${summary.downloading} downloading` : null,
-                  summary.waiting > 0 ? `${summary.waiting} waiting` : null,
-                  summary.failed > 0 ? `${summary.failed} failed` : null,
-                  summary.finished > 0 ? `${summary.finished} finished` : null
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
-            ) : null}
           </div>
         </div>
-
-        <div className="mx-auto w-full max-w-5xl px-6">
-          <div role="tablist" aria-label="Downloads sections" className="mt-6 flex items-center gap-1 border-b border-border">
-            <button
-              type="button"
-              role="tab"
-              id="downloads-tab-downloading"
-              aria-selected={tab === 'downloading'}
-              aria-controls="downloads-panel"
-              data-testid="downloads-tab-downloading"
-              onClick={() => setTab('downloading')}
-              className={`hit-target -mb-px cursor-pointer rounded-t-card border-b-2 px-4 text-sm font-medium transition-colors ${
-                tab === 'downloading'
-                  ? 'border-accent text-text'
-                  : 'border-transparent text-text-muted hover:text-text'
-              }`}
-            >
-              Downloading
-              <span className="ml-2 text-xs text-text-subtle" data-testid="downloads-tab-downloading-count">
-                {activeQueue.length}
-              </span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              id="downloads-tab-downloaded"
-              aria-selected={tab === 'downloaded'}
-              aria-controls="downloads-panel"
-              data-testid="downloads-tab-downloaded"
-              onClick={() => setTab('downloaded')}
-              className={`hit-target -mb-px cursor-pointer rounded-t-card border-b-2 px-4 text-sm font-medium transition-colors ${
-                tab === 'downloaded'
-                  ? 'border-accent text-text'
-                  : 'border-transparent text-text-muted hover:text-text'
-              }`}
-            >
-              Downloaded
-              <span className="ml-2 text-xs text-text-subtle" data-testid="downloads-tab-downloaded-count">
-                {storedChapters.length}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {queue.length === 0 && storedGroups.length === 0 ? (
-          <EmptyState
-            title={DOWNLOADS_EMPTY_STATE.title}
-            description={DOWNLOADS_EMPTY_STATE.description}
-            glyph={<Download aria-hidden="true" className="size-7" />}
-            action={
-              <button
-                type="button"
-                onClick={() => navigate(DOWNLOADS_EMPTY_STATE.actionTo)}
-                className="hit-target btn-primary cursor-pointer rounded-pill px-4 text-sm font-semibold"
-              >
-                {DOWNLOADS_EMPTY_STATE.actionLabel}
-              </button>
-            }
-          />
-        ) : (
-          <div
-            className="mx-auto w-full max-w-5xl px-6 py-4"
-            data-testid="downloads-list"
-            role="tabpanel"
-            id="downloads-panel"
-            aria-labelledby={`downloads-tab-${tab}`}
-          >
-            {tab === 'downloading' ? (
-            <section className="min-w-0 rounded-card bg-surface-raised/40 p-4" data-testid="downloads-column-downloading">
-              <h2 className="sr-only">Downloading chapters</h2>
-              {activeQueue.length === 0 ? (
-                <div className="flex flex-col items-center gap-1 py-12 text-center">
-                  <Download aria-hidden="true" className="size-6 text-text-subtle" />
-                  <p className="mt-2 text-sm text-text-muted">Nothing in the queue right now.</p>
-                  <p className="text-xs text-text-subtle">
-                    Download a chapter from any manga and it will show up here.
-                  </p>
-                </div>
-              ) : null}
-              {activeQueue.map((item) => {
-                const index = queue.indexOf(item)
-                const up = moveTarget(queue, item.chapter.id, 'up')
-                const down = moveTarget(queue, item.chapter.id, 'down')
-                const status =
-                  item.state === 'DOWNLOADING'
-                    ? 'Downloading'
-                    : item.state === 'ERROR'
-                      ? 'Failed'
-                      : item.state === 'QUEUED'
-                        ? 'Queued'
-                        : item.state
-                return (
-                <div
-                  key={item.chapter.id}
-                  data-testid={`download-${item.chapter.id}`}
-                  role="group"
-                  aria-label={`Queue actions for ${item.chapter.name}`}
-                  tabIndex={0}
-                  onContextMenu={(event) => {
-                    event.preventDefault()
-                    setMenu({
-                      chapterId: item.chapter.id,
-                      point: { x: event.clientX, y: event.clientY },
-                      trigger: event.currentTarget
-                    })
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
-                    event.preventDefault()
-                    const rect = event.currentTarget.getBoundingClientRect()
-                    setMenu({
-                      chapterId: item.chapter.id,
-                      point: { x: rect.left + 24, y: rect.top + 24 },
-                      trigger: event.currentTarget
-                    })
-                  }}
-                  className="mb-2 rounded-card border border-border/60 bg-surface-raised p-4 transition-colors hover:border-border focus-visible:outline-2 focus-visible:outline-accent"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="line-clamp-2 min-w-0 text-sm font-medium break-words">
-                        {item.chapter.manga.title} · {item.chapter.name}
-                      </p>
-                      <p className="mt-0.5 text-xs tabular-nums text-text-subtle">
-                        #{index + 1} · {Math.round(item.progress)}%
-                      </p>
-                    </div>
-                    <span
-                      className={`shrink-0 rounded-pill border px-2 py-0.5 text-[11px] ${
-                        item.state === 'ERROR'
-                          ? 'border-warning/50 text-warning'
-                          : 'border-border/70 text-text-muted'
-                      }`}
-                    >
-                      {status}
-                    </span>
-                  </div>
-                  <div className="mt-3 flex items-center justify-end gap-1.5">
-                      <button
-                        type="button"
-                        data-testid={`download-up-${item.chapter.id}`}
-                        aria-label={`Move ${item.chapter.name} earlier`}
-                        title="Move earlier in the queue"
-                        disabled={up === null}
-                        onClick={() => {
-                          if (up === null) return
-                          void write(
-                            window.api.downloadsReorder(item.chapter.id, up),
-                            'Could not reorder that download'
-                          )
-                        }}
-                        className="hit-target rounded-pill border border-border px-2 py-1 text-xs text-text-muted transition-colors hover:border-accent disabled:cursor-not-allowed disabled:opacity-30"
-                      >
-                        Up
-                      </button>
-                      <button
-                        type="button"
-                        data-testid={`download-down-${item.chapter.id}`}
-                        aria-label={`Move ${item.chapter.name} later`}
-                        title="Move later in the queue"
-                        disabled={down === null}
-                        onClick={() => {
-                          if (down === null) return
-                          void write(
-                            window.api.downloadsReorder(item.chapter.id, down),
-                            'Could not reorder that download'
-                          )
-                        }}
-                        className="hit-target rounded-pill border border-border px-2 py-1 text-xs text-text-muted transition-colors hover:border-accent disabled:cursor-not-allowed disabled:opacity-30"
-                      >
-                        Down
-                      </button>
-                      {item.state === 'ERROR' ? (
-                        <button
-                          type="button"
-                          data-testid={`download-retry-${item.chapter.id}`}
-                          onClick={() => void retry(item.chapter.id)}
-                          className="hit-target rounded-pill border border-warning/50 px-2.5 py-1 text-xs text-warning transition-colors hover:border-warning"
-                        >
-                          Retry
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        data-testid={`download-remove-${item.chapter.id}`}
-                        aria-label={`Remove ${item.chapter.name} from the queue`}
-                        onClick={() =>
-                          void write(
-                            window.api.downloadsDequeue(item.chapter.id),
-                            'Could not remove that download'
-                          )
-                        }
-                        className="hit-target rounded-pill border border-border px-2.5 py-1 text-xs text-text-muted hover:border-accent"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  <div className="mt-3 h-1.5 overflow-hidden rounded-pill bg-black/30">
-                    <div
-                      className="h-full bg-accent transition-[width] duration-200"
-                      style={{ width: `${Math.min(100, Math.max(0, item.progress))}%` }}
-                    />
-                  </div>
-                </div>
-                )
-              })}
-            </section>
-            ) : null}
-
-            {tab === 'downloaded' ? (
-            <section className="min-w-0 rounded-card bg-surface-raised/40 p-4" data-testid="downloads-column-downloaded">
-              <h2 className="sr-only">Downloaded chapters</h2>
-              {storedGroups.length === 0 ? (
-                <div className="flex flex-col items-center gap-1 py-12 text-center">
-                  <Download aria-hidden="true" className="size-6 text-text-subtle" />
-                  <p className="mt-2 text-sm text-text-muted">No chapters stored on this device yet.</p>
-                  <p className="text-xs text-text-subtle">
-                    Downloaded chapters stay here even when the queue is cleared.
-                  </p>
-                </div>
-              ) : null}
-              {storedGroups.map((group) => (
-                <div
-                  key={group.mangaId}
-                  data-testid={`downloads-stored-${group.mangaId}`}
-                  className="mb-2 rounded-card border border-border/60 bg-surface-raised p-4 transition-colors hover:border-border"
-                >
-                  <div className="flex items-baseline justify-between gap-3">
-                    <p className="line-clamp-2 min-w-0 text-sm font-medium break-words" title={group.title}>
-                      {group.title}
-                    </p>
-                    <span className="shrink-0 rounded-pill border border-border/70 px-2 py-0.5 text-[11px] tabular-nums text-text-muted">
-                      {group.chapters.length} {group.chapters.length === 1 ? 'chapter' : 'chapters'}
-                    </span>
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {group.chapters.map((chapter) => (
-                      <span
-                        key={chapter.id}
-                        title={chapter.name}
-                        className="rounded-pill border border-border/70 bg-surface/60 px-2 py-0.5 text-[11px] tabular-nums text-text-muted"
-                      >
-                        {chapter.chapterNumber === null ? chapter.name : `#${chapter.chapterNumber}`}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </section>
-            ) : null}
-          {menu ? (
-            <ItemContextMenu
-              title={`Queue actions for chapter ${menu.chapterId}`}
-              point={menu.point}
-              trigger={menu.trigger}
-              items={menuActions}
-              onClose={() => setMenu(null)}
-            />
-          ) : null}
-          </div>
-        )}
+        <div className="mx-auto w-full max-w-5xl px-6 py-4">{children}</div>
       </div>
     </div>
+  )
+
+  if (selected !== null) {
+    const statuses = rows.reduce(
+      (acc, row) => {
+        acc[row.state] += 1
+        return acc
+      },
+      { downloaded: 0, downloading: 0, queued: 0, failed: 0, available: 0 } as Record<
+        DownloadChapterRow['state'],
+        number
+      >
+    )
+    return shell(
+      <section data-testid="downloads-manga" className="min-w-0">
+        <button
+          type="button"
+          data-testid="downloads-back"
+          onClick={() => navigate('/downloads')}
+          className="hit-target inline-flex cursor-pointer items-center gap-1.5 rounded-pill py-1 pr-3 text-sm text-text-muted hover:text-text"
+        >
+          <ArrowLeft className="size-4" aria-hidden="true" />
+          Downloads
+        </button>
+        <div className="mt-3 flex items-center gap-4">
+          <MangaCover src={detailCover} title={detailTitle} className="size-20 shrink-0" width={160} icon />
+          <div className="min-w-0">
+            <h2 className="line-clamp-2 text-lg font-semibold">{detailTitle}</h2>
+            <p className="mt-1 text-xs text-text-muted">
+              {statuses.downloaded} downloaded · {statuses.downloading} downloading · {statuses.queued} queued
+              {statuses.failed > 0 ? ` · ${statuses.failed} failed` : ''}
+            </p>
+            <ToolbarButton
+              variant="glass"
+              testId="downloads-queue-unread"
+              label="Queue the next unread chapters for this manga"
+              onClick={() => void queueUnread()}
+              disabled={busy || details.isPending}
+              className="mt-2 !px-3 !py-1 text-xs"
+            >
+              {busy ? 'Queuing…' : 'Download unread'}
+            </ToolbarButton>
+          </div>
+        </div>
+
+        {details.isPending ? (
+          <p role="status" className="mt-6 flex items-center gap-2 text-sm text-text-muted">
+            <Loader2 className="size-4 animate-spin text-accent" aria-hidden="true" />
+            Loading chapters…
+          </p>
+        ) : null}
+        {details.isError ? (
+          <p className="mt-6 text-sm text-warning">
+            The chapter list could not be loaded. Use Refresh to try again.
+          </p>
+        ) : null}
+
+        <div className="mt-5 space-y-2" data-testid="downloads-chapters">
+          {rows.map((row) => (
+            <div
+              key={row.id}
+              data-testid={`downloads-chapter-${row.id}`}
+              className="flex items-center gap-3 rounded-card border border-border/60 bg-surface-raised p-3"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">
+                  {row.chapterNumber === null ? row.name : `#${row.chapterNumber} · ${row.name}`}
+                </p>
+                <p className="mt-0.5 text-xs text-text-subtle">{STATE_LABEL[row.state]}</p>
+                {row.state === 'downloading' ? (
+                  <div
+                    className="mt-2 h-1 overflow-hidden rounded-pill bg-black/30"
+                    role="progressbar"
+                    aria-valuenow={row.progress ?? 0}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <div
+                      className="h-full bg-accent transition-[width] duration-200"
+                      style={{ width: `${row.progress ?? 0}%` }}
+                    />
+                  </div>
+                ) : null}
+              </div>
+              <span
+                className={`shrink-0 rounded-pill border px-2 py-0.5 text-[11px] ${
+                  row.state === 'failed'
+                    ? 'border-warning/50 text-warning'
+                    : row.state === 'downloaded'
+                      ? 'border-success/40 text-success'
+                      : 'border-border/70 text-text-muted'
+                }`}
+              >
+                {row.state === 'downloading' && row.progress !== null
+                  ? `${row.progress}%`
+                  : STATE_LABEL[row.state]}
+              </span>
+              {row.state === 'failed' ? (
+                <button
+                  type="button"
+                  data-testid={`downloads-retry-${row.id}`}
+                  onClick={() => void retry(row.id)}
+                  aria-label={`Retry chapter ${row.chapterNumber ?? row.id}`}
+                  className="hit-target grid size-8 shrink-0 place-items-center rounded-pill border border-warning/50 text-warning hover:border-warning"
+                >
+                  <RotateCcw className="size-3.5" aria-hidden="true" />
+                </button>
+              ) : null}
+              {row.state === 'queued' || row.state === 'failed' ? (
+                <button
+                  type="button"
+                  data-testid={`downloads-cancel-${row.id}`}
+                  onClick={() => void write(window.api.downloadsDequeue(row.id), 'Could not cancel that download')}
+                  aria-label={`Cancel chapter ${row.chapterNumber ?? row.id}`}
+                  className="hit-target grid size-8 shrink-0 place-items-center rounded-pill border border-border text-text-muted hover:border-accent hover:text-text"
+                >
+                  <span aria-hidden="true">×</span>
+                </button>
+              ) : null}
+              {row.state === 'downloaded' ? (
+                <button
+                  type="button"
+                  data-testid={`downloads-read-${row.id}`}
+                  onClick={() => navigate(`/read/${selected}?chapter=${row.id}`)}
+                  className="hit-target shrink-0 rounded-pill border border-accent/60 px-2.5 py-1 text-xs text-text hover:bg-active-tint"
+                >
+                  Read
+                </button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      </section>
+    )
+  }
+
+  return shell(
+    <section data-testid="downloads-grid" className="min-w-0">
+      {cards.length === 0 ? (
+        <EmptyState
+          title="No downloads yet"
+          description="Chapters you download from any manga show up here as a cover, with their progress and stored chapters together."
+        />
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {cards.map((card) => (
+            <button
+              key={card.mangaId}
+              type="button"
+              data-testid={`downloads-card-${card.mangaId}`}
+              onClick={() => navigate(`/downloads/${card.mangaId}`)}
+              className="min-w-0 cursor-pointer overflow-hidden rounded-card border border-border/60 bg-surface-raised text-left transition-colors hover:border-accent focus-visible:outline-2 focus-visible:outline-accent"
+            >
+              <div className="relative aspect-2/3 w-full overflow-hidden bg-surface">
+                <MangaCover src={card.thumbnailUrl} title={card.title} className="size-full" width={320} />
+                {card.progress !== null ? (
+                  <div
+                    className="absolute inset-x-0 bottom-0 h-1.5 bg-black/50"
+                    role="progressbar"
+                    aria-valuenow={card.progress}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <div className="h-full bg-accent" style={{ width: `${card.progress}%` }} />
+                  </div>
+                ) : null}
+              </div>
+              <div className="p-2">
+                <p className="line-clamp-1 text-xs font-medium" title={card.title}>{card.title}</p>
+                <p className="mt-0.5 text-[11px] text-text-subtle">
+                  {[
+                    card.downloading > 0 ? `${card.downloading} downloading` : null,
+                    card.queued > 0 ? `${card.queued} queued` : null,
+                    card.failed > 0 ? `${card.failed} failed` : null,
+                    card.downloaded > 0 ? `${card.downloaded} stored` : null
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
   )
 }

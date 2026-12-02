@@ -150,6 +150,166 @@ export function moveTarget(
   return target
 }
 
+/**
+ * One manga tile on the single-page Downloads screen. Counts are chapter counts, not queue rows:
+ * a chapter that is both stored and in a FINISHED queue entry is counted once.
+ */
+export interface DownloadMangaCard {
+  readonly mangaId: number
+  readonly title: string
+  readonly thumbnailUrl: string | null
+  readonly downloaded: number
+  readonly queued: number
+  readonly downloading: number
+  readonly failed: number
+  readonly total: number
+  /** Mean progress of the chapters currently downloading, or null when nothing is in flight. */
+  readonly progress: number | null
+}
+
+export function groupDownloadCards(
+  queue: readonly DownloadQueueItem[],
+  stored: readonly DownloadedChapter[],
+  covers: ReadonlyMap<number, string | null>
+): DownloadMangaCard[] {
+  interface Bucket {
+    title: string
+    downloaded: Set<number>
+    queued: Set<number>
+    downloading: Set<number>
+    failed: Set<number>
+    all: Set<number>
+    activeTotal: number
+    activeCount: number
+  }
+  const buckets = new Map<number, Bucket>()
+  const bucketFor = (mangaId: number, title: string): Bucket => {
+    let bucket = buckets.get(mangaId)
+    if (!bucket) {
+      bucket = {
+        title,
+        downloaded: new Set(),
+        queued: new Set(),
+        downloading: new Set(),
+        failed: new Set(),
+        all: new Set(),
+        activeTotal: 0,
+        activeCount: 0
+      }
+      buckets.set(mangaId, bucket)
+    }
+    return bucket
+  }
+
+  for (const chapter of stored) {
+    const bucket = bucketFor(chapter.manga.id, chapter.manga.title)
+    if (!chapter.isDownloaded) continue
+    bucket.downloaded.add(chapter.id)
+    bucket.all.add(chapter.id)
+  }
+  for (const item of queue) {
+    const id = item.chapter.id
+    const bucket = bucketFor(item.chapter.manga.id, item.chapter.manga.title)
+    bucket.all.add(id)
+    if (item.state === 'DOWNLOADING') {
+      bucket.downloading.add(id)
+      bucket.activeTotal += item.progress
+      bucket.activeCount += 1
+    } else if (item.state === 'QUEUED') bucket.queued.add(id)
+    else if (item.state === 'ERROR') bucket.failed.add(id)
+    else if (item.state === 'FINISHED' || item.chapter.isDownloaded) bucket.downloaded.add(id)
+  }
+
+  return [...buckets.entries()]
+    .map(([mangaId, bucket]) => ({
+      mangaId,
+      title: bucket.title,
+      thumbnailUrl: covers.get(mangaId) ?? null,
+      downloaded: bucket.downloaded.size,
+      queued: bucket.queued.size,
+      downloading: bucket.downloading.size,
+      failed: bucket.failed.size,
+      total: bucket.all.size,
+      progress: bucket.activeCount > 0 ? Math.round(bucket.activeTotal / bucket.activeCount) : null
+    }))
+    .sort(
+      (a, b) =>
+        b.downloading + b.queued + b.failed - (a.downloading + a.queued + a.failed) ||
+        b.downloaded - a.downloaded ||
+        a.title.localeCompare(b.title)
+    )
+}
+
+export type DownloadChapterState = 'downloaded' | 'downloading' | 'queued' | 'failed' | 'available'
+
+/** One row in a manga's chapter list: queue state wins, then stored files, then the catalogue. */
+export interface DownloadChapterRow {
+  readonly id: number
+  readonly name: string
+  readonly chapterNumber: number | null
+  readonly state: DownloadChapterState
+  readonly progress: number | null
+  readonly isRead: boolean
+}
+
+export function mergeDownloadChapters(
+  queue: readonly DownloadQueueItem[],
+  stored: readonly DownloadedChapter[],
+  details: readonly { readonly id: number; readonly name: string; readonly chapterNumber: number | null; readonly isRead?: boolean }[]
+): DownloadChapterRow[] {
+  const byId = new Map<number, DownloadChapterRow>()
+  const put = (row: DownloadChapterRow): void => {
+    byId.set(row.id, row)
+  }
+
+  for (const chapter of details) {
+    put({
+      id: chapter.id,
+      name: chapter.name,
+      chapterNumber: chapter.chapterNumber,
+      state: 'available',
+      progress: null,
+      isRead: chapter.isRead ?? false
+    })
+  }
+  for (const chapter of stored) {
+    const existing = byId.get(chapter.id)
+    put({
+      id: chapter.id,
+      name: existing?.name ?? chapter.name,
+      chapterNumber: existing?.chapterNumber ?? chapter.chapterNumber,
+      state: 'downloaded',
+      progress: null,
+      isRead: existing?.isRead ?? false
+    })
+  }
+  for (const item of queue) {
+    const existing = byId.get(item.chapter.id)
+    const state: DownloadChapterState =
+      item.state === 'DOWNLOADING'
+        ? 'downloading'
+        : item.state === 'ERROR'
+          ? 'failed'
+          : item.state === 'QUEUED'
+            ? 'queued'
+            : 'downloaded'
+    put({
+      id: item.chapter.id,
+      name: existing?.name ?? item.chapter.name,
+      chapterNumber: existing?.chapterNumber ?? item.chapter.chapterNumber,
+      state,
+      progress: state === 'downloading' ? Math.round(item.progress) : null,
+      isRead: existing?.isRead ?? false
+    })
+  }
+
+  return [...byId.values()].sort(
+    (a, b) =>
+      (a.chapterNumber ?? Number.MAX_SAFE_INTEGER) - (b.chapterNumber ?? Number.MAX_SAFE_INTEGER) ||
+      a.name.localeCompare(b.name)
+  )
+}
+
 export interface QueueSummary {
   readonly total: number
   readonly downloading: number

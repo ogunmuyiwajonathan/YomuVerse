@@ -8,7 +8,9 @@ import {
   DOWNLOAD_RESERVE_BYTES,
   downloadsPollInterval,
   freeSpaceFor,
+  groupDownloadCards,
   groupDownloaded,
+  mergeDownloadChapters,
   moveTarget,
   nextUnread,
   summarizeQueue,
@@ -152,5 +154,63 @@ describe('summarizeQueue', () => {
       failed: 0,
       finished: 0
     })
+  })
+})
+
+describe('single-page Downloads grouping', () => {
+  it('counts a chapter once when it is both stored and finished in the queue', () => {
+    const stored = [
+      { id: 10, name: 'Ch 1', chapterNumber: 1, isDownloaded: true, manga: { id: 7, title: 'One' } },
+      { id: 11, name: 'Ch 2', chapterNumber: 2, isDownloaded: true, manga: { id: 7, title: 'One' } }
+    ]
+    const queue = [
+      { ...item(11, 'FINISHED', 0), progress: 100 },
+      { ...item(12, 'DOWNLOADING', 1), progress: 40 },
+      { ...item(13, 'QUEUED', 2), progress: 0 },
+      { ...item(14, 'ERROR', 3), progress: 0 }
+    ].map((entry) => ({ ...entry, chapter: { ...entry.chapter, manga: { id: 7, title: 'One' } } }))
+    const cards = groupDownloadCards(queue, stored, new Map([[7, 'cover.jpg']]))
+    expect(cards).toHaveLength(1)
+    expect(cards[0]).toMatchObject({
+      mangaId: 7,
+      title: 'One',
+      thumbnailUrl: 'cover.jpg',
+      downloaded: 2,
+      downloading: 1,
+      queued: 1,
+      failed: 1,
+      total: 5,
+      progress: 40
+    })
+  })
+
+  it('puts titles with work in progress first and leaves them stable by name', () => {
+    const stored = [
+      { id: 1, name: 'Ch 1', chapterNumber: 1, isDownloaded: true, manga: { id: 1, title: 'Zeta' } },
+      { id: 2, name: 'Ch 2', chapterNumber: 2, isDownloaded: true, manga: { id: 1, title: 'Zeta' } }
+    ]
+    const queue = [{ ...item(3, 'QUEUED', 0), chapter: { ...item(3, 'QUEUED', 0).chapter, manga: { id: 2, title: 'Alpha' } } }]
+    const cards = groupDownloadCards(queue, stored, new Map())
+    expect(cards.map((card) => [card.title, card.downloaded, card.queued])).toEqual([
+      ['Alpha', 0, 1],
+      ['Zeta', 2, 0]
+    ])
+  })
+
+  it('merges queue state over stored files and catalogue rows without duplicates', () => {
+    const details = [
+      { id: 1, name: 'Ch 1', chapterNumber: 1, isRead: true },
+      { id: 2, name: 'Ch 2', chapterNumber: 2, isRead: false },
+      { id: 3, name: 'Ch 3', chapterNumber: 3, isRead: false }
+    ]
+    const stored = [{ id: 1, name: 'Ch 1', chapterNumber: 1, isDownloaded: true, manga: { id: 7, title: 'One' } }]
+    const queue = [{ ...item(2, 'DOWNLOADING', 0), progress: 62 }]
+    const rows = mergeDownloadChapters(queue, stored, details)
+    expect(rows.map((row) => [row.id, row.state, row.progress])).toEqual([
+      [1, 'downloaded', null],
+      [2, 'downloading', 62],
+      [3, 'available', null]
+    ])
+    expect(rows[0]!.isRead).toBe(true)
   })
 })

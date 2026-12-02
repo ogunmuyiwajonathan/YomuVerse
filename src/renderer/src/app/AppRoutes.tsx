@@ -85,6 +85,7 @@ export function AppRoutes({ version }: { version: string }) {
         </Route>
 
         <Route path="/downloads" element={<DownloadsScreen />} />
+        <Route path="/downloads/:mangaId" element={<DownloadsScreen />} />
         <Route path="/extensions" element={<ExtensionsScreen />} />
         <Route path="/categories" element={<CategoriesScreen />} />
         <Route path="/statistics" element={<StatisticsScreen />} />
