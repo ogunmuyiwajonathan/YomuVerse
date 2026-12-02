@@ -46,6 +46,7 @@ interface SettingsState {
   showAdultContent: boolean
   /** FR-NOV-01: the Novels section shell; hidden in the sidebar and Settings until turned on. */
   novelsEnabled: boolean
+  /** The Sources screen's language filter, persisted like every other setting. */
   /** FR-NAV-09: the rail slides in on hover instead of holding its column. Off by default. */
   sidebarAutoHide: boolean
   /** FR-SET-09: OS preference, forced on, or forced off. */
@@ -63,6 +64,12 @@ interface SettingsState {
    * written back through `settings:set` on every change (a change is a click, not a keystroke).
    */
   viewPrefs: Record<string, string>
+  /**
+   * FR-SET-03: per-id shortcut overrides (canonical strings like "Ctrl+Shift+K"), keyed by
+   * registry id. `{}` means every default in `GLOBAL_SHORTCUTS` is in force; `resolveShortcuts`
+   * overlays this map on the defaults at every consumer.
+   */
+  shortcuts: Record<string, string>
   /**
    * Stage 3: the reader's own settings (fit, zoom, and the rest of the schema). Loaded with the
    * rest of `settings.json`; the reader writes a full copy on every change.
@@ -85,6 +92,10 @@ interface SettingsState {
   setReduceMotion: (value: 'system' | 'on' | 'off') => Promise<void>
   setAutoCollapsed: (auto: boolean) => void
   setViewPref: <K extends ViewPrefKey>(key: K, value: ViewPrefValues[K]) => Promise<void>
+  /** FR-SET-03: set one shortcut's override, or pass null to reset that id to its default. */
+  setShortcut: (id: string, binding: string | null) => Promise<void>
+  /** FR-SET-03: drop every override — the registry returns to its defaults. */
+  resetShortcuts: () => Promise<void>
   setReader: (patch: Partial<ReaderSettings>) => Promise<void>
   /** Writes a page position; callers debounce this. */
   saveReading: (input: SaveProgressInput) => Promise<void>
@@ -108,6 +119,7 @@ interface SettingsState {
   setDiscoveryEnabled: (on: boolean) => Promise<void>
   /** FR-NOV-01: turn the Novels section on or off. */
   setNovelsEnabled: (on: boolean) => Promise<void>
+  /** Remember the Sources language filter; an empty list means "no languages selected". */
   /**
    * FR-LIB-08: incognito reading. While on, the reader restores nothing and writes nothing —
    * no resume point, no Recent row, no statistics — and both the Library chip and the Settings
@@ -132,6 +144,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
   adultConfirmedAt: null,
   autoCollapsed: false,
   viewPrefs: {},
+  shortcuts: {},
   reader: DEFAULT_SETTINGS.reader,
   reading: EMPTY_READING,
   incognito: false,
@@ -150,6 +163,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
         reduceMotion: stored.reduceMotion ?? 'system',
         adultConfirmedAt: stored.adultConfirmedAt ?? null,
         viewPrefs: stored.ui?.viewPrefs ?? {},
+        shortcuts: stored.shortcuts,
         reader: stored.reader,
         incognito: stored.incognito === true,
         discoveryEnabled: stored.discoveryEnabled === true,
@@ -166,6 +180,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
         sidebarAutoHide: false,
         adultConfirmedAt: null,
         viewPrefs: {},
+        shortcuts: {},
         incognito: false,
         discoveryEnabled: false
       })
@@ -206,6 +221,35 @@ export const useSettings = create<SettingsState>((set, get) => ({
 
   setAutoCollapsed: (auto) => {
     if (get().autoCollapsed !== auto) set({ autoCollapsed: auto })
+  },
+
+  /**
+   * FR-SET-03: one id's override. `settings:set` merges at the TOP level only, so the whole
+   * `shortcuts` map is sent every time (same reason as `viewPrefs` above). `null` removes the
+   * id, which puts that shortcut back on its default; writing an id equal to what is stored
+   * is a no-op.
+   */
+  setShortcut: async (id, binding) => {
+    const current = get().shortcuts
+    if (binding === null) {
+      if (!(id in current)) return
+      const next = { ...current }
+      delete next[id]
+      set({ shortcuts: next })
+      await persist({ shortcuts: next })
+      return
+    }
+    if (current[id] === binding) return
+    const next = { ...current, [id]: binding }
+    set({ shortcuts: next })
+    await persist({ shortcuts: next })
+  },
+
+  /** FR-SET-03: back to pure defaults in one write. */
+  resetShortcuts: async () => {
+    if (Object.keys(get().shortcuts).length === 0) return
+    set({ shortcuts: {} })
+    await persist({ shortcuts: {} })
   },
 
   setReader: async (patch) => {
@@ -283,6 +327,12 @@ export const useSettings = create<SettingsState>((set, get) => ({
       await window.api.settingsSet({ novelsEnabled: on })
     } catch (cause) {
       reportFailure('settings:novelsEnabled', cause)
+    }
+  },
+
+    // Paint first: the Available list and its count react on the click, not on the write.
+    try {
+    } catch (cause) {
     }
   },
 

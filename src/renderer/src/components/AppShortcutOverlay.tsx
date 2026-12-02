@@ -9,6 +9,8 @@
 import { useEffect, useMemo, useRef } from 'react'
 
 import { appKeyRows } from '@/lib/appKeys'
+import { resolveShortcuts } from '@/lib/shortcuts'
+import { useSettings } from '@/store/settings'
 
 export interface AppShortcutOverlayProps {
   readonly open: boolean
@@ -18,7 +20,10 @@ export interface AppShortcutOverlayProps {
 export function AppShortcutOverlay({ open, onClose }: AppShortcutOverlayProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
-  const rows = useMemo(() => appKeyRows(), [])
+  // FR-SET-03: rows show the resolved chords, so a rebound shortcut is advertised as
+  // what it actually is; with no overrides this is the default registry order.
+  const shortcutOverrides = useSettings((s) => s.shortcuts)
+  const rows = useMemo(() => appKeyRows(resolveShortcuts(shortcutOverrides)), [shortcutOverrides])
 
   useEffect(() => {
     if (!open) return
@@ -77,7 +82,9 @@ export function AppShortcutOverlay({ open, onClose }: AppShortcutOverlayProps) {
         </div>
         <dl className="mt-4 divide-y divide-white/5" data-testid="app-shortcut-rows">
           {rows.map((row) => (
-            <div key={row.keys} className="flex items-center justify-between gap-4 py-2">
+            // Keyed by action (unique per registry id), not by keys: a rebound chord could
+            // collide with another row's label without breaking the list.
+            <div key={row.action} className="flex items-center justify-between gap-4 py-2">
               <dt className="text-sm text-text-muted">{row.action}</dt>
               <dd className="shrink-0 rounded border border-border bg-surface-raised px-2 py-0.5 font-mono text-[11px] text-text">
                 {row.keys}

@@ -14,6 +14,7 @@ import {
   type NavItem
 } from '@/lib/nav'
 import { chooseSidebarDensity, sidebarScrolls } from '@/lib/sidebarDensity'
+import { resolveShortcuts, shortcutLabelFor } from '@/lib/shortcuts'
 import { useSettings } from '@/store/settings'
 
 export interface SidebarBadge {
@@ -36,6 +37,14 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
   const toggleRef = useRef<HTMLButtonElement>(null)
   const novelsEnabled = useSettings((state) => state.novelsEnabled)
   const autoHide = useSettings((state) => state.sidebarAutoHide)
+  // FR-SET-03: every hint in the rail (rows, tooltips, the toggle's aria-label) shows the
+  // resolved chord; with no overrides these are the defaults baked into NAV_GROUPS.
+  const shortcutOverrides = useSettings((state) => state.shortcuts)
+  const resolvedShortcuts = useMemo(
+    () => resolveShortcuts(shortcutOverrides),
+    [shortcutOverrides]
+  )
+  const toggleShortcut = shortcutLabelFor('nav.toggleSidebar', resolvedShortcuts, 'Ctrl+B')
   const navRef = useRef<HTMLElement>(null)
   const [navHeight, setNavHeight] = useState(0)
   const [revealed, setRevealed] = useState(false)
@@ -124,7 +133,7 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
                   type="button"
                   ref={toggleRef}
                   onClick={onToggle}
-                  aria-label="Collapse sidebar (Ctrl+B)"
+                  aria-label={`Collapse sidebar (${toggleShortcut})`}
                   data-testid="sidebar-toggle"
                   className="app-no-drag flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-text-muted transition-colors hover:bg-hover-tint hover:text-text"
                 >
@@ -137,7 +146,7 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
         {/* D-45: the toggle gets the same tooltip as every other rail control, so the rail
           has one hover language rather than two. */}
         {railCollapsed || autoHide ? null : (
-          <RailTooltip triggerRef={toggleRef} label="Collapse sidebar" shortcut="Ctrl+B" />
+          <RailTooltip triggerRef={toggleRef} label="Collapse sidebar" shortcut={toggleShortcut} />
         )}
 
         <nav
@@ -165,6 +174,7 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
                   collapsed={railCollapsed}
                   rowPx={density.rowPx}
                   badge={badges[item.id]}
+                  shortcutLabel={shortcutLabelFor(`nav.${item.id}`, resolvedShortcuts)}
                 />
               ))}
             </div>
@@ -196,12 +206,15 @@ function SidebarRow({
   collapsed,
   badge,
   rowPx,
+  shortcutLabel,
 }: {
   item: NavItem
   collapsed: boolean
   badge?: SidebarBadge
   /** FR-NOV-01: the rail's chosen row height; 44 unless the window forced it down. */
   rowPx: number
+  /** FR-SET-03: resolved chord for this row; undefined when it has no binding. */
+  shortcutLabel?: string
 }) {
   const Icon = item.icon
   const hasBadge = badge !== undefined && badge.count > 0
@@ -259,9 +272,9 @@ function SidebarRow({
               testId={`badge-${item.id}`}
             />
           ) : null}
-          {item.shortcut ? (
+          {shortcutLabel ? (
             <span className={`shrink-0 text-xs ${isActive ? 'text-white/70' : 'text-text-subtle'}`}>
-              {item.shortcut}
+              {shortcutLabel}
             </span>
           ) : null}
         </>
@@ -294,7 +307,7 @@ function SidebarRow({
       <RailTooltip
         triggerRef={rowRef}
         label={item.label}
-        shortcut={item.shortcut}
+        shortcut={shortcutLabel}
         // The dot in the collapsed rail has no room for a number, so the count moves into
         // the tooltip where it is still readable.
         detail={hasBadge ? `${badge.count} ${badge.label}` : undefined}

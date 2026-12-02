@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import { GLOBAL_SHORTCUTS, matchesShortcut } from '@/lib/shortcuts'
+import { resolveShortcuts, matchesShortcut } from '@/lib/shortcuts'
 import { buildCommands, filterCommands, type CommandItem } from '@/lib/commandPalette'
 import { useSettings } from '@/store/settings'
 
@@ -22,6 +22,9 @@ export function CommandPalette() {
   const setIncognito = useSettings((state) => state.setIncognito)
   const sidebarCollapsed = useSettings((state) => state.sidebarCollapsed === true)
   const setSidebarCollapsed = useSettings((state) => state.setSidebarCollapsed)
+  // FR-SET-03: the palette opens on the resolved Ctrl+K (or its rebound chord).
+  const shortcutOverrides = useSettings((state) => state.shortcuts)
+  const shortcuts = useMemo(() => resolveShortcuts(shortcutOverrides), [shortcutOverrides])
 
   const commands = useMemo(
     () => buildCommands({ incognito, sidebarCollapsed, library: shelf }),
@@ -30,7 +33,7 @@ export function CommandPalette() {
   const results = useMemo(() => filterCommands(commands, query), [commands, query])
 
   useEffect(() => {
-    const quickSearch = GLOBAL_SHORTCUTS.find((s) => s.id === 'nav.quickSearch')
+    const quickSearch = shortcuts.find((s) => s.id === 'nav.quickSearch')
     const onKey = (event: KeyboardEvent): void => {
       if (quickSearch && matchesShortcut(event, quickSearch)) {
         event.preventDefault()
@@ -56,7 +59,7 @@ export function CommandPalette() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open])
+  }, [open, shortcuts])
 
   useEffect(() => {
     if (open) inputRef.current?.focus()

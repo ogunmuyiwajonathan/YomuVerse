@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { GLOBAL_SHORTCUTS } from './shortcuts'
+import { GLOBAL_SHORTCUTS, resolveShortcuts } from './shortcuts'
 import { appKeyRows } from './appKeys'
 
 describe('appKeyRows (FR-UI-07)', () => {
@@ -18,5 +18,12 @@ describe('appKeyRows (FR-UI-07)', () => {
     expect(
       appKeyRows([{ id: 'nav.unknown', label: 'X', ctrl: true, shift: false, alt: false, key: 'x' }])
     ).toEqual([{ keys: 'X', action: 'nav.unknown' }])
+  })
+
+  it('shows the rebound chord when given the resolved list (FR-SET-03)', () => {
+    const rows = appKeyRows(resolveShortcuts({ 'nav.quickSearch': 'Ctrl+Shift+P' }))
+    expect(rows.find((row) => row.action === 'Quick search')?.keys).toBe('Ctrl+Shift+P')
+    // Untouched ids keep their defaults.
+    expect(rows.find((row) => row.action === 'Library')?.keys).toBe('Ctrl+1')
   })
 })

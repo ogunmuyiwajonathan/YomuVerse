@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, useReducedMotion } from 'framer-motion'
 import { Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from '@/components/Sidebar'
@@ -15,7 +15,7 @@ import { ScreenTransition } from './ScreenTransition'
 import { useExtensionUpdates } from '@/lib/extensionUpdates'
 import { useUpdatesCount } from '@/lib/updatesCount'
 import { useSettings } from '@/store/settings'
-import { GLOBAL_SHORTCUTS, matchesShortcut } from '@/lib/shortcuts'
+import { matchesShortcut, resolveShortcuts } from '@/lib/shortcuts'
 import { SURFACE_HEX } from '@shared/config'
 
 const SHORTCUT_PATHS: Record<string, string> = {
@@ -59,10 +59,13 @@ export function AppLayout({ version }: { version: string }) {
     void load()
   }, [load])
 
-  // FR-NAV-03: Ctrl+B, plus the Ctrl+1..6 / Ctrl+, navigation hints.
+  // FR-NAV-03: Ctrl+B, plus the Ctrl+1..6 / Ctrl+, navigation hints — rebound ids applied
+  // over the defaults (FR-SET-03); with no overrides this is exactly GLOBAL_SHORTCUTS.
+  const shortcutOverrides = useSettings((s) => s.shortcuts)
+  const shortcuts = useMemo(() => resolveShortcuts(shortcutOverrides), [shortcutOverrides])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      for (const s of GLOBAL_SHORTCUTS) {
+      for (const s of shortcuts) {
         if (!matchesShortcut(e, s)) continue
         if (s.id === 'nav.toggleSidebar') {
           e.preventDefault()
@@ -79,7 +82,7 @@ export function AppLayout({ version }: { version: string }) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [collapsed, setCollapsed])
+  }, [collapsed, setCollapsed, shortcuts])
 
   // D-42: a narrow window collapses the rail for the current session only.
   useEffect(() => {
