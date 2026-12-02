@@ -1,16 +1,25 @@
 import { describe, expect, it } from 'vitest'
 
-import { DEFAULT_ZOOM } from './fit'
-import { WHEEL_ZOOM_INTERVAL_MS, sessionZoom, wheelZoomStep } from './zoom'
+import { DEFAULT_ZOOM, MAX_ZOOM, MIN_ZOOM } from './fit'
+import { WHEEL_ZOOM_INTERVAL_MS, savedZoom, wheelZoomStep } from './zoom'
 
-describe('sessionZoom', () => {
-  it('always starts at 100 %, whatever settings.json held', () => {
-    expect(sessionZoom(4)).toBe(DEFAULT_ZOOM)
-    expect(sessionZoom(1.5)).toBe(1)
-    expect(sessionZoom(0.5)).toBe(1)
-    expect(sessionZoom('400%')).toBe(1)
-    expect(sessionZoom(undefined)).toBe(1)
-    expect(sessionZoom(null)).toBe(1)
+describe('savedZoom', () => {
+  it('opens at the zoom the reader was last left at', () => {
+    expect(savedZoom(1.5)).toBe(1.5)
+    expect(savedZoom(0.8)).toBe(0.8)
+    expect(savedZoom(1)).toBe(DEFAULT_ZOOM)
+  })
+
+  it('falls back to 100 % for anything that is not a number', () => {
+    expect(savedZoom(undefined)).toBe(DEFAULT_ZOOM)
+    expect(savedZoom(null)).toBe(DEFAULT_ZOOM)
+    expect(savedZoom('400%')).toBe(DEFAULT_ZOOM)
+    expect(savedZoom(Number.NaN)).toBe(DEFAULT_ZOOM)
+  })
+
+  it('clamps a stale or hand-edited value instead of trusting it', () => {
+    expect(savedZoom(400)).toBe(MAX_ZOOM)
+    expect(savedZoom(0.1)).toBe(MIN_ZOOM)
   })
 })
 

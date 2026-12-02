@@ -1,17 +1,21 @@
-import { DEFAULT_ZOOM } from './fit'
+import { clampZoom, DEFAULT_ZOOM } from './fit'
 
 /**
- * FR-RDR-04 (revised 2026-11-03): **zoom is per-session**. Fit mode is remembered because it is a
- * layout choice; zoom is not, because a high zoom restored on the next chapter looks like a
- * broken screen. The reader therefore starts every mount and every chapter at 100 % and only the
- * current session keeps a zoom.
+ * FR-RDR-04 (revised by the owner, 2026-12-02): **zoom is a remembered preference**, the same way
+ * fit mode is. Leaving the reader and opening the title again — or another title — must come back
+ * at the zoom it was read at; the earlier per-session reset made "60 %" feel like a bug because it
+ * survived nothing.
  *
- * A value already sitting in `settings.json` is deliberately ignored here — `sessionZoom` never
- * reads its argument — so a stale row can never throw or leak into the page again.
+ * It is one value for the whole app, not one per title: a reader who prefers 60 % prefers it
+ * everywhere, and a title that needs a different zoom can be changed on the spot.
+ *
+ * The stored value is untrusted (`settings.json` can be old or hand-edited): a non-number falls
+ * back to 100 %, and a number outside the supported range is clamped rather than rejected, so a
+ * stale `400` cannot break the layout.
  */
-export function sessionZoom(stored?: unknown): number {
-  void stored
-  return DEFAULT_ZOOM
+export function savedZoom(stored?: unknown): number {
+  if (typeof stored !== 'number' || !Number.isFinite(stored)) return DEFAULT_ZOOM
+  return clampZoom(stored)
 }
 
 /** One Ctrl+wheel step must not fire more than this often (trackpads emit a burst). */

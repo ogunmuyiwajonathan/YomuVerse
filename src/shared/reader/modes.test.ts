@@ -10,6 +10,7 @@ import {
   optionForView,
   pageAfter,
   perTitleKey,
+  resolveSourceId,
   resolveTitleView,
   smartDefaultView,
   viewForOption,
@@ -34,6 +35,26 @@ describe('reader view modes (FR-RDR-07)', () => {
     expect(isStripMode(viewForOption('strip'))).toBe(true)
     expect(isStripMode(viewForOption('strip-gaps'))).toBe(true)
     expect(isStripMode(viewForOption('paged-ltr'))).toBe(false)
+  })
+})
+
+describe('source id resolution (FR-RDR-35)', () => {
+  it('keeps the key a title was saved under when the route has no source id', () => {
+    // A reload or a bare `/read/242` arrives with no router state; the title's own source id has to
+    // win over the empty placeholder or the saved view is looked up under `:242` and lost.
+    expect(resolveSourceId('', 'Manga Demon (EN)')).toBe('Manga Demon (EN)')
+    expect(resolveSourceId('', '', 'Manga Demon (EN)')).toBe('Manga Demon (EN)')
+  })
+
+  it('prefers the route, then the title, then the saved progress', () => {
+    expect(resolveSourceId('route', 'detail', 'progress')).toBe('route')
+    expect(resolveSourceId('', 'detail', 'progress')).toBe('detail')
+    expect(resolveSourceId('', '', 'progress')).toBe('progress')
+  })
+
+  it('returns the empty id when nothing is known, so a deep link still has a stable key', () => {
+    expect(resolveSourceId()).toBe('')
+    expect(resolveSourceId('', null, undefined)).toBe('')
   })
 })
 

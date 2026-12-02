@@ -44,6 +44,7 @@ import {
   navigationFor,
   pageAfter,
   perTitleKey,
+  resolveSourceId,
   resolveTitleView,
   viewForOption,
   wheelAction
@@ -82,7 +83,7 @@ import {
   sliderValue,
   type ScrubPosition
 } from '@shared/reader/scrubber'
-import { sessionZoom, wheelZoomStep } from '@shared/reader/zoom'
+import { savedZoom, wheelZoomStep } from '@shared/reader/zoom'
 import { READER_SPEED_PRESETS, shiftSpeedStep } from '@shared/reader/speed'
 import { readerSurfaceColor } from '@shared/reader/surface'
 import { useSettings } from '@/store/settings'
@@ -243,13 +244,22 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const [fetchedGenres, setFetchedGenres] = useState<{
     mangaId: number
     genres: readonly string[]
+    /** The title's source, discovered by the same fetch. */
+    sourceId: string
   } | null>(null)
   const routeGenres = routeState?.genres ?? null
-  const mangaGenres =
-    routeGenres ?? (fetchedGenres?.mangaId === mangaId ? fetchedGenres.genres : null)
+  const fetched = fetchedGenres?.mangaId === mangaId ? fetchedGenres : null
+  const mangaGenres = routeGenres ?? fetched?.genres ?? null
+  /**
+   * FR-RDR-35 (owner, 2026-12-02): one source id for every key this screen writes — the per-title
+   * view, the reading position and its progress. A route that arrives without state (a reload, a
+   * reopened window, a bare `/read/242`) used to key everything under `:242`, so the view saved as
+   * `Manga Demon (EN):242` was never found again and the title reopened in the wrong mode.
+   */
+  const sourceId = resolveSourceId(routeSourceId, fetched?.sourceId)
   /** FR-RDR-35: the view the reader last chose for this title, if any. */
   const perTitle = useSettings((state) => state.reader.perTitle)
-  const titleKey = perTitleKey(routeSourceId, mangaId)
+  const titleKey = perTitleKey(sourceId, mangaId)
 
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const chapterRef = useRef<ReaderChapter | null>(null)
@@ -286,8 +296,6 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const wheelZoomAtRef = useRef<number | null>(null)
   /** When the last wheel page turn fired (FR-RDR-71 throttle). */
   const wheelPageAtRef = useRef<number | null>(null)
-  /** The chapter the current zoom belongs to; a different chapter resets it to 100 %. */
-  const [zoomChapter, setZoomChapter] = useState<number | null>(null)
 
   const [chapter, setChapter] = useState<ReaderChapter | null>(null)
   const [loadState, setLoadState] = useState<LoadState>('loading')
@@ -300,12 +308,13 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const viewportRef = useRef({ width: 0, height: 0 })
   /**
    * FR-RDR-04: fit is a remembered layout choice (FR-RDR-36), written through the same
-   * `settings:set` path the rest of the app uses. Zoom is **per-session** — it starts at 100 % on
-   * every mount and every chapter change and is never written back, so a stale zoom from an old
-   * session cannot make the next chapter look broken.
+   * `settings:set` path the rest of the app uses. Zoom is remembered too (owner, 2026-12-02): one
+   * value for the whole app, restored on every mount and every chapter, because a reader who
+   * prefers 60 % for a tall scan prefers it for the next chapter as well. `savedZoom` clamps an old
+   * or hand-edited value instead of trusting it.
    */
   const [fit, setFit] = useState<FitMode>(() => useSettings.getState().reader.fit ?? DEFAULT_FIT)
-  const [zoom, setZoom] = useState(() => sessionZoom(useSettings.getState().reader.zoom))
+  const [zoom, setZoom] = useState(() => savedZoom(useSettings.getState().reader.zoom))
   const setReader = useSettings((state) => state.setReader)
   const saveReading = useSettings((state) => state.saveReading)
   const finishReading = useSettings((state) => state.finishReading)
@@ -694,7 +703,13 @@ export function Reader({ fixture }: ReaderProps = {}) {
       .then((result) => {
         if (cancelled) return
         if (result.ok) {
-          setFetchedGenres({ mangaId, genres: result.data.manga.genre })
+          setFetchedGenres({
+            mangaId,
+            genres: result.data.manga.genre,
+            // Discovered rather than passed: this is what makes a stateless route key the same way
+            // as one that came from Details.
+            sourceId: result.data.manga.source?.id ?? ''
+          })
           if (!needChapters) return
           setFetchedChapters(
             result.data.chapters.map((entry) => ({
@@ -740,22 +755,6 @@ export function Reader({ fixture }: ReaderProps = {}) {
     if (row === null) return
     menu.scrollTop = Math.max(0, row.offsetTop - menu.clientHeight / 2 + row.clientHeight / 2)
   }, [chapterMenuOpen, chapterList.length])
-
-  // React's "adjusting state when a prop changes" pattern, done during render rather than in an
-  // effect: opening another chapter (or the first mount, when `zoomChapter` is still null) puts
-  // zoom back at 100 %. The reading position anchor is untouched.
-  if (zoomChapter !== engineChapterId) {
-    setZoomChapter(engineChapterId)
-    setZoom(DEFAULT_ZOOM)
-  }
-
-  // A zoom written by an older build is never applied. Clear it once so the next settings write
-  // (a fit change) cannot carry the stale value forward either.
-  useEffect(() => {
-    if (useSettings.getState().reader.zoom !== DEFAULT_ZOOM) {
-      void setReader({ zoom: DEFAULT_ZOOM })
-    }
-  }, [setReader])
 
   // Load the requested chapter, or the fixtures when no chapter id was given (browser preview and
   // the bare `/read/:id` route). One effect owns both paths so the cleanup always releases blobs.
@@ -842,7 +841,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
       progressRef.current = {
         chapterId: engineChapterId,
         totalPages: next.pages.length,
-        sourceId: routeSourceId,
+        sourceId,
         chapterNumber: routeState?.chapterNumber ?? null
       }
       setChapter(next)
@@ -854,7 +853,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
       chapterRef.current?.revoke?.()
       chapterRef.current = null
     }
-  }, [engineChapterId, reloadKey, routeState, routeSourceId, fixture, engineReady])
+  }, [engineChapterId, reloadKey, routeState, sourceId, fixture, engineReady])
 
   // If the engine restarts while the reader is on the error screen, retry once it is back.
   const wasEngineReady = useRef(engineReady)
@@ -1078,10 +1077,10 @@ export function Reader({ fixture }: ReaderProps = {}) {
    * ones `settings.json` already uses for progress, so `events.manga_key` joins history rows.
    */
   const readingMangaKey =
-    Number.isSafeInteger(mangaId) && mangaId > 0 ? lastKey(routeSourceId, mangaId) : null
+    Number.isSafeInteger(mangaId) && mangaId > 0 ? lastKey(sourceId, mangaId) : null
   const readingChapterKey =
     readingMangaKey !== null && engineChapterId !== null
-      ? progressChapterKey(routeSourceId, mangaId, engineChapterId)
+      ? progressChapterKey(sourceId, mangaId, engineChapterId)
       : null
   const { markChapterRead } = useReadingLog({
     mangaKey: readingMangaKey,
@@ -1171,7 +1170,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
     restoredForRef.current = engineChapterId
     const saved = restoreProgress(
       useSettings.getState().reading,
-      routeSourceId,
+      sourceId,
       mangaId,
       engineChapterId
     )
@@ -1187,7 +1186,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
     engineChapterId,
     spans,
     mangaId,
-    routeSourceId,
+    sourceId,
     incognito,
     computeWindow
   ])
@@ -1461,10 +1460,16 @@ export function Reader({ fixture }: ReaderProps = {}) {
       }
       if (next.fit !== undefined) {
         setFit(next.fit)
-        // Fit is the remembered half of the pair (FR-RDR-36); zoom never leaves the session.
+        // Both halves of the pair are remembered now (FR-RDR-36, owner 2026-12-02).
         void setReader({ fit: next.fit })
       }
-      if (next.zoom !== undefined) setZoom(clampZoom(next.zoom))
+      if (next.zoom !== undefined) {
+        // One write path for every zoom control (stepper, Ctrl+wheel, keys, reset), so the stored
+        // value can never disagree with what the page is drawn at.
+        const value = clampZoom(next.zoom)
+        setZoom(value)
+        void setReader({ zoom: value })
+      }
     },
     [setReader]
   )
@@ -1677,7 +1682,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
 
   /**
    * FR-RDR-37: the one chapter transition. The end card and both arrows call this, so route
-   * state, progress and the URL cannot drift apart. Zoom is per-session and restarts at 100 %.
+   * state, progress and the URL cannot drift apart. Zoom is a remembered preference, so opening
+   * the next chapter keeps it (owner, 2026-12-02).
    * `replace` keeps the history clean: chapter 2 → 3 → 10 must not leave nine entries behind the
    * reader, or Back walks the chapters instead of leaving the book.
    */
@@ -1685,13 +1691,12 @@ export function Reader({ fixture }: ReaderProps = {}) {
     (target: ChapterRef) => {
       auto.pause('key')
       saveCurrentPage()
-      setZoom(DEFAULT_ZOOM)
       navigate(`/read/${mangaId}?chapter=${target.id}`, {
         replace: true,
         state: {
           mangaTitle: chapterRef.current?.mangaTitle ?? routeState?.mangaTitle,
           chapterName: target.name,
-          sourceId: routeSourceId,
+          sourceId,
           chapterNumber: target.number,
           // FR-RDR-41: keep the genre default stable from chapter to chapter within a title.
           genres: mangaGenres ?? undefined,
@@ -1699,7 +1704,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
         }
       })
     },
-    [auto, saveCurrentPage, navigate, mangaId, routeSourceId, routeState, chapterList, mangaGenres]
+    [auto, saveCurrentPage, navigate, mangaId, sourceId, routeState, chapterList, mangaGenres]
   )
 
   /** FR-RDR-04: Ctrl+0 returns to a fresh view — fit width at 100 %, not the previous layout. */

@@ -67,6 +67,24 @@ export function perTitleKey(sourceId: string, mangaId: number): string {
 }
 
 /**
+ * FR-RDR-35 (owner, 2026-12-02): a route can arrive without its source id — a reload, a reopened
+ * window, a bare `/read/:id`. The key a title's choice was saved under must not depend on which of
+ * those happened, so the first non-empty id wins: the route's, then one discovered from the title,
+ * then one remembered from the saved reading progress.
+ *
+ * Without this the same title got two keys (`:242` and `Manga Demon (EN):242`), and the view it was
+ * read in vanished on the next open.
+ */
+export function resolveSourceId(
+  ...ids: ReadonlyArray<string | null | undefined>
+): string {
+  for (const id of ids) {
+    if (typeof id === 'string' && id !== '') return id
+  }
+  return ''
+}
+
+/**
  * FR-RDR-35 / FR-RDR-41: which view a title opens with, in priority order —
  * 1. the view the reader last chose for this title (`saved`);
  * 2. the genre default (`smart`: strip for manhwa/manhua/webtoon only);
