@@ -27,6 +27,7 @@ import {
   type DownloadedChapter
 } from '@shared/download'
 import { retryDownload } from './retryDownload'
+import { DownloadStateCount, DownloadStateIcon } from './DownloadStateIcon'
 
 type WriteResult = { ok: boolean; error?: { message: string } }
 
@@ -290,19 +291,7 @@ export function DownloadsScreen() {
                   </div>
                 ) : null}
               </div>
-              <span
-                className={`shrink-0 rounded-pill border px-2 py-0.5 text-[11px] ${
-                  row.state === 'failed'
-                    ? 'border-warning/50 text-warning'
-                    : row.state === 'downloaded'
-                      ? 'border-success/40 text-success'
-                      : 'border-border/70 text-text-muted'
-                }`}
-              >
-                {row.state === 'downloading' && row.progress !== null
-                  ? `${row.progress}%`
-                  : STATE_LABEL[row.state]}
-              </span>
+              <DownloadStateIcon state={row.state} percent={row.progress} />
               {row.state === 'failed' ? (
                 <button
                   type="button"
@@ -375,15 +364,11 @@ export function DownloadsScreen() {
               </div>
               <div className="p-2">
                 <p className="line-clamp-1 text-xs font-medium" title={card.title}>{card.title}</p>
-                <p className="mt-0.5 text-[11px] text-text-subtle">
-                  {[
-                    card.downloading > 0 ? `${card.downloading} downloading` : null,
-                    card.queued > 0 ? `${card.queued} queued` : null,
-                    card.failed > 0 ? `${card.failed} failed` : null,
-                    card.downloaded > 0 ? `${card.downloaded} stored` : null
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-text-subtle">
+                  {card.downloading > 0 ? <DownloadStateCount state="downloading" count={card.downloading} /> : null}
+                  {card.queued > 0 ? <DownloadStateCount state="queued" count={card.queued} /> : null}
+                  {card.failed > 0 ? <DownloadStateCount state="failed" count={card.failed} /> : null}
+                  {card.downloaded > 0 ? <DownloadStateCount state="downloaded" count={card.downloaded} /> : null}
                 </p>
               </div>
             </button>
