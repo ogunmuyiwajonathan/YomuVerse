@@ -240,7 +240,14 @@ export function groupDownloadCards(
     )
 }
 
-export type DownloadChapterState = 'downloaded' | 'downloading' | 'queued' | 'failed' | 'available'
+export type DownloadChapterState =
+  | 'downloaded'
+  | 'downloading'
+  | 'queued'
+  /** Taken out of the queue by a scoped pause; only this screen can put it back. */
+  | 'paused'
+  | 'failed'
+  | 'available'
 
 /** One row in a manga's chapter list: queue state wins, then stored files, then the catalogue. */
 export interface DownloadChapterRow {
@@ -308,6 +315,24 @@ export function mergeDownloadChapters(
       (a.chapterNumber ?? Number.MAX_SAFE_INTEGER) - (b.chapterNumber ?? Number.MAX_SAFE_INTEGER) ||
       a.name.localeCompare(b.name)
   )
+}
+
+/**
+ * One chapter's download state for a list that is not the Downloads screen.
+ *
+ * The queue is the newest fact — the catalogue's `isDownloaded` only changes when the chapter list
+ * is refetched — so it wins; then anything stored; then the catalogue's own flag.
+ */
+export function chapterDownloadState(
+  isDownloaded: boolean,
+  queueState: string | null,
+  isStored = false
+): DownloadChapterState {
+  if (queueState === 'DOWNLOADING') return 'downloading'
+  if (queueState === 'QUEUED') return 'queued'
+  if (queueState === 'ERROR') return 'failed'
+  if (isDownloaded || isStored || queueState === 'FINISHED') return 'downloaded'
+  return 'available'
 }
 
 export interface QueueSummary {

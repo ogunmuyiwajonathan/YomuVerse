@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import {
@@ -45,8 +45,15 @@ import { TopBar } from '@/components/TopBar'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
-import { nextUnread, DOWNLOAD_BATCH_LIMIT } from '@shared/download'
+import {
+  chapterDownloadState,
+  DOWNLOAD_BATCH_LIMIT,
+  downloadsPollInterval,
+  nextUnread,
+  type DownloadChapterState
+} from '@shared/download'
 import { batchIds } from '@shared/downloadPick'
+import { DownloadStateIcon } from '@/features/downloads/DownloadStateIcon'
 import { DownloadPicker } from './DownloadPicker'
 import { useViewPref } from '@/lib/useViewPref'
 import { backDestination } from '@/lib/nav'
@@ -99,6 +106,38 @@ export function DetailsScreen() {
     enabled: Number.isFinite(mangaId) && mangaId > 0,
     retry: false
   })
+
+  /**
+   * The engine's download facts, under the same keys and on the same poll as the Downloads screen,
+   * so both share one cache. Without this the chapter rows only knew the catalogue's
+   * `isDownloaded`, which does not change until the list is refetched — queueing a chapter left the
+   * row looking untouched.
+   */
+  const downloads = useQuery({
+    queryKey: ['downloads'],
+    queryFn: () => api.downloadsStatus(),
+    refetchInterval: (query) =>
+      downloadsPollInterval(query.state.data?.ok ? query.state.data.data.state : undefined)
+  })
+  const storedDownloads = useQuery({
+    queryKey: ['downloads', 'stored'],
+    queryFn: () => api.downloadsDownloaded(),
+    refetchInterval: 5000
+  })
+  /** Chapter id → its live download state, queue first (newest fact), then stored files. */
+  const downloadByChapter = useMemo(() => {
+    const map = new Map<number, { state: DownloadChapterState; progress: number | null }>()
+    for (const chapter of storedDownloads.data?.ok ? storedDownloads.data.data.chapters : []) {
+      map.set(chapter.id, { state: 'downloaded', progress: null })
+    }
+    for (const item of downloads.data?.ok ? downloads.data.data.queue : []) {
+      map.set(item.chapter.id, {
+        state: chapterDownloadState(item.chapter.isDownloaded, item.state),
+        progress: item.state === 'DOWNLOADING' ? Math.round(item.progress) : null
+      })
+    }
+    return map
+  }, [downloads.data, storedDownloads.data])
 
   const view = details.data
   const ok = view?.ok === true
@@ -336,10 +375,20 @@ export function DetailsScreen() {
       }
     })
   }
+  /** Refresh the two download facts so the row flips to Queued without a reload. */
+  async function refreshDownloads(): Promise<void> {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['downloads'] }),
+      queryClient.invalidateQueries({ queryKey: ['downloads', 'stored'] })
+    ])
+  }
+
   async function queueDownload(chapterId: number, name: string): Promise<void> {
     const result = await window.api.downloadsEnqueue(chapterId)
-    if (result.ok) toast.success('Queued for download', name)
-    else toast.error('Could not queue that chapter', result.error.message)
+    if (result.ok) {
+      toast.success('Queued for download', name)
+      await refreshDownloads()
+    } else toast.error('Could not queue that chapter', result.error.message)
   }
 
   /** FR-DL-02: the next five unread chapters in reading order, queued as one batch. */
@@ -359,6 +408,7 @@ export function DetailsScreen() {
         `Queued ${result.data.queued} ${result.data.queued === 1 ? 'chapter' : 'chapters'}`,
         'Follow the queue on Downloads.'
       )
+      await refreshDownloads()
     } else {
       toast.error('Could not queue those chapters', result.error.message)
     }
@@ -386,6 +436,7 @@ export function DetailsScreen() {
           `Queued ${queued} ${queued === 1 ? 'chapter' : 'chapters'}`,
           'Follow the queue on Downloads.'
         )
+        await refreshDownloads()
       }
       setDownloadPickerOpen(false)
     } finally {
@@ -395,12 +446,24 @@ export function DetailsScreen() {
 
   /**
    * FR-DET-11: the rows carry what the filter needs, computed once. `read` is the same answer the
-   * dimmed row and the Read chip already used — engine flag or the local finished entry.
+   * dimmed row already used — engine flag or the local finished entry. `download` is the live
+   * engine state, so a chapter queued a moment ago reads Queued here, not "untouched".
    */
-  const chapterRows = orderedChapters.map((chapter) => ({
-    chapter,
-    read: chapter.isRead || isChapterFinished(reading, sourceId, mangaId, chapter.id)
-  }))
+  const chapterRows = orderedChapters.map((chapter) => {
+    const live = downloadByChapter.get(chapter.id)
+    const download = live?.state ?? (chapter.isDownloaded ? 'downloaded' : 'available')
+    return {
+      // A chapter the queue has already stored counts as downloaded before the catalogue is
+      // refetched, so the Downloaded filter and its count agree with the row's own badge.
+      chapter:
+        download === 'downloaded' && !chapter.isDownloaded
+          ? { ...chapter, isDownloaded: true }
+          : chapter,
+      read: chapter.isRead || isChapterFinished(reading, sourceId, mangaId, chapter.id),
+      download,
+      downloadProgress: live?.progress ?? null
+    }
+  })
   const visibleRows = filterChapterRows(chapterRows, chapterFilter)
   const unreadCount = filterCount(chapterRows, 'unread')
   const downloadedCount = filterCount(chapterRows, 'downloaded')
@@ -836,7 +899,7 @@ export function DetailsScreen() {
               ) : null}
 
               <ul ref={listRef} className="mt-1 space-y-1">
-                {visibleRows.map(({ chapter, read }) => {
+                {visibleRows.map(({ chapter, read, download, downloadProgress }) => {
                   const progress = restoreProgress(reading, sourceId, mangaId, chapter.id)
                   const previousCount = previousCountById.get(chapter.id) ?? 0
                   return (
@@ -868,9 +931,6 @@ export function DetailsScreen() {
                         <p className="truncate text-sm font-medium" title={chapter.name}>
                           {chapter.name}
                         </p>
-                        {read ? (
-                          <span className="chip px-2 py-0.5 text-[11px] text-accent">Read</span>
-                        ) : null}
                         {chapter.isBookmarked ? (
                           <span className="chip px-2 py-0.5 text-[11px] text-text-muted">Bookmark</span>
                         ) : null}
@@ -888,16 +948,27 @@ export function DetailsScreen() {
                           : ''}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      data-testid={`details-chapter-download-${chapter.id}`}
-                      aria-label={`Download ${chapter.name}`}
-                      title="Download for offline reading"
-                      onClick={() => void queueDownload(chapter.id, chapter.name)}
-                      className="relative shrink-0 cursor-pointer rounded-pill border border-border p-1.5 text-text-muted transition-colors hover:border-accent hover:text-accent"
-                    >
-                      <DownloadIcon className="size-4" aria-hidden="true" />
-                    </button>
+                    {download === 'available' ? (
+                      <button
+                        type="button"
+                        data-testid={`details-chapter-download-${chapter.id}`}
+                        aria-label={`Download ${chapter.name}`}
+                        title="Download for offline reading"
+                        onClick={() => void queueDownload(chapter.id, chapter.name)}
+                        className="relative shrink-0 cursor-pointer rounded-pill border border-border p-1.5 text-text-muted transition-colors hover:border-accent hover:text-accent"
+                      >
+                        <DownloadIcon className="size-4" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      // The row states the fact instead of offering the action: once a chapter is
+                      // queued the button would only queue it twice.
+                      <span
+                        data-testid={`details-chapter-state-${chapter.id}`}
+                        className="relative shrink-0"
+                      >
+                        <DownloadStateIcon state={download} percent={downloadProgress} />
+                      </span>
+                    )}
                     <button
                       type="button"
                       data-testid={`details-chapter-read-${chapter.id}`}

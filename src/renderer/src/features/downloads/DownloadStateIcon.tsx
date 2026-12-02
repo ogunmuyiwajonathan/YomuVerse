@@ -1,4 +1,4 @@
-import { Check, Clock, Download as DownloadIcon, TriangleAlert } from 'lucide-react'
+import { Check, Clock, Download as DownloadIcon, Pause, TriangleAlert } from 'lucide-react'
 
 import type { DownloadChapterState } from '@shared/download'
 
@@ -14,6 +14,7 @@ const STATE_STYLE: Record<
 > = {
   downloaded: { label: 'Downloaded', Icon: Check, className: 'border-success/40 text-success' },
   queued: { label: 'Queued', Icon: Clock, className: 'border-border/70 text-text-muted' },
+  paused: { label: 'Paused', Icon: Pause, className: 'border-border/70 text-text-muted' },
   downloading: {
     label: 'Downloading',
     Icon: DownloadIcon,
@@ -48,7 +49,7 @@ export function DownloadStateCount({
   state,
   count
 }: {
-  state: 'downloaded' | 'queued' | 'downloading' | 'failed'
+  state: 'downloaded' | 'queued' | 'downloading' | 'paused' | 'failed'
   count: number
 }) {
   const { label, Icon, className } = STATE_STYLE[state]

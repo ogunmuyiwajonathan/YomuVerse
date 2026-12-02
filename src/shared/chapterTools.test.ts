@@ -192,3 +192,14 @@ describe('markChaptersRead', () => {
     expect(result.state.chapters[chapterKey('src', 7, 1)]).toBeUndefined()
   })
 })
+
+describe('filterChapterRows keeps the caller row shape', () => {
+  it('carries extra fields through the filter', () => {
+    const rich = [
+      { chapter: chapter({ id: 1, isDownloaded: true }), read: false, download: 'downloaded' as const },
+      { chapter: chapter({ id: 2 }), read: false, download: 'queued' as const }
+    ]
+    const kept = filterChapterRows(rich, 'downloaded')
+    expect(kept.map((row) => [row.chapter.id, row.download])).toEqual([[1, 'downloaded']])
+  })
+})

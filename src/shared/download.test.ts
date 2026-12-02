@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   CHAPTER_BYTES_ESTIMATE,
+  chapterDownloadState,
   DOWNLOAD_BATCH_LIMIT,
   DOWNLOAD_POLL_PAUSED_MS,
   DOWNLOAD_POLL_RUNNING_MS,
@@ -212,5 +213,24 @@ describe('single-page Downloads grouping', () => {
       [3, 'available', null]
     ])
     expect(rows[0]!.isRead).toBe(true)
+  })
+})
+
+describe('chapterDownloadState', () => {
+  it('lets the queue win over the catalogue flag', () => {
+    expect(chapterDownloadState(false, 'DOWNLOADING')).toBe('downloading')
+    expect(chapterDownloadState(false, 'QUEUED')).toBe('queued')
+    expect(chapterDownloadState(true, 'QUEUED')).toBe('queued')
+    expect(chapterDownloadState(false, 'ERROR')).toBe('failed')
+  })
+
+  it('reads stored files and the catalogue flag as downloaded', () => {
+    expect(chapterDownloadState(true, null)).toBe('downloaded')
+    expect(chapterDownloadState(false, null, true)).toBe('downloaded')
+    expect(chapterDownloadState(false, 'FINISHED')).toBe('downloaded')
+  })
+
+  it('falls back to available when nothing knows about the chapter', () => {
+    expect(chapterDownloadState(false, null)).toBe('available')
   })
 })

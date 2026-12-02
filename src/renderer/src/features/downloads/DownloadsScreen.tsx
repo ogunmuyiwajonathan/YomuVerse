@@ -30,6 +30,7 @@ import {
 import { retryDownload } from './retryDownload'
 import { ChapterPageThumb } from './ChapterPageThumb'
 import { DownloadStateCount, DownloadStateIcon } from './DownloadStateIcon'
+import { applyPaused, forgetPaused, mangaQueueIds, pausedChapters, rememberPaused } from './downloadScope'
 
 type WriteResult = { ok: boolean; error?: { message: string } }
 type Confirmation = {
@@ -43,9 +44,13 @@ const STATE_LABEL: Record<DownloadChapterRow['state'], string> = {
   downloaded: 'Downloaded',
   downloading: 'Downloading',
   queued: 'Queued',
+  paused: 'Paused',
   failed: 'Failed',
   available: 'Available'
 }
+
+/** One frozen empty list, so "nothing picked" keeps a stable identity across renders. */
+const NO_PICKED: readonly number[] = Object.freeze([])
 
 export function DownloadsScreen() {
   const navigate = useNavigate()
@@ -54,8 +59,19 @@ export function DownloadsScreen() {
   const parsed = Number(mangaIdParam)
   const selected = Number.isFinite(parsed) && parsed > 0 ? parsed : null
   const [busy, setBusy] = useState(false)
-  const [selecting, setSelecting] = useState(false)
-  const [picked, setPicked] = useState<readonly number[]>([])
+  /**
+   * A selection belongs to the title it was made in. Tagging it with `mangaId` makes a switch to
+   * another title read as "nothing selected" without an effect that resets state, and stops the
+   * delete button from acting on chapters that are no longer on screen.
+   */
+  const [selection, setSelection] = useState<{
+    mangaId: number | null
+    on: boolean
+    ids: readonly number[]
+  }>({ mangaId: null, on: false, ids: [] })
+  const selectionHere = selection.mangaId === selected ? selection : null
+  const selecting = selectionHere?.on ?? false
+  const picked = selectionHere?.ids ?? NO_PICKED
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
   const [menu, setMenu] = useState<{
     mangaId: number
@@ -110,12 +126,30 @@ export function DownloadsScreen() {
   const started = status.data?.ok ? status.data.data.state === 'STARTED' : false
 
   const detail = details.data?.ok ? details.data.data : null
+  // The engine queue and the stored list are global; a manga's own page lists only its chapters.
+  const mangaQueue = useMemo(
+    () => (selected === null ? [] : queue.filter((item) => item.chapter.manga.id === selected)),
+    [queue, selected]
+  )
+  const mangaStored = useMemo(
+    () => (selected === null ? [] : storedChapters.filter((chapter) => chapter.manga.id === selected)),
+    [storedChapters, selected]
+  )
   const rows = useMemo(
-    () => (selected === null ? [] : mergeDownloadChapters(queue, storedChapters, detail?.chapters ?? [])),
-    [selected, queue, storedChapters, detail]
+    () =>
+      selected === null
+        ? []
+        : applyPaused(mergeDownloadChapters(mangaQueue, mangaStored, detail?.chapters ?? []), selected),
+    [selected, mangaQueue, mangaStored, detail]
   )
   const visibleRows = useMemo(() => rows.filter((row) => row.state !== 'available'), [rows])
   const notDownloaded = rows.filter((row) => row.state === 'available').length
+  const scopedQueue = useMemo(() => mangaQueueIds(queue, selected ?? 0), [queue, selected])
+  /**
+   * Counted from the rows, not from the registry: a paused chapter that finished elsewhere is
+   * stored now, and the line above the list must say what the list says.
+   */
+  const pausedCount = rows.filter((row) => row.state === 'paused').length
   const detailTitle =
     detail?.manga.title ?? cards.find((card) => card.mangaId === selected)?.title ?? `Manga ${selected}`
   const detailCover = detail?.manga.thumbnailUrl ?? (selected === null ? null : covers.get(selected) ?? null)
@@ -152,6 +186,30 @@ export function DownloadsScreen() {
     await refresh()
   }
 
+  /** Queue ids in the engine's bounded batches; reports how many it accepted before a refusal. */
+  async function enqueueMany(ids: readonly number[]): Promise<{ queued: number; error?: string }> {
+    let queued = 0
+    for (let i = 0; i < ids.length; i += DOWNLOAD_BATCH_LIMIT) {
+      const batch = await window.api.downloadsEnqueueMany(ids.slice(i, i + DOWNLOAD_BATCH_LIMIT))
+      if (!batch.ok) return { queued, error: batch.error.message }
+      queued += batch.data.queued
+    }
+    return { queued }
+  }
+
+  /** Remove ids from the engine queue one at a time; refreshes once, on success. */
+  async function dequeueMany(ids: readonly number[], message: string): Promise<boolean> {
+    for (const id of ids) {
+      const result = await window.api.downloadsDequeue(id)
+      if (!result.ok) {
+        toast.error(message, result.error.message)
+        return false
+      }
+    }
+    await refresh()
+    return true
+  }
+
   /** Queue every chapter still missing for one manga, in the engine's bounded batches. */
   async function downloadAll(mangaId: number): Promise<void> {
     if (busy) return
@@ -171,17 +229,12 @@ export function DownloadsScreen() {
         toast.info('Nothing to queue', 'Every chapter here is already stored or queued.')
         return
       }
-      let queued = 0
-      for (let i = 0; i < ids.length; i += DOWNLOAD_BATCH_LIMIT) {
-        const batch = await window.api.downloadsEnqueueMany(ids.slice(i, i + DOWNLOAD_BATCH_LIMIT))
-        if (!batch.ok) {
-          toast.error('Could not queue those chapters', batch.error.message)
-          break
-        }
-        queued += batch.data.queued
+      const queued = await enqueueMany(ids)
+      if (queued.error !== undefined) {
+        toast.error('Could not queue those chapters', queued.error)
       }
-      if (queued > 0) {
-        toast.success(`Queued ${queued} chapters`, 'Follow them on this page.')
+      if (queued.queued > 0) {
+        toast.success(`Queued ${queued.queued} chapters`, 'Follow them on this page.')
         await refresh()
       }
     } finally {
@@ -206,38 +259,123 @@ export function DownloadsScreen() {
           }
         }
         toast.success(ids.length === 1 ? 'Chapter deleted' : `${ids.length} chapters deleted`)
-        setPicked([])
-        setSelecting(false)
+        setSelection({ mangaId: selected, on: false, ids: [] })
         await refresh()
       }
     })
   }
 
-  async function clearQueue(): Promise<void> {
-    if (queue.length === 0) return
-    const ids = queue.map((item) => item.chapter.id)
-    const wasStarted = started
-    const cleared = await write(window.api.downloadsClear(), 'Could not clear the queue')
-    if (!cleared) return
-    toast.info('Queue cleared', `${ids.length} chapters left the queue`, {
-      label: 'Undo',
-      run: () => {
-        void (async () => {
-          const restored = await window.api.downloadsEnqueueMany(ids.slice(0, DOWNLOAD_BATCH_LIMIT))
-          if (!restored.ok) {
-            toast.error('Could not restore the queue', restored.error.message)
-            return
-          }
-          if (ids.length > DOWNLOAD_BATCH_LIMIT) {
-            for (let i = DOWNLOAD_BATCH_LIMIT; i < ids.length; i += DOWNLOAD_BATCH_LIMIT) {
-              await window.api.downloadsEnqueueMany(ids.slice(i, i + DOWNLOAD_BATCH_LIMIT))
-            }
-          }
-          if (wasStarted) await window.api.downloadsSet(true)
-          await refresh()
-        })()
+  /**
+   * Start or resume downloads. Global (`mangaId === null`) is the engine's own switch; scoped
+   * first puts back the chapters this screen paused, so other titles are left as they are. The
+   * switch itself is global, so a scoped start only touches it when it is off.
+   */
+  async function startDownloads(mangaId: number | null): Promise<void> {
+    if (mangaId === null) {
+      await write(window.api.downloadsSet(true), 'Could not start the downloader')
+      return
+    }
+    if (busy) return
+    setBusy(true)
+    try {
+      const queuedIds = new Set(queue.map((item) => item.chapter.id))
+      const storedIds = new Set(storedChapters.map((chapter) => chapter.id))
+      const ids = pausedChapters(mangaId).filter((id) => !queuedIds.has(id) && !storedIds.has(id))
+      if (ids.length > 0) {
+        const result = await enqueueMany(ids)
+        // Forget only what the engine accepted, so a refused batch can be retried.
+        forgetPaused(mangaId, ids.slice(0, result.queued))
+        if (result.error !== undefined) toast.error('Could not resume every chapter', result.error)
       }
-    })
+      if (!started) await window.api.downloadsSet(true)
+      if (ids.length > 0) {
+        toast.success(ids.length === 1 ? 'Resumed 1 chapter' : `Resumed ${ids.length} chapters`)
+      }
+      await refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /**
+   * Pause downloads. The engine has a single downloader switch, so a scoped pause cannot use it
+   * without stopping every title: it takes this manga's chapters out of the queue and remembers
+   * them, which is exactly what the scoped Start all puts back.
+   */
+  async function pauseDownloads(mangaId: number | null): Promise<void> {
+    if (mangaId === null) {
+      await write(window.api.downloadsSet(false), 'Could not pause the downloader')
+      return
+    }
+    if (busy) return
+    const { waiting, downloading } = mangaQueueIds(queue, mangaId)
+    const ids = [...downloading, ...waiting]
+    if (ids.length === 0) return
+    setBusy(true)
+    try {
+      const paused: number[] = []
+      for (const id of ids) {
+        const result = await window.api.downloadsDequeue(id)
+        if (!result.ok) {
+          toast.error('Could not pause every chapter', result.error.message)
+          break
+        }
+        paused.push(id)
+      }
+      if (paused.length > 0) {
+        rememberPaused(mangaId, paused)
+        toast.info(
+          paused.length === 1 ? 'Paused 1 chapter' : `Paused ${paused.length} chapters`,
+          'Start all puts them back in the queue.'
+        )
+      }
+      await refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /**
+   * Clear the queue: everything when `mangaId` is null, otherwise only that manga's waiting
+   * chapters and its paused record. A scoped clear leaves in-flight chapters alone (they finish
+   * and become stored) and never touches stored files. Both are reversible with Undo.
+   */
+  async function clearQueue(mangaId: number | null): Promise<void> {
+    const scope = mangaId === null ? queue : queue.filter((item) => item.chapter.manga.id === mangaId)
+    const ids = scope
+      .filter((item) => mangaId === null || item.state === 'QUEUED')
+      .map((item) => item.chapter.id)
+    const forgotten = mangaId === null ? [] : [...pausedChapters(mangaId)]
+    if (ids.length === 0 && forgotten.length === 0) return
+    const wasStarted = started
+    const cleared =
+      mangaId === null
+        ? await write(window.api.downloadsClear(), 'Could not clear the queue')
+        : await dequeueMany(ids, 'Could not clear the queue')
+    if (!cleared) return
+    if (mangaId !== null) forgetPaused(mangaId)
+    toast.info(
+      'Queue cleared',
+      ids.length === 0 ? 'The paused chapters were discarded' : `${ids.length} chapters left the queue`,
+      {
+        label: 'Undo',
+        run: () => {
+          void (async () => {
+            const restored = await enqueueMany(ids)
+            if (restored.error !== undefined) {
+              toast.error('Could not restore the queue', restored.error)
+              return
+            }
+            // The paused chapters were never in the queue to begin with, so undo has to put the
+            // record back rather than re-enqueue them.
+            if (mangaId !== null && forgotten.length > 0) rememberPaused(mangaId, forgotten)
+            // Only the global clear stops the downloader, so only it needs restarting.
+            if (mangaId === null && wasStarted) await window.api.downloadsSet(true)
+            await refresh()
+          })()
+        }
+      }
+    )
   }
 
   const menuItems: readonly ItemContextMenuItem[] = menu
@@ -274,12 +412,12 @@ export function DownloadsScreen() {
         {
           id: 'clear-queue',
           label: 'Clear the whole queue',
-          onSelect: () => void clearQueue()
+          onSelect: () => void clearQueue(null)
         }
       ]
     : []
 
-  const shell = (children: ReactNode): ReactNode => (
+  const shell = (children: ReactNode, inManga = false): ReactNode => (
     <div className="relative h-full">
       <div className="relative isolate h-full overflow-y-auto" data-browse-scroller>
         <PageBanner heightClassName="h-[190px]" />
@@ -293,36 +431,41 @@ export function DownloadsScreen() {
             subtitle="Chapters kept for reading offline."
           />
           <div className="mt-4 flex flex-wrap items-center gap-2" data-testid="downloads-controls">
-            <ToolbarButton
-              variant="glass"
-              testId="downloads-pause"
-              label="Pause all downloads"
-              onClick={() => void write(window.api.downloadsSet(false), 'Could not pause the downloader')}
-              disabled={!started}
-              className="!px-3 !py-1.5 text-xs"
-            >
-              Pause all
-            </ToolbarButton>
-            <ToolbarButton
-              variant={started ? 'glass' : 'glass-primary'}
-              testId="downloads-start"
-              label="Start all downloads"
-              onClick={() => void write(window.api.downloadsSet(true), 'Could not start the downloader')}
-              disabled={started}
-              className="!px-3 !py-1.5 text-xs"
-            >
-              Start all
-            </ToolbarButton>
-            <ToolbarButton
-              variant="glass"
-              testId="downloads-clear"
-              label="Clear the queue"
-              onClick={() => void clearQueue()}
-              disabled={queue.length === 0}
-              className="!px-3 !py-1.5 text-xs"
-            >
-              Clear queue
-            </ToolbarButton>
+            {/* Inside a manga the queue controls live in its own action row, scoped to it. */}
+            {inManga ? null : (
+              <>
+                <ToolbarButton
+                  variant="glass"
+                  testId="downloads-pause"
+                  label="Pause all downloads"
+                  onClick={() => void pauseDownloads(null)}
+                  disabled={!started}
+                  className="!px-3 !py-1.5 text-xs"
+                >
+                  Pause all
+                </ToolbarButton>
+                <ToolbarButton
+                  variant={started ? 'glass' : 'glass-primary'}
+                  testId="downloads-start"
+                  label="Start all downloads"
+                  onClick={() => void startDownloads(null)}
+                  disabled={started}
+                  className="!px-3 !py-1.5 text-xs"
+                >
+                  Start all
+                </ToolbarButton>
+                <ToolbarButton
+                  variant="glass"
+                  testId="downloads-clear"
+                  label="Clear the queue"
+                  onClick={() => void clearQueue(null)}
+                  disabled={queue.length === 0}
+                  className="!px-3 !py-1.5 text-xs"
+                >
+                  Clear queue
+                </ToolbarButton>
+              </>
+            )}
             <ToolbarButton
               variant="glass"
               testId="downloads-refresh"
@@ -333,14 +476,16 @@ export function DownloadsScreen() {
               Refresh
             </ToolbarButton>
             <span className="text-xs text-text-subtle" data-testid="downloads-summary">
-              {[
-                summary.downloading > 0 ? `${summary.downloading} downloading` : null,
-                summary.waiting > 0 ? `${summary.waiting} queued` : null,
-                summary.failed > 0 ? `${summary.failed} failed` : null,
-                storedChapters.length > 0 ? `${storedChapters.length} stored` : null
-              ]
-                .filter(Boolean)
-                .join(' · ') || 'Nothing queued'}
+              {inManga
+                ? `${storedChapters.length} stored`
+                : [
+                    summary.downloading > 0 ? `${summary.downloading} downloading` : null,
+                    summary.waiting > 0 ? `${summary.waiting} queued` : null,
+                    summary.failed > 0 ? `${summary.failed} failed` : null,
+                    storedChapters.length > 0 ? `${storedChapters.length} stored` : null
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || 'Nothing queued'}
             </span>
           </div>
         </div>
@@ -368,11 +513,19 @@ export function DownloadsScreen() {
         acc[row.state] += 1
         return acc
       },
-      { downloaded: 0, downloading: 0, queued: 0, failed: 0, available: 0 } as Record<
+      { downloaded: 0, downloading: 0, queued: 0, paused: 0, failed: 0, available: 0 } as Record<
         DownloadChapterRow['state'],
         number
       >
     )
+    const activeHere = scopedQueue.waiting.length + scopedQueue.downloading.length
+    /**
+     * One button, two meanings (owner ask): the next useful action for this title. Work in flight
+     * with the downloader running means "pause"; anything paused, or work waiting on a stopped
+     * downloader, means "start".
+     */
+    const showsPause = activeHere > 0 && started
+    const canToggle = showsPause || pausedCount > 0 || (activeHere > 0 && !started)
     return shell(
       <section data-testid="downloads-manga" className="min-w-0">
         <button
@@ -399,7 +552,8 @@ export function DownloadsScreen() {
             </p>
             <p className="mt-1 text-xs text-text-subtle">
               {counts.downloaded} downloaded · {counts.downloading} downloading · {counts.queued} queued
-              {counts.failed > 0 ? ` · ${counts.failed} failed` : ''} · {notDownloaded} not downloaded
+              {counts.failed > 0 ? ` · ${counts.failed} failed` : ''}
+              {pausedCount > 0 ? ` · ${pausedCount} paused` : ''} · {notDownloaded} not downloaded
             </p>
             <p className="mt-1 text-xs text-text-muted">{detail?.manga.author ?? ''}</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -413,14 +567,37 @@ export function DownloadsScreen() {
               >
                 {busy ? 'Queuing…' : 'Download all'}
               </ToolbarButton>
+              {/* `busy` already guards both handlers; disabling on it as well flickered the button
+                  off for a poll while the counts still showed the old queue. */}
+              <ToolbarButton
+                variant={showsPause ? 'glass' : 'glass-primary'}
+                testId="downloads-manga-toggle"
+                label={
+                  showsPause
+                    ? 'Pause all downloads for this manga'
+                    : 'Start all downloads for this manga'
+                }
+                onClick={() => void (showsPause ? pauseDownloads(selected) : startDownloads(selected))}
+                disabled={!canToggle}
+                className="!px-3 !py-1 text-xs"
+              >
+                {showsPause ? 'Pause all' : 'Start all'}
+              </ToolbarButton>
+              <ToolbarButton
+                variant="glass"
+                testId="downloads-manga-clear"
+                label="Clear this manga's queue"
+                onClick={() => void clearQueue(selected)}
+                disabled={busy || (scopedQueue.waiting.length === 0 && pausedCount === 0)}
+                className="!px-3 !py-1 text-xs"
+              >
+                Clear queue
+              </ToolbarButton>
               <ToolbarButton
                 variant="glass"
                 testId="downloads-select"
                 label={selecting ? 'Cancel selection' : 'Select downloaded chapters to delete'}
-                onClick={() => {
-                  setSelecting((value) => !value)
-                  setPicked([])
-                }}
+                onClick={() => setSelection({ mangaId: selected, on: !selecting, ids: [] })}
                 className="!px-3 !py-1 text-xs"
               >
                 {selecting ? 'Cancel' : 'Select'}
@@ -443,6 +620,17 @@ export function DownloadsScreen() {
                   Delete selected ({picked.length})
                 </ToolbarButton>
               ) : null}
+              <ToolbarButton
+                variant="glass"
+                testId="downloads-open-manga"
+                label="Open this manga's page"
+                onClick={() =>
+                  navigate(`/manga/${selected}`, { state: { from: `/downloads/${selected}` } })
+                }
+                className="!px-3 !py-1 text-xs"
+              >
+                Open manga page
+              </ToolbarButton>
             </div>
           </div>
         </div>
@@ -478,9 +666,13 @@ export function DownloadsScreen() {
                   aria-label={`Select chapter ${row.chapterNumber ?? row.id}`}
                   data-testid={`downloads-pick-${row.id}`}
                   onClick={() =>
-                    setPicked((current) =>
-                      current.includes(row.id) ? current.filter((id) => id !== row.id) : [...current, row.id]
-                    )
+                    setSelection((current) => {
+                      const here = current.mangaId === selected ? current.ids : NO_PICKED
+                      const ids = here.includes(row.id)
+                        ? here.filter((id) => id !== row.id)
+                        : [...here, row.id]
+                      return { mangaId: selected, on: true, ids }
+                    })
                   }
                   className="hit-target grid size-7 shrink-0 place-items-center rounded-md border border-border text-sm text-text-muted hover:border-accent"
                 >
@@ -534,7 +726,21 @@ export function DownloadsScreen() {
                 <button
                   type="button"
                   data-testid={`downloads-read-${row.id}`}
-                  onClick={() => navigate(`/read/${selected}?chapter=${row.id}`)}
+                  onClick={() =>
+                    navigate(`/read/${selected}?chapter=${row.id}`, {
+                      // Without this state the reader titles the bar "Chapter" instead of the
+                      // manga, because the URL carries only ids.
+                      state: {
+                        mangaTitle: detail?.manga.title ?? detailTitle,
+                        chapterName: row.name,
+                        sourceId: detail?.manga.source?.id,
+                        chapterNumber: row.chapterNumber,
+                        genres: detail?.manga.genre,
+                        coverPath: detailCover ?? undefined,
+                        sourceName: detail?.manga.source?.displayName ?? detail?.manga.source?.name
+                      }
+                    })
+                  }
                   className="hit-target shrink-0 rounded-pill border border-accent/60 px-2.5 py-1 text-xs text-text hover:bg-active-tint"
                 >
                   Read
@@ -561,7 +767,8 @@ export function DownloadsScreen() {
             </div>
           ))}
         </div>
-      </section>
+      </section>,
+      true
     )
   }
 

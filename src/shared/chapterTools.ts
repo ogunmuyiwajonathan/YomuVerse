@@ -32,10 +32,10 @@ function matchesFilter(filter: ChapterFilter, row: ChapterRowState): boolean {
   return row.chapter.isDownloaded
 }
 
-export function filterChapterRows(
-  rows: readonly ChapterRowState[],
+export function filterChapterRows<T extends ChapterRowState>(
+  rows: readonly T[],
   filter: ChapterFilter
-): ChapterRowState[] {
+): T[] {
   return filter === 'all' ? [...rows] : rows.filter((row) => matchesFilter(filter, row))
 }
 
