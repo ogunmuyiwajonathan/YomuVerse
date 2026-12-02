@@ -78,6 +78,7 @@ import type {
   NovelCategoryRestoreRequest,
   NovelPluginCatalogue,
   NovelPluginDetail,
+  NovelPluginInstallBatchResult,
   NovelSearchResult,
 } from '@shared/novel'
 
@@ -1067,6 +1068,32 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     downloadWrite((client) => client.dequeueDownload(chapterId(request)))
   )
 
+  // Deleting stored chapter files is permanent and deliberately a different IPC from dequeue.
+  ipcMain.handle('downloads:delete-file', (_event, request: unknown): Promise<DiscoveryResult<void>> =>
+    downloadWrite((client) => client.deleteDownloadedChapter(chapterId(request)))
+  )
+
+  ipcMain.handle(
+    'downloads:delete-files',
+    async (_event, request: unknown): Promise<DiscoveryResult<void>> => {
+      if (!Array.isArray(request) || request.length === 0) {
+        return failure('failed', 'expected a non-empty list of chapter ids')
+      }
+      let ids: number[]
+      try {
+        ids = [...new Set(request.map((id) => chapterId(id)))]
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+      return downloadWrite(async (client) => {
+        // The engine takes a bounded batch per write, like enqueue-many.
+        for (let i = 0; i < ids.length; i += DOWNLOAD_BATCH_LIMIT) {
+          await client.deleteDownloadedChapters(ids.slice(i, i + DOWNLOAD_BATCH_LIMIT))
+        }
+      })
+    }
+  )
+
   ipcMain.handle('downloads:set', (_event, request: unknown): Promise<DiscoveryResult<void>> => {
     if (typeof request !== 'boolean') {
       return Promise.resolve(failure('failed', 'downloads:set expects started true or false'))
@@ -1733,6 +1760,63 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       } catch (error) {
         return novelFailure('failed', error instanceof Error ? error.message : String(error))
       }
+    }
+  )
+
+  // Batch installs: one invoke for a whole language's worth of plugins, progress pushed back on
+  // a channel the Sources screen listens to, and a cancel that only stops items not yet started.
+  const installBatches = new Map<string, { cancelled: boolean }>()
+
+  ipcMain.handle(
+    'novel:plugins:install-batch',
+    async (event, request: unknown): Promise<NovelResult<NovelPluginInstallBatchResult>> => {
+      if (!isPlainObject(request)) {
+        throw new Error('novel:plugins:install-batch expects a request object')
+      }
+      const value = request as { batchId?: unknown; pluginIds?: unknown; reinstall?: unknown }
+      if (typeof value.batchId !== 'string' || value.batchId.trim() === '') {
+        throw new Error('novel:plugins:install-batch expects a batchId')
+      }
+      if (!Array.isArray(value.pluginIds)) {
+        throw new Error('novel:plugins:install-batch expects pluginIds')
+      }
+      const pluginIds = value.pluginIds.filter(
+        (pluginId): pluginId is string => typeof pluginId === 'string' && pluginId.trim() !== ''
+      )
+      const controller = { cancelled: false }
+      installBatches.set(value.batchId, controller)
+      const sender = event.sender
+      try {
+        const result = await pluginRegistryInstance().installBatch(pluginIds, {
+          batchId: value.batchId,
+          reinstall: value.reinstall === true,
+          shouldCancel: () => controller.cancelled,
+          onProgress: (progress) => {
+            if (!sender.isDestroyed()) sender.send('novel:plugins:install-progress', progress)
+          }
+        })
+        return novelSuccess(result)
+      } catch (error) {
+        return novelFailure('failed', error instanceof Error ? error.message : String(error))
+      } finally {
+        installBatches.delete(value.batchId)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'novel:plugins:install-batch-cancel',
+    async (_event, request: unknown): Promise<NovelResult<void>> => {
+      if (!isPlainObject(request)) {
+        throw new Error('novel:plugins:install-batch-cancel expects a request object')
+      }
+      const value = request as { batchId?: unknown }
+      if (typeof value.batchId !== 'string' || value.batchId.trim() === '') {
+        throw new Error('novel:plugins:install-batch-cancel expects a batchId')
+      }
+      const controller = installBatches.get(value.batchId)
+      if (controller !== undefined) controller.cancelled = true
+      return novelSuccess(undefined)
     }
   )
 

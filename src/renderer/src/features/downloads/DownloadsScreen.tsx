@@ -8,7 +8,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Download, Loader2, RotateCcw } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
+import { ItemContextMenu, type ItemContextMenuItem } from '@/components/ItemContextMenu'
 import { MangaCover } from '@/components/MangaCover'
 import { PageBanner } from '@/components/PageBanner'
 import { ScreenHeader } from '@/components/ScreenHeader'
@@ -20,7 +22,6 @@ import {
   downloadsPollInterval,
   groupDownloadCards,
   mergeDownloadChapters,
-  nextUnread,
   summarizeQueue,
   type DownloadChapterRow,
   type DownloadQueueItem,
@@ -30,6 +31,12 @@ import { retryDownload } from './retryDownload'
 import { DownloadStateCount, DownloadStateIcon } from './DownloadStateIcon'
 
 type WriteResult = { ok: boolean; error?: { message: string } }
+type Confirmation = {
+  title: string
+  description: string
+  confirmLabel: string
+  run: () => Promise<void>
+}
 
 const STATE_LABEL: Record<DownloadChapterRow['state'], string> = {
   downloaded: 'Downloaded',
@@ -46,6 +53,14 @@ export function DownloadsScreen() {
   const parsed = Number(mangaIdParam)
   const selected = Number.isFinite(parsed) && parsed > 0 ? parsed : null
   const [busy, setBusy] = useState(false)
+  const [selecting, setSelecting] = useState(false)
+  const [picked, setPicked] = useState<readonly number[]>([])
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
+  const [menu, setMenu] = useState<{
+    mangaId: number
+    point: { x: number; y: number }
+    trigger: HTMLElement
+  } | null>(null)
 
   const status = useQuery({
     queryKey: ['downloads'],
@@ -98,6 +113,8 @@ export function DownloadsScreen() {
     () => (selected === null ? [] : mergeDownloadChapters(queue, storedChapters, detail?.chapters ?? [])),
     [selected, queue, storedChapters, detail]
   )
+  const visibleRows = useMemo(() => rows.filter((row) => row.state !== 'available'), [rows])
+  const notDownloaded = rows.filter((row) => row.state === 'available').length
   const detailTitle =
     detail?.manga.title ?? cards.find((card) => card.mangaId === selected)?.title ?? `Manga ${selected}`
   const detailCover = detail?.manga.thumbnailUrl ?? (selected === null ? null : covers.get(selected) ?? null)
@@ -134,31 +151,132 @@ export function DownloadsScreen() {
     await refresh()
   }
 
-  async function queueUnread(): Promise<void> {
-    if (selected === null || busy) return
-    const picked = nextUnread(
-      rows.filter((row) => row.state === 'available').map((row) => ({ id: row.id, isRead: row.isRead })),
-      DOWNLOAD_BATCH_LIMIT
-    )
-    if (picked.length === 0) {
-      toast.info('Nothing left to queue', 'Every chapter here is already downloaded, queued or read.')
-      return
-    }
+  /** Queue every chapter still missing for one manga, in the engine's bounded batches. */
+  async function downloadAll(mangaId: number): Promise<void> {
+    if (busy) return
     setBusy(true)
     try {
-      const result = await window.api.downloadsEnqueueMany(picked.map((row) => row.id))
-      if (result.ok) {
-        toast.success(`Queued ${result.data.queued} chapters`, 'Follow them on this page.')
+      const result = await window.api.discoveryDetails(mangaId)
+      if (!result.ok) {
+        toast.error('Could not list those chapters', result.error.message)
+        return
+      }
+      const queuedIds = new Set(queue.map((item) => item.chapter.id))
+      const storedIds = new Set(storedChapters.map((chapter) => chapter.id))
+      const ids = result.data.chapters
+        .filter((chapter) => !chapter.isDownloaded && !queuedIds.has(chapter.id) && !storedIds.has(chapter.id))
+        .map((chapter) => chapter.id)
+      if (ids.length === 0) {
+        toast.info('Nothing to queue', 'Every chapter here is already stored or queued.')
+        return
+      }
+      let queued = 0
+      for (let i = 0; i < ids.length; i += DOWNLOAD_BATCH_LIMIT) {
+        const batch = await window.api.downloadsEnqueueMany(ids.slice(i, i + DOWNLOAD_BATCH_LIMIT))
+        if (!batch.ok) {
+          toast.error('Could not queue those chapters', batch.error.message)
+          break
+        }
+        queued += batch.data.queued
+      }
+      if (queued > 0) {
+        toast.success(`Queued ${queued} chapters`, 'Follow them on this page.')
         await refresh()
-      } else toast.error('Could not queue those chapters', result.error.message)
+      }
     } finally {
       setBusy(false)
     }
   }
 
-  async function startAll(next: boolean): Promise<void> {
-    await write(window.api.downloadsSet(next), 'Could not change the downloader')
+  function askDelete(title: string, description: string, ids: number[], queuedIds: number[]): void {
+    setConfirmation({
+      title,
+      description,
+      confirmLabel: 'Delete',
+      run: async () => {
+        if (queuedIds.length > 0) {
+          for (const id of queuedIds) await window.api.downloadsDequeue(id)
+        }
+        if (ids.length > 0) {
+          const result = await window.api.downloadsDeleteFiles(ids)
+          if (!result.ok) {
+            toast.error('Could not delete those chapters', result.error.message)
+            return
+          }
+        }
+        toast.success(ids.length === 1 ? 'Chapter deleted' : `${ids.length} chapters deleted`)
+        setPicked([])
+        setSelecting(false)
+        await refresh()
+      }
+    })
   }
+
+  async function clearQueue(): Promise<void> {
+    if (queue.length === 0) return
+    const ids = queue.map((item) => item.chapter.id)
+    const wasStarted = started
+    const cleared = await write(window.api.downloadsClear(), 'Could not clear the queue')
+    if (!cleared) return
+    toast.info('Queue cleared', `${ids.length} chapters left the queue`, {
+      label: 'Undo',
+      run: () => {
+        void (async () => {
+          const restored = await window.api.downloadsEnqueueMany(ids.slice(0, DOWNLOAD_BATCH_LIMIT))
+          if (!restored.ok) {
+            toast.error('Could not restore the queue', restored.error.message)
+            return
+          }
+          if (ids.length > DOWNLOAD_BATCH_LIMIT) {
+            for (let i = DOWNLOAD_BATCH_LIMIT; i < ids.length; i += DOWNLOAD_BATCH_LIMIT) {
+              await window.api.downloadsEnqueueMany(ids.slice(i, i + DOWNLOAD_BATCH_LIMIT))
+            }
+          }
+          if (wasStarted) await window.api.downloadsSet(true)
+          await refresh()
+        })()
+      }
+    })
+  }
+
+  const menuItems: readonly ItemContextMenuItem[] = menu
+    ? [
+        {
+          id: 'open',
+          label: 'Open chapters',
+          onSelect: () => navigate(`/downloads/${menu.mangaId}`)
+        },
+        {
+          id: 'download-all',
+          label: 'Download all',
+          onSelect: () => void downloadAll(menu.mangaId)
+        },
+        {
+          id: 'delete-all',
+          label: 'Delete all for this manga',
+          danger: true,
+          onSelect: () => {
+            const storedIds = storedChapters
+              .filter((chapter) => chapter.manga.id === menu.mangaId)
+              .map((chapter) => chapter.id)
+            const queuedIds = queue
+              .filter((item) => item.chapter.manga.id === menu.mangaId)
+              .map((item) => item.chapter.id)
+            askDelete(
+              'Delete all downloaded chapters for this manga?',
+              `This removes ${storedIds.length} stored chapters from disk and cancels ${queuedIds.length} queued chapters. It cannot be undone.`,
+              storedIds,
+              queuedIds
+            )
+          }
+        },
+        {
+          id: 'clear-queue',
+          label: 'Clear the whole queue',
+          onSelect: () => void clearQueue()
+        }
+      ]
+    : []
 
   const shell = (children: ReactNode): ReactNode => (
     <div className="relative h-full">
@@ -175,13 +293,34 @@ export function DownloadsScreen() {
           />
           <div className="mt-4 flex flex-wrap items-center gap-2" data-testid="downloads-controls">
             <ToolbarButton
-              variant={started ? 'glass-primary' : 'glass'}
-              testId="downloads-toggle"
-              label={started ? 'Pause all downloads' : 'Start all downloads'}
-              onClick={() => void startAll(!started)}
+              variant="glass"
+              testId="downloads-pause"
+              label="Pause all downloads"
+              onClick={() => void write(window.api.downloadsSet(false), 'Could not pause the downloader')}
+              disabled={!started}
               className="!px-3 !py-1.5 text-xs"
             >
-              {started ? 'Pause all' : 'Start all'}
+              Pause all
+            </ToolbarButton>
+            <ToolbarButton
+              variant={started ? 'glass' : 'glass-primary'}
+              testId="downloads-start"
+              label="Start all downloads"
+              onClick={() => void write(window.api.downloadsSet(true), 'Could not start the downloader')}
+              disabled={started}
+              className="!px-3 !py-1.5 text-xs"
+            >
+              Start all
+            </ToolbarButton>
+            <ToolbarButton
+              variant="glass"
+              testId="downloads-clear"
+              label="Clear the queue"
+              onClick={() => void clearQueue()}
+              disabled={queue.length === 0}
+              className="!px-3 !py-1.5 text-xs"
+            >
+              Clear queue
             </ToolbarButton>
             <ToolbarButton
               variant="glass"
@@ -206,11 +345,24 @@ export function DownloadsScreen() {
         </div>
         <div className="mx-auto w-full max-w-5xl px-6 py-4">{children}</div>
       </div>
+      <ConfirmDialog
+        open={confirmation !== null}
+        title={confirmation?.title ?? ''}
+        description={confirmation?.description}
+        confirmLabel={confirmation?.confirmLabel ?? 'Delete'}
+        destructive
+        onCancel={() => setConfirmation(null)}
+        onConfirm={() => {
+          const run = confirmation?.run
+          setConfirmation(null)
+          if (run) void run()
+        }}
+      />
     </div>
   )
 
   if (selected !== null) {
-    const statuses = rows.reduce(
+    const counts = rows.reduce(
       (acc, row) => {
         acc[row.state] += 1
         return acc
@@ -231,24 +383,66 @@ export function DownloadsScreen() {
           <ArrowLeft className="size-4" aria-hidden="true" />
           Downloads
         </button>
-        <div className="mt-3 flex items-center gap-4">
-          <MangaCover src={detailCover} title={detailTitle} className="size-20 shrink-0" width={160} icon />
+        <div className="mt-3 flex flex-col gap-6 sm:flex-row">
+          <MangaCover
+            src={detailCover}
+            title={detailTitle}
+            className="aspect-2/3 w-40 shrink-0"
+            width={320}
+            icon
+          />
           <div className="min-w-0">
-            <h2 className="line-clamp-2 text-lg font-semibold">{detailTitle}</h2>
-            <p className="mt-1 text-xs text-text-muted">
-              {statuses.downloaded} downloaded · {statuses.downloading} downloading · {statuses.queued} queued
-              {statuses.failed > 0 ? ` · ${statuses.failed} failed` : ''}
+            <h2 className="line-clamp-2 text-2xl font-semibold">{detailTitle}</h2>
+            <p className="mt-2 text-sm text-text-muted">
+              {detail?.manga.status ?? 'Unknown'} · {detail?.chapters.length ?? counts.downloaded} chapters
             </p>
-            <ToolbarButton
-              variant="glass"
-              testId="downloads-queue-unread"
-              label="Queue the next unread chapters for this manga"
-              onClick={() => void queueUnread()}
-              disabled={busy || details.isPending}
-              className="mt-2 !px-3 !py-1 text-xs"
-            >
-              {busy ? 'Queuing…' : 'Download unread'}
-            </ToolbarButton>
+            <p className="mt-1 text-xs text-text-subtle">
+              {counts.downloaded} downloaded · {counts.downloading} downloading · {counts.queued} queued
+              {counts.failed > 0 ? ` · ${counts.failed} failed` : ''} · {notDownloaded} not downloaded
+            </p>
+            <p className="mt-1 text-xs text-text-muted">{detail?.manga.author ?? ''}</p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <ToolbarButton
+                variant="glass-primary"
+                testId="downloads-download-all"
+                label="Download all chapters of this manga"
+                onClick={() => void downloadAll(selected)}
+                disabled={busy || details.isPending}
+                className="!px-3 !py-1 text-xs"
+              >
+                {busy ? 'Queuing…' : 'Download all'}
+              </ToolbarButton>
+              <ToolbarButton
+                variant="glass"
+                testId="downloads-select"
+                label={selecting ? 'Cancel selection' : 'Select downloaded chapters to delete'}
+                onClick={() => {
+                  setSelecting((value) => !value)
+                  setPicked([])
+                }}
+                className="!px-3 !py-1 text-xs"
+              >
+                {selecting ? 'Cancel' : 'Select'}
+              </ToolbarButton>
+              {selecting && picked.length > 0 ? (
+                <ToolbarButton
+                  variant="glass"
+                  testId="downloads-delete-selected"
+                  label={`Delete ${picked.length} selected chapters`}
+                  onClick={() =>
+                    askDelete(
+                      `Delete ${picked.length} chapters?`,
+                      'The stored chapter files will be removed from this device. This cannot be undone.',
+                      [...picked],
+                      []
+                    )
+                  }
+                  className="!px-3 !py-1 text-xs"
+                >
+                  Delete selected ({picked.length})
+                </ToolbarButton>
+              ) : null}
+            </div>
           </div>
         </div>
 
@@ -259,18 +453,33 @@ export function DownloadsScreen() {
           </p>
         ) : null}
         {details.isError ? (
-          <p className="mt-6 text-sm text-warning">
-            The chapter list could not be loaded. Use Refresh to try again.
-          </p>
+          <p className="mt-6 text-sm text-warning">The chapter list could not be loaded. Use Refresh to try again.</p>
         ) : null}
 
         <div className="mt-5 space-y-2" data-testid="downloads-chapters">
-          {rows.map((row) => (
+          {visibleRows.map((row) => (
             <div
               key={row.id}
               data-testid={`downloads-chapter-${row.id}`}
               className="flex items-center gap-3 rounded-card border border-border/60 bg-surface-raised p-3"
             >
+              {selecting && row.state === 'downloaded' ? (
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={picked.includes(row.id)}
+                  aria-label={`Select chapter ${row.chapterNumber ?? row.id}`}
+                  data-testid={`downloads-pick-${row.id}`}
+                  onClick={() =>
+                    setPicked((current) =>
+                      current.includes(row.id) ? current.filter((id) => id !== row.id) : [...current, row.id]
+                    )
+                  }
+                  className="hit-target grid size-7 shrink-0 place-items-center rounded-md border border-border text-sm text-text-muted hover:border-accent"
+                >
+                  {picked.includes(row.id) ? '✓' : ''}
+                </button>
+              ) : null}
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">
                   {row.chapterNumber === null ? row.name : `#${row.chapterNumber} · ${row.name}`}
@@ -292,7 +501,7 @@ export function DownloadsScreen() {
                 ) : null}
               </div>
               <DownloadStateIcon state={row.state} percent={row.progress} />
-              {row.state === 'failed' ? (
+              {!selecting && row.state === 'failed' ? (
                 <button
                   type="button"
                   data-testid={`downloads-retry-${row.id}`}
@@ -303,7 +512,7 @@ export function DownloadsScreen() {
                   <RotateCcw className="size-3.5" aria-hidden="true" />
                 </button>
               ) : null}
-              {row.state === 'queued' || row.state === 'failed' ? (
+              {!selecting && (row.state === 'queued' || row.state === 'failed') ? (
                 <button
                   type="button"
                   data-testid={`downloads-cancel-${row.id}`}
@@ -314,7 +523,7 @@ export function DownloadsScreen() {
                   <span aria-hidden="true">×</span>
                 </button>
               ) : null}
-              {row.state === 'downloaded' ? (
+              {!selecting && row.state === 'downloaded' ? (
                 <button
                   type="button"
                   data-testid={`downloads-read-${row.id}`}
@@ -322,6 +531,24 @@ export function DownloadsScreen() {
                   className="hit-target shrink-0 rounded-pill border border-accent/60 px-2.5 py-1 text-xs text-text hover:bg-active-tint"
                 >
                   Read
+                </button>
+              ) : null}
+              {!selecting && row.state === 'downloaded' ? (
+                <button
+                  type="button"
+                  data-testid={`downloads-delete-${row.id}`}
+                  aria-label={`Delete stored chapter ${row.chapterNumber ?? row.id}`}
+                  onClick={() =>
+                    askDelete(
+                      'Delete this downloaded chapter?',
+                      `Chapter ${row.chapterNumber ?? row.id} will be removed from this device. This cannot be undone.`,
+                      [row.id],
+                      []
+                    )
+                  }
+                  className="hit-target grid size-8 shrink-0 place-items-center rounded-pill border border-border text-text-muted hover:border-warning hover:text-warning"
+                >
+                  <span aria-hidden="true">×</span>
                 </button>
               ) : null}
             </div>
@@ -346,6 +573,25 @@ export function DownloadsScreen() {
               type="button"
               data-testid={`downloads-card-${card.mangaId}`}
               onClick={() => navigate(`/downloads/${card.mangaId}`)}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                setMenu({
+                  mangaId: card.mangaId,
+                  point: { x: event.clientX, y: event.clientY },
+                  trigger: event.currentTarget
+                })
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+                event.preventDefault()
+                const rect = event.currentTarget.getBoundingClientRect()
+                setMenu({
+                  mangaId: card.mangaId,
+                  point: { x: rect.left + 24, y: rect.top + 24 },
+                  trigger: event.currentTarget
+                })
+              }}
+              aria-haspopup="menu"
               className="min-w-0 cursor-pointer overflow-hidden rounded-card border border-border/60 bg-surface-raised text-left transition-colors hover:border-accent focus-visible:outline-2 focus-visible:outline-accent"
             >
               <div className="relative aspect-2/3 w-full overflow-hidden bg-surface">
@@ -375,6 +621,15 @@ export function DownloadsScreen() {
           ))}
         </div>
       )}
+      {menu ? (
+        <ItemContextMenu
+          title={`Downloads for ${cards.find((card) => card.mangaId === menu.mangaId)?.title ?? menu.mangaId}`}
+          point={menu.point}
+          trigger={menu.trigger}
+          items={menuItems}
+          onClose={() => setMenu(null)}
+        />
+      ) : null}
     </section>
   )
 }

@@ -696,6 +696,24 @@ const DEQUEUE_DOWNLOAD: Operation = {
   `
 }
 
+const DELETE_DOWNLOADED_CHAPTER: Operation = {
+  name: 'DeleteDownloadedChapter',
+  document: `
+    mutation DeleteDownloadedChapter($input: DeleteDownloadedChapterInput!) {
+      deleteDownloadedChapter(input: $input) { clientMutationId }
+    }
+  `
+}
+
+const DELETE_DOWNLOADED_CHAPTERS: Operation = {
+  name: 'DeleteDownloadedChapters',
+  document: `
+    mutation DeleteDownloadedChapters($input: DeleteDownloadedChaptersInput!) {
+      deleteDownloadedChapters(input: $input) { clientMutationId }
+    }
+  `
+}
+
 const SET_DOWNLOADER: Operation = {
   name: 'SetDownloader',
   document: `
@@ -994,6 +1012,10 @@ export interface EngineClient {
   enqueueDownload(chapterId: number): Promise<void>
   /** Remove one queued chapter (does not delete an already downloaded file). */
   dequeueDownload(chapterId: number): Promise<void>
+  /** Delete a stored chapter file from the engine (permanent; distinct from dequeue). */
+  deleteDownloadedChapter(chapterId: number): Promise<void>
+  /** Delete several stored chapter files in one engine write. */
+  deleteDownloadedChapters(chapterIds: readonly number[]): Promise<void>
   /** Start or stop the engine's downloader; queued items survive a stop. */
   setDownloader(started: boolean): Promise<void>
   /** FR-DL-02: queue several chapters in one engine write (single-character batches). */
@@ -1466,6 +1488,23 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
         DEQUEUE_DOWNLOAD,
         { input: { id: chapterId } },
         `dequeue:${chapterId}`
+      )
+    },
+
+    async deleteDownloadedChapter(chapterId: number): Promise<void> {
+      await withRetry(
+        DELETE_DOWNLOADED_CHAPTER,
+        { input: { id: chapterId } },
+        `deleteDownloaded:${chapterId}`
+      )
+    },
+
+    async deleteDownloadedChapters(chapterIds: readonly number[]): Promise<void> {
+      if (chapterIds.length === 0) return
+      await withRetry(
+        DELETE_DOWNLOADED_CHAPTERS,
+        { input: { ids: chapterIds } },
+        `deleteDownloadedMany:${chapterIds.length}`
       )
     },
 

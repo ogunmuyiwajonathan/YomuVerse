@@ -50,6 +50,9 @@ import type {
   NovelPluginAddNovelRequest,
   NovelPluginCatalogue,
   NovelPluginDetail,
+  NovelPluginInstallBatchRequest,
+  NovelPluginInstallBatchResult,
+  NovelPluginInstallProgress,
   NovelPluginInstallRequest,
   NovelPluginRepoRequest,
   NovelPluginRepoSetEnabledRequest,
@@ -151,6 +154,10 @@ const api: AppApi = {
     >,
   downloadsStatus: () =>
     ipcRenderer.invoke('downloads:status') as Promise<DiscoveryResult<DownloadStatus>>,
+  downloadsDeleteFile: (chapterId: number) =>
+    ipcRenderer.invoke('downloads:delete-file', chapterId) as Promise<DiscoveryResult<void>>,
+  downloadsDeleteFiles: (chapterIds: readonly number[]) =>
+    ipcRenderer.invoke('downloads:delete-files', chapterIds) as Promise<DiscoveryResult<void>>,
   readerBookmarkState: (chapterId: number) =>
     ipcRenderer.invoke('reader:bookmarkState', chapterId) as Promise<DiscoveryResult<boolean>>,
   readerBookmarkSet: (chapterId: number, bookmarked: boolean) =>
@@ -286,6 +293,20 @@ const api: AppApi = {
     ipcRenderer.invoke('novel:plugin:install', request) as Promise<NovelResult<NovelPluginCatalogue>>,
   novelPluginUninstall: (request: NovelPluginUninstallRequest) =>
     ipcRenderer.invoke('novel:plugin:uninstall', request) as Promise<NovelResult<NovelPluginCatalogue>>,
+  novelPluginInstallBatch: (request: NovelPluginInstallBatchRequest) =>
+    ipcRenderer.invoke('novel:plugins:install-batch', request) as Promise<
+      NovelResult<NovelPluginInstallBatchResult>
+    >,
+  novelPluginInstallBatchCancel: (request: { batchId: string }) =>
+    ipcRenderer.invoke('novel:plugins:install-batch-cancel', request) as Promise<NovelResult<void>>,
+  onNovelPluginInstallProgress: (listener: (progress: NovelPluginInstallProgress) => void) => {
+    const handler = (_event: IpcRendererEvent, progress: NovelPluginInstallProgress): void =>
+      listener(progress)
+    ipcRenderer.on('novel:plugins:install-progress', handler)
+    return () => {
+      ipcRenderer.removeListener('novel:plugins:install-progress', handler)
+    }
+  },
   novelPluginPopular: (request: { pluginId: string; page: number }) =>
     ipcRenderer.invoke('novel:plugin:popular', request) as Promise<NovelResult<readonly NovelSearchResult[]>>,
   novelPluginSearch: (request: { pluginId: string; query: string; page: number }) =>

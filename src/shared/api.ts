@@ -50,6 +50,9 @@ import type {
   NovelPluginAddNovelRequest,
   NovelPluginCatalogue,
   NovelPluginDetail,
+  NovelPluginInstallBatchRequest,
+  NovelPluginInstallBatchResult,
+  NovelPluginInstallProgress,
   NovelPluginInstallRequest,
   NovelPluginRepoRequest,
   NovelPluginRepoSetEnabledRequest,
@@ -288,6 +291,9 @@ export interface AppApi {
   /** FR-DL-02/07: queue a batch after the free-space check. */
   downloadsEnqueueMany(chapterIds: readonly number[]): Promise<DiscoveryResult<{ queued: number }>>
   downloadsDequeue(chapterId: number): Promise<DiscoveryResult<void>>
+  /** Permanently remove a stored chapter file (distinct from dequeue). */
+  downloadsDeleteFile(chapterId: number): Promise<DiscoveryResult<void>>
+  downloadsDeleteFiles(chapterIds: readonly number[]): Promise<DiscoveryResult<void>>
   /** FR-DL-02: move one queued chapter to a zero-based position. */
   downloadsReorder(chapterId: number, to: number): Promise<DiscoveryResult<void>>
   downloadsSet(started: boolean): Promise<DiscoveryResult<void>>
@@ -440,6 +446,20 @@ export interface AppApi {
 
   /** Remove a plugin source, its bundle and its storage. */
   novelPluginUninstall(request: NovelPluginUninstallRequest): Promise<NovelResult<NovelPluginCatalogue>>
+
+  /**
+   * Install many plugins in one call. Progress arrives on `novel:plugins:install-progress`
+   * (see `onNovelPluginInstallProgress`); the promise resolves when the queue is done.
+   */
+  novelPluginInstallBatch(
+    request: NovelPluginInstallBatchRequest
+  ): Promise<NovelResult<NovelPluginInstallBatchResult>>
+
+  /** Stop a running batch: queued items are skipped, the ones already downloading finish. */
+  novelPluginInstallBatchCancel(request: { batchId: string }): Promise<NovelResult<void>>
+
+  /** Subscribe to batch progress. Returns an unsubscribe function. */
+  onNovelPluginInstallProgress(listener: (progress: NovelPluginInstallProgress) => void): () => void
 
   /** A source's popular list (page is 1-based, as LNReader plugins expect). */
   novelPluginPopular(request: {
