@@ -28,15 +28,22 @@ export function TopBar({
       {leading ? (
         <div className="app-no-drag flex shrink-0 items-center">{leading}</div>
       ) : null}
-      {/* `leading-none` on a 22px title clipped the descender of "Library" (the tail of the
-          "y"). The bar is 4rem and the title needs the full line box, so the title gets a
-          leading that leaves room for descenders and is allowed to shrink instead of crop. */}
+      {/* The title needs the full 28 px line box so descenders are not clipped; truncation is
+          handled by the wrapper/title pair below, not by clipping the line box. */}
       {title ? (
-        <h1 className="min-w-0 shrink truncate overflow-visible text-[1.375rem] leading-7 font-semibold">
-          {title}
-        </h1>
+        /* The wrapper owns the free space between Back and the caption buttons; the title itself
+           is the only shrinking element, so an overflowing name becomes an ellipsis instead of
+           sliding under the OS controls. */
+        <div className="app-drag flex min-w-0 flex-1 max-w-[min(100%,900px)] pr-2">
+          <h1
+            title={title}
+            className="block min-w-0 max-w-full truncate overflow-hidden whitespace-nowrap text-ellipsis text-[1.375rem] leading-7 font-semibold"
+          >
+            {title}
+          </h1>
+        </div>
       ) : null}
-      {children ? <div className="app-no-drag flex min-w-0 items-center gap-2">{children}</div> : null}
+      {children ? <div className="app-no-drag flex shrink-0 items-center gap-2">{children}</div> : null}
     </WindowBar>
   )
 }
