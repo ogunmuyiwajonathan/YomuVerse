@@ -7,11 +7,13 @@ import { useNavigate } from 'react-router-dom'
 
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
+import { ItemContextMenu } from '@/components/ItemContextMenu'
 import { MangaCover } from '@/components/MangaCover'
 import { PageBanner } from '@/components/PageBanner'
 import { Skeleton } from '@/components/Skeleton'
 import { WindowBar } from '@/components/WindowBar'
 import { RECENT_EMPTY_STATE } from '@/features/empty-states'
+import { recentMenuItems } from '@/features/recent/recentMenu'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useResetScroll } from '@/lib/useResetScroll'
 import { toast } from '@/store/toasts'
@@ -25,6 +27,7 @@ import {
   exactTime,
   filterRows,
   groupByDay,
+  liveEngineUrl,
   metaLine,
   recentEntries,
   relativeTime,
@@ -62,7 +65,10 @@ interface RowProps {
   readonly loading: boolean
   readonly incognito: boolean
   readonly reduceMotion: boolean
+  /** The saved cover, already re-pointed at the live engine port. */
+  readonly coverSrc: string | null
   readonly onOpen: (entry: RecentEntry, target: ContinueTarget) => void
+  readonly onDetails: (entry: RecentEntry) => void
   readonly onRemove: (entry: RecentEntry) => void
 }
 
@@ -74,7 +80,9 @@ function RecentRow({
   loading,
   incognito,
   reduceMotion,
+  coverSrc,
   onOpen,
+  onDetails,
   onRemove
 }: RowProps) {
   const target = continueState(entry, incognito)
@@ -85,6 +93,15 @@ function RecentRow({
   const exact = exactTime(entry.updatedAt)
   const hue = titleHue(title)
 
+  const [menu, setMenu] = useState<{
+    point: { x: number; y: number }
+    trigger: HTMLElement
+  } | null>(null)
+
+  const openMenu = (point: { x: number; y: number }, trigger: HTMLElement): void => {
+    setMenu({ point, trigger })
+  }
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
@@ -92,21 +109,13 @@ function RecentRow({
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
       onRemove(entry)
+    } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      // Same keyboard trigger Library and Downloads use for their menus.
+      event.preventDefault()
+      const rect = event.currentTarget.getBoundingClientRect()
+      openMenu({ x: rect.left + 24, y: rect.top + 24 }, event.currentTarget)
     }
   }
-
-  const [menuOpen, setMenuOpen] = useState(false)
-  const menuRef = useRef<HTMLDivElement>(null)
-
-  // A menu that is one row tall should still close when the pointer goes anywhere else.
-  useEffect(() => {
-    if (!menuOpen) return undefined
-    const close = (event: MouseEvent): void => {
-      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false)
-    }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
-  }, [menuOpen])
 
   return (
     <motion.li
@@ -121,12 +130,18 @@ function RecentRow({
         tabIndex={0}
         data-entry-key={entry.key}
         aria-label={continueAria(entry, target, incognito)}
+        aria-haspopup="menu"
+        aria-expanded={menu !== null}
         onClick={() => onOpen(entry, target)}
         onKeyDown={onKeyDown}
+        onContextMenu={(event) => {
+          event.preventDefault()
+          openMenu({ x: event.clientX, y: event.clientY }, event.currentTarget)
+        }}
         className="relative aspect-[2/3] w-full cursor-pointer overflow-hidden rounded-card border border-border/60 bg-surface-raised transition duration-[140ms] hover:-translate-y-0.5 hover:border-accent/50 hover:shadow-lg focus-visible:border-accent focus-visible:outline-none motion-reduce:transition-none motion-reduce:hover:translate-y-0"
       >
         <MangaCover
-          src={entry.coverPath ?? null}
+          src={coverSrc}
           title={title}
           icon
           width={260}
@@ -155,44 +170,25 @@ function RecentRow({
           {when}
         </span>
 
-        <div ref={menuRef} className="absolute top-1.5 right-1.5">
+        <div className="absolute top-1.5 right-1.5">
           <button
             type="button"
             aria-label={`Actions for ${title}`}
             aria-haspopup="menu"
-            aria-expanded={menuOpen}
+            aria-expanded={menu !== null}
             onClick={(event) => {
               event.stopPropagation()
-              setMenuOpen((open) => !open)
-            }}
-            onKeyDown={(event) => {
-              event.stopPropagation()
-              if (event.key === 'Escape') setMenuOpen(false)
+              if (menu !== null) {
+                setMenu(null)
+                return
+              }
+              const rect = event.currentTarget.getBoundingClientRect()
+              openMenu({ x: rect.left, y: rect.bottom + 4 }, event.currentTarget)
             }}
             className="grid size-7 cursor-pointer place-items-center rounded-pill bg-bg/55 text-text/80 backdrop-blur-sm transition-colors hover:bg-bg/80 hover:text-text focus-visible:bg-bg/80 focus-visible:text-text focus-visible:outline-none"
           >
             <MoreVertical aria-hidden="true" className="size-4" />
           </button>
-          {menuOpen ? (
-            <div
-              role="menu"
-              className="absolute top-8 right-0 z-20 w-44 overflow-hidden rounded-card border border-border bg-surface-raised py-1 shadow-xl"
-            >
-              <button
-                type="button"
-                role="menuitem"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  setMenuOpen(false)
-                  onRemove(entry)
-                }}
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-xs text-text-muted transition-colors hover:bg-hover-tint hover:text-danger"
-              >
-                <Trash2 aria-hidden="true" className="size-3.5" />
-                Remove from Recent
-              </button>
-            </div>
-          ) : null}
         </div>
 
         <div className="pointer-events-none absolute inset-x-0 bottom-0 p-3">
@@ -249,6 +245,19 @@ function RecentRow({
           )}
         </div>
       </div>
+      {menu ? (
+        <ItemContextMenu
+          title={title}
+          point={menu.point}
+          trigger={menu.trigger}
+          items={recentMenuItems(entry, target, {
+            open: onOpen,
+            openDetails: onDetails,
+            remove: onRemove
+          })}
+          onClose={() => setMenu(null)}
+        />
+      ) : null}
     </motion.li>
   )
 }
@@ -368,6 +377,8 @@ export function RecentScreen() {
   const isRemoved = (entry: RecentEntry): boolean =>
     entry.sourceId !== '' && sourceIds !== null && !sourceIds.has(entry.sourceId)
 
+  const enginePort = engine?.port ?? null
+
   const open = (entry: RecentEntry, target: ContinueTarget): void => {
     // A removed source has nowhere to read, so the row opens Details' source-removed screen.
     if (isRemoved(entry)) {
@@ -382,10 +393,15 @@ export function RecentScreen() {
         chapterNumber: target.chapterNumber,
         chapterName: (sameChapter ? entry.chapterName : undefined) ?? target.chapterLabel ?? undefined,
         mangaTitle: entry.title,
-        coverPath: entry.coverPath,
+        // Saved with the launch's port otherwise, and the next launch cannot paint it.
+        coverPath: liveEngineUrl(entry.coverPath, enginePort) ?? undefined,
         sourceName: entry.sourceName
       }
     })
+  }
+
+  const openDetails = (entry: RecentEntry): void => {
+    navigate(`/manga/${entry.mangaId}`, { state: { from: '/recent' } })
   }
 
   const remove = (entry: RecentEntry): void => {
@@ -532,7 +548,9 @@ export function RecentScreen() {
                           loading={backfilling.has(entry.key)}
                           incognito={incognito}
                           reduceMotion={reduceMotion}
+                          coverSrc={liveEngineUrl(entry.coverPath, enginePort)}
                           onOpen={open}
+                          onDetails={openDetails}
                           onRemove={remove}
                         />
                       ))}

@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { MangaCover } from '@/components/MangaCover'
+import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useSettings } from '@/store/settings'
 import type { LibraryEntry } from '@shared/library'
 import {
@@ -11,7 +12,7 @@ import {
   continuePercent,
   type ContinueEntry
 } from '@shared/libraryContinue'
-import { relativeTime } from '@shared/recent'
+import { liveEngineUrl, relativeTime } from '@shared/recent'
 
 /**
  * FR-LIB-12: the shelf's own "pick up where you left off".
@@ -25,6 +26,7 @@ import { relativeTime } from '@shared/recent'
  */
 export function ContinueRow({ shelf }: { shelf: readonly LibraryEntry[] }) {
   const navigate = useNavigate()
+  const engine = useEngineStatus()
   const reading = useSettings((state) => state.reading)
   const incognito = useSettings((state) => state.incognito)
   const cards = useMemo(
@@ -60,7 +62,8 @@ export function ContinueRow({ shelf }: { shelf: readonly LibraryEntry[] }) {
         chapterNumber: card.target.chapterNumber,
         chapterName: (sameChapter ? row.chapterName : undefined) ?? card.target.chapterLabel ?? undefined,
         mangaTitle: row.title ?? card.shelf.title,
-        coverPath: row.coverPath,
+        // The saved cover keeps the port of the launch that wrote it; re-point it at this one.
+        coverPath: liveEngineUrl(row.coverPath, engine?.port ?? null) ?? undefined,
         sourceName: row.sourceName ?? card.shelf.sourceName ?? undefined
       }
     })

@@ -45,6 +45,29 @@ export interface RecentEntry {
   readonly totalPages: number | null
 }
 
+/**
+ * The engine listens on a **new loopback port every launch**, but a saved `coverPath` keeps the
+ * port of the launch that wrote it. Main already re-points its own cover fetch, yet the renderer's
+ * plain-URL fallback (the copy painted after a short grace, and the one used while main is busy)
+ * still points at the dead port, so the row can flash an empty box and then settle on a letter
+ * tile. Re-pointing the URL at render fixes the fallback and keeps the cache key stable, with no
+ * extra request.
+ *
+ * A CDN cover, a relative path, `null` and an empty string pass through untouched; so does any URL
+ * while the engine is not ready, because there is no live port to point at yet.
+ */
+export function liveEngineUrl(
+  url: string | undefined | null,
+  port: number | null
+): string | null {
+  if (url === undefined || url === null || url === '') return null
+  if (port === null) return url
+  const match = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+(?=\/|$)/i.exec(url)
+  if (match === null) return url
+  const rest = url.slice(match[0].length)
+  return `http://127.0.0.1:${port}${rest === '' ? '/' : rest.startsWith('/') ? rest : `/${rest}`}`
+}
+
 function progressFor(
   state: ReadingState,
   sourceId: string,

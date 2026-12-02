@@ -16,6 +16,7 @@ import {
   displayTitle,
   filterRows,
   groupByDay,
+  liveEngineUrl,
   metaLine,
   pageCounter,
   recentEntries,
@@ -391,6 +392,35 @@ describe('titleHue', () => {
     expect(titleHue('One Piece')).not.toBe(titleHue('Blue Lock'))
     expect(titleHue('')).toBeGreaterThanOrEqual(0)
     expect(titleHue('One Piece')).toBeLessThan(360)
+  })
+})
+
+describe('liveEngineUrl', () => {
+  it('points a saved loopback cover at the live engine port', () => {
+    expect(liveEngineUrl('http://127.0.0.1:4571/api/v1/manga/12/thumbnail', 6001)).toBe(
+      'http://127.0.0.1:6001/api/v1/manga/12/thumbnail'
+    )
+    expect(liveEngineUrl('http://localhost:4571/api/v1/manga/12/thumbnail', 6001)).toBe(
+      'http://127.0.0.1:6001/api/v1/manga/12/thumbnail'
+    )
+  })
+
+  it('keeps the path and query, and normalises a bare origin to a slash', () => {
+    expect(liveEngineUrl('http://127.0.0.1:4571', 6001)).toBe('http://127.0.0.1:6001/')
+    expect(liveEngineUrl('http://127.0.0.1:4571/x?y=1', 6001)).toBe('http://127.0.0.1:6001/x?y=1')
+  })
+
+  it('leaves CDN URLs, relative paths and missing covers alone', () => {
+    expect(liveEngineUrl('https://cdn.example.com/a.jpg', 6001)).toBe('https://cdn.example.com/a.jpg')
+    expect(liveEngineUrl('/api/v1/manga/12/thumbnail', 6001)).toBe('/api/v1/manga/12/thumbnail')
+    expect(liveEngineUrl(null, 6001)).toBeNull()
+    expect(liveEngineUrl(undefined, 6001)).toBeNull()
+    expect(liveEngineUrl('', 6001)).toBeNull()
+  })
+
+  it('returns the saved URL untouched while the engine has no port yet', () => {
+    const saved = 'http://127.0.0.1:4571/api/v1/manga/12/thumbnail'
+    expect(liveEngineUrl(saved, null)).toBe(saved)
   })
 })
 
