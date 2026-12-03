@@ -9,6 +9,7 @@
  * The registry is module state on purpose: it survives moving between the list and a manga, and it
  * is gone after a restart, at which point those chapters simply read as "not downloaded" again.
  */
+import type { DiscoveryResult } from '@shared/discovery'
 import type { DownloadChapterRow, DownloadQueueItem } from '@shared/download'
 
 export interface MangaQueueIds {
@@ -63,6 +64,60 @@ export function forgetPaused(mangaId: number, ids?: readonly number[]): void {
 /** Tests only: the registry is session state, not a store. */
 export function resetPausedRegistry(): void {
   pausedByManga.clear()
+}
+
+/** The engine calls a single-chapter action needs. Both download screens pass `window.api`. */
+export interface ChapterQueueApi {
+  readonly downloadsDequeue: (chapterId: number) => Promise<DiscoveryResult<void>>
+  readonly downloadsEnqueue: (chapterId: number) => Promise<DiscoveryResult<void>>
+  readonly downloadsReorder: (chapterId: number, to: number) => Promise<DiscoveryResult<void>>
+}
+
+export interface ChapterOpResult {
+  readonly ok: boolean
+  /** The engine's own wording, for the toast; absent when it worked. */
+  readonly message?: string
+}
+
+/**
+ * Pause one chapter: take it out of the queue and remember it, which is what makes the row read
+ * "Paused" and gives Resume something to put back. The engine has no paused state of its own and
+ * its downloader switch is global, so this is the only per-chapter pause that exists.
+ *
+ * The record is written only after the engine accepted the dequeue — a refused call leaves the
+ * chapter queued and the row honest.
+ */
+export async function pauseChapter(
+  api: ChapterQueueApi,
+  mangaId: number,
+  chapterId: number
+): Promise<ChapterOpResult> {
+  const result = await api.downloadsDequeue(chapterId)
+  if (!result.ok) return { ok: false, message: result.error.message }
+  rememberPaused(mangaId, [chapterId])
+  return { ok: true }
+}
+
+/** Put a paused chapter back at the end of the queue, forgetting the paused record once it lands. */
+export async function resumeChapter(
+  api: ChapterQueueApi,
+  mangaId: number,
+  chapterId: number
+): Promise<ChapterOpResult> {
+  const result = await api.downloadsEnqueue(chapterId)
+  if (!result.ok) return { ok: false, message: result.error.message }
+  forgetPaused(mangaId, [chapterId])
+  return { ok: true }
+}
+
+/** Move a queued chapter to the front, so it downloads next instead of after the backlog. */
+export async function queueChapterFirst(
+  api: ChapterQueueApi,
+  chapterId: number
+): Promise<ChapterOpResult> {
+  const result = await api.downloadsReorder(chapterId, 0)
+  if (!result.ok) return { ok: false, message: result.error.message }
+  return { ok: true }
 }
 
 /**

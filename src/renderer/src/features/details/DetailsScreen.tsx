@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Heart,
   LibraryBig,
+  Pause,
   Play,
   Star
 } from 'lucide-react'
@@ -54,12 +55,20 @@ import {
 } from '@shared/download'
 import { batchIds } from '@shared/downloadPick'
 import { DownloadStateIcon } from '@/features/downloads/DownloadStateIcon'
+import {
+  pauseChapter,
+  pausedChapters,
+  queueChapterFirst,
+  resumeChapter
+} from '@/features/downloads/downloadScope'
+import { retryDownload } from '@/features/downloads/retryDownload'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { RowActionsMenu, type RowActionItem } from '@/components/RowActionsMenu'
 import { DownloadPicker } from './DownloadPicker'
 import { useViewPref } from '@/lib/useViewPref'
 import { backDestination } from '@/lib/nav'
 import { parseSourceDescription } from '@/lib/parseSourceDescription'
 import { AltTitlesBlock } from './AltTitlesBlock'
-import { ChapterMenu } from './ChapterMenu'
 import { CoverGlow } from './CoverGlow'
 import { DescriptionBlock } from './DescriptionBlock'
 import { DetailsSkeleton } from './DetailsSkeleton'
@@ -99,6 +108,10 @@ export function DetailsScreen() {
   const [jumpValue, setJumpValue] = useState('')
   /** The row a jump landed on, flashed for a moment so the eye can find it. */
   const [jumpFlash, setJumpFlash] = useState<number | null>(null)
+  /** The chapter whose kebab menu is open; one at a time, and a right-click opens the same one. */
+  const [menuChapter, setMenuChapter] = useState<number | null>(null)
+  /** Deleting a stored file is permanent, so it asks first (FR-UI-06). */
+  const [confirmDelete, setConfirmDelete] = useState<{ id: number; name: string } | null>(null)
 
   const details = useQuery({
     queryKey: ['details', mangaId],
@@ -391,6 +404,86 @@ export function DetailsScreen() {
     } else toast.error('Could not queue that chapter', result.error.message)
   }
 
+  /**
+   * The per-chapter actions behind the row's button and its menu. All of them go through the same
+   * helpers the Downloads page uses (`@/features/downloads/downloadScope`), so a pause here and a
+   * pause there mean exactly one thing: the chapter leaves the engine's queue and is remembered as
+   * paused for this title. The downloader switch is global, so nothing here touches it.
+   */
+  async function pauseOne(chapterId: number, name: string): Promise<void> {
+    const result = await pauseChapter(window.api, mangaId, chapterId)
+    if (!result.ok) {
+      toast.error('Could not pause that chapter', result.message ?? '')
+      return
+    }
+    toast.info('Paused', `${name} is out of the queue until you resume it.`)
+    await refreshDownloads()
+  }
+
+  async function resumeOne(chapterId: number, name: string): Promise<void> {
+    const result = await resumeChapter(window.api, mangaId, chapterId)
+    if (!result.ok) {
+      toast.error('Could not resume that chapter', result.message ?? '')
+      return
+    }
+    toast.success('Resumed', `${name} is back in the queue.`)
+    await refreshDownloads()
+  }
+
+  async function queueFirstOne(chapterId: number, name: string): Promise<void> {
+    const result = await queueChapterFirst(window.api, chapterId)
+    if (!result.ok) {
+      toast.error('Could not move that chapter', result.message ?? '')
+      return
+    }
+    toast.success('Moved to the front', `${name} downloads next.`)
+    await refreshDownloads()
+  }
+
+  /** Leaving the queue is reversible, so it offers Undo instead of a confirmation. */
+  async function removeFromQueue(chapterId: number, name: string): Promise<void> {
+    const result = await window.api.downloadsDequeue(chapterId)
+    if (!result.ok) {
+      toast.error('Could not remove that chapter', result.error.message)
+      return
+    }
+    await refreshDownloads()
+    toast.info('Removed from the queue', `${name} will not download.`, {
+      label: 'Undo',
+      run: () => {
+        void (async () => {
+          const back = await window.api.downloadsEnqueue(chapterId)
+          if (!back.ok) {
+            toast.error('Could not put it back', back.error.message)
+            return
+          }
+          await refreshDownloads()
+        })()
+      }
+    })
+  }
+
+  async function retryOne(chapterId: number, name: string): Promise<void> {
+    const result = await retryDownload(window.api, chapterId)
+    if (!result.ok) {
+      toast.error('Could not retry that chapter', result.message)
+      return
+    }
+    toast.success('Retrying', name)
+    await refreshDownloads()
+  }
+
+  /** Permanent: the stored files go, so the caller confirms first. */
+  async function deleteDownload(chapterId: number, name: string): Promise<void> {
+    const result = await window.api.downloadsDeleteFile(chapterId)
+    if (!result.ok) {
+      toast.error('Could not delete that chapter', result.error.message)
+      return
+    }
+    toast.success('Download deleted', name)
+    await refreshDownloads()
+  }
+
   /** FR-DL-02: the next five unread chapters in reading order, queued as one batch. */
   async function queueNextUnread(): Promise<void> {
     const candidates = sortChapters(chapters, 'asc').map((chapter) => ({
@@ -451,7 +544,14 @@ export function DetailsScreen() {
    */
   const chapterRows = orderedChapters.map((chapter) => {
     const live = downloadByChapter.get(chapter.id)
-    const download = live?.state ?? (chapter.isDownloaded ? 'downloaded' : 'available')
+    const liveState: DownloadChapterState =
+      live?.state ?? (chapter.isDownloaded ? 'downloaded' : 'available')
+    // A chapter this title paused is out of the engine's queue, so the queue alone would call it
+    // "available" and the row would invite a download that is already recorded as paused.
+    const download: DownloadChapterState =
+      liveState === 'available' && pausedChapters(mangaId).includes(chapter.id)
+        ? 'paused'
+        : liveState
     return {
       // A chapter the queue has already stored counts as downloaded before the catalogue is
       // refetched, so the Downloaded filter and its count agree with the row's own badge.
@@ -512,6 +612,89 @@ export function DetailsScreen() {
         : `Everything before ${target.name}.`,
       { label: 'Undo', run: () => void replaceReading(before) }
     )
+  }
+
+  /**
+   * The kebab menu's rows, chosen from the chapter's own download state: a menu that offered
+   * "Pause" on a chapter nobody queued would be a list of guesses. The mark-previous row is always
+   * last because it is about reading, not downloading.
+   */
+  function chapterMenuItems(
+    chapter: DiscoveryChapter,
+    download: DownloadChapterState,
+    previousCount: number
+  ): readonly RowActionItem[] {
+    const items: RowActionItem[] = []
+    const id = chapter.id
+    const name = chapter.name
+    if (download === 'available') {
+      items.push({ id: 'download', label: 'Download for offline', onSelect: () => void queueDownload(id, name) })
+    }
+    if (download === 'queued' || download === 'downloading') {
+      items.push({
+        id: 'pause',
+        label: 'Pause this download',
+        hint: 'It leaves the queue and keeps a Paused row until you resume it.',
+        onSelect: () => void pauseOne(id, name)
+      })
+    }
+    if (download === 'queued') {
+      items.push({
+        id: 'queue-first',
+        label: 'Move to the front',
+        hint: 'Downloads next, ahead of the rest of the queue.',
+        onSelect: () => void queueFirstOne(id, name)
+      })
+      items.push({
+        id: 'remove',
+        label: 'Remove from the queue',
+        hint: 'Undo puts it back.',
+        onSelect: () => void removeFromQueue(id, name)
+      })
+    }
+    if (download === 'paused') {
+      items.push({
+        id: 'resume',
+        label: 'Resume download',
+        hint: 'Back to the end of the queue.',
+        onSelect: () => void resumeOne(id, name)
+      })
+    }
+    if (download === 'failed') {
+      items.push({
+        id: 'retry',
+        label: 'Retry download',
+        onSelect: () => void retryOne(id, name)
+      })
+      items.push({
+        id: 'remove',
+        label: 'Remove from the queue',
+        hint: 'Undo puts it back.',
+        onSelect: () => void removeFromQueue(id, name)
+      })
+    }
+    if (download === 'downloaded') {
+      items.push({
+        id: 'delete-download',
+        label: 'Delete download',
+        hint: 'Removes the stored files from this device. This cannot be undone.',
+        danger: true,
+        onSelect: () => setConfirmDelete({ id, name })
+      })
+    }
+    items.push({
+      id: 'mark-previous',
+      label: 'Mark previous as read',
+      hint:
+        previousCount === 0
+          ? 'This is the first chapter.'
+          : previousCount === 1
+            ? '1 chapter before this one.'
+            : `${previousCount} chapters before this one.`,
+      unavailable: previousCount === 0,
+      onSelect: () => markPrevious(chapter)
+    })
+    return items
   }
 
   const gaps = missingChapterRanges(chapters)
@@ -918,6 +1101,19 @@ export function DetailsScreen() {
                     // keeps the browser's remembered size once a row has actually been laid out.
                     style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 38px' }}
                     className={`group relative flex items-center justify-between gap-3 rounded-card bg-surface-raised px-3 py-3 transition-colors hover:bg-hover-tint ${read ? 'opacity-60' : ''} ${jumpFlash === chapter.id ? 'ring-2 ring-accent' : ''}`}
+                    // The kebab is the visible affordance; a right-click on the row opens the same
+                    // menu, which is what the Library and Downloads rows do. Shift+F10 / the Menu
+                    // key do it from the keyboard, on the row button the user already focused.
+                    onContextMenu={(event) => {
+                      event.preventDefault()
+                      setMenuChapter(chapter.id)
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+                        event.preventDefault()
+                        setMenuChapter(chapter.id)
+                      }
+                    }}
                   >
                     {/* The whole row reads; the visible button stays as the obvious affordance. */}
                     <button
@@ -959,9 +1155,38 @@ export function DetailsScreen() {
                       >
                         <DownloadIcon className="size-4" aria-hidden="true" />
                       </button>
+                    ) : download === 'queued' || download === 'downloading' ? (
+                      // Owner (2026-12-02): the control follows the state — a queued or in-flight
+                      // chapter offers Pause instead of a second download. The engine has one
+                      // global switch, so this pauses *this chapter* by taking it out of the queue.
+                      <button
+                        type="button"
+                        data-testid={`details-chapter-pause-${chapter.id}`}
+                        aria-label={`Pause ${chapter.name}`}
+                        title={
+                          download === 'downloading'
+                            ? 'Downloading — pause this chapter'
+                            : 'Queued — pause this chapter'
+                        }
+                        onClick={() => void pauseOne(chapter.id, chapter.name)}
+                        className="relative shrink-0 cursor-pointer rounded-pill border border-border p-1.5 text-text-muted transition-colors hover:border-accent hover:text-accent"
+                      >
+                        <Pause className="size-4" aria-hidden="true" />
+                      </button>
+                    ) : download === 'paused' ? (
+                      <button
+                        type="button"
+                        data-testid={`details-chapter-resume-${chapter.id}`}
+                        aria-label={`Resume ${chapter.name}`}
+                        title="Paused — resume this download"
+                        onClick={() => void resumeOne(chapter.id, chapter.name)}
+                        className="relative shrink-0 cursor-pointer rounded-pill border border-accent/60 p-1.5 text-accent transition-colors hover:bg-accent/10"
+                      >
+                        <Play className="size-4" aria-hidden="true" />
+                      </button>
                     ) : (
-                      // The row states the fact instead of offering the action: once a chapter is
-                      // queued the button would only queue it twice.
+                      // Stored (check) and failed (warning) are facts, not buttons: the action
+                      // lives in the menu, where it can say what it will do.
                       <span
                         data-testid={`details-chapter-state-${chapter.id}`}
                         className="relative shrink-0"
@@ -977,10 +1202,13 @@ export function DetailsScreen() {
                     >
                       Read
                     </button>
-                    <ChapterMenu
-                      chapterName={chapter.name}
-                      previousCount={previousCount}
-                      onMarkPrevious={() => markPrevious(chapter)}
+                    <RowActionsMenu
+                      label={chapter.name}
+                      items={chapterMenuItems(chapter, download, previousCount)}
+                      open={menuChapter === chapter.id}
+                      onOpenChange={(open) => setMenuChapter(open ? chapter.id : null)}
+                      buttonTestId={`details-chapter-menu-${chapter.id}`}
+                      itemTestIdPrefix={`details-chapter-action-${chapter.id}`}
                     />
                   </li>
                   )
@@ -1006,6 +1234,24 @@ export function DetailsScreen() {
           busy={queuing}
           onClose={() => setDownloadPickerOpen(false)}
           onQueue={(ids) => void queuePicked(ids)}
+        />
+
+        <ConfirmDialog
+          open={confirmDelete !== null}
+          title="Delete this downloaded chapter?"
+          description={
+            confirmDelete === null
+              ? undefined
+              : `${confirmDelete.name} will be removed from this device. This cannot be undone.`
+          }
+          confirmLabel="Delete"
+          destructive
+          onCancel={() => setConfirmDelete(null)}
+          onConfirm={() => {
+            const target = confirmDelete
+            setConfirmDelete(null)
+            if (target !== null) void deleteDownload(target.id, target.name)
+          }}
         />
       </div>
     </div>

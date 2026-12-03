@@ -1,14 +1,34 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DownloadChapterRow, DownloadQueueItem } from '@shared/download'
 import {
   applyPaused,
   forgetPaused,
   mangaQueueIds,
+  pauseChapter,
   pausedChapters,
+  queueChapterFirst,
   rememberPaused,
-  resetPausedRegistry
+  resetPausedRegistry,
+  resumeChapter
 } from './downloadScope'
+
+/** A stand-in for window.api's three single-chapter calls. */
+function fakeQueueApi(overrides: {
+  dequeue?: boolean
+  enqueue?: boolean
+  reorder?: boolean
+} = {}) {
+  const ok = <T>(value: T) => ({ ok: true as const, data: value })
+  const no = { ok: false as const, error: { kind: 'engine_unavailable' as const, message: 'engine said no' } }
+  return {
+    downloadsDequeue: vi.fn(async () => (overrides.dequeue === false ? no : ok(undefined))),
+    downloadsEnqueue: vi.fn(async () => (overrides.enqueue === false ? no : ok(undefined))),
+    downloadsReorder: vi.fn(async (_id: number, _to: number) =>
+      overrides.reorder === false ? no : ok(undefined)
+    )
+  }
+}
 
 function item(mangaId: number, chapterId: number, state: string): DownloadQueueItem {
   return {
@@ -109,5 +129,57 @@ describe('applyPaused', () => {
 
     expect(applyPaused(rows, 1)).toBe(rows)
     expect(applyPaused(rows, 2)[0].state).toBe('paused')
+  })
+})
+
+describe('one chapter at a time', () => {
+  beforeEach(() => {
+    resetPausedRegistry()
+  })
+
+  it('pauses by dequeuing and remembering, so the row keeps reading Paused', async () => {
+    const api = fakeQueueApi()
+
+    await expect(pauseChapter(api, 7, 70)).resolves.toEqual({ ok: true })
+    expect(api.downloadsDequeue).toHaveBeenCalledWith(70)
+    expect(pausedChapters(7)).toEqual([70])
+  })
+
+  it('does not remember a chapter the engine refused to dequeue', async () => {
+    const api = fakeQueueApi({ dequeue: false })
+
+    await expect(pauseChapter(api, 7, 70)).resolves.toEqual({
+      ok: false,
+      message: 'engine said no'
+    })
+    expect(pausedChapters(7)).toEqual([])
+  })
+
+  it('resumes by enqueueing and forgetting only once the engine accepted it', async () => {
+    const api = fakeQueueApi()
+    rememberPaused(7, [70])
+
+    await expect(resumeChapter(api, 7, 70)).resolves.toEqual({ ok: true })
+    expect(api.downloadsEnqueue).toHaveBeenCalledWith(70)
+    expect(pausedChapters(7)).toEqual([])
+
+    rememberPaused(7, [71])
+    await expect(resumeChapter(fakeQueueApi({ enqueue: false }), 7, 71)).resolves.toMatchObject({
+      ok: false
+    })
+    // A refused resume leaves the row paused, which is the truth.
+    expect(pausedChapters(7)).toEqual([71])
+  })
+
+  it('moves a chapter to the front of the queue, and says so when it cannot', async () => {
+    const api = fakeQueueApi()
+
+    await expect(queueChapterFirst(api, 70)).resolves.toEqual({ ok: true })
+    expect(api.downloadsReorder).toHaveBeenCalledWith(70, 0)
+
+    await expect(queueChapterFirst(fakeQueueApi({ reorder: false }), 70)).resolves.toEqual({
+      ok: false,
+      message: 'engine said no'
+    })
   })
 })
