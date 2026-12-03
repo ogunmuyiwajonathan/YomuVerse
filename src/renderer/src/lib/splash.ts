@@ -13,7 +13,7 @@ import type { EngineStatusView } from '@shared/engine'
 export const SPLASH_MIN_MS = 1800
 /** The honest status line changes at these points (NFR-01). */
 export const SPLASH_SLOW_MS = 8000
-export const SPLASH_LONG_WAIT_MS = 20_000
+export const SPLASH_LONG_WAIT_MS = 30_000
 export const SPLASH_TIP_MS = 4500
 
 export const SPLASH_TAGLINE = 'Your library, your way.'

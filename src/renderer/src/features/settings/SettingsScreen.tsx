@@ -10,8 +10,8 @@ import { AppearanceSettingsBoard } from './AppearanceSettingsBoard'
 import { ContentSettingsBoard } from './ContentSettingsBoard'
 import { DownloadsSettingsBoard } from './DownloadsSettingsBoard'
 import { TraySettingsBoard } from './TraySettingsBoard'
-import { NotInBuildBoard } from './NotInBuildBoard'
 import { ReaderSettingsBoard } from './ReaderSettingsBoard'
+import { ShortcutsSettingsBoard } from './ShortcutsSettingsBoard'
 import {
   SETTINGS_SECTIONS,
   sectionFromPath,
@@ -30,13 +30,7 @@ function Board({ section }: { readonly section: SettingsSectionId }) {
     case 'appearance':
       return <AppearanceSettingsBoard />
     case 'shortcuts':
-      return (
-        <NotInBuildBoard
-          title="Shortcuts"
-          description="The keys that move around the app."
-          planned="Ctrl+1…6, Ctrl+, , Ctrl+K and Ctrl+B already work and are documented in the SRS (§9). Rebinding them, spotting conflicts and resetting to defaults (FR-SET-03) need a shortcut editor the key handler can read; today the bindings are a fixed table in lib/shortcuts.ts."
-        />
-      )
+      return <ShortcutsSettingsBoard />
     case 'downloads':
       return <DownloadsSettingsBoard />
     case 'tray':

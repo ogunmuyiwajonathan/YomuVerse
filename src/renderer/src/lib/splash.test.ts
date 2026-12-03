@@ -53,10 +53,12 @@ describe('shouldShowSplash (FR-NAV-14)', () => {
 })
 
 describe('honest status line', () => {
-  it('changes at 8 s and 20 s, with no percentage', () => {
+  it('changes at 8 s and 30 s, with no percentage', () => {
     expect(splashStatusLine(0)).toBe('Opening your library...')
     expect(splashStatusLine(SPLASH_SLOW_MS - 1)).toBe('Opening your library...')
     expect(splashStatusLine(SPLASH_SLOW_MS)).toBe('Getting your sources ready...')
+    // Still the slow line one millisecond before the long-wait threshold.
+    expect(splashStatusLine(SPLASH_LONG_WAIT_MS - 1)).toBe('Getting your sources ready...')
     expect(splashStatusLine(SPLASH_LONG_WAIT_MS)).toBe('This is taking longer than usual.')
     expect(splashStatusLine(60_000)).not.toMatch(/\d/)
   })
