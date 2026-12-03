@@ -937,7 +937,7 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 
 **Order:** the **last** stage, after Stage 7's startup splash and first-run tours, Stage 8's background/tray engine and installer, and Stage 9. Nothing here begins before all of those are done.
 
-**SRS IDs:** FR-ABOUT-05, 05a–05e; FR-ABOUT-02; FR-SYS-01; SYS-15.
+**SRS IDs:** FR-ABOUT-05, 05a–05e; **05f–05s** (update UI, download policy, launch card, notifications, offline gating, state store and build order); FR-ABOUT-02; FR-SYS-01; FR-SET-06; SYS-15.
 
 ### Tasks, in order
 
@@ -945,10 +945,104 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 2. **b. Updater dependency and publish config.** Install `electron-updater`. Add the electron-builder `publish` block: provider `github`, owner `ogunmuyiwajonathan`, repo as chosen in (a). NSIS target, `oneClick: false`, `deleteAppDataOnUninstall: false`.
 3. **c. Main-process updater module.** `autoDownload: false`, `autoInstallOnAppQuit: true`; check 5 s after launch **only when `app.isPackaged`**; IPC handlers for check / download / install; forward events to the renderer — checking, available, none, progress, ready, error.
 4. **d. Preload bridge.** Expose `window.updater` with `check`, `download`, `install`, `on`. Keep `contextIsolation` on.
-5. **e. UI.** "Update available" toast, About page "Check for updates" button, download progress bar, "Restart to update" button. Match the existing design system.
+5. **e. UI.** The full update UI specified under **Update UI** below: the floating icon, the sidebar and Settings signals, the popover panel, the Settings rows in Tray & updates and Advanced, and the updater store they read from. The UI may be built earlier against a mock updater (see **Build order**); this stage connects it to `electron-updater` events and does not redesign it.
 6. **f. GitHub Actions workflow on tag `v*`.** windows-latest, `npm ci`, build, `electron-builder --win --publish always`, `GH_TOKEN` from `secrets.GITHUB_TOKEN`, permissions `contents: write`.
 7. **g. Release procedure in README.** `npm version patch`, `git push`, `git push --tags`.
 8. **h. Test plan.** Install v0.1.0 from the built installer, publish v0.1.1, confirm the installed app detects, downloads, installs, relaunches, and that library, settings and downloaded manga survive.
+
+### Update UI (task e in detail)
+
+Owner-specified 2026-12-03. This is the shape the UI must have; the mock-first build order below
+lets it be built before the release stage exists.
+
+1. **Floating update icon (FR-ABOUT-05f).** A circular button with a download icon, shown **only
+   while an update is available** and app-wide by default at the bottom-right of the window. It is
+   **hidden in the reader** (the reader owns its own chrome and a floating button over a page is
+   noise). It can be **dragged anywhere inside the window**, is clamped to the window bounds, and
+   **snaps to the nearest edge on release**; the position is **persisted locally** so it comes back
+   where it was left. It carries a **soft pulse until it has been opened once**, then stays static.
+   **Later** dismisses it until the next launch.
+2. **Sidebar signals (FR-ABOUT-05g).** A **coloured dot in the same accent colour** on the main
+   sidebar's **Settings** item and on the **Tray & updates** tab inside Settings while an update is
+   waiting. The `v0.0.1` line at the bottom of the sidebar becomes **`v0.0.1 · Update available`**
+   while one exists.
+3. **Update panel (FR-ABOUT-05h).** A **popover anchored to the icon, not a modal**, so reading is
+   never blocked. Header: **"Update available"**, current version → new version, release date and
+   size. Body: the **release notes from the GitHub release body, as markdown, scrollable, capped
+   height**. The primary button follows the state: **Download** → **progress bar with percent** →
+   **Restart to update**. Secondary actions: **View on GitHub**, **Later**, **Skip this version**.
+   A failure shows the **message plus Retry** (FR-UI-01, never raw IPC text). If chapters are
+   downloading when Restart is pressed, warn **"N downloads in progress, they'll resume after
+   restart"** before restarting. **An update never touches user data** — state that where it shows.
+4. **Settings placement (FR-ABOUT-05i).** **Tray & updates**: auto-check toggle, last-checked time,
+   update channel, and a **mirrored Restart to update** button while an update is ready.
+   **Advanced**: add **only** a "Check for updates" button and the last-checked time — **no
+   app-restart button there**, because **Restart engine** stays the only restart in Advanced and two
+   restarts side by side would be indistinguishable. When checks are wired, **remove** the
+   "Update checks arrive with the release channel." hint on the app-version row
+   (`AdvancedSettingsBoard.tsx`), which exists only because the feature was not built yet.
+5. **State store (FR-ABOUT-05j).** One **updater store** with the states **idle, checking,
+   available, downloading, ready, error**, plus **progress, version, notes and `skippedVersion`**.
+   Every surface — icon, dots, version line, panel, Settings rows — reads **only** from this store,
+   so no two of them can disagree about whether an update exists.
+
+6. **Download policy (FR-ABOUT-05l).** The app **checks automatically** — once on launch after the
+   app is idle, then **every few hours** — and a check is a tiny `latest.yml` request, nothing more.
+   **`autoDownload` is OFF by default**: the user starts the download from the panel. **Tray &
+   updates: "Download updates automatically" (default off)**; when it is on, the download **must
+   not start while chapters are downloading** — it waits until the queue is idle, so an update
+   cannot compete with the reader's downloads for bandwidth or disk. Installation is **on the
+   user's terms**: **Restart to update**, or install on next quit (`autoInstallOnAppQuit`). The app
+   **never restarts without a user action**. Cancelling a download and pressing Download again is
+   the accepted recovery — **no custom resume queue**. A release **flagged critical in its notes**
+   gets a **stronger prompt** (wording, and it is not offered a "Later" that silently loses it),
+   but it **still never installs without a user-triggered restart**.
+7. **Panel behaviour (FR-ABOUT-05m).** Clicking the icon toggles the panel: **click outside, Esc, or
+   the icon again closes it**. Closing the panel **does not stop a running download**; the icon
+   then shows a **small progress ring** so the work stays visible while the panel is shut.
+8. **Launch "What's new" card (FR-ABOUT-05n).** On launch, when a newer version exists and has not
+   been skipped, a **small centred card** appears **after the splash**, **once the app is idle on a
+   main page**, with a short delay — version, release notes, **Download / Later / Skip this
+   version**, X and Esc to close. It **never** shows **during the first-run wizard, the tours, the
+   splash, inside the reader, or on top of another popup**; if a tour is active it **defers to the
+   next launch**. After restarting into the new version it shows **once** as **"Updated to X, here's
+   what changed"**.
+9. **Later, Skip and the dimmed icon (FR-ABOUT-05o).** **Later** keeps the icon and allows the card
+   **at most twice per version**, after which the icon is the only prompt. **Skip this version**
+   stores **`skippedVersion`**: no launch card and **no OS notification** for that version, while
+   the **icon stays (dimmed)** so the update is still one click away. A **newer release clears the
+   skip** and shows the card again.
+10. **OS notifications (FR-ABOUT-05p).** The icon and the sidebar dots are the **always-on**
+    signal. A **native OS notification** ("YomuVerse X is available") fires **once per release**,
+    **only when the app is minimised or in the tray** — never while the user is in the window, never
+    twice for the same version, never for a skipped version.
+11. **Offline gating (FR-ABOUT-05q).** Every check, the launch card, the OS notification and the
+    Download button run **only when the user is online** (`navigator.onLine`, with a **real request
+    failure as the fallback** — the flag alone lies). Offline, the app is **quiet**: **no error
+    toasts, no failed-check banner, no card**, and the icon and dots **do not appear**. Tray &
+    updates says **"You're offline. Updates will be checked when you're back online"** with a
+    **disabled** Check for updates button. When connectivity returns, **one silent check** runs,
+    **debounced** so a flickering connection cannot storm the server. A download interrupted by
+    going offline **pauses with a calm "Waiting for connection" state** and a retry — **no error
+    styling**. The check **never blocks or delays startup**.
+12. **Settings rows (FR-ABOUT-05r).** Tray & updates holds: **Check for updates automatically
+    (on)**, **Download updates automatically (off)**, **Show update prompts at launch (on)**,
+    **Reset skipped version**, **last-checked time**, and the **update channel**.
+13. **State store fields (FR-ABOUT-05s).** The updater store adds **offline**, **skipped**,
+    **`dismissedCount`**, **`lastNotifiedVersion`** and **`lastCardShownVersion` /
+    `lastCardShownCount`** to the states and fields above, and the **dev-only switch can simulate
+    offline, available, downloading, ready, error and skipped**.
+
+**Build order (FR-ABOUT-05k).** The UI above may be **built earlier than this stage, against a mock
+updater** with a **dev-only switch** that flips the store between its states — that is how the
+design, the drag/snap and every state can be reviewed without a release to update to. In the final
+stage the only work is **connecting `electron-updater`'s events to that store**: no UI rework, no
+second source of truth. Real `electron-updater`, GitHub repo creation (via MCP), the tag workflow
+and the release steps stay here, as already recorded, and **everything stays local git until the
+owner says they are pushing to GitHub**.
+
+**Tour anchors.** Add `data-tour` anchors for the update icon and panel to `steps.ts` **only if the
+tour actually covers the updater**; otherwise skip them — an anchor with no step is dead markup.
 
 ### Constraints
 
@@ -958,6 +1052,9 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 - **No code signing in v1**; the SmartScreen warning is accepted and documented.
 - The installer/updater must **never touch the user data folder**.
 - Before `quitAndInstall`, stop the engine and wait (FR-ABOUT-05b); back up engine data when an update also bumps the engine version (FR-ABOUT-05c).
+- **No restart without the user's action** (FR-ABOUT-05l): the app may install on next quit, but it never calls `quitAndInstall` itself.
+- **Startup is never gated on a check** (FR-ABOUT-05q): the update check runs after the app is idle and its failure is silent.
+- **Offline is a normal state, not an error** (FR-ABOUT-05q): no toast, no banner, no card; the icon and dots are simply absent.
 
 ### Done when
 
@@ -965,6 +1062,37 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 - [ ] Tasks a–h above are complete, in that order
 - [ ] No repo, workflow file, updater code or release exists before this stage was unlocked
 - [ ] The v0.1.0 → v0.1.1 install test passes with library, settings and downloaded manga intact
+- [ ] Tray & updates carries the auto-check toggle, the auto-download toggle, the launch-prompt toggle,
+      Reset skipped version, the last-checked time and the channel; Advanced has only Check for updates
+      and the last-checked time, so Restart engine stays the only restart there and the "arrive with
+      the release channel" hint is gone (FR-ABOUT-05i)
+- [ ] One updater store feeds the icon, both dots, the version line, the panel, the launch card and both
+      Settings boards — no surface calls the updater API directly (FR-ABOUT-05j)
+- [ ] The floating icon appears only while an update waits, is hidden in the reader, drags and snaps
+      to an edge, and its position survives a restart (FR-ABOUT-05f)
+- [ ] The Settings dot, the Tray & updates dot and the `v0.0.1 · Update available` line appear and
+      clear together, from the same store (FR-ABOUT-05g, 05j)
+- [ ] The panel opens anchored to the icon, closes on outside click / Esc / the icon, and a download
+      keeps running while it is shut, with a progress ring on the icon (FR-ABOUT-05h, 05m)
+- [ ] A check runs once after launch and then periodically, `autoDownload` stays off until the user
+      asks, and an automatic download waits for the chapter queue to be idle (FR-ABOUT-05l)
+- [ ] Nothing restarts the app by itself; Restart to update and install-on-quit both follow a user
+      action, and a critical release is louder without bypassing that rule (FR-ABOUT-05l)
+- [ ] The launch card appears after the splash on a main page, is capped at two shows per version,
+      never appears in the wizard / tours / splash / reader, and defers while a tour is active
+      (FR-ABOUT-05n)
+- [ ] Skip marks the version: no card and no notification for it, a dimmed icon remains, and a newer
+      release clears the skip (FR-ABOUT-05o)
+- [ ] The OS notification fires once per release, only while minimised or in the tray, never for a
+      skipped version (FR-ABOUT-05p)
+- [ ] With the network off there is no toast, banner or card, Tray & updates shows the offline line
+      with a disabled Check button, one debounced silent check runs on reconnect, and an interrupted
+      download says "Waiting for connection" with Retry (FR-ABOUT-05q)
+- [ ] Tray & updates shows all five controls and the last-checked time; Reset skipped version brings
+      the card back (FR-ABOUT-05r)
+- [ ] After an update the "Updated to X, here's what changed" card shows exactly once (FR-ABOUT-05n)
+- [ ] The dev switch reproduces offline, available, downloading, ready, error and skipped before the
+      real updater is connected (FR-ABOUT-05k, 05s)
 
 ### Report
 

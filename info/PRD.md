@@ -86,6 +86,7 @@ We do not compete by inventing sources or hosting content. We compete on **deskt
 
 **Keeping up**
 - US-13. I see unread counts, an Updates feed, and a Windows notification when new chapters arrive, even if the window is closed to the tray.
+- US-13a. When a new version of YomuVerse is out I see it without hunting for it: a small update button appears, the sidebar says "Update available", and a card explains what changed at launch. I start the download and restart when I choose — the app never restarts itself — and it stays quiet about updates when I'm offline or when I've skipped that version.
 - US-14. I can download chapters and read them with no internet.
 - US-15. I can drag a `.cbz` file into the app and read it.
 
@@ -120,7 +121,7 @@ The app has no telemetry, so these are **verified benchmarks and acceptance chec
 | Tier | Meaning | Contents (see SRS priorities) |
 |---|---|---|
 | **MVP (P0)** | Usable app you can read with every day | Sidebar shell, setup wizard, engine, extensions, browse, details, reader with auto-scroll, library, favourites, categories, recent, folder choice, 18+ gate |
-| **v1 (P1)** | Release candidate | Updates and notifications, tray and boss key, downloads and offline, statistics, backup/restore, rebindable shortcuts, themes, About, Ctrl+K, installer and auto-update, Community UI demo |
+| **v1 (P1)** | Release candidate | Updates and notifications, tray and boss key, downloads and offline, statistics, backup/restore, rebindable shortcuts, themes, About, Ctrl+K, installer and auto-update (floating update button, an anchored update panel, a launch "What's new" card, one OS notification per release, and quiet offline behaviour — FR-ABOUT-05f–05s; ships only in the locked Final Stage), Community UI demo |
 | **Later (P2)** | After v1 | Sign-in, Trending, real likes/comments with moderation, global search, double-page, image filters, `.cbz` export, source migration |
 
 ## 9. Key product decisions
@@ -160,3 +161,4 @@ v1 ships when: every stage's **"Done when"** checks in `info/ROADMAP.md` pass fo
 |---|---|---|
 | 0.1 | 2026-10-12 | First draft from planning conversation and mockup review |
 | 0.2 | 2026-10-14 | Applied decision D-12: corrected §3 positioning (Moku and Tachidesk-JUI already bundle their own Suwayomi instance, so the "no desktop option" framing was wrong); reworded §12 release gate to "each stage's Done-when checks + the SRS 12.1 MVP checkpoint" |
+| 0.3 | 2026-12-04 | **Auto-update experience stated (FR-ABOUT-05f–05s) — docs only, no code.** Added user story **US-13a**: a small update button appears when a version is out, the sidebar says "Update available", a launch card explains what changed, the user starts the download and chooses when to restart, the app never restarts itself, and it stays quiet offline and for a skipped version. §8 v1 row now spells out the auto-update surface (floating update button, anchored update panel, launch "What's new" card, one OS notification per release, quiet offline behaviour) and notes it ships only in the locked Final Stage. |

@@ -25,6 +25,14 @@
 - Blockers: None.
 - Last update: 2026-12-04
 
+- Stage: Final Stage update behaviour docs (FR-ABOUT-05f–05s, docs only)
+- Goal: the locked Final Stage records the whole update experience — floating icon, sidebar signals, anchored panel, launch What's-new card, Later/Skip, OS notification, offline gating, download policy (never self-restart), Settings rows and the extended store — with requirement IDs and acceptance boxes, and no code.
+- Files in play: `info/STAGES.md` (Final Stage: SRS-ID line, task e, new "Update UI (task e in detail)" section with 13 groups, 3 constraints, 12 Done-when boxes), `info/YomuVerse-SRS.md` (FR-ABOUT-05f–05s rows, FR-ABOUT-05 pointer, Final Stage constraints paragraph, change-log 0.155), `info/ROADMAP.md` (Final Stage SRS-ID line, task e, constraints, index row, change-log 0.154), `info/PRD.md` (US-13a, §8 v1 row, change-log 0.3).
+- Evidence: docs only — grep shows the new IDs and boxes in place; no source file touched, no repo/workflow/updater code created.
+- Next step: commit the four docs with explicit paths and report the changed files and new IDs.
+- Blockers: None.
+- Last update: 2026-12-04
+
 ## History
 
 | # | Stage | Status | Finished |
