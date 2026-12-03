@@ -2,12 +2,12 @@
 
 ## Active
 - Stage: FR-SET-03 shortcuts editor + hybrid tours (orchestrator ses_manga_tour)
-- Goal: A1 done (`6fbc690`); A2 Shortcuts board + splash 30s done (`1d2772d`); next B1 docs → B2–B5 hybrid tours (custom engine, no driver.js).
-- Files in play: A1+A2 committed (`shortcuts.ts`, `settings.ts`, ShortcutsSettingsBoard, SettingsScreen, splash.ts). Next: `info/YomuVerse-SRS.md`, `info/STAGES.md` for FR-UI-09/FR-RDR-50 hybrid tour wording, then `tour/` engine.
-- Evidence: `npx tsc --noEmit -p tsconfig.web.json` → 0; `npx vitest run splash.test.ts ShortcutsSettingsBoard.test.tsx shortcuts.test.ts` → 41/41; eslint on touched files exit 0. Commits `6fbc690`, `1d2772d`.
-- Next step: claim B1 paths; rewrite FR-UI-09/FR-RDR-50 acceptance for two hybrid tours.
-- Blockers: Free-quota killed coder subagents — A2+splash implemented in-session. Reader/downloads stages owned by `ses_reader_dl_fixes` (see below).
-- Last update: 2026-12-02
+- Goal: A1 `6fbc690`, A2+splash `1d2772d`, B1 docs `2d1dec4` done. Next B2 tour engine → B3 app tour → B4 reader tour → B5 gates (custom engine, no driver.js).
+- Files in play: committed: shortcuts binding/board, splash 30s, hybrid FR-UI-09/FR-RDR-50 docs. Next: `src/renderer/src/features/tour/` (TourOverlay, steps.ts, host) + `data-tour` anchors + `settings.tours`.
+- Evidence: tsc web 0; vitest 41/41 (A2/splash); B1 is docs-only (`2d1dec4`). Full suite earlier 1405+/1424.
+- Next step: claim tour paths; build B2 generic overlay + settings.tours + single `tour/steps.ts`.
+- Blockers: Free-quota killed coder subagents — implement in-session when it dies. Reader/downloads owned by `ses_reader_dl_fixes`. ROADMAP still has old two-part tour copy (not claimed).
+- Last update: 2026-12-03
 
 - Stage: Downloads paused rows + manga-page download state (other session)
 - Goal: Pause all leaves the chapters on screen reading "Paused"; one Start/Pause toggle; the manga page shows Queued/Downloading/Downloaded per chapter; the "Read" status chip is gone.
@@ -33,6 +33,7 @@
 | 2 | Recent right-click menu + live engine cover URLs | done | 2026-12-02 |
 | 3 | Shortcut binding layer (FR-SET-03 A1) | done | 2026-12-02 |
 | 4 | Shortcuts rebind board + splash long-wait 30s (FR-SET-03 A2) | done | 2026-12-02 |
+| 5 | Hybrid two-tour docs FR-UI-09/FR-RDR-50 + splash 30s wording (B1) | done | 2026-12-03 |
 
 ## Unresolved
 
