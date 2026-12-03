@@ -48,7 +48,7 @@ export function AppLayout({ version }: { version: string }) {
   // refresh or an install/update/uninstall moves both without a timer.
   const extensionUpdates = useExtensionUpdates()
   // FR-UPD-05: titles with unread chapters get a count on the Updates nav item, from the same
-  // ['library'] cache the shelf uses — no second read of the engine.
+  // ['library'] cache the shelf uses â€” no second read of the engine.
   const updatesCount = useUpdatesCount()
 
   // D-42: the saved choice, OR a temporary narrow-window collapse. The narrow case never
@@ -60,7 +60,7 @@ export function AppLayout({ version }: { version: string }) {
     void load()
   }, [load])
 
-  // FR-NAV-03: Ctrl+B, plus the Ctrl+1..6 / Ctrl+, navigation hints — rebound ids applied
+  // FR-NAV-03: Ctrl+B, plus the Ctrl+1..6 / Ctrl+, navigation hints â€” rebound ids applied
   // over the defaults (FR-SET-03); with no overrides this is exactly GLOBAL_SHORTCUTS.
   const shortcutOverrides = useSettings((s) => s.shortcuts)
   const shortcuts = useMemo(() => resolveShortcuts(shortcutOverrides), [shortcutOverrides])
@@ -201,7 +201,7 @@ export function AppLayout({ version }: { version: string }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // FR-NAV-06: the reader owns the whole window — no sidebar while reading.
+  // FR-NAV-06: the reader owns the whole window â€” no sidebar while reading.
   const isReader = location.pathname.startsWith('/read')
 
   if (!loaded) {
@@ -269,7 +269,7 @@ export function AppLayout({ version }: { version: string }) {
         }}
       />
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-        {/* The list ? details crossing is the only route change that changes the screen's job. */}
+        {/* The list â†’ details crossing is the only route change that changes the screen's job. */}
         <ScreenTransition>
           <Outlet />
         </ScreenTransition>
