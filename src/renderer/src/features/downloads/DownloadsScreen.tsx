@@ -5,13 +5,14 @@
  */
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Download, Loader2, RotateCcw } from 'lucide-react'
+import { ArrowLeft, ArrowDownWideNarrow, ArrowUpWideNarrow, Download, Loader2, RotateCcw } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { ItemContextMenu, type ItemContextMenuItem } from '@/components/ItemContextMenu'
 import { MangaCover } from '@/components/MangaCover'
+import { RowActionsMenu, type RowActionItem } from '@/components/RowActionsMenu'
 import { PageBanner } from '@/components/PageBanner'
 import { ScreenHeader } from '@/components/ScreenHeader'
 import { ToolbarButton } from '@/components/ToolbarButton'
@@ -30,7 +31,16 @@ import {
 import { retryDownload } from './retryDownload'
 import { ChapterPageThumb } from './ChapterPageThumb'
 import { DownloadStateCount, DownloadStateIcon } from './DownloadStateIcon'
-import { applyPaused, forgetPaused, mangaQueueIds, pausedChapters, rememberPaused } from './downloadScope'
+import {
+  applyPaused,
+  forgetPaused,
+  mangaQueueIds,
+  pauseChapter,
+  pausedChapters,
+  queueChapterFirst,
+  rememberPaused,
+  resumeChapter
+} from './downloadScope'
 
 type WriteResult = { ok: boolean; error?: { message: string } }
 type Confirmation = {
@@ -78,6 +88,17 @@ export function DownloadsScreen() {
     point: { x: number; y: number }
     trigger: HTMLElement
   } | null>(null)
+  /**
+   * The chapter row whose own menu is open. It shares `RowActionsMenu` with the Details page, so a
+   * kebab here and a right-click there open the same actions in the same order.
+   */
+  const [chapterMenu, setChapterMenu] = useState<number | null>(null)
+  /**
+   * Oldest first is the reading order and the one the list has always used; newest first is the
+   * other half of the owner's ask. Local state, not a setting: it is a way of looking at this
+   * list, and the page it belongs to reopens the way the list is written in the source.
+   */
+  const [oldestFirst, setOldestFirst] = useState(true)
 
   const status = useQuery({
     queryKey: ['downloads'],
@@ -142,7 +163,13 @@ export function DownloadsScreen() {
         : applyPaused(mergeDownloadChapters(mangaQueue, mangaStored, detail?.chapters ?? []), selected),
     [selected, mangaQueue, mangaStored, detail]
   )
-  const visibleRows = useMemo(() => rows.filter((row) => row.state !== 'available'), [rows])
+  const orderedRows = useMemo(
+    // `mergeDownloadChapters` already returns reading order (lowest chapter number first), so
+    // newest-first is that list reversed — no second comparator to keep in step with it.
+    () => (oldestFirst ? rows : [...rows].reverse()),
+    [rows, oldestFirst]
+  )
+  const visibleRows = useMemo(() => orderedRows.filter((row) => row.state !== 'available'), [orderedRows])
   const notDownloaded = rows.filter((row) => row.state === 'available').length
   const scopedQueue = useMemo(() => mangaQueueIds(queue, selected ?? 0), [queue, selected])
   /**
@@ -184,6 +211,68 @@ export function DownloadsScreen() {
       return
     }
     await refresh()
+  }
+
+  /**
+   * One chapter's actions, behind the row's kebab and its right-click menu. They are the same
+   * engine calls the bulk controls make, scoped to a single id through `downloadScope`, so "paused"
+   * means the same thing here as it does for Pause all.
+   */
+  async function pauseOne(row: DownloadChapterRow): Promise<void> {
+    if (selected === null) return
+    const result = await pauseChapter(window.api, selected, row.id)
+    if (!result.ok) {
+      toast.error('Could not pause that chapter', result.message ?? '')
+      return
+    }
+    toast.info(
+      row.chapterNumber === null ? 'Chapter paused' : `Chapter ${row.chapterNumber} paused`,
+      'Pause all and Resume put paused chapters back in the queue.'
+    )
+    await refresh()
+  }
+
+  async function resumeOne(row: DownloadChapterRow): Promise<void> {
+    if (selected === null) return
+    const result = await resumeChapter(window.api, selected, row.id)
+    if (!result.ok) {
+      toast.error('Could not resume that chapter', result.message ?? '')
+      return
+    }
+    await refresh()
+  }
+
+  async function queueFirstOne(row: DownloadChapterRow): Promise<void> {
+    const result = await queueChapterFirst(window.api, row.id)
+    if (!result.ok) {
+      toast.error('Could not move that chapter to the front', result.message ?? '')
+      return
+    }
+    toast.success('Next in the queue', row.name)
+    await refresh()
+  }
+
+  /**
+   * Take one chapter out of the queue. Rehearsable, not destructive — the file was never written —
+   * so it carries Undo rather than a confirmation, the same rule the Clear queue control follows.
+   */
+  async function removeOne(row: DownloadChapterRow): Promise<void> {
+    const result = await window.api.downloadsDequeue(row.id)
+    if (!result.ok) {
+      toast.error('Could not remove that chapter', result.error.message)
+      return
+    }
+    await refresh()
+    toast.info('Removed from the queue', row.name, {
+      label: 'Undo',
+      run: () => {
+        void (async () => {
+          const back = await window.api.downloadsEnqueue(row.id)
+          if (!back.ok) toast.error('Could not put that chapter back', back.error.message)
+          else await refresh()
+        })()
+      }
+    })
   }
 
   /** Queue ids in the engine's bounded batches; reports how many it accepted before a refusal. */
@@ -261,6 +350,72 @@ export function DownloadsScreen() {
         toast.success(ids.length === 1 ? 'Chapter deleted' : `${ids.length} chapters deleted`)
         setSelection({ mangaId: selected, on: false, ids: [] })
         await refresh()
+      }
+    })
+  }
+
+  /**
+   * The row's own menu, shared by the kebab and the right-click. Rows with nothing to do (an
+   * `available` catalogue chapter) never get here: this list only holds chapters the engine knows
+   * about.
+   */
+  const rowMenuItems = (row: DownloadChapterRow): RowActionItem[] => {
+    const items: RowActionItem[] = []
+    if (row.state === 'queued' || row.state === 'downloading') {
+      items.push({ id: 'pause', label: 'Pause this download', onSelect: () => void pauseOne(row) })
+    }
+    if (row.state === 'queued') {
+      items.push({
+        id: 'queue-first',
+        label: 'Move to the front',
+        onSelect: () => void queueFirstOne(row)
+      })
+    }
+    if (row.state === 'failed') {
+      items.push({ id: 'retry', label: 'Retry download', onSelect: () => void retry(row.id) })
+    }
+    if (row.state === 'paused') {
+      items.push({ id: 'resume', label: 'Resume download', onSelect: () => void resumeOne(row) })
+    }
+    if (row.state === 'queued' || row.state === 'failed') {
+      items.push({
+        id: 'remove',
+        label: 'Remove from the queue',
+        onSelect: () => void removeOne(row)
+      })
+    }
+    if (row.state === 'downloaded') {
+      items.push({ id: 'read', label: 'Read chapter', onSelect: () => openChapter(row) })
+      items.push({
+        id: 'delete',
+        label: 'Delete download',
+        danger: true,
+        onSelect: () =>
+          askDelete(
+            'Delete this downloaded chapter?',
+            `Chapter ${row.chapterNumber ?? row.id} will be removed from this device. This cannot be undone.`,
+            [row.id],
+            []
+          )
+      })
+    }
+    return items
+  }
+
+  /**
+   * Read a chapter from this page. Route state matters here: the URL carries ids only, so without
+   * it the reader titles its bar "Chapter" instead of the manga.
+   */
+  function openChapter(row: DownloadChapterRow): void {
+    navigate(`/read/${selected}?chapter=${row.id}`, {
+      state: {
+        mangaTitle: detail?.manga.title ?? detailTitle,
+        chapterName: row.name,
+        sourceId: detail?.manga.source?.id,
+        chapterNumber: row.chapterNumber,
+        genres: detail?.manga.genre,
+        coverPath: detailCover ?? undefined,
+        sourceName: detail?.manga.source?.displayName ?? detail?.manga.source?.name
       }
     })
   }
@@ -622,6 +777,22 @@ export function DownloadsScreen() {
               ) : null}
               <ToolbarButton
                 variant="glass"
+                testId="downloads-sort"
+                label={oldestFirst ? 'Show newest chapters first' : 'Show oldest chapters first'}
+                onClick={() => setOldestFirst((value) => !value)}
+                className="!px-3 !py-1 text-xs"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  {oldestFirst ? (
+                    <ArrowDownWideNarrow className="size-3.5" aria-hidden="true" />
+                  ) : (
+                    <ArrowUpWideNarrow className="size-3.5" aria-hidden="true" />
+                  )}
+                  {oldestFirst ? 'Oldest first' : 'Newest first'}
+                </span>
+              </ToolbarButton>
+              <ToolbarButton
+                variant="glass"
                 testId="downloads-open-manga"
                 label="Open this manga's page"
                 onClick={() =>
@@ -650,7 +821,20 @@ export function DownloadsScreen() {
             <div
               key={row.id}
               data-testid={`downloads-chapter-${row.id}`}
-              className="flex items-center gap-3 rounded-card border border-border/60 bg-surface-raised p-3"
+              onContextMenu={(event) => {
+                event.preventDefault()
+                setChapterMenu(row.id)
+              }}
+              onKeyDown={(event) => {
+                // Shift+F10 and the Menu key do what a right-click does, from the row's buttons.
+                if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+                  event.preventDefault()
+                  setChapterMenu(row.id)
+                }
+              }}
+              className={`flex items-center gap-3 rounded-card border bg-surface-raised p-3 ${
+                chapterMenu === row.id ? 'border-accent/60 ring-1 ring-accent/40' : 'border-border/60'
+              }`}
             >
               {row.state === 'downloaded' ? (
                 <ChapterPageThumb
@@ -726,21 +910,7 @@ export function DownloadsScreen() {
                 <button
                   type="button"
                   data-testid={`downloads-read-${row.id}`}
-                  onClick={() =>
-                    navigate(`/read/${selected}?chapter=${row.id}`, {
-                      // Without this state the reader titles the bar "Chapter" instead of the
-                      // manga, because the URL carries only ids.
-                      state: {
-                        mangaTitle: detail?.manga.title ?? detailTitle,
-                        chapterName: row.name,
-                        sourceId: detail?.manga.source?.id,
-                        chapterNumber: row.chapterNumber,
-                        genres: detail?.manga.genre,
-                        coverPath: detailCover ?? undefined,
-                        sourceName: detail?.manga.source?.displayName ?? detail?.manga.source?.name
-                      }
-                    })
-                  }
+                  onClick={() => openChapter(row)}
                   className="hit-target shrink-0 rounded-pill border border-accent/60 px-2.5 py-1 text-xs text-text hover:bg-active-tint"
                 >
                   Read
@@ -763,6 +933,16 @@ export function DownloadsScreen() {
                 >
                   <span aria-hidden="true">×</span>
                 </button>
+              ) : null}
+              {!selecting ? (
+                <RowActionsMenu
+                  label={`Actions for chapter ${row.chapterNumber ?? row.id}`}
+                  items={rowMenuItems(row)}
+                  open={chapterMenu === row.id}
+                  onOpenChange={(open) => setChapterMenu(open ? row.id : null)}
+                  buttonTestId={`downloads-chapter-menu-${row.id}`}
+                  itemTestIdPrefix={`downloads-chapter-action-${row.id}`}
+                />
               ) : null}
             </div>
           ))}
