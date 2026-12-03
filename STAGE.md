@@ -18,12 +18,12 @@
 - Last update: 2026-12-02
 
 - Stage: Reader + Downloads UX batch (ses_reader_dl_fixes)
-- Goal: S1 chapter picker closes on outside click/Esc and opens at the current chapter (shipped `b2413f3`); S2 zoom remembered + stable per-title source key (shipped `9749936`); S3 200 ms auto-hide on down-scroll (shipped `ada4366`); S4 Details download button + kebab; S5 Downloads per-chapter kebab/right-click + Oldest/Newest.
-- Files in play: `src/renderer/src/features/reader/Reader.tsx`, `src/shared/reader/{modes,zoom,autoHide}.ts` (+ tests) done; next `DetailsScreen.tsx`, `ChapterMenu.tsx`, `DownloadsScreen.tsx`, `downloadScope.ts`.
-- Evidence: tsc web 0, eslint 0, `vitest run src/shared/reader` 167/167, build green, rows 0.163-0.165. Live CDP: picker centred on "Ch 197 Reading" (offset 0 px), Esc/outside-click close with focus restored; zoom 100->125 % survived library round-trip; mode saved as `2900023289777642714:228` and survived a stateless reopen; down-scroll hid the bar in 220/222 ms and up-scroll revealed it.
-- Next step: S4 - stateful download button and real kebab actions on the Details page.
+- Goal: S1 chapter picker closes on outside click/Esc and opens at the current chapter (`b2413f3`); S2 zoom remembered + stable per-title source key (`9749936`); S3 200 ms auto-hide on down-scroll (`ada4366`); S4 stateful download control + real chapter kebab/right-click on Details (`d549ade`); S5 per-chapter kebab/right-click + Oldest/Newest on Downloads (`2857a3c`). All five shipped.
+- Files in play: `src/renderer/src/features/reader/Reader.tsx`, `src/shared/reader/{modes,zoom,autoHide}.ts` (+ tests), `src/renderer/src/features/details/{DetailsScreen,ChapterMenu}.tsx` (ChapterMenu replaced by the shared `components/RowActionsMenu.tsx`), `src/renderer/src/features/downloads/{DownloadsScreen.tsx,downloadScope.ts}`.
+- Evidence: tsc web 0, eslint 0, reader tests 167/167, targeted downloads/details tests 57/57 (6 files), build green, rows 0.163-0.168. Live CDP: picker centred on "Ch 197 Reading" (0 px) with Esc/outside-click close and focus return; zoom 100->125 % survived a library round-trip; mode key `2900023289777642714:228` survived a stateless reopen; down-scroll hid the bar in 220/222 ms and up-scroll revealed it; a download click gave the row a pause control while the engine queued it, kebab Pause/Resume/queue-first (453->0)/Remove+Undo/Delete (ConfirmDialog) all acted, right-click and Shift+F10 opened the same menu; Downloads sorted #0,#1 <-> #1,#0 and its rows paused/resumed/fronted/removed with Undo, with a stored chapter's Delete behind the confirmation. Probe chapters were dequeued and the downloader left STARTED.
+- Next step: none — batch complete. Open question only: whether per-chapter pause should survive a restart (the registry is session state by design).
 - Blockers: None.
-- Last update: 2026-12-03
+- Last update: 2026-12-04
 
 ## History
 
