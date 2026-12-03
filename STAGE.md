@@ -2,11 +2,11 @@
 
 ## Active
 - Stage: FR-SET-03 shortcuts editor + hybrid tours (orchestrator ses_manga_tour)
-- Goal: A1 done; A2 Shortcuts board (rebind/conflict/reset) → B1 docs → B2–B5 hybrid tours (custom engine, no driver.js).
-- Files in play: A1 committed in `6fbc690` (`shortcuts.ts`, `settings.ts`, AppLayout, CommandPalette, AppShortcutOverlay, Sidebar). Next: new Shortcuts settings board component + settings screen route.
-- Evidence: `npx tsc --noEmit -p tsconfig.web.json` → 0; `npx vitest run shortcuts.test.ts appKeys.test.ts` → 19/19 pass; full suite earlier 1424 pass. Commit `6fbc690` excludes foreign `novelPluginLanguages` hunks.
-- Next step: claim A2 paths; dispatch coder for shortcuts board UI consuming `resolveShortcuts` / `setShortcut` / `resetShortcuts` / `findConflict`.
-- Blockers: None. Parallel session still owns downloads paused-rows stage (see below).
+- Goal: A1 done (`6fbc690`); A2 Shortcuts board + splash 30s done (`1d2772d`); next B1 docs → B2–B5 hybrid tours (custom engine, no driver.js).
+- Files in play: A1+A2 committed (`shortcuts.ts`, `settings.ts`, ShortcutsSettingsBoard, SettingsScreen, splash.ts). Next: `info/YomuVerse-SRS.md`, `info/STAGES.md` for FR-UI-09/FR-RDR-50 hybrid tour wording, then `tour/` engine.
+- Evidence: `npx tsc --noEmit -p tsconfig.web.json` → 0; `npx vitest run splash.test.ts ShortcutsSettingsBoard.test.tsx shortcuts.test.ts` → 41/41; eslint on touched files exit 0. Commits `6fbc690`, `1d2772d`.
+- Next step: claim B1 paths; rewrite FR-UI-09/FR-RDR-50 acceptance for two hybrid tours.
+- Blockers: Free-quota killed coder subagents — A2+splash implemented in-session. Reader/downloads stages owned by `ses_reader_dl_fixes` (see below).
 - Last update: 2026-12-02
 
 - Stage: Downloads paused rows + manga-page download state (other session)
@@ -32,6 +32,7 @@
 | 1 | Downloads per-manga controls (scoped Start/Pause/Clear, cross-manga bleed fix) | done | 2026-12-02 |
 | 2 | Recent right-click menu + live engine cover URLs | done | 2026-12-02 |
 | 3 | Shortcut binding layer (FR-SET-03 A1) | done | 2026-12-02 |
+| 4 | Shortcuts rebind board + splash long-wait 30s (FR-SET-03 A2) | done | 2026-12-02 |
 
 ## Unresolved
 
