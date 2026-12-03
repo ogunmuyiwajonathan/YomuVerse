@@ -17,6 +17,7 @@ import { PageBanner } from '@/components/PageBanner'
 import { ScreenHeader } from '@/components/ScreenHeader'
 import { ToolbarButton } from '@/components/ToolbarButton'
 import { WindowBar } from '@/components/WindowBar'
+import { useViewPref } from '@/lib/useViewPref'
 import { toast } from '@/store/toasts'
 import {
   DOWNLOAD_BATCH_LIMIT,
@@ -94,11 +95,13 @@ export function DownloadsScreen() {
    */
   const [chapterMenu, setChapterMenu] = useState<number | null>(null)
   /**
-   * Oldest first is the reading order and the one the list has always used; newest first is the
-   * other half of the owner's ask. Local state, not a setting: it is a way of looking at this
-   * list, and the page it belongs to reopens the way the list is written in the source.
+   * The chapter order is a remembered layout choice (FR-UI-04), the same way the Details page's
+   * sort is: leaving the page and coming back used to reset it. `oldest` is reading order and the
+   * list's historical default; `newest` is that list reversed, so the two cannot disagree about
+   * reading order.
    */
-  const [oldestFirst, setOldestFirst] = useState(true)
+  const [chapterOrder, setChapterOrder] = useViewPref('downloadsChapterOrder')
+  const oldestFirst = chapterOrder === 'oldest'
 
   const status = useQuery({
     queryKey: ['downloads'],
@@ -779,7 +782,7 @@ export function DownloadsScreen() {
                 variant="glass"
                 testId="downloads-sort"
                 label={oldestFirst ? 'Show newest chapters first' : 'Show oldest chapters first'}
-                onClick={() => setOldestFirst((value) => !value)}
+                onClick={() => setChapterOrder(oldestFirst ? 'newest' : 'oldest')}
                 className="!px-3 !py-1 text-xs"
               >
                 <span className="inline-flex items-center gap-1.5">

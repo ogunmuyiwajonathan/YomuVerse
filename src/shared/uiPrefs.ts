@@ -39,6 +39,12 @@ export const VIEW_PREF_CHOICES = {
   /** Details lists chapters by number, so the direction is a user choice like the view mode. */
   detailsChapterSort: ['desc', 'asc'],
   /**
+   * The Downloads manga page's chapter order. Same reasoning as the Details sort: reading order is
+   * a layout choice, and re-picking it after every visit was the only thing missing once the list
+   * gained a toggle.
+   */
+  downloadsChapterOrder: ['oldest', 'newest'],
+  /**
    * FR-LIB-13: the shelf's sort, filter and grid size are layout choices, so they survive a
    * restart. `downloaded` is deliberately not a stored filter — the chip is inert until Stage 5
    * owns the download store, so a stale value could only ever hide the whole shelf.
@@ -92,6 +98,7 @@ export const DEFAULT_VIEW_PREFS: { readonly [K in ViewPrefKey]: ViewPrefValues[K
   browseView: 'grid',
   browsePaging: 'pages',
   detailsChapterSort: 'desc',
+  downloadsChapterOrder: 'oldest',
   librarySort: 'added',
   libraryFilter: 'all',
   libraryGridSize: '6',

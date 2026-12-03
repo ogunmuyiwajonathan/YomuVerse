@@ -35,6 +35,16 @@ describe('validateViewPrefs', () => {
     })
   })
 
+  it('keeps the Downloads chapter order, and drops a value it does not know', () => {
+    // The Downloads list reads this through `useViewPref`, so a hand-edited or older value has to
+    // fall back to reading order instead of reaching the toggle as a third state.
+    expect(validateViewPrefs({ downloadsChapterOrder: 'newest' })).toEqual({
+      downloadsChapterOrder: 'newest'
+    })
+    expect(validateViewPrefs({ downloadsChapterOrder: 'random' })).toEqual({})
+    expect(DEFAULT_VIEW_PREFS.downloadsChapterOrder).toBe('oldest')
+  })
+
   it('drops an out-of-range value but keeps its valid neighbours', () => {
     expect(
       validateViewPrefs({ extensionsView: 'masonry', extensionsSort: 'za', browseKind: 'LATEST' })
