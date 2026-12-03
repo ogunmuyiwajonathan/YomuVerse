@@ -33,7 +33,8 @@ import {
 import { dimOpacity } from '@shared/reader/brightness'
 import {
   AUTO_HIDE_IDLE_MS,
-  autoHideDecision
+  autoHideDecision,
+  autoHideDelay
 } from '@shared/reader/autoHide'
 import { colourFilterCss } from '@shared/reader/colourFilters'
 import {
@@ -436,6 +437,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const edgeHintTimerRef = useRef<number | null>(null)
   const lastEdgeHintRef = useRef(0)
   const hideTimerRef = useRef<number | null>(null)
+  /** The delay the pending hide timer was armed with, so a shorter one can replace it. */
+  const hideDelayRef = useRef(0)
   const downTravelRef = useRef(0)
   const forwardTurnsRef = useRef(0)
   /** Paged mode stays on this page until an explicit turn changes it (LTR and RTL alike). */
@@ -449,6 +452,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
       window.clearTimeout(hideTimerRef.current)
       hideTimerRef.current = null
     }
+    hideDelayRef.current = 0
   }, [])
   /** One short notice per gesture when a paged reader refuses to cross into the next page. */
   const showPageEdgeHint = useCallback((): void => {
@@ -462,13 +466,25 @@ export function Reader({ fixture }: ReaderProps = {}) {
       setPageEdgeHint(false)
     }, 1800)
   }, [])
-  const armHideTimer = useCallback((): void => {
-    if (!chromeVisibleRef.current || hideTimerRef.current !== null) return
+  /**
+   * Arm the hide. A downward scroll while the bar is up gets the short delay (FR-RDR-37, owner
+   * 2026-12-02) and may replace a pending idle timer: otherwise a page turn a second earlier would
+   * keep the bar up for its full 1.5 s even though the reader has already started scrolling. The
+   * same delay never restarts the timer, or continuous scrolling would defer the hide forever.
+   */
+  const armHideTimer = useCallback((delay: number = AUTO_HIDE_IDLE_MS): void => {
+    if (!chromeVisibleRef.current) return
+    if (hideTimerRef.current !== null) {
+      if (delay >= hideDelayRef.current) return
+      window.clearTimeout(hideTimerRef.current)
+    }
+    hideDelayRef.current = delay
     hideTimerRef.current = window.setTimeout(() => {
       hideTimerRef.current = null
+      hideDelayRef.current = 0
       chromeVisibleRef.current = false
       setChromeVisible(false)
-    }, AUTO_HIDE_IDLE_MS)
+    }, delay)
   }, [])
   const revealChrome = useCallback((): void => {
     clearHideTimer()
@@ -1344,7 +1360,9 @@ export function Reader({ fixture }: ReaderProps = {}) {
       if (decision === 'show') {
         revealChrome()
       } else if (decision === 'hide') {
-        armHideTimer()
+        // `delta > 0` is the reader actually scrolling down this frame, which earns the 200 ms
+        // hide; a page turn (no delta) keeps the idle delay.
+        armHideTimer(autoHideDelay(delta > 0))
       }
     })
   }, [

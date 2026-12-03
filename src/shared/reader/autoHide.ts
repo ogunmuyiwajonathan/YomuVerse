@@ -28,6 +28,22 @@ export const AUTO_HIDE_UP_PX = 2
 /** How long the reader must settle before an eligible hide actually happens. */
 export const AUTO_HIDE_IDLE_MS = 1500
 
+/**
+ * A downward scroll while the bar is up is a deliberate "get out of the way" (owner, 2026-12-02):
+ * waiting 1.5 s for it made the bar trail the page instead of stepping aside. Half a second was
+ * still visible as a lag, and 200 ms reads as immediate without feeling like a twitch.
+ */
+export const AUTO_HIDE_SCROLL_MS = 200
+
+/**
+ * The delay an eligible hide waits out. Only a real scroll qualifies for the fast path: a forward
+ * page turn has no scroll delta at all, so it keeps the calm idle timer instead of hiding the bar
+ * the instant a fitted page changes.
+ */
+export function autoHideDelay(scrolledDown: boolean): number {
+  return scrolledDown ? AUTO_HIDE_SCROLL_MS : AUTO_HIDE_IDLE_MS
+}
+
 export type AutoHideDecision = 'show' | 'hide' | 'keep'
 
 export interface AutoHideInput {

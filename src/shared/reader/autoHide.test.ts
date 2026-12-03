@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 import {
   AUTO_HIDE_DOWN_PX,
   AUTO_HIDE_IDLE_MS,
+  AUTO_HIDE_SCROLL_MS,
   AUTO_HIDE_TOP_EDGE_PX,
   autoHideDecision,
+  autoHideDelay,
   type AutoHideInput
 } from './autoHide'
 
@@ -65,6 +67,15 @@ describe('reader auto-hide decision (FR-RDR-37)', () => {
 
   it('uses the novel reader’s 1.5 s idle, not its 2.5 s, for manga', () => {
     expect(AUTO_HIDE_IDLE_MS).toBe(1500)
+  })
+
+  it('hides quickly after a downward scroll, but not after a silent page turn', () => {
+    // Owner report 2026-12-02: the bar trailed the page for a second and a half while scrolling
+    // down. A real scroll now hides it almost at once; a fitted page turn has no scroll to read
+    // intent from, so it keeps the calm idle delay.
+    expect(AUTO_HIDE_SCROLL_MS).toBe(200)
+    expect(autoHideDelay(true)).toBe(AUTO_HIDE_SCROLL_MS)
+    expect(autoHideDelay(false)).toBe(AUTO_HIDE_IDLE_MS)
   })
 
   it('hides after a forward page turn even when a fitted page never scrolls', () => {
