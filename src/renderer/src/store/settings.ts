@@ -44,9 +44,10 @@ interface SettingsState {
    * second toggle with its own storage.
    */
   showAdultContent: boolean
-  /** FR-NOV-01: the Novels section shell; hidden in the sidebar and Settings until turned on. */
+  /** FR-NOV-01: forced off until the desktop release (owner 2026-12-03). */
   novelsEnabled: boolean
   /** The Sources screen's language filter, persisted like every other setting. */
+  novelPluginLanguages: string[]
   /** FR-NAV-09: the rail slides in on hover instead of holding its column. Off by default. */
   sidebarAutoHide: boolean
   /** FR-SET-09: OS preference, forced on, or forced off. */
@@ -70,6 +71,8 @@ interface SettingsState {
    * overlays this map on the defaults at every consumer.
    */
   shortcuts: Record<string, string>
+  /** First-run tours: true once finished or skipped (D-61 whole-object write on setTourSeen). */
+  tours: { app: boolean; reader: boolean }
   /**
    * Stage 3: the reader's own settings (fit, zoom, and the rest of the schema). Loaded with the
    * rest of `settings.json`; the reader writes a full copy on every change.
@@ -117,9 +120,12 @@ interface SettingsState {
   setShowAdultContent: (on: boolean) => Promise<void>
   /** FR-DSC-02: turn online discovery on or off; the one-time card and the Settings row both use it. */
   setDiscoveryEnabled: (on: boolean) => Promise<void>
-  /** FR-NOV-01: turn the Novels section on or off. */
+  /** FR-NOV-01: turn the Novels section on or off. No-op while the section is shut down. */
   setNovelsEnabled: (on: boolean) => Promise<void>
   /** Remember the Sources language filter; an empty list means "no languages selected". */
+  setNovelPluginLanguages: (languages: string[]) => Promise<void>
+  /** D-61: mark one first-run tour seen; writes the whole `tours` object. */
+  setTourSeen: (kind: 'app' | 'reader') => Promise<void>
   /**
    * FR-LIB-08: incognito reading. While on, the reader restores nothing and writes nothing —
    * no resume point, no Recent row, no statistics — and both the Library chip and the Settings
@@ -139,12 +145,14 @@ export const useSettings = create<SettingsState>((set, get) => ({
   loaded: false,
   showAdultContent: false,
   novelsEnabled: false,
+  novelPluginLanguages: [...DEFAULT_SETTINGS.novelPluginLanguages],
   sidebarAutoHide: false,
   reduceMotion: 'system',
   adultConfirmedAt: null,
   autoCollapsed: false,
   viewPrefs: {},
   shortcuts: {},
+  tours: { app: false, reader: false },
   reader: DEFAULT_SETTINGS.reader,
   reading: EMPTY_READING,
   incognito: false,
@@ -159,6 +167,11 @@ export const useSettings = create<SettingsState>((set, get) => ({
         loaded: true,
         showAdultContent: stored.showAdultContent === true,
         novelsEnabled: stored.novelsEnabled === true,
+        novelPluginLanguages: stored.novelPluginLanguages,
+        tours: {
+          app: stored.tours?.app === true,
+          reader: stored.tours?.reader === true
+        },
         sidebarAutoHide: stored.sidebarAutoHide === true,
         reduceMotion: stored.reduceMotion ?? 'system',
         adultConfirmedAt: stored.adultConfirmedAt ?? null,
@@ -177,6 +190,8 @@ export const useSettings = create<SettingsState>((set, get) => ({
         loaded: true,
         showAdultContent: false,
         novelsEnabled: false,
+        novelPluginLanguages: [...DEFAULT_SETTINGS.novelPluginLanguages],
+        tours: { app: false, reader: false },
         sidebarAutoHide: false,
         adultConfirmedAt: null,
         viewPrefs: {},
@@ -321,18 +336,31 @@ export const useSettings = create<SettingsState>((set, get) => ({
   },
 
   setNovelsEnabled: async (on: boolean) => {
-    // Paint first: the sidebar item appears/disappears on the same frame.
-    set({ novelsEnabled: on })
+    // Forced off until the desktop release; ignore any attempt to re-enable.
+    if (on) return
+    set({ novelsEnabled: false })
     try {
-      await window.api.settingsSet({ novelsEnabled: on })
+      await window.api.settingsSet({ novelsEnabled: false })
     } catch (cause) {
       reportFailure('settings:novelsEnabled', cause)
     }
   },
 
+  setTourSeen: async (kind) => {
+    const current = get().tours
+    if (current[kind]) return
+    const next = { ...current, [kind]: true }
+    set({ tours: next })
+    await persist({ tours: next })
+  },
+
+  setNovelPluginLanguages: async (languages) => {
     // Paint first: the Available list and its count react on the click, not on the write.
+    set({ novelPluginLanguages: languages })
     try {
+      await window.api.settingsSet({ novelPluginLanguages: languages })
     } catch (cause) {
+      reportFailure('settings:novelPluginLanguages', cause)
     }
   },
 

@@ -111,8 +111,16 @@ export interface Settings {
   uiZoom: number
   /** FR-DSC-02: the one-time Discover opt-in. No AniList request happens while this is false. */
   discoveryEnabled: boolean
-  /** FR-NOV-01: the Novels section shell; hidden in the sidebar and Settings until turned on. */
+  /**
+   * FR-NOV-01: the Novels section shell. Forced off until the desktop release (owner
+   * 2026-12-03) — `validateSettings` always returns false so older profiles stay shut.
+   */
   novelsEnabled: boolean
+  /**
+   * The Sources screen's language filter: canonical language labels (see `novelLanguages.ts`).
+   * A fresh install starts on English only; an empty list is a deliberate "none selected" state.
+   */
+  novelPluginLanguages: string[]
   showAdultContent: boolean
   adultConfirmedAt: string | null
   blurAdultCovers: boolean
@@ -138,6 +146,8 @@ export interface Settings {
   }
   storage: { cacheLimitMb: number; autoBackup: 'off' | 'daily' | 'weekly'; keepBackups: number; backupDir: string | null }
   shortcuts: Record<string, string>
+  /** First-run tours (FR-UI-09 / FR-RDR-50): true once that tour finished or was skipped. */
+  tours: { app: boolean; reader: boolean }
 }
 
 export const SETTINGS_FILE = 'settings.json'
@@ -153,7 +163,8 @@ export const DEFAULT_SETTINGS: Settings = {
   fontScale: 1.0,
   uiZoom: 1,
   discoveryEnabled: false,
-  novelsEnabled: true,
+  novelsEnabled: false,
+  novelPluginLanguages: ['English'],
   showAdultContent: false,
   adultConfirmedAt: null,
   blurAdultCovers: true,
@@ -195,7 +206,8 @@ export const DEFAULT_SETTINGS: Settings = {
     compress: false
   },
   storage: { cacheLimitMb: 500, autoBackup: 'off', keepBackups: 5, backupDir: null },
-  shortcuts: {}
+  shortcuts: {},
+  tours: { app: false, reader: false }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -242,6 +254,22 @@ function pickOneOf<T extends string>(value: unknown, allowed: readonly T[], fall
 function pickStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   return value.filter((item): item is string => typeof item === 'string')
+}
+
+/**
+ * The Sources language filter. A missing or malformed value (a settings file written before the
+ * filter existed) starts on English; an explicit empty array is kept, because "no languages
+ * selected" is a real state the Sources screen can show and the user can leave with one click.
+ */
+function pickLanguages(value: unknown): string[] {
+  if (!Array.isArray(value)) return [...DEFAULT_SETTINGS.novelPluginLanguages]
+  const seen = new Set<string>()
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    const label = item.trim()
+    if (label !== '') seen.add(label)
+  }
+  return [...seen]
 }
 
 /**
@@ -315,6 +343,7 @@ export function validateSettings(parsed: unknown): Settings {
   const backupDir = storage['backupDir']
   const downloadsDir = parsed['downloadsDir']
   const shortcuts = parsed['shortcuts']
+  const tours = isRecord(parsed['tours']) ? parsed['tours'] : {}
   return {
     version: 1,
     sidebarCollapsed: pickBoolean(parsed['sidebarCollapsed'], d.sidebarCollapsed),
@@ -326,7 +355,9 @@ export function validateSettings(parsed: unknown): Settings {
     fontScale: pickNumber(parsed['fontScale'], d.fontScale),
     uiZoom: clampUiZoom(pickNumber(parsed['uiZoom'], d.uiZoom)),
     discoveryEnabled: pickBoolean(parsed['discoveryEnabled'], d.discoveryEnabled),
-    novelsEnabled: pickBoolean(parsed['novelsEnabled'], d.novelsEnabled),
+    // Forced off until the desktop release + auto-updater ships (owner 2026-12-03).
+    novelsEnabled: false,
+    novelPluginLanguages: pickLanguages(parsed['novelPluginLanguages']),
     showAdultContent: pickBoolean(parsed['showAdultContent'], d.showAdultContent),
     adultConfirmedAt: typeof adultAt === 'string' || adultAt === null ? adultAt : d.adultConfirmedAt,
     blurAdultCovers: pickBoolean(parsed['blurAdultCovers'], d.blurAdultCovers),
@@ -370,6 +401,10 @@ export function validateSettings(parsed: unknown): Settings {
       isRecord(shortcuts) &&
       Object.values(shortcuts).every((v) => typeof v === 'string')
         ? (shortcuts as Record<string, string>)
-        : {}
+        : {},
+    tours: {
+      app: pickBoolean(tours['app'], d.tours.app),
+      reader: pickBoolean(tours['reader'], d.tours.reader)
+    }
   }
 }

@@ -22,11 +22,19 @@ describe('validateSettings — reader mode', () => {
     expect(validateSettings(null)).toEqual(DEFAULT_SETTINGS)
   })
 
-  it('turns Novels on for a fresh profile, and leaves it alone afterwards', () => {
-    // Owner ask 2026-11-18: the section is on when you first start, then it is the reader's switch.
-    expect(DEFAULT_SETTINGS.novelsEnabled).toBe(true)
-    expect(validateSettings(null).novelsEnabled).toBe(true)
+  it('keeps Novels shut down until the desktop release (owner 2026-12-03)', () => {
+    expect(DEFAULT_SETTINGS.novelsEnabled).toBe(false)
+    expect(validateSettings(null).novelsEnabled).toBe(false)
+    // Forced off even when an older profile stored true.
+    expect(validateSettings({ novelsEnabled: true }).novelsEnabled).toBe(false)
     expect(validateSettings({ novelsEnabled: false }).novelsEnabled).toBe(false)
+  })
+
+  it('defaults both first-run tours to unfinished', () => {
+    expect(DEFAULT_SETTINGS.tours).toEqual({ app: false, reader: false })
+    expect(validateSettings(null).tours).toEqual({ app: false, reader: false })
+    expect(validateSettings({ tours: { app: true } }).tours).toEqual({ app: true, reader: false })
+    expect(validateSettings({ tours: 'yes' }).tours).toEqual({ app: false, reader: false })
   })
 
   it('keeps the sidebar pinned by default and honours an explicit auto-hide', () => {

@@ -387,7 +387,7 @@ export function NovelsLibraryScreen() {
       <div className="pb-10">
         <EmptyState
           title="Novels are turned off"
-          description="Turn on “Enable Novels” in Settings → Content to see your novels library."
+          description="Novels is temporarily unavailable and will return after the desktop release."
           glyph={<Plus aria-hidden="true" className="size-7" />}
         />
       </div>

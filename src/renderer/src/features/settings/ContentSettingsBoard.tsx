@@ -25,8 +25,6 @@ export function ContentSettingsBoard() {
   const setShowAdultContent = useSettings((state) => state.setShowAdultContent)
   const discoveryEnabled = useSettings((state) => state.discoveryEnabled)
   const setDiscoveryEnabled = useSettings((state) => state.setDiscoveryEnabled)
-  const novelsEnabled = useSettings((state) => state.novelsEnabled)
-  const setNovelsEnabled = useSettings((state) => state.setNovelsEnabled)
   const incognito = useSettings((state) => state.incognito)
   const setIncognito = useSettings((state) => state.setIncognito)
   const [confirming, setConfirming] = useState(false)
@@ -126,24 +124,12 @@ export function ContentSettingsBoard() {
         not applied by the screens that would use it.
       </p>
 
-      <div className="rounded-card bg-surface-raised p-4" data-testid="settings-novels-section">
-        <label className="flex cursor-pointer items-start gap-3">
-          <input
-            data-testid="settings-novels-toggle"
-            type="checkbox"
-            checked={novelsEnabled}
-            onChange={(event) => void setNovelsEnabled(event.target.checked)}
-            className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
-          />
-          <span className="min-w-0">
-            <span className="block text-sm font-medium">Enable Novels</span>
-            <span className="mt-1 block text-xs text-text-muted">
-              Shows the Novels rail item and the Novels section. Imported EPUB, TXT, Markdown,
-              HTML and DOCX novels appear in Library once turned on.
-            </span>
-          </span>
-        </label>
-      </div>
+      {/* FR-NOV-01 shut down until the GitHub release + auto-updater stage (owner 2026-12-03).
+          The Enable Novels switch returns with the section; novelsEnabled is forced off in
+          validateSettings so the rail and /novels stay hidden even on older profiles. */}
+      <p data-testid="settings-novels-disabled" className="text-xs text-text-muted">
+        Novels is temporarily unavailable and will return after the desktop release.
+      </p>
 
       <ConfirmDialog
         open={confirming}
