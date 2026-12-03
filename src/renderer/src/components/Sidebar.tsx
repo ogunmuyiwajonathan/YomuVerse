@@ -60,7 +60,7 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
   )
 
   // FR-NAV-09 (owner ask 2026-11-18): with auto-hide on, the rail rests as the icon rail and
-  // expands over the content on hover or focus. It never disappears â€” an invisible rail is a
+  // expands over the content on hover or focus. It never disappears — an invisible rail is a
   // treasure hunt, and the icons are what tell you it is there at all.
   const autoHideActive = autoHide && !collapsed
   const railCollapsed = collapsed || (autoHideActive && !revealed)
@@ -85,7 +85,7 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
     <div
       className="relative h-full shrink-0"
       // The slot keeps the icon rail's width, so expanding on hover draws OVER the screen instead
-      // of pushing it sideways â€” a layout that jumps under the pointer is worse than a panel.
+      // of pushing it sideways — a layout that jumps under the pointer is worse than a panel.
       style={autoHideActive ? { width: SIDEBAR_COLLAPSED_REM } : undefined}
       // Hover and focus both reveal: a hover-only rail would be unusable from the keyboard, and
       // tabbing into the icon rail is exactly how that user arrives.
@@ -106,6 +106,7 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
         animate={{ width: railCollapsed ? SIDEBAR_COLLAPSED_REM : SIDEBAR_EXPANDED_REM }}
         transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
         data-testid="sidebar-rail"
+        data-tour="sidebar"
         data-auto-hide={autoHideActive ? (revealed ? 'open' : 'rest') : 'off'}
         className={`flex h-full flex-col border-r border-border bg-surface ${
           autoHideActive
@@ -184,7 +185,7 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
         {/* FR-NAV-01: the full version only has room when the rail is expanded. With auto-hide on
             it keeps its space while the rail rests as icons (invisible, not removed): the nav is
             measured to pick a density, and a footer that appears on hover would otherwise shrink
-            the nav mid-hover and re-pick a tighter step â€” rows would jump under the pointer. */}
+            the nav mid-hover and re-pick a tighter step — rows would jump under the pointer. */}
         {!railCollapsed || autoHideActive ? (
           <div
             aria-hidden={railCollapsed || undefined}
@@ -224,7 +225,7 @@ function SidebarRow({
   const rowLabel = hasBadge ? `${item.label}, ${badge.count} ${badge.label}` : item.label
 
   const row = ({ isActive }: { isActive: boolean }) =>
-    // Rows take the rail's chosen height (44 px unless the window forced a tighter step â€”
+    // Rows take the rail's chosen height (44 px unless the window forced a tighter step —
     // see sidebarDensity). Collapsed rows are the same height, narrower. D-40/D-41: the active
     // row is a 18%-accent tint with a 3px gradient edge, not a solid cyan pill.
     `relative flex items-center transition-colors ${

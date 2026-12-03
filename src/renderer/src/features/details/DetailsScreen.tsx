@@ -46,6 +46,7 @@ import { TopBar } from '@/components/TopBar'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
+import { notifyTourAction, TOUR_ACTION_STEPS } from '@/features/tour/actionBridge'
 import {
   chapterDownloadState,
   DOWNLOAD_BATCH_LIMIT,
@@ -399,6 +400,7 @@ export function DetailsScreen() {
   async function queueDownload(chapterId: number, name: string): Promise<void> {
     const result = await window.api.downloadsEnqueue(chapterId)
     if (result.ok) {
+      notifyTourAction(TOUR_ACTION_STEPS.chapterDownloaded)
       toast.success('Queued for download', name)
       await refreshDownloads()
     } else toast.error('Could not queue that chapter', result.error.message)
@@ -1148,6 +1150,7 @@ export function DetailsScreen() {
                       <button
                         type="button"
                         data-testid={`details-chapter-download-${chapter.id}`}
+                        data-tour="chapter-download"
                         aria-label={`Download ${chapter.name}`}
                         title="Download for offline reading"
                         onClick={() => void queueDownload(chapter.id, chapter.name)}

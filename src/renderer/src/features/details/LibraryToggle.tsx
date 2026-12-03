@@ -4,6 +4,7 @@ import { useState } from 'react'
 
 import type { DiscoveryManga } from '@shared/discovery'
 import { libraryToggleLabel } from '@shared/library'
+import { notifyTourAction, TOUR_ACTION_STEPS } from '@/features/tour/actionBridge'
 import { toast } from '@/store/toasts'
 
 /**
@@ -29,6 +30,7 @@ export function LibraryToggle({ manga }: { manga: DiscoveryManga }) {
         return false
       }
       setInLibrary(result.data.inLibrary)
+      if (next) notifyTourAction(TOUR_ACTION_STEPS.libraryAdded)
       // The shelf reads the same engine rows, so it has to be asked again on its next visit.
       void queryClient.invalidateQueries({ queryKey: ['library'] })
       // The details cache was written before this click; without this, returning to the page
@@ -58,6 +60,7 @@ export function LibraryToggle({ manga }: { manga: DiscoveryManga }) {
     <button
       type="button"
       data-testid="details-library-toggle"
+      data-tour="title-add-library"
       onClick={toggle}
       disabled={pending}
       aria-pressed={inLibrary}

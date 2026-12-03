@@ -24,6 +24,7 @@ import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useViewPref } from '@/lib/useViewPref'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
+import { notifyTourAction, TOUR_ACTION_STEPS } from '@/features/tour/actionBridge'
 import { BackToTop } from '@/components/BackToTop'
 import { scrollToTop, useBackToTop } from '@/lib/backToTop'
 import { ExtensionIcon } from './ExtensionIcon'
@@ -342,6 +343,7 @@ export function ExtensionsScreen() {
       const next = await api.extensionsAddRepo(trimmed)
       apply(next)
       setUrl('')
+      notifyTourAction(TOUR_ACTION_STEPS.repoAdded)
       toast.success('Repo added', 'Its extensions are in the catalogue now.')
     } catch (cause) {
       reportFailure('extensions:addRepo', cause)
@@ -880,6 +882,7 @@ export function ExtensionsScreen() {
               <section className="mt-5" aria-label="Repos">
                 <form
                   className="flex flex-col gap-2 rounded-card bg-surface-raised p-3 sm:flex-row"
+                  data-tour="repos-add"
                   onSubmit={(event) => {
                     event.preventDefault()
                     addRepo()
