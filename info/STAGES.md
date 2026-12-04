@@ -5,8 +5,8 @@
 | **Purpose** | Track what is built, what passed, and what went wrong |
 | **Source of build order** | `info/ROADMAP.md` |
 | **Contract** | `info/YomuVerse-SRS.md` |
-| **Version** | 0.54 |
-| **Date** | 2026-10-23 |
+| **Version** | 0.55 |
+| **Date** | 2026-12-04 |
 
 Build **one stage at a time**. A stage is done only when every "Done when" box is ticked *and* the agent has reported the requirement IDs covered, deviations, and VERIFY findings.
 
@@ -483,11 +483,13 @@ The scroll spike gates Stage 3 entry, not the Stage 0 tag. The bar was pre-regis
 
 **Goal:** Keep what you read. **Completes the MVP.**
 
-**SRS IDs:** FR-LIB-01..10; FR-CMD-01, 02; FR-RDR-27, 30; DAT-02; SRS 5.4 events; FR-DET-03
+**SRS IDs:** FR-LIB-01..10, **16**; FR-CMD-01, 02, **04**; FR-BRW-06, **10**; FR-DET-12; FR-RDR-27, 30; DAT-02; SRS 5.4 events; FR-DET-03
 
 **Status:** ⬜ Not started
 
 ### Planned additions (docs-only, 2026-10-26 — nothing built)
+
+**Planned additions (2026-12-04, docs-only — nothing built; owner spread):** A4/A5, library polish, palette actions live here; A2/A3 land in Stage 5; A1 backup, AMOLED and storage manager land in Stage 7. **Tours, splash and the GitHub Final Stage stay last.** Tour `data-tour` anchors cover only **backup (FR-DATA-14), global search (FR-BRW-10) and the command palette (FR-CMD-04)** — no other new feature gets a tour step this pass.
 
 - [x] **Shared empty states (FR-UI-05).** Library, Recent and Categories (plus Updates in Stage 6, Downloads in Stage 5 and Statistics in Stage 7) show a short message and one action — "Browse manga", "Add a category" — through the single `EmptyState` component already on `/dev/components`; no per-screen variants. Where artwork exists it follows the offline screen's pattern. Measured on the empty Downloads screen: one `empty-state` node, one button, no jargon (0.96, evidence `docs/evidence/empty-states/20261123/`).
 - [x] **Continue reading row (FR-LIB-12).** The last 3–5 titles as cards with a "Continue Ch N" button, driven by the Stage 3 per-chapter progress (FR-RDR-24/25). Shipped 0.74: the row shows the five most recently bookmarked reads, newest first, and is not padded with half-read titles.
@@ -504,12 +506,25 @@ The scroll spike gates Stage 3 entry, not the Stage 0 tag. The bar was pre-regis
 - [x] **Ctrl+K actions (FR-CMD-03).** Palette over screens, shell actions and shelf titles; Enter runs the selected row (0.89, evidence `docs/evidence/command-palette/20261122/`).
 - [x] **Reading-time events (FR-RDR-24, FR-STAT-04/05).** Real `chapter_opened` / `chapter_read` rows and daily seconds in `reading_time`; main re-checks incognito before every write (0.91, evidence `docs/evidence/reading-events/20261123/`).
 
+### Planned additions (2026-12-04, docs-only — nothing built)
+
+- [ ] **Global search across all installed sources (FR-BRW-06 P1, FR-BRW-10).** Browse top bar **All sources** mode beside the per-source picker (default stays last-used single source); one query fans out with concurrency cap 3, results grouped per source, each group loads/fails independently. Palette action **Search all sources** navigates to Browse with All sources and focuses the query. **Ctrl+K stays the palette (FR-CMD-01) and is never rebound.** Adult sources hidden unless enabled (FR-NSFW).
+- [ ] **Migrate source with progress (FR-DET-12).** Move a title from source A to source B preserving category, Favourite, and reading progress; chapter-mapping preview (matched/unmatched) before confirm; ConfirmDialog only on confirm; Cancel leaves source A untouched. FR-DET-07 source selector is the v1 path beside this.
+- [ ] **Library sort/filter completeness (FR-LIB-16).** Sort adds **latest chapter** to last read / unread / date added / title; filters already include downloaded / unread / completed (FR-LIB-03/13 — acceptance only). Continue reading (FR-LIB-04/12) and unread badges (FR-LIB-01) stay as specified.
+- [ ] **Private mode wording (FR-LIB-08 extended).** Same incognito flag is the only privacy mode; persistent chip in Library toolbar + reader pill while on; Settings → Content can default it on at launch.
+- [ ] **Palette action set (FR-CMD-04).** Add Search all sources, Create backup, Open Data folder, Go to Library, Go to Downloads, Toggle Incognito, Pause all downloads. Keyboard-only unchanged; destructive actions stay out (FR-CMD-03). **Tour anchor: palette.**
+
 ### Done when
 - [x] Adding a manga puts it in the Library under a chosen category; unread badge matches the engine's unread count (0.83 filing, 0.93 badge; evidence `docs/evidence/unread-badge/20261123/`)
 - [x] Heart toggles Favourites and the Favourites chip filters correctly (0.92, evidence `docs/evidence/favourites/20261123/`)
 - [x] Closing and reopening the app keeps library, categories, progress, and Recent (0.94 full restart; evidence `docs/evidence/persistence/20261123/`)
 - [x] Incognito reading leaves no new rows in `events` or `reading_time` and no Recent entry (0.88 reading state, 0.91 events guard; evidence `docs/evidence/reading-events/20261123/`)
 - [x] Ctrl+K finds library titles, screens, and actions with keyboard only (0.89, evidence `docs/evidence/command-palette/20261122/`)
+- [ ] Global search fans out to all installed sources; one failed source never blocks the others; Ctrl+K still opens the palette (FR-BRW-06/10)
+- [ ] Migrate source preserves category, Favourite and mapped progress; unmatched chapters are listed, never invented; Cancel leaves source A intact (FR-DET-12)
+- [ ] Library sort includes last read, latest chapter, unread count, date added, title; filters include downloaded, unread, completed (FR-LIB-16)
+- [ ] Private mode chip + reader pill visible while on; no history/events/statistics writes (FR-LIB-08)
+- [ ] Palette runs the FR-CMD-04 action set with keyboard only (FR-CMD-04)
 - [ ] The whole MVP checklist below passes
 
 ### Report
@@ -618,7 +633,7 @@ With discovery on, the **search/browse terms and the user's IP address reach Ani
 
 **Goal:** Read without internet, keep disk use under control.
 
-**SRS IDs:** FR-DL-01..05, 07; FR-DATA-05; FR-SET-04; FR-LIB-03 (Downloaded-only wiring)
+**SRS IDs:** FR-DL-01..05, 07, **08, 09**; FR-DATA-05; FR-SET-04, **11**; FR-LIB-03 (Downloaded-only wiring)
 
 **Status:** 🟩 Shipped — queue, preferences, filter, offline reading, both cache Clears, `.cbz` drop and the low-disk preflight (0.99–0.124, 0.155–0.159). The cache-size limit remains P2 (D-18); the refusal branch itself was never exercised on a nearly-full drive.
 
@@ -626,12 +641,21 @@ With discovery on, the **search/browse terms and the user's IP address reach Ani
 
 - [x] **Downloads empty state (FR-UI-05).** The shared `EmptyState` with one "Browse manga" action when there is nothing downloaded; same component as the other screens (0.96).
 
+### Planned additions (2026-12-04, docs-only — nothing built; owner spread: A2/A3/data-saver)
+
+- [ ] **Local source folder (FR-DL-08).** Settings → Downloads (and Data and storage) points at a folder of `.cbz` / `.zip` / image folders; indexed as a **Local** source (subfolder or archive = manga, inner image sets = chapters, cover = first image); Rescan + auto-scan on start; opens in the reader like any other item. Distinct from one-off drag-drop (FR-DL-05), which still works and MAY offer "add parent folder".
+- [ ] **Smart downloads (FR-DL-09), all opt-in.** Download next N while reading (default 0 off); auto-delete after read (default off, ConfirmDialog — permanent); keep last N per manga (0 = keep all); global storage cap with threshold warning (default 90%) and clear refusal past the cap. Free-space check (FR-DL-07) still runs first. Queue UI stays FR-DL-01.
+- [ ] **Data saver (FR-SET-11).** Prefer lower-quality page images where the source supports it (**VERIFY** — same caveat as FR-RDR-32), skip cover preloads on metered connections, cap concurrent downloads to 1 while on. Default off. Not a reader-upgrade feature.
+
 ### Done when
 - [x] A chapter downloaded with Wi-Fi on opens and reads with Wi-Fi off — measured with the source host unreachable rather than an OS Wi-Fi toggle (0.103; the toggle stays a human check)
 - [x] Pause, reorder, retry, and clear work on a queue of five chapters (0.101)
 - [x] Dropping a `.cbz` onto the window opens it in the reader — unpacker in 0.114, gesture and route in 0.119 (107 ms to route, 134 ms to first page)
 - [x] Clear empties both caches — page cache 19,331,568 → 0 B (46 files → 0) and cover cache 70,467,241 → 0 B (engine 33 files + app 972 files → 0), downloads untouched (0.106). There is no cache-size limit to measure: the engine exposes none and D-18 demotes app-side eviction to P2.
 - [x] Low disk space shows a clear error instead of failing silently — one `assertFreeSpace` rule on every queue path in 0.124; refusal message names the needed and free bytes (branch unmeasurable on this drive)
+- [ ] Pointing at a folder of CBZ/ZIP/image folders indexes them as a Local source; Rescan works; titles open in the reader (FR-DL-08)
+- [ ] Smart-download settings apply: next-N while reading, auto-delete after read, keep last N, storage cap warning/refusal (FR-DL-09)
+- [ ] Data saver on lowers image quality where supported and caps concurrency to 1; off restores defaults (FR-SET-11)
 
 ### Report
 - Requirement IDs covered:
@@ -673,7 +697,7 @@ With discovery on, the **search/browse terms and the user's IP address reach Ani
 
 **Goal:** Statistics, backups, themes, rebindable shortcuts, About, and safe folder moves.
 
-**SRS IDs:** FR-STAT-01..05; FR-DATA-03 (**moved here, now P1**), FR-DATA-06..09; FR-SET-01, 03, 04, 06; FR-ABOUT-01..04; FR-NAV-04, 09, **10, 11, 12**; FR-SYS-05; FR-ENG-01; NFR-03, 10, 11; FR-UI-09, FR-RDR-50 (tours, built last)
+**SRS IDs:** FR-STAT-01..05; FR-DATA-03 (**moved here, now P1**), FR-DATA-06..09, **14, 15, 16**; FR-SET-01, 03, 04, 06, **10**; FR-ABOUT-01..04; FR-NAV-04, 09, **10, 11, 12**; FR-SYS-05; FR-ENG-01; NFR-03, 10, 11; FR-UI-09, FR-RDR-50 (tours, built last)
 
 **Status:** 🟨 In progress — reduce-motion override (0.117), startup splash (0.121/0.123), tray engine (0.113) and titlebar truncation (0.156) are shipped; the remaining boxes below are still open.
 
@@ -688,6 +712,14 @@ With discovery on, the **search/browse terms and the user's IP address reach Ani
 - [ ] **Startup splash (FR-NAV-14), built before the tours.** Engine-status driven — never "first launch"; the wordmark lands in the sidebar header; ~1 s minimum, a ~30 s message, reduced motion and no white flash. Full spec and acceptance boxes in **"Startup splash — a Stage 7 item before the tours"** below.
 - [ ] **Shared empty state for Statistics (FR-UI-05).** Same component as the other screens, not a Statistics-only variant.
 - [ ] **Reader: no scroll-to-next-page in horizontal/paged modes (LTR and RTL).** Wheel/trackpad scrolling must not advance or reverse a page in either direction; page changes come only from arrows, tap thirds, scrubber and keyboard. Webtoon keeps continuous scrolling. Owner report 2026-11-26; verify all four mode/direction combinations live.
+
+### Planned additions (2026-12-04, docs-only — nothing built; owner spread: A1/AMOLED/storage; **tours stay last**)
+
+- [ ] **One-click full backup (FR-DATA-14).** Single **Create backup** → one `.zip` with engine backup + `yomuverse.db` (library, progress, favourites, reader prefs, **history**) + `settings.json`; confirm sheet states scope/exclusions before writing; optional include-downloads with a **size estimate first**; restores through FR-DATA-07. **Tour anchor: backup.**
+- [ ] **Import from Mihon / Tachiyomi (FR-DATA-15).** Restore also accepts a Mihon/Tachiyomi backup (`.tachibk` or engine format — **VERIFY** exact container against a real file first). Maps titles (source+url), categories, read state, history where carried; **pre-import preview** (mapped/unmatched/skipped); unmatched listed, never dropped; offers to install missing sources (FR-EXT); does not overwrite `data-location.json`.
+- [ ] **Storage manager (FR-DATA-16).** Per-manga sizes in Downloads (top consumers first); clear cache already FR-DATA-05; **delete downloads for read chapters** (one title or all, ConfirmDialog — permanent per FR-UI-06); total selected size shown before confirm. Extends FR-DATA-04.
+- [ ] **AMOLED black (FR-SET-10).** Appearance gains pure `#000000` surfaces where the theme already paints background (reader background option, app chrome that is pure dark). Off by default; choosing Light clears it. Does not change accent (FR-SET-01 already ships).
+- [ ] **Accent colour already ships (FR-SET-01).** No new box — listed so the 2026-12-04 QoL pass maps 1:1.
 
 ### Startup splash — a Stage 7 item before the tours (docs-only, 2026-11-06)
 
@@ -1466,6 +1498,7 @@ Owner: "add these to stagemd we will do that later." Nothing here blocks the cur
 | 0.163 | 2026-12-03 | **Reader chapter picker dismisses like every other popover and opens where you are.** Owner: the chapter dropdown stayed open when clicking elsewhere and always started at Chapter 1. It now closes on the next click anywhere else (the fit menu's existing pattern, with its own trigger exempt so the toggle click is not swallowed) and on Esc, which is the first rung of the Esc ladder and returns focus to the title button. Dismissing no longer also turns a page: `handleScrollerClick` ignores the click that closed the picker. On open the popover writes `menu.scrollTop` so `[aria-current="true"]` sits centred - `scrollIntoView` would have scrolled the page behind it too, and a 382-chapter title otherwise opened on the first fifteen chapters. Measured live at chapter 197 of Overgeared (382 rows): `scrollTop` 5403, current row "Ch 197 Reading" at exactly 0 px from the popover's vertical centre; Esc closed it with focus back on `reader-chapter-menu-button`; a `pointerdown` on the page closed a reopened picker. eslint 0, tsc web 0, build green. |
 | 0.164 | 2026-12-03 | **Zoom is remembered, and the reading mode keeps its key.** Owner: choosing Long strip and reopening lost the mode, and zoom reset to 100 % every time. Two causes, one per symptom. `sessionZoom()` deliberately threw the stored value away and a render-time reset plus a wipe effect wrote 100 % back into settings on every chapter; `savedZoom()` now restores the stored value, clamped to 50-200 % and falling back to 100 % for anything that is not a number, and every zoom control (stepper, Ctrl+wheel, keys, reset) writes through `changeLayout`, so the stored value always matches the page. The per-title key was built from the route's source id alone, so a reload or a bare `/read/242` looked the saved view up under `:242` and never found it; `resolveSourceId` takes the route's id, then the one discovery returns, then progress, and that single id now keys the view, the reading position and its progress rows. Measured live: zoom 100 -> 125 % via the stepper then library -> reopened reader at 125 % (label "125%"); mode changed to Left to right was written as `2900023289777642714:228` (no `:228` row), survived leaving and reopening with no router state, and was restored to the owner's original strip afterwards. 167 reader tests pass including the new `savedZoom` and `resolveSourceId` cases, eslint 0, tsc web 0, build green. |
 | 0.165 | 2026-12-03 | **The bar steps aside in 200 ms once you scroll down.** Owner: with the bar visible, scrolling down should hide it quickly instead of after the idle timer. The idle hide was 1.5 s, which made the bar trail the page. `autoHideDelay(scrolledDown)` now returns 200 ms (`AUTO_HIDE_SCROLL_MS`) for a real downward scroll and keeps the 1500 ms idle for a forward page turn, which has no scroll to read intent from; the timer remembers the delay it was armed with so a scroll can shorten a pending idle timer but the same delay never restarts it, or continuous scrolling would defer the hide forever. Every reveal rule is unchanged: up-scroll, top edge, top of chapter, busy and auto-scroll still win. Measured live on Overgeared in the strip: two down-scrolls hid the bar after **220 ms** and **222 ms** against a 4000 ms cap, and a 500 px up-scroll brought it back immediately. 12 auto-hide tests pass including the new delay case, eslint 0, tsc web 0, build green. |
+| 0.166 | 2026-12-04 | **Priority A1–A5, library polish and QoL staged in the tracker — docs only, no code.** Stage 4 gains unchecked boxes and Done-when lines for FR-BRW-06/10 (global search; Ctrl+K stays the palette), FR-DET-12 (migrate with progress), FR-LIB-16 (sort adds latest chapter), FR-LIB-08 extended (private mode) and FR-CMD-04 (palette actions). Stage 5 gains FR-DL-08 (local source folder), FR-DL-09 (smart downloads) and FR-SET-11 (data saver). Stage 7 gains FR-DATA-14 (one-click full backup), FR-DATA-15 (Mihon/Tachiyomi import), FR-DATA-16 (storage manager) and FR-SET-10 (AMOLED black); accent stays FR-SET-01. Tour anchors cover only backup, global search and the palette. Tours, splash and the GitHub Final Stage stay last. Reader upgrades live only in `info/BACKLOG.md` under “Reader upgrades (unscheduled)” — no IDs, no stage slot. |
 | 0.166 | 2026-12-03 | **Hybrid tour spec + splash long-wait 30 s (docs).** FR-UI-09 rewritten as the hybrid five-step app tour (sidebar+shortcuts → real repo add → Discover → real library add → real download start; every step skippable; tour never auto-performs). FR-RDR-50: ≤5 steps (4 paged), every step skippable. D-65 amended; STAGES "Two first-run tours" section and acceptance boxes updated for action-advance rules. Splash long-wait 20 s → 30 s in live FR-NAV-14/D-69/acceptance wording (code `SPLASH_LONG_WAIT_MS` already 30_000 in `1d2772d`); historical changelog rows left as written. ROADMAP still has old two-part tour copy and ~20 s splash lines — not edited this pass (not claimed). |
 
 | 0.167 | 2026-12-04 | **The manga page's download control follows its state, and its kebab holds real actions.** Owner: the download button did not change when a chapter was queued, and the three dots held nothing useful. Once a chapter leaves Available the row now shows the action that state allows instead of a dead chip - a pause button while queued or downloading, a resume button while paused, the state chip only for downloaded and failed - and every control writes through the same engine calls the bulk buttons use. The kebab became the shared `RowActionsMenu` (a new primitive replacing the one-item `ChapterMenu`): Download chapter, Pause this download, Move to the front (`downloadsReorder(id, 0)`), Resume, Retry, Remove from the queue (Undo), Delete download (ConfirmDialog, because the file is permanent), and Mark previous as read, filtered to the row's state. Right-click on a row and Shift+F10 open the same menu; page-level actions would have had nothing to act on. Measured live on Overgeared 228 over CDP: a download click turned the row into a pause control with `QUEUED` in the engine (position 460), the kebab read Pause this download / Move to the front / Remove from the queue / Mark previous as read, pause left a resume control, resume put it back at QUEUED, right-click and Shift+F10 opened the identical menu, Move to the front took the chapter from position 453 to 0, Remove took it out of the queue and offered Undo which restored it, and Delete download on a stored chapter opened the confirmation and removed the file only after Delete. Probe chapters were dequeued and the downloader left STARTED with its own work queued. 57/57 targeted tests (6 files), eslint 0, tsc web 0, build green. |

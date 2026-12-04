@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Version** | 0.6 (draft) |
-| **Date** | 2026-10-19 |
+| **Version** | 0.155 (draft) |
+| **Date** | 2026-12-04 |
 | **Source of truth** | `info/YomuVerse-SRS.md` (requirement IDs below refer to it) |
 | **Product context** | `info/PRD.md` |
 | **Progress** | `info/STAGES.md` |
@@ -439,9 +439,11 @@ Verify with the six "Done when" checks for Stage 3. Report measured fps and memo
 
 **Goal:** Keep what you read. This completes the MVP.
 
-**SRS IDs:** FR-LIB-01 to 10; FR-CMD-01, 02; FR-RDR-27, 30; DAT-02; event recording (SRS 5.4); FR-DET-03 (category picker); FR-NAV-05 (Updates badge wiring prepared).
+**SRS IDs:** FR-LIB-01 to 10, **16**; FR-CMD-01, 02, **04**; FR-BRW-06, **10**; FR-DET-12; FR-RDR-27, 30; DAT-02; event recording (SRS 5.4); FR-DET-03 (category picker); FR-NAV-05 (Updates badge wiring prepared).
 
 **Planned additions (specified 2026-11-03, built in this stage):** FR-LIB-12 (Continue reading row, last 3–5 titles), FR-LIB-13 (library controls: grid-size slider, sort, filters, per-card unread badge), FR-LIB-14 (category drag-reorder + count per tab), FR-BRW-09 ("In library" badge on Browse cards via one lookup per page), FR-DET-10 (add to library from Details with category picker and Undo toast), FR-DET-11 (chapter-list tools: All/Unread/Downloaded, jump to number, mark previous read, dimmed rows, re-measured 347/1500-row list), FR-CMD-03 (Ctrl+K also runs actions), FR-UI-05 (designed empty states, shared with Stage 5), FR-UI-06 (Undo toast is the default for reversible actions). The Details Read button and progress refresh come from Stage 3's per-chapter progress (FR-RDR-24/25, FR-DET-03), and the Library continue row and Recent use the **same shared FR-RDR-49 read-button state** rather than recomputing the label.
+
+**Planned additions (specified 2026-12-04, docs-only, nothing built — owner spread):** FR-BRW-06 promoted to P1 + FR-BRW-10 (global search across installed sources; Browse **All sources** mode + palette **Search all sources**; **Ctrl+K stays the palette**), FR-DET-12 (migrate source with progress + chapter-mapping preview), FR-LIB-16 (sort adds **latest chapter**; filters acceptance for downloaded/unread/completed), FR-LIB-08 extended (private mode chip + reader pill + optional launch default), FR-CMD-04 (palette actions: Search all sources, Create backup, Open Data folder, Go to Library, Go to Downloads, Toggle Incognito, Pause all downloads). **Tour anchors only for backup (FR-DATA-14, Stage 7), global search (FR-BRW-10) and the palette (FR-CMD-04).** A2/A3 land in Stage 5; A1/AMOLED/storage land in Stage 7; tours, splash and the GitHub Final Stage stay last.
 
 **Deliverables**
 - Library grid with unread badges, optional progress bar, density setting, heart on covers, context menu.
@@ -461,23 +463,30 @@ Verify with the six "Done when" checks for Stage 3. Report measured fps and memo
 5. Ctrl+K finds library titles, screens, and actions with keyboard only.
 6. **Uninstalling an extension badged its library items "Missing extension"; opening one offered a route to Extensions, and progress data survived reinstall** (FR-LIB-11, D-25).
 7. The whole MVP checklist (SRS 12.1) passes.
+8. Global search fans out to all installed sources; one failed source never blocks the others; Ctrl+K still opens the palette (FR-BRW-06/10).
+9. Migrate source preserves category, Favourite and mapped progress; unmatched chapters are listed, never invented; Cancel leaves source A intact (FR-DET-12).
+10. Library sort includes last read, latest chapter, unread count, date added, title; filters include downloaded, unread, completed (FR-LIB-16).
+11. Private mode chip + reader pill visible while on; no history/events/statistics writes (FR-LIB-08).
+12. Palette runs the FR-CMD-04 action set with keyboard only (FR-CMD-04).
 
 **Prompt**
 ```
 STAGE 4 — Library.
-Implement SRS IDs: FR-LIB-01..10; FR-CMD-01,02; FR-RDR-27,30; DAT-02; event recording per SRS 5.4; FR-DET-03 category picker.
+Implement SRS IDs: FR-LIB-01..10,16; FR-CMD-01,02,04; FR-BRW-06,10; FR-DET-12; FR-RDR-27,30; DAT-02; event recording per SRS 5.4; FR-DET-03 category picker.
 
-1. Library (/library): cover grid (virtualized), unread badge from engine data, optional progress bar, density setting, heart on cover toggling favourites (table in yomuverse.db), context menu (open, add/remove, change category, mark read, download). Top chips: Favourites (built-in filter), All, user categories, "+" to manage. Toolbar: search, sort (last read, unread, date added, title), filters (unread, downloaded, completed, status), Downloaded-only chip. No right-hand panel, no trending/quick-access block. Optional single Continue reading strip.
+1. Library (/library): cover grid (virtualized), unread badge from engine data, optional progress bar, density setting, heart on cover toggling favourites (table in yomuverse.db), context menu (open, add/remove, change category, mark read, download). Top chips: Favourites (built-in filter), All, user categories, "+" to manage. Toolbar: search, sort (last read, latest chapter, unread, date added, title), filters (unread, downloaded, completed, status), Downloaded-only chip. No right-hand panel, no trending/quick-access block. Optional single Continue reading strip.
 2. Categories (/categories): create, rename, reorder, color, delete, default category; seed Reading, Plan to read, Finished. Favourites built-in and undeletable. Categories live in the engine; keep the UI as the single place to manage them.
 3. Recent (/recent): history grouped by day from events, with cover, chapter, page, time, resume.
-4. Incognito: toggle in Library toolbar and Settings > Content; visible indicator; while on, skip all writes to events and reading_time and skip Recent.
+4. Incognito: toggle in Library toolbar and Settings > Content; visible indicator; while on, skip all writes to events and reading_time and skip Recent. Extended private mode: persistent chip in Library toolbar + reader pill while on; Settings > Content can default it on at launch (FR-LIB-08).
 5. Record events (chapter_opened, chapter_read, library_added/removed, favourited/unfavourited, bookmark_added) from the data layer, not from components. Accumulate reading_time per day/manga only while the reader is focused and active (idle >2 min stops the clock).
 6. Bookmarks (B in reader) and per-manga reader prefs table (mode, direction, fit, zoom, autoscroll_speed) with "Use defaults".
-7. Ctrl+K palette: library manga, screens, actions (toggle sidebar, open data folder, toggle Incognito); keyboard-only.
+7. Ctrl+K palette: library manga, screens, actions (toggle sidebar, open data folder, toggle Incognito); keyboard-only. Palette action set (FR-CMD-04): Search all sources, Create backup, Open Data folder, Go to Library, Go to Downloads, Toggle Incognito, Pause all downloads. Ctrl+K stays the palette (FR-CMD-01) and is never rebound.
 8. Empty library state linking to Extensions/Browse.
 9. Missing-extension state (FR-LIB-11): an item whose source extension is not installed shows a "Missing extension" badge and offers a route to Extensions; unread counts and progress are preserved and reappear if the extension is reinstalled.
+10. Global search (FR-BRW-06/10): Browse top bar "All sources" mode beside the per-source picker (default stays last-used single source); one query fans out with concurrency cap 3; results grouped per source; each group loads/fails independently. Palette action "Search all sources" navigates to Browse with All sources and focuses the query. Adult sources hidden unless enabled (FR-NSFW).
+11. Migrate source (FR-DET-12): move a title from source A to source B preserving category, Favourite, and reading progress; chapter-mapping preview (matched/unmatched) before confirm; ConfirmDialog only on confirm; Cancel leaves source A untouched.
 
-Verify with the seven "Done when" checks for Stage 4, then run through SRS 12.1 and report each item pass/fail.
+Verify with the twelve "Done when" checks for Stage 4, then run through SRS 12.1 and report each item pass/fail.
 ```
 
 ---
@@ -540,13 +549,18 @@ Verify with the "Done when" checks above; evidence under docs/evidence/stage-4.5
 
 **Goal:** Read without internet and keep disk use under control.
 
-**SRS IDs:** FR-DL-01 to 05, 07; FR-DATA-05; FR-SET-04; FR-LIB-03 (Downloaded-only wiring).
+**SRS IDs:** FR-DL-01 to 05, 07, **08, 09**; FR-DATA-05; FR-SET-04, **11**; FR-LIB-03 (Downloaded-only wiring).
+
+**Planned additions (specified 2026-12-04, docs-only, nothing built — owner spread A2/A3/data-saver):** FR-DL-08 (local source folder: point at a folder of CBZ/ZIP/image folders, indexed as a Local source, Rescan + auto-scan, opens in the reader; drag-drop FR-DL-05 still works), FR-DL-09 (smart downloads: download next N while reading, auto-delete after read, keep last N per manga, storage cap with threshold warning — all opt-in), FR-SET-11 (data saver: lower-quality pages where supported, skip cover preloads on metered connections, concurrency 1 while on).
 
 **Deliverables**
 - Downloads screen (queue with progress, speed, pause/resume, reorder, retry, remove, clear).
 - Download actions from chapter list and Library; "next N unread".
 - Offline reading verified; settings for concurrency, auto-download next, keep after read, optional `.cbz` compression.
 - Drag-and-drop `.cbz`/`.zip`/folder as a local item (engine local source if VERIFY allows, otherwise a minimal local reader).
+- **Local source folder (FR-DL-08)** — a chosen folder of CBZ/ZIP/image folders indexed as a Local source.
+- **Smart downloads (FR-DL-09)** — next-N while reading, auto-delete after read, keep last N, storage cap.
+- **Data saver (FR-SET-11)**.
 - Cache management: page/cover cache sizes, Clear buttons, size limit with LRU eviction.
 - Free-space checks.
 
@@ -556,21 +570,27 @@ Verify with the "Done when" checks above; evidence under docs/evidence/stage-4.5
 3. Dropping a `.cbz` onto the window opens it in the reader.
 4. Cache stays under the limit; Clear empties it.
 5. Low disk space shows a clear error instead of failing silently.
+6. Pointing at a folder of CBZ/ZIP/image folders indexes them as a Local source; Rescan works; titles open in the reader (FR-DL-08).
+7. Smart-download settings apply: next-N while reading, auto-delete after read, keep last N, storage cap warning/refusal (FR-DL-09).
+8. Data saver on lowers image quality where supported and caps concurrency to 1; off restores defaults (FR-SET-11).
 
 **Prompt**
 ```
 STAGE 5 — Offline.
-Implement SRS IDs: FR-DL-01..05,07; FR-DATA-05; FR-SET-04; Downloaded-only filter wiring (FR-LIB-03).
+Implement SRS IDs: FR-DL-01..05,07,08,09; FR-DATA-05; FR-SET-04,11; Downloaded-only filter wiring (FR-LIB-03).
 
 1. Downloads (/downloads) from engine download state: list with progress, speed, size; pause/resume all and per item; reorder; retry failed; remove; clear queue; live badge on the sidebar item.
 2. Download from chapter list (single, multiple, next N unread) and from the Library context menu.
 3. Offline reading must work with the network disabled; the reader must prefer local files.
 4. Settings > Downloads: max concurrent (default 2), auto-download next chapter, keep files after reading (default on), optional .cbz compression, link to Data and storage.
 5. Drag-and-drop .cbz/.zip/image folder: use the engine's local source if engine-api-notes.md confirms it, else implement a minimal local reader; show the item in a "Local" source in Browse.
-6. Cache controls on /storage: page cache and cover cache sizes, Clear buttons, size limit (default 500 MB) with LRU eviction, per engine-api-notes.md on which layer owns each cache.
-7. Check free space before large batches and show a clear error when full.
+6. Local source folder (FR-DL-08): Settings points at a folder of CBZ/ZIP/image folders; index subfolders/archives as manga, inner image sets as chapters; Rescan + auto-scan on start; titles open in the reader.
+7. Smart downloads (FR-DL-09): download next N while reading (default 0), auto-delete after read (default off, ConfirmDialog), keep last N per manga (0 = keep all), global storage cap with 90% threshold warning and clear refusal past the cap. Free-space check still runs first.
+8. Data saver (FR-SET-11): lower-quality pages where supported (VERIFY), skip cover preloads on metered connections, concurrency 1 while on. Default off.
+9. Cache controls on /storage: page cache and cover cache sizes, Clear buttons, size limit (default 500 MB) with LRU eviction, per engine-api-notes.md on which layer owns each cache.
+10. Check free space before large batches and show a clear error when full.
 
-Verify with the five "Done when" checks for Stage 5.
+Verify with the eight "Done when" checks for Stage 5.
 ```
 
 ---
@@ -622,9 +642,11 @@ Verify with the five "Done when" checks for Stage 6. Use a short test interval t
 
 **Goal:** Statistics, backups, themes, rebindable shortcuts, About, and the remaining settings.
 
-**SRS IDs:** FR-STAT-01 to 05; FR-DATA-02, 03, 06 to 09 (10 optional); FR-SET-01, 03, 04, 06; FR-ABOUT-01 to 04; FR-NAV-04, **10, 11, 12**, 09; FR-UI-08 (superseded), FR-UI-09, FR-RDR-50; FR-SYS-05; FR-ENG-01; NFR-03, 10, 11.
+**SRS IDs:** FR-STAT-01 to 05; FR-DATA-02, 03, 06 to 09 (10 optional), **14, 15, 16**; FR-SET-01, 03, 04, 06, **10**; FR-ABOUT-01 to 04; FR-NAV-04, **10, 11, 12**, 09; FR-UI-08 (superseded), FR-UI-09, FR-RDR-50; FR-SYS-05; FR-ENG-01; NFR-03, 10, 11.
 
 **Planned additions (specified 2026-11-03, built in this stage):** FR-NAV-13 (window size/position/maximized memory, clamped to the work area), FR-NAV-14 (engine-status splash: wordmark lands in the sidebar header; ~1 s minimum, ~20 s message, reduced motion, no white flash), FR-SET-08 (whole-app UI scale, not page zoom — D-54), FR-SET-09 (reduce motion, also makes reader shimmer/pulse static), FR-STAT-06 (statistics with personality: streak, 12-week heatmap, top genres, total time), FR-UI-05 (designed empty states, shared with Stages 4–6), FR-UI-07 (app-wide `?` shortcut cheat sheet, same component as the reader's), FR-UI-09 and FR-RDR-50 (two live first-run tours, built last; FR-UI-08 is superseded) and FR-DATA-13 (scheduled backups keep the last three, with the date shown on Data and storage).
+
+**Planned additions (specified 2026-12-04, docs-only, nothing built — owner spread A1/AMOLED/storage):** FR-DATA-14 (one-click full backup: single Create backup → one zip with engine backup + yomuverse.db including history + settings.json; confirm sheet states scope; optional include-downloads with size estimate; restores through FR-DATA-07 — **tour anchor: backup**), FR-DATA-15 (import from Mihon/Tachiyomi: accept `.tachibk` or engine format (**VERIFY** against a real file), map titles/categories/read state/history, pre-import preview of mapped/unmatched/skipped, unmatched listed never dropped, offer to install missing sources, never overwrite data-location.json), FR-DATA-16 (storage manager: per-manga sizes in Downloads, clear cache already FR-DATA-05, delete downloads for read chapters with ConfirmDialog, total size before confirm), FR-SET-10 (AMOLED black: pure `#000000` surfaces, off by default, choosing Light clears it; accent stays FR-SET-01). **Tours, splash and the GitHub Final Stage stay last.**
 
 **Deliverables**
 - Statistics screen (cards, status donut, top genres, reading-time chart with 7/30/90 range, top 5 manga, recent activity, streaks).
@@ -657,7 +679,9 @@ STAGE 7 — Polish and data safety.
 Implement SRS IDs: FR-STAT-01..05; FR-DATA-02,03,06..09; FR-SET-01,03,04,06; FR-ABOUT-01..04; FR-NAV-04,09,10,11,12; FR-UI-08 (superseded), FR-UI-09, FR-RDR-50; FR-SYS-05; FR-ENG-01; NFR-03,10,11.
 
 1. Statistics (/statistics) per FR-STAT from events/reading_time and engine data; range selector 7/30/90 days; nothing recorded in Incognito.
-2. Backup/restore on /storage per FR-DATA-06..09: zip with engine backup + yomuverse.db + settings.json; downloads and caches excluded and labeled so; auto-backup Off/Daily/Weekly with keep-last-N and folder; history list with Restore/Delete; automatic safety backup before any restore; restore is transactional with rollback. **data-location.json is NOT in the archive and is regenerated from the destination the user picks on restore (FR-DATA-06, FR-DATA-07).**
+2. Backup/restore on /storage per FR-DATA-06..09: zip with engine backup + yomuverse.db + settings.json; downloads and caches excluded and labeled so; auto-backup Off/Daily/Weekly with keep-last-N and folder; history list with Restore/Delete; automatic safety backup before any restore; restore is transactional with rollback. **data-location.json is NOT in the archive and is regenerated from the destination the user picks on restore (FR-DATA-06, FR-DATA-07).** Extend with FR-DATA-14 (one-click Create backup with confirm sheet + optional include-downloads size estimate; history included) and FR-DATA-15 (Mihon/Tachiyomi import with pre-import preview; unmatched listed, never dropped; offer missing-source install; never overwrite data-location.json).
+2a. Storage manager (FR-DATA-16): per-manga sizes in Downloads (top consumers first); delete downloads for read chapters (one title or all, ConfirmDialog — permanent); total selected size shown before confirm. Extends FR-DATA-04.
+2b. AMOLED black (FR-SET-10) in Appearance: pure `#000000` surfaces, off by default, choosing Light clears it. Accent stays FR-SET-01.
 3. Data-folder move (FR-DATA-03) — this is where it lives now: stop engine, copy, verify sizes/checksums, update data-location.json, restart engine, only then offer to delete the old folder, rollback on any failure. Unit-test the move and rollback logic (NFR-15).
 4. Downloads-folder change (FR-DATA-02) with optional move of existing downloads.
 5. Settings: Appearance (Dark/Light/System, accent, font scale 80-130%, sidebar style), Keyboard shortcuts (rebindable table, record-a-key, conflict detection, reset to defaults, Esc fixed), Downloads, Content, Advanced (engine status pill, debug mode, GPU acceleration toggle with restart, update channel, Re-run setup, Reset to defaults, Clear app data with typed confirmation).
@@ -665,7 +689,7 @@ Implement SRS IDs: FR-STAT-01..05; FR-DATA-02,03,06..09; FR-SET-01,03,04,06; FR-
 7. Window and sidebar — implement FR-NAV-10, 11, 12 **together**: remember size/position/maximized; drag-to-resize sidebar (64 px min, ~400-480 px cap and never >~40 % of window width, width persisted in settings.json, double-click resets to 264 px); below the chosen width threshold the sidebar floats over a blurred/dimmed backdrop instead of pushing content, closed by backdrop click or Esc; test the whole layout, then choose and document the new minimum window size (no longer 1100x700) at 100 % and 150 % scaling, with overlay mode guaranteed below it; titleBarStyle hidden with titleBarOverlay.
 8. Accessibility: contrast >= 4.5:1, visible focus rings, hit targets >= 32 px, prefers-reduced-motion respected. Light theme for every screen.
 9. Startup splash (FR-NAV-14), after item 7 and **before the tours**: engine status decides visibility (cold start / Task-Manager reopen only); CSS-gradient glow + pulsing `logo-mark`; on ready the pulse stops, "YomuVerse" slides out and the lockup glides into the sidebar header (collapsed: mark only) while the shell fades in; ~1 s minimum; ~20 s "taking longer than usual"; the 60 s failure screen still applies; reduced motion is a plain fade; `SURFACE_HEX` over the 64 px caption strip (reconcile with the `#050B1F` window background); `YOMUVERSE_E2E=1` skips it.
-10. Two first-run tours (FR-UI-09, FR-RDR-50) **LAST**, after item 7 and the splash, before Stage 7.5: one generic live overlay over real `data-tour` targets; an offer card after the wizard; Extensions in at most 5 steps then the grouped sidebar in 4; a reader tour on the first ready chapter in at most 5 steps; `settings.tours` written whole (D-61); Skip counts as seen; replay in Settings/About/drawer; transient sidebar expand never saved (D-42); `YOMUVERSE_E2E=1` disables both.
+10. Two first-run tours (FR-UI-09, FR-RDR-50) **LAST**, after item 7 and the splash, before Stage 7.5: one generic live overlay over real `data-tour` targets; an offer card after the wizard; Extensions in at most 5 steps then the grouped sidebar in 4; a reader tour on the first ready chapter in at most 5 steps; `settings.tours` written whole (D-61); Skip counts as seen; replay in Settings/About/drawer; transient sidebar expand never saved (D-42); `YOMUVERSE_E2E=1` disables both. **Tour anchors for the 2026-12-04 pass cover only backup (FR-DATA-14), global search (FR-BRW-10, Stage 4) and the command palette (FR-CMD-04, Stage 4)** — no other new feature gets a tour step.
 
 Verify with the Stage 7 "Done when" checks.
 ```
@@ -781,3 +805,4 @@ Reading never requires an account, and no community call may block Details, the 
 | 0.14 | 2026-11-08 | **Sidebar order changed (D-70) — Browse moved directly under Library, Ctrl+1..6 renumbered.** Group 1: Library (Ctrl+1), Browse (Ctrl+2), Updates (Ctrl+3), Recent (Ctrl+4); Downloads and Extensions keep Ctrl+5/Ctrl+6. One source of truth (`nav.ts` + `shortcuts.ts`), routes/icons/badges unchanged, built-app check at 100 %/150 % in `docs/evidence/nav/20261108/` |
 | 0.153 | 2026-12-01 | **Auto-updater moved to a locked Final Stage — docs only, no code.** Owner order: GitHub release and auto-updater are the final stage, after the splash, tours, tray engine and everything else, and start only when the owner says they are pushing to GitHub. Stage 8 in STAGES/ROADMAP no longer delivers or gates an updater; a new **Final Stage: GitHub release and auto-updater** section records tasks a–h in order (public releases repo through MCP with the separate-repo question, `electron-updater` + publish block, main-process module, preload bridge, UI, tag workflow, README release procedure, install test), the constraints (installed NSIS only, strictly higher version, no draft/pre-release, no v1 signing, user data untouched) and a locked-until-instruction status. SRS FR-ABOUT-02/05/05e, FR-SYS-01 and the packaging table now point to the Final Stage. No repo, workflow file or updater code created. |
 | 0.154 | 2026-12-04 | **Final Stage update behaviour specified (FR-ABOUT-05f–05s) — docs only, no code.** Owner follow-up to 0.153: the locked Final Stage now carries the full update UI and policy, mock-first so it can be built before a release exists. **05f** floating circular download-icon button (only while an update waits, app-wide bottom-right, hidden in the reader, draggable within the window, clamps to bounds, snaps to the nearest edge, position persisted, soft pulse until first opened, progress ring while downloading). **05g** accent dot on the sidebar Settings item and the Tray & updates tab, and `v0.0.1 · Update available` in the version line. **05h** panel as an anchored popover, not a modal: version → version, date, size, markdown release notes in a capped scroll region, Download → progress percent → Restart to update, View on GitHub / Later / Skip this version, error plus Retry, downloads-in-progress warning on restart, user data never touched. **05i** Settings placement — Tray & updates gets auto-check, last checked, channel and a mirrored Restart button; Advanced gets only Check for updates plus last checked, no second app-restart control, and the "arrive with the release channel" hint is removed once wired. **05j** one updater store every surface reads from. **05k** mock-first build with a dev-only state switch; the Final Stage only connects `electron-updater` events. **05l** download policy — check after launch once idle then every few hours (`latest.yml`), `autoDownload` off by default, "Download updates automatically" never while chapters download, install only on Restart to update or next quit, never self-restart, critical releases get a louder prompt but still wait for the user. **05m** panel closes on outside click, Esc or the icon; closing does not stop a download; progress ring. **05n** launch What's-new card after the splash on an idle main page, Download / Later / Skip / X / Esc, never in the wizard, tours, splash, reader or over another popup, deferred past an active tour, and an "Updated to X" card once after upgrading. **05o** Later at most twice per version then icon only; Skip stores `skippedVersion`, silences the card and the notification, keeps a dimmed icon, and a newer release clears the skip. **05p** native OS notification once per release only when minimised or in the tray, never for a skipped version. **05q** online gating on `navigator.onLine` plus a failed-request fallback: silent when offline, Tray & updates shows an offline line with a disabled Check button, one debounced silent check on reconnect, an interrupted download pauses as "Waiting for connection" with Retry, and startup is never blocked. **05r** Tray & updates rows (auto-check on, auto-download off, launch prompts on, Reset skipped version, last checked, channel). **05s** store fields offline/skipped/`dismissedCount`/`lastNotifiedVersion`/`lastCardShownVersion` and count, with the dev switch simulating offline, available, downloading, ready, error and skipped. STAGES gained an "Update UI (task e in detail)" section with 13 numbered groups, constraints and 12 new acceptance boxes; ROADMAP task e and constraints restated. Still local git only — no repo, workflow, updater code or release created. |
+| 0.155 | 2026-12-04 | **Priority A1–A5, library polish and QoL staged — docs only, no code.** Owner spread across existing stages: Stage 4 gains FR-BRW-06 promoted to P1 + FR-BRW-10 (global search; Browse **All sources** mode + palette **Search all sources**; **Ctrl+K stays the palette**), FR-DET-12 (migrate source with progress + chapter-mapping preview), FR-LIB-16 (sort adds **latest chapter**; filters acceptance for downloaded/unread/completed), FR-LIB-08 extended (private mode chip + reader pill + optional launch default) and FR-CMD-04 (palette actions: Search all sources, Create backup, Open Data folder, Go to Library, Go to Downloads, Toggle Incognito, Pause all downloads). Stage 5 gains FR-DL-08 (local source folder), FR-DL-09 (smart downloads) and FR-SET-11 (data saver). Stage 7 gains FR-DATA-14 (one-click full backup), FR-DATA-15 (Mihon/Tachiyomi import), FR-DATA-16 (storage manager) and FR-SET-10 (AMOLED black); accent colour already ships as FR-SET-01. Tour anchors cover only backup, global search and the palette. Tours, splash and the GitHub Final Stage stay last. Reader upgrades live only in `info/BACKLOG.md` under “Reader upgrades (unscheduled)” — no IDs, no stage slot |

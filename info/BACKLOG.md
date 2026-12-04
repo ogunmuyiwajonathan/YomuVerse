@@ -25,3 +25,17 @@ NOT YET SCHEDULED — do not build without this being pulled into a stage first.
 A lightweight, always-visible shell indicator of whether the app can reach external sources — not just per-screen error states. The app depends on reaching external indexes and manga hosts, and users may be on limited or unreliable connections. Extends: SYS-06 / FR-SYS-06 (network access) area.
 
 NOT YET SCHEDULED — do not build without this being pulled into a stage first.
+
+## Reader upgrades (unscheduled)
+
+Owner removed this group from the 2026-12-04 planning pass. No requirement IDs, no acceptance boxes, no stage slot. Not committed to any stage.
+
+- Double-page spread mode — unscheduled; not in any stage.
+- Crop white borders — unscheduled; not in any stage.
+- Preload next pages — unscheduled; not in any stage.
+- Color filters (sepia, night, grayscale) — unscheduled; not in any stage.
+- Configurable tap zones — unscheduled; not in any stage.
+- Reading goal timer feeding Statistics — unscheduled; not in any stage.
+- Per-manga reader settings — unscheduled; not in any stage.
+
+NOT YET SCHEDULED — do not build without this being pulled into a stage first.

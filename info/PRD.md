@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Version** | 0.2 (draft) |
-| **Date** | 2026-10-14 |
+| **Version** | 0.4 (draft) |
+| **Date** | 2026-12-04 |
 | **Owner** | Jonathan Ogunmuyiwa |
 | **Companion docs** | `info/YomuVerse-SRS.md` (detailed requirements), `info/ROADMAP.md` (build order), `info/README.md` (reference map) |
 
@@ -121,8 +121,8 @@ The app has no telemetry, so these are **verified benchmarks and acceptance chec
 | Tier | Meaning | Contents (see SRS priorities) |
 |---|---|---|
 | **MVP (P0)** | Usable app you can read with every day | Sidebar shell, setup wizard, engine, extensions, browse, details, reader with auto-scroll, library, favourites, categories, recent, folder choice, 18+ gate |
-| **v1 (P1)** | Release candidate | Updates and notifications, tray and boss key, downloads and offline, statistics, backup/restore, rebindable shortcuts, themes, About, Ctrl+K, installer and auto-update (floating update button, an anchored update panel, a launch "What's new" card, one OS notification per release, and quiet offline behaviour — FR-ABOUT-05f–05s; ships only in the locked Final Stage), Community UI demo |
-| **Later (P2)** | After v1 | Sign-in, Trending, real likes/comments with moderation, global search, double-page, image filters, `.cbz` export, source migration |
+| **v1 (P1)** | Release candidate | Updates and notifications, tray and boss key, downloads and offline, statistics, backup/restore, rebindable shortcuts, themes, About, Ctrl+K, installer and auto-update (floating update button, an anchored update panel, a launch "What's new" card, one OS notification per release, and quiet offline behaviour — FR-ABOUT-05f–05s; ships only in the locked Final Stage), Community UI demo. **2026-12-04 additions:** full backup/restore + Mihon/Tachiyomi import (FR-DATA-14/15), local source folder (FR-DL-08), smart downloads (FR-DL-09), global search (FR-BRW-06/10), source migrate with progress (FR-DET-12), library sort/filter completeness (FR-LIB-16), private mode (FR-LIB-08 extended), AMOLED black (FR-SET-10), data saver (FR-SET-11), storage manager (FR-DATA-16), expanded command palette actions (FR-CMD-04) |
+| **Later (P2)** | After v1 | Sign-in, Trending, real likes/comments with moderation, `.cbz` export. **Reader upgrades** (double-page, crop borders, preload next, color filters, tap zones, reading-goal timer, per-manga reader settings) live only in `info/BACKLOG.md` under “Reader upgrades (unscheduled)” — no IDs, no stage slot |
 
 ## 9. Key product decisions
 
@@ -162,3 +162,4 @@ v1 ships when: every stage's **"Done when"** checks in `info/ROADMAP.md` pass fo
 | 0.1 | 2026-10-12 | First draft from planning conversation and mockup review |
 | 0.2 | 2026-10-14 | Applied decision D-12: corrected §3 positioning (Moku and Tachidesk-JUI already bundle their own Suwayomi instance, so the "no desktop option" framing was wrong); reworded §12 release gate to "each stage's Done-when checks + the SRS 12.1 MVP checkpoint" |
 | 0.3 | 2026-12-04 | **Auto-update experience stated (FR-ABOUT-05f–05s) — docs only, no code.** Added user story **US-13a**: a small update button appears when a version is out, the sidebar says "Update available", a launch card explains what changed, the user starts the download and chooses when to restart, the app never restarts itself, and it stays quiet offline and for a skipped version. §8 v1 row now spells out the auto-update surface (floating update button, anchored update panel, launch "What's new" card, one OS notification per release, quiet offline behaviour) and notes it ships only in the locked Final Stage. |
+| 0.4 | 2026-12-04 | **Priority A1–A5, library polish and QoL stated — docs only, no code.** Owner asked for full backup/restore + Mihon/Tachiyomi import, a local source folder, smart downloads, global search, source migrate with progress, library polish (continue reading, unread badges, sort by last read/latest/unread, filter downloaded/unread/completed, private mode), theme accent, AMOLED black, data saver, storage manager and an extended command palette. §8 v1 row lists these IDs; §8 Later drops global search and source migration (now v1) and points reader upgrades at `info/BACKLOG.md` “Reader upgrades (unscheduled)” only. Accent colour already ships as FR-SET-01. Ctrl+K stays the palette. Tours, splash and the GitHub Final Stage stay last. Stage slots: A4/A5/library/palette → Stage 4; A2/A3/data-saver → Stage 5; A1/AMOLED/storage → Stage 7. |
