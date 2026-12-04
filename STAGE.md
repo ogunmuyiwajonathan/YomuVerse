@@ -1,13 +1,21 @@
 # Stages
 
 ## Active
-- Stage: FR-SET-03 shortcuts editor + hybrid tours (orchestrator ses_manga_tour)
-- Goal: A1 `6fbc690`, A2+splash `1d2772d`, B1 docs `2d1dec4` done. Next B2 tour engine → B3 app tour → B4 reader tour → B5 gates (custom engine, no driver.js).
-- Files in play: committed: shortcuts binding/board, splash 30s, hybrid FR-UI-09/FR-RDR-50 docs. Next: `src/renderer/src/features/tour/` (TourOverlay, steps.ts, host) + `data-tour` anchors + `settings.tours`.
-- Evidence: tsc web 0; vitest 41/41 (A2/splash); B1 is docs-only (`2d1dec4`). Full suite earlier 1405+/1424.
-- Next step: claim tour paths; build B2 generic overlay + settings.tours + single `tour/steps.ts`.
-- Blockers: Free-quota killed coder subagents — implement in-session when it dies. Reader/downloads owned by `ses_reader_dl_fixes`. ROADMAP still has old two-part tour copy (not claimed).
-- Last update: 2026-12-03
+- Stage: Priority A1–A5 + library polish + QoL docs pass (done, awaiting owner review)
+- Goal: Stage the new requirements across the four info docs — DONE, committed `61c87f3`.
+- Files in play: `info/YomuVerse-SRS.md` (v0.8), `info/STAGES.md` (v0.55), `info/ROADMAP.md` (v0.155), `info/PRD.md` (v0.4), `info/BACKLOG.md`.
+- Evidence: git `61c87f3` — 5 files, +114/−29, only those paths staged. New IDs verified present in docs (FR-BRW-10, FR-DET-12, FR-LIB-16, FR-DATA-14/15/16, FR-DL-08/09, FR-CMD-04, FR-SET-10/11). Reader-upgrade items appear only in BACKLOG.md + PRD pointer, no IDs/boxes/stage slots.
+- Next step: owner reviews the five docs; build later per stage order (Stage 4 → 5 → 7, tours/splash/GitHub Final Stage last).
+- Blockers: None. Mihon `.tachibk` container and low-quality image support remain VERIFY items.
+- Last update: 2026-12-04
+
+- Stage: Manga tour — PAUSED (B4/B5 cancelled by owner)
+- Goal: B2 tour engine `f6ffc62` and B3 app tour host `175b470` (+ encoding fix `e1412d2`) shipped. B4 reader-host and B5 full gates cancelled — owner: "stop the manga tour for now".
+- Files in play: `src/renderer/src/features/tour/` shipped (steps/tourstore/touroverlay, `settings.tours`, `data-tour` anchors, action bridge).
+- Evidence: tsc 0, eslint 0, vitest 1461/1461 (B2); tsc 0, vitest tour 18/18 (B3). Claims released; board DONE posted.
+- Next step: none — paused. Resume only if the owner reopens it.
+- Blockers: Owner pause.
+- Last update: 2026-12-04
 
 - Stage: Downloads paused rows + manga-page download state (other session)
 - Goal: Pause all leaves the chapters on screen reading "Paused"; one Start/Pause toggle; the manga page shows Queued/Downloading/Downloaded per chapter; the "Read" status chip is gone.
@@ -35,6 +43,7 @@
 | 4 | Shortcuts rebind board + splash long-wait 30s (FR-SET-03 A2) | done | 2026-12-02 |
 | 5 | Hybrid two-tour docs FR-UI-09/FR-RDR-50 + splash 30s wording (B1) | done | 2026-12-03 |
 | 6 | Final Stage update behaviour docs FR-ABOUT-05f–05s (icon, panel, launch card, later/skip, notification, offline gating, download policy, store; docs only) | done | 2026-12-04 |
+| 7 | Priority A1–A5 + library polish + QoL docs pass (SRS/STAGES/ROADMAP/PRD + BACKLOG reader-upgrades; `61c87f3`) | done | 2026-12-04 |
 
 ## Unresolved
 
