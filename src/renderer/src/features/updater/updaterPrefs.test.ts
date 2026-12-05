@@ -42,7 +42,7 @@ describe('updaterPrefs', () => {
     const store = storage()
     const written = writeUpdaterPrefs(
       {
-        iconSpot: { edge: 'bottom', along: 0.4 },
+        iconPosition: { x: 0.4, y: 0.8 },
         skippedVersion: '0.1.0',
         lastNotifiedVersion: '0.0.9',
         lastCardShownVersion: '0.1.0',
@@ -55,7 +55,7 @@ describe('updaterPrefs', () => {
     )
 
     expect(readUpdaterPrefs(store)).toEqual(written)
-    expect(written.iconSpot).toEqual({ edge: 'bottom', along: 0.4 })
+    expect(written.iconPosition).toEqual({ x: 0.4, y: 0.8 })
   })
 
   it('starts from defaults when nothing is stored', () => {
@@ -87,7 +87,7 @@ describe('updaterPrefs', () => {
     store.seed(
       UPDATER_PREFS_KEY,
       JSON.stringify({
-        iconSpot: { edge: 'right', along: 1 },
+        iconPosition: { x: 1, y: 0 },
         skippedVersion: '0.1.0',
         lastNotifiedVersion: 'not-a-version',
         lastCardShownVersion: '0.1.0',
@@ -99,7 +99,7 @@ describe('updaterPrefs', () => {
     )
 
     const prefs = readUpdaterPrefs(store)
-    expect(prefs.iconSpot).toEqual({ edge: 'right', along: 1 })
+    expect(prefs.iconPosition).toEqual({ x: 1, y: 0 })
     expect(prefs.skippedVersion).toBe('0.1.0')
     expect(prefs.lastNotifiedVersion).toBeNull()
     expect(prefs.lastCardShownVersion).toBe('0.1.0')
@@ -109,7 +109,7 @@ describe('updaterPrefs', () => {
     expect(prefs.lastRunVersion).toBeNull()
   })
 
-  it('rejects an unknown edge without losing a valid version', () => {
+  it('ignores an old edge spot without losing a valid version', () => {
     const store = storage()
     store.seed(
       UPDATER_PREFS_KEY,
@@ -117,17 +117,19 @@ describe('updaterPrefs', () => {
     )
 
     const prefs = readUpdaterPrefs(store)
-    expect(prefs.iconSpot).toBeNull()
+    expect(prefs.iconPosition).toBeNull()
     expect(prefs.skippedVersion).toBe('0.1.0')
   })
 
-  it('rejects a NaN or out-of-range along', () => {
+  it('rejects a NaN or out-of-range fraction', () => {
     const store = storage()
-    expect(writeUpdaterPrefs({ iconSpot: { edge: 'left', along: Number.NaN } }, store).iconSpot).toBeNull()
-    expect(writeUpdaterPrefs({ iconSpot: { edge: 'left', along: 2 } }, store).iconSpot).toBeNull()
-    expect(writeUpdaterPrefs({ iconSpot: { edge: 'left', along: 0.5 } }, store).iconSpot).toEqual({
-      edge: 'left',
-      along: 0.5
+    expect(
+      writeUpdaterPrefs({ iconPosition: { x: Number.NaN, y: 0.5 } }, store).iconPosition
+    ).toBeNull()
+    expect(writeUpdaterPrefs({ iconPosition: { x: 2, y: 0.5 } }, store).iconPosition).toBeNull()
+    expect(writeUpdaterPrefs({ iconPosition: { x: 0.5, y: 0.25 } }, store).iconPosition).toEqual({
+      x: 0.5,
+      y: 0.25
     })
   })
 

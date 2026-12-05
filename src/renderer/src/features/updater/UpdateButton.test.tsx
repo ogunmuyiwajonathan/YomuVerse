@@ -136,13 +136,14 @@ describe('UpdateButton', () => {
     expect(html).not.toContain('border-border')
   })
 
-  it('sits at the default bottom-right spot, flush with the corner', () => {
+  it('sits at the default bottom-right, inside the margin', () => {
     withRelease()
     const html = renderButton()
 
-    // The 1280×800 fallback viewport, 40px square: right edge, `along 1`.
-    expect(html).toMatch(/left:\s*1240px/)
-    expect(html).toMatch(/top:\s*760px/)
+    // The 1280×800 fallback viewport, 40px square, an 8px margin: the stored far corner (1/1)
+    // clamps to 1232/752. The top strip and sidebar only raise the minimum, never this corner.
+    expect(html).toMatch(/left:\s*1232px/)
+    expect(html).toMatch(/top:\s*752px/)
   })
 
   it('renders nothing offline when no release is known', () => {

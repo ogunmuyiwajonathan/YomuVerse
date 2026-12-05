@@ -97,7 +97,8 @@ export function DevUpdater() {
   const waitingForConnection = useUpdaterStore((store) => store.waitingForConnection)
   const downloadsInProgress = useUpdaterStore((store) => store.downloadsInProgress)
   const updatedTo = useUpdaterStore((store) => store.updatedTo)
-  const iconSpot = useUpdaterStore((store) => store.iconSpot)
+  const iconPosition = useUpdaterStore((store) => store.iconPosition)
+  const setIconPosition = useUpdaterStore((store) => store.setIconPosition)
 
   const devSet = useUpdaterStore((store) => store.devSet)
   const setOnline = useUpdaterStore((store) => store.setOnline)
@@ -254,8 +255,16 @@ export function DevUpdater() {
         <div>downloadsInProgress: {downloadsInProgress}</div>
         <div>updatedTo: {updatedTo ?? 'null'}</div>
         <div>
-          iconSpot: {iconSpot.edge} / {iconSpot.along.toFixed(2)}
+          iconPosition: {iconPosition.x.toFixed(2)} / {iconPosition.y.toFixed(2)}
         </div>
+        <button
+          type="button"
+          data-testid="dev-updater-center-icon"
+          onClick={() => setIconPosition({ x: 0.5, y: 0.5 })}
+          className="cursor-pointer rounded-pill border border-border px-2 py-0.5 text-left text-text-muted transition-colors hover:border-accent hover:text-text"
+        >
+          Move icon to center
+        </button>
       </section>
 
       <UpdateButton />

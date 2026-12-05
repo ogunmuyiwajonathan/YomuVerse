@@ -247,47 +247,43 @@ describe('UpdatePanel (FR-ABOUT-05h)', () => {
     expect(html).toContain('rel="noreferrer noopener"')
   })
 
-  it('places the panel on the far side of the icon and clamps it into the viewport', () => {
+  it('anchors the panel beside the icon and clamps it into the viewport', () => {
     const viewport = { width: 1280, height: 800 }
     const size = { width: 360, height: 320 }
 
-    // A right-edge icon puts the panel to its left (icon x = 1240). Vertically it is centred on the
-    // icon (620) and then clamped to the 12px bottom margin, because 620 + 320 overflows 800.
-    const right = panelPosition({ edge: 'right', along: 1 }, viewport, size)
-    expect(right).toEqual({ left: 868, top: 468 })
-    // The panel's right edge stops one gap short of the icon: the far side, never over the anchor.
+    // An icon at the right edge has no room on its right: the panel goes left, one gap away.
+    const right = panelPosition({ x: 1240, y: 380 }, viewport, size)
     expect(right.left + size.width).toBe(1240 - 12)
-    // A left-edge icon puts the panel to its right, under the same vertical clamp.
-    const left = panelPosition({ edge: 'left', along: 1 }, viewport, size)
-    expect(left).toEqual({ left: 52, top: 468 })
+    // An icon at the left edge puts the panel on its right, one gap and one icon away.
+    const left = panelPosition({ x: 0, y: 380 }, viewport, size)
     expect(left.left).toBe(0 + 40 + 12)
-    // A bottom-edge icon puts the panel above it, and the horizontal centring is clamped.
-    const bottom = panelPosition({ edge: 'bottom', along: 0 }, viewport, size)
-    expect(bottom).toEqual({ left: 12, top: 428 })
+    // A bottom-edge icon puts the panel above it.
+    const bottom = panelPosition({ x: 620, y: 760 }, viewport, size)
     expect(bottom.top + size.height).toBe(760 - 12)
     // A top-edge icon puts the panel below it.
-    expect(panelPosition({ edge: 'top', along: 1 }, viewport, size)).toEqual({
-      left: 908,
-      top: 52
-    })
+    expect(panelPosition({ x: 620, y: 0 }, viewport, size).top).toBe(0 + 40 + 12)
     // A viewport shorter than the panel still keeps the 12px margin.
-    expect(panelPosition({ edge: 'bottom', along: 0 }, { width: 1280, height: 200 }, size)).toEqual({
-      left: 12,
+    expect(panelPosition({ x: 620, y: 160 }, { width: 1280, height: 200 }, size)).toEqual({
+      left: 672,
       top: 12
     })
 
-    // Whatever the edge, the result is never inside the margin (the panel would hang off-screen) and
-    // never NaN (a NaN `left` drops the absolutely-positioned panel at 0,0).
-    for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
-      for (const along of [0, 0.5, 1]) {
-        const placed = panelPosition({ edge, along }, viewport, size)
-        expect(Number.isFinite(placed.left)).toBe(true)
-        expect(Number.isFinite(placed.top)).toBe(true)
-        expect(placed.left).toBeGreaterThanOrEqual(EDGE_MARGIN)
-        expect(placed.top).toBeGreaterThanOrEqual(EDGE_MARGIN)
-        expect(placed.left + size.width).toBeLessThanOrEqual(viewport.width - EDGE_MARGIN)
-        expect(placed.top + size.height).toBeLessThanOrEqual(viewport.height - EDGE_MARGIN)
-      }
+    // Wherever the icon is, the panel stays inside the margin and never goes NaN.
+    const points = [
+      { x: 0, y: 0 },
+      { x: 640, y: 400 },
+      { x: 1240, y: 760 },
+      { x: 0, y: 760 },
+      { x: 1240, y: 0 }
+    ] as const
+    for (const point of points) {
+      const placed = panelPosition(point, viewport, size)
+      expect(Number.isFinite(placed.left)).toBe(true)
+      expect(Number.isFinite(placed.top)).toBe(true)
+      expect(placed.left).toBeGreaterThanOrEqual(EDGE_MARGIN)
+      expect(placed.top).toBeGreaterThanOrEqual(EDGE_MARGIN)
+      expect(placed.left + size.width).toBeLessThanOrEqual(viewport.width - EDGE_MARGIN)
+      expect(placed.top + size.height).toBeLessThanOrEqual(viewport.height - EDGE_MARGIN)
     }
   })
 })

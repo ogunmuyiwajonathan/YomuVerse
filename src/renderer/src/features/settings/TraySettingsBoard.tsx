@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { toast } from '@/store/toasts'
 import { DEFAULT_SETTINGS, type Settings } from '@shared/settings'
+import { UpdaterSettingsSection } from '@/features/updater/UpdaterSettingsSection'
 
 type TraySettings = Settings['tray']
 
@@ -69,6 +70,9 @@ export function TraySettingsBoard() {
 
   return (
     <div className="space-y-3" data-testid="settings-tray-board">
+      {/* FR-ABOUT-05i/05r: the update controls sit at the top of this tab — this is where the
+          sidebar dot points, so the answer is the first thing on the page. */}
+      <UpdaterSettingsSection />
       {toggles.map((toggle) => (
         <div key={toggle.id} className="rounded-card bg-surface-raised p-4">
           <div className="flex items-center justify-between gap-3">

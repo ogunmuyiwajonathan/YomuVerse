@@ -21,12 +21,29 @@ export const LAUNCH_CARD_DELAY_MS = 2500
 /** One silent check when the connection returns; the debounce stops a flickering link from storming the server (FR-ABOUT-05q). */
 export const RECONNECT_DEBOUNCE_MS = 1500
 
-export type SnappedEdge = 'left' | 'right' | 'top' | 'bottom'
-
-export interface IconSpot {
-  edge: SnappedEdge
-  along: number // 0..1 of that edge
+/**
+ * FR-ABOUT-05f: the icon's place as fractions of the window's width and height, measured to its
+ * top-left corner. Fractions keep the relative place across a resize or a maximized window, and
+ * there is no edge in the model, so nothing can snap to one.
+ */
+export interface IconPosition {
+  readonly x: number
+  readonly y: number
 }
+
+/** The square keeps this far from every edge and reserved strip (FR-ABOUT-05f). */
+export const ICON_MARGIN = 8
+
+/**
+ * What the icon must stay clear of, in CSS pixels: the caption strip across the top (window
+ * controls) and the sidebar's clickable rail on the left (FR-ABOUT-05f).
+ */
+export interface IconInsets {
+  readonly top: number
+  readonly left: number
+}
+
+export const NO_INSETS: IconInsets = { top: 0, left: 0 }
 
 export interface LaunchContext {
   online: boolean
@@ -38,8 +55,11 @@ export interface LaunchContext {
   onMainPage: boolean
 }
 
-/** Owner 2026-12-03: the icon starts at the bottom-right of the window, flush with the corner. */
-export const DEFAULT_ICON_SPOT: IconSpot = { edge: 'right', along: 1 }
+/**
+ * Owner 2026-12-03: the icon starts at the bottom-right of the window. The far corner is stored
+ * as 1/1 and `clampIconPoint` brings it inside the margin, so the default needs no viewport.
+ */
+export const DEFAULT_ICON_POSITION: IconPosition = { x: 1, y: 1 }
 
 export function hasUpdate(state: UpdaterState): boolean {
   if (state.release === null) return false
@@ -202,55 +222,69 @@ export function clampProgress(value: number): number {
   return Math.round(Math.min(100, Math.max(0, value)))
 }
 
-/**
- * FR-ABOUT-05f: on release the icon snaps to the nearest edge and the position is persisted.
- * Distances are measured from the icon's centre so a drag near a corner picks the edge it is
- * actually closest to, and `along` is the icon's top-left fraction so `spotToPixels` can invert it
- * exactly. Ties (an exact corner) resolve left, right, top, bottom in that order.
- */
-export function snapToEdge(
-  x: number,
-  y: number,
-  size: number,
-  viewport: { width: number; height: number }
-): IconSpot {
-  const { width, height } = viewport
-  const centreX = x + size / 2
-  const centreY = y + size / 2
-  const candidates: Array<{ edge: SnappedEdge; distance: number }> = [
-    { edge: 'left', distance: centreX },
-    { edge: 'right', distance: width - centreX },
-    { edge: 'top', distance: centreY },
-    { edge: 'bottom', distance: height - centreY }
-  ]
-  let nearest = candidates[0]
-  for (const candidate of candidates) {
-    if (candidate.distance < nearest.distance) nearest = candidate
-  }
-  const along =
-    nearest.edge === 'left' || nearest.edge === 'right'
-      ? fractionInside(y, size, height)
-      : fractionInside(x, size, width)
-  return { edge: nearest.edge, along }
+function finiteOr(value: number, fallback: number): number {
+  return Number.isFinite(value) ? value : fallback
 }
 
-/** FR-ABOUT-05f: the inverse of `snapToEdge`, used to place the persisted icon on launch. */
-export function spotToPixels(
-  spot: IconSpot,
+/**
+ * FR-ABOUT-05f: keep the square fully inside the safe area — the window minus the margin, the
+ * caption strip and the sidebar rail. Clamping is the only correction: a dropped icon is never
+ * moved anywhere it was not dropped, except back inside these bounds.
+ */
+export function clampIconPoint(
+  point: { x: number; y: number },
   size: number,
-  viewport: { width: number; height: number }
+  viewport: { width: number; height: number },
+  insets: IconInsets = NO_INSETS
 ): { x: number; y: number } {
-  const { width, height } = viewport
-  if (spot.edge === 'left' || spot.edge === 'right') {
-    return {
-      x: spot.edge === 'left' ? 0 : Math.max(0, width - size),
-      y: offsetInside(spot.along * height, size, height)
-    }
-  }
+  const minX = ICON_MARGIN + finiteOr(insets.left, 0)
+  const minY = ICON_MARGIN + finiteOr(insets.top, 0)
+  // A window too small for the strips still leaves the icon on screen at the minimum.
+  const maxX = Math.max(minX, viewport.width - size - ICON_MARGIN)
+  const maxY = Math.max(minY, viewport.height - size - ICON_MARGIN)
   return {
-    x: offsetInside(spot.along * width, size, width),
-    y: spot.edge === 'top' ? 0 : Math.max(0, height - size)
+    x: Math.min(Math.max(finiteOr(point.x, minX), minX), maxX),
+    y: Math.min(Math.max(finiteOr(point.y, minY), minY), maxY)
   }
+}
+
+/** FR-ABOUT-05f: place a stored fraction inside the safe area. */
+export function iconPositionToPixels(
+  position: IconPosition,
+  size: number,
+  viewport: { width: number; height: number },
+  insets: IconInsets = NO_INSETS
+): { x: number; y: number } {
+  return clampIconPoint(
+    { x: position.x * viewport.width, y: position.y * viewport.height },
+    size,
+    viewport,
+    insets
+  )
+}
+
+/** FR-ABOUT-05f: the inverse, written only when a drag ends. */
+export function pixelsToIconPosition(
+  point: { x: number; y: number },
+  size: number,
+  viewport: { width: number; height: number },
+  insets: IconInsets = NO_INSETS
+): IconPosition {
+  const clamped = clampIconPoint(point, size, viewport, insets)
+  return {
+    x: viewport.width > 0 ? clamped.x / viewport.width : 0,
+    y: viewport.height > 0 ? clamped.y / viewport.height : 0
+  }
+}
+
+/** A stored position is only a position: both fractions finite and inside 0..1. */
+export function asIconPosition(value: unknown): IconPosition | null {
+  if (value === null || typeof value !== 'object') return null
+  const candidate = value as { x?: unknown; y?: unknown }
+  if (typeof candidate.x !== 'number' || !Number.isFinite(candidate.x)) return null
+  if (typeof candidate.y !== 'number' || !Number.isFinite(candidate.y)) return null
+  if (candidate.x < 0 || candidate.x > 1 || candidate.y < 0 || candidate.y > 1) return null
+  return { x: candidate.x, y: candidate.y }
 }
 
 /**
@@ -293,17 +327,4 @@ export function formatReleaseDate(iso: string | null, locale = 'en-GB'): string 
   }).format(time)
 }
 
-/** Position as a 0..1 fraction, clamped so the square stays fully inside the edge it snaps to. */
-function fractionInside(position: number, size: number, extent: number): number {
-  if (extent <= size) return 0
-  const along = position / extent
-  return Math.min(Math.max(along, 0), 1 - size / extent)
-}
 
-/** Pixel offset from `along`, clamped so an out-of-range or corrupt persisted spot cannot push the icon outside. */
-function offsetInside(along: number, size: number, extent: number): number {
-  // A NaN from a corrupted stored spot would otherwise reach the transform as `NaN`.
-  const safe = Number.isFinite(along) ? along : 0
-  const max = Math.max(0, extent - size)
-  return Math.min(Math.max(safe, 0), max)
-}

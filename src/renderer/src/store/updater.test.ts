@@ -83,7 +83,7 @@ describe('updater store: hydrate', () => {
     storage.seed(
       UPDATER_PREFS_KEY,
       JSON.stringify({
-        iconSpot: { edge: 'left', along: 0.25 },
+        iconPosition: { x: 0.25, y: 0.5 },
         skippedVersion: '0.1.0',
         lastNotifiedVersion: '0.1.0',
         lastCardShownVersion: '0.1.0',
@@ -96,7 +96,7 @@ describe('updater store: hydrate', () => {
     store().hydrate()
 
     const s = store()
-    expect(s.iconSpot).toEqual({ edge: 'left', along: 0.25 })
+    expect(s.iconPosition).toEqual({ x: 0.25, y: 0.5 })
     expect(s.skippedVersion).toBe('0.1.0')
     expect(s.cardShownCount).toBe(1)
     expect(s.dismissedCount).toBe(3)
@@ -115,11 +115,15 @@ describe('updater store: hydrate', () => {
     expect(s.dismissedCount).toBe(3)
   })
 
-  it('persists a snapped icon spot', () => {
-    store().setIconSpot({ edge: 'top', along: 0.5 })
+  it('persists a free icon position and resets it', () => {
+    store().setIconPosition({ x: 0.3, y: 0.6 })
 
-    expect(store().iconSpot).toEqual({ edge: 'top', along: 0.5 })
-    expect(storage.readJson().iconSpot).toEqual({ edge: 'top', along: 0.5 })
+    expect(store().iconPosition).toEqual({ x: 0.3, y: 0.6 })
+    expect(storage.readJson().iconPosition).toEqual({ x: 0.3, y: 0.6 })
+
+    store().resetIconPosition()
+    expect(store().iconPosition).toEqual({ x: 1, y: 1 })
+    expect(storage.readJson().iconPosition).toEqual({ x: 1, y: 1 })
   })
 })
 

@@ -11,7 +11,7 @@
  * refresh).
  */
 
-import { useEffect, useRef, useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { createPortal } from 'react-dom'
 
 import {
@@ -19,15 +19,17 @@ import {
   formatBytes,
   hasUpdate,
   primaryAction,
-  spotToPixels
+  iconPositionToPixels
 } from '@shared/updater/policy'
 import type { UpdaterState } from '@shared/updater/types'
+import { useSettings } from '@/store/settings'
 import { useUpdaterStore } from '@/store/updater'
 import { ReleaseNotes } from './ReleaseNotes'
 import {
   EDGE_MARGIN,
   ESTIMATED_PANEL_HEIGHT,
   ICON_SIZE,
+  iconInsets,
   PANEL_WIDTH,
   PRIMARY_BUTTON,
   SECONDARY_BUTTON,
@@ -71,8 +73,10 @@ function PanelBody(): ReactElement | null {
   const skippedVersion = useUpdaterStore((store) => store.skippedVersion)
   const downloadsInProgress = useUpdaterStore((store) => store.downloadsInProgress)
   const waitingForConnection = useUpdaterStore((store) => store.waitingForConnection)
-  const iconSpot = useUpdaterStore((store) => store.iconSpot)
+  const iconPosition = useUpdaterStore((store) => store.iconPosition)
   const closePanel = useUpdaterStore((store) => store.closePanel)
+  const sidebarCollapsed = useSettings((state) => state.sidebarCollapsed === true)
+  const insets = useMemo(() => iconInsets(sidebarCollapsed), [sidebarCollapsed])
 
   const actions = panelActions()
 
@@ -118,7 +122,7 @@ function PanelBody(): ReactElement | null {
 
   useEffect(() => {
     if (typeof document === 'undefined') return
-    const icon = spotToPixels(iconSpot, ICON_SIZE, viewport)
+    const icon = iconPositionToPixels(iconPosition, ICON_SIZE, viewport, insets)
 
     const onPointerDown = (event: PointerEvent): void => {
       const insidePanel = panelRef.current?.contains(event.target as Node) === true
@@ -136,10 +140,11 @@ function PanelBody(): ReactElement | null {
       document.removeEventListener('pointerdown', onPointerDown, true)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [iconSpot, viewport, closePanel])
+  }, [iconPosition, viewport, closePanel, insets])
 
   const width = Math.max(0, Math.min(PANEL_WIDTH, viewport.width - EDGE_MARGIN * 2))
-  const position = panelPosition(iconSpot, viewport, {
+  const iconPoint = iconPositionToPixels(iconPosition, ICON_SIZE, viewport, insets)
+  const position = panelPosition(iconPoint, viewport, {
     width,
     height: panelHeight ?? ESTIMATED_PANEL_HEIGHT
   })

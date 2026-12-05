@@ -11,7 +11,9 @@
  * updater store (FR-ABOUT-05j).
  */
 
-import { formatBytes, formatReleaseDate, spotToPixels, type IconSpot } from '@shared/updater/policy'
+import { TOP_BAR_PX } from '@shared/config'
+import { formatBytes, formatReleaseDate, type IconInsets } from '@shared/updater/policy'
+import { SIDEBAR_COLLAPSED_REM, SIDEBAR_EXPANDED_REM } from '@/lib/nav'
 import { useUpdaterStore } from '@/store/updater'
 
 /** The icon is a 40px square; `ICON_CLASS` is that same square in Tailwind form, so the two cannot drift. */
@@ -50,10 +52,24 @@ export function readViewport(): Viewport {
   return { width, height }
 }
 
+/** 1rem is 16 CSS px here; the sidebar widths are declared in rem. */
+const REM_PX = 16
+
+/**
+ * FR-ABOUT-05f: the strips the icon must stay out of. The caption strip is across the top (the
+ * window controls live there) and the sidebar is the clickable rail on the left; reserving it
+ * keeps a dropped icon from sitting under a nav row. Both surfaces compute their icon point
+ * through this one function, so the panel can never anchor to a different place than the button.
+ */
+export function iconInsets(sidebarCollapsed: boolean): IconInsets {
+  const sidebar = sidebarCollapsed ? SIDEBAR_COLLAPSED_REM : SIDEBAR_EXPANDED_REM
+  return { top: TOP_BAR_PX, left: parseFloat(sidebar) * REM_PX }
+}
+
 /** Gap between the icon and the panel (FR-ABOUT-05h). */
 export const PANEL_GAP = 12
 
-/** The margin the panel keeps from every viewport edge, whatever edge the icon is snapped to. */
+/** The margin the panel keeps from every viewport edge, wherever the icon sits. */
 export const EDGE_MARGIN = 12
 
 /** FR-ABOUT-05h: a narrow window still gets a usable panel instead of a clipped one. */
@@ -75,35 +91,29 @@ export const CARD_SECONDARY_BUTTON =
   'hit-target cursor-pointer rounded-pill border border-border px-3 py-1.5 text-sm text-text-muted transition-colors hover:border-accent hover:text-text'
 
 /**
- * Where the panel sits. The icon's edge decides the side (FR-ABOUT-05f): a right-edge icon puts
- * the panel to its left, a bottom-edge icon puts it above, and so on. The result is clamped so the
- * panel always stays inside the viewport with one margin (`EDGE_MARGIN`).
+ * Where the panel sits: anchored to the icon, on the side with more room, and flipped when that
+ * side cannot fit it. There is no edge to consult any more (FR-ABOUT-05f), so the decision is
+ * pure geometry against the icon's current point; the result is clamped so the panel always
+ * stays inside the viewport with one margin (`EDGE_MARGIN`).
  */
 export function panelPosition(
-  spot: IconSpot,
+  icon: Point,
   viewport: Viewport,
   panel: { width: number; height: number }
 ): Placement {
-  const icon = spotToPixels(spot, ICON_SIZE, viewport)
+  const spaceRight = viewport.width - (icon.x + ICON_SIZE)
+  const spaceLeft = icon.x
+  const spaceBelow = viewport.height - (icon.y + ICON_SIZE)
+  const spaceAbove = icon.y
 
-  let left: number
-  let top: number
-  if (spot.edge === 'right') {
-    left = icon.x - PANEL_GAP - panel.width
-  } else if (spot.edge === 'left') {
-    left = icon.x + ICON_SIZE + PANEL_GAP
-  } else {
-    // Above or below the icon, horizontally centred on it.
-    left = icon.x + ICON_SIZE / 2 - panel.width / 2
-  }
-  if (spot.edge === 'bottom') {
-    top = icon.y - PANEL_GAP - panel.height
-  } else if (spot.edge === 'top') {
-    top = icon.y + ICON_SIZE + PANEL_GAP
-  } else {
-    // Beside the icon, vertically centred on it.
-    top = icon.y + ICON_SIZE / 2 - panel.height / 2
-  }
+  // Prefer the roomier side; if neither fits, the roomier one still wins and the clamp below
+  // slides the panel back inside.
+  const right = spaceRight >= spaceLeft
+  const below = spaceBelow >= spaceAbove
+  const left = right ? icon.x + ICON_SIZE + PANEL_GAP : icon.x - PANEL_GAP - panel.width
+  const top = below
+    ? icon.y + ICON_SIZE + PANEL_GAP
+    : icon.y - PANEL_GAP - panel.height
 
   const maxLeft = Math.max(EDGE_MARGIN, viewport.width - panel.width - EDGE_MARGIN)
   const maxTop = Math.max(EDGE_MARGIN, viewport.height - panel.height - EDGE_MARGIN)
@@ -140,6 +150,18 @@ export function onEscapeKeyDown(event: { key: string }, close: () => void): bool
 export function restartWarningText(downloadsInProgress: number): string {
   const n = downloadsInProgress
   return `${n} download${n === 1 ? '' : 's'} in progress — ${n === 1 ? 'it will' : "they'll"} resume after the restart.`
+}
+
+/**
+ * FR-ABOUT-05i: "Last checked" is shown in the user's own locale and time zone. The timestamp is
+ * stored as ISO (UTC) everywhere else; this is the only place it becomes words.
+ */
+const CHECKED_AT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+export function lastCheckedText(iso: string | null): string {
+  if (iso === null) return 'Never'
+  const time = Date.parse(iso)
+  return Number.isNaN(time) ? 'Never' : CHECKED_AT.format(time)
 }
 
 /**

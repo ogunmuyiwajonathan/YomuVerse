@@ -56,47 +56,50 @@ afterEach(() => {
 })
 
 describe('panelPosition', () => {
-  it('places the panel on the far side of the icon for all four edges', () => {
-    // Right-edge icon at x 1240: the panel sits to its left, one gap away.
-    const right = panelPosition({ edge: 'right', along: 1 }, VIEWPORT, PANEL)
-    expect(right.left + PANEL.width).toBe(1240 - PANEL_GAP)
-    expect(right.left).toBeGreaterThanOrEqual(EDGE_MARGIN)
+  it('opens on the roomier side of the icon', () => {
+    // The icon is a 40px square; the panel takes the side with more room and keeps one gap.
+    const nearRight = panelPosition({ x: VIEWPORT.width - ICON_SIZE, y: 380 }, VIEWPORT, PANEL)
+    expect(nearRight.left + PANEL.width).toBe(VIEWPORT.width - ICON_SIZE - PANEL_GAP)
 
-    // Left-edge icon at x 0: the panel sits to its right, one gap and one icon away.
-    const left = panelPosition({ edge: 'left', along: 1 }, VIEWPORT, PANEL)
-    expect(left.left).toBe(0 + ICON_SIZE + PANEL_GAP)
+    const nearLeft = panelPosition({ x: 0, y: 380 }, VIEWPORT, PANEL)
+    expect(nearLeft.left).toBe(ICON_SIZE + PANEL_GAP)
 
-    // Bottom-edge icon at y 760: the panel sits above it, one gap away.
-    const bottom = panelPosition({ edge: 'bottom', along: 0 }, VIEWPORT, PANEL)
-    expect(bottom.top + PANEL.height).toBe(760 - PANEL_GAP)
+    const nearBottom = panelPosition(
+      { x: 600, y: VIEWPORT.height - ICON_SIZE },
+      VIEWPORT,
+      PANEL
+    )
+    expect(nearBottom.top + PANEL.height).toBe(VIEWPORT.height - ICON_SIZE - PANEL_GAP)
 
-    // Top-edge icon at y 0: the panel sits below it.
-    const top = panelPosition({ edge: 'top', along: 1 }, VIEWPORT, PANEL)
-    expect(top.top).toBe(0 + ICON_SIZE + PANEL_GAP)
+    const nearTop = panelPosition({ x: 600, y: 0 }, VIEWPORT, PANEL)
+    expect(nearTop.top).toBe(ICON_SIZE + PANEL_GAP)
   })
 
-  it('clamps the panel inside the viewport margins at ordinary sizes', () => {
-    for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
-      for (const along of [0, 0.5, 1]) {
-        const placed = panelPosition({ edge, along }, VIEWPORT, PANEL)
-        expect(Number.isFinite(placed.left)).toBe(true)
-        expect(Number.isFinite(placed.top)).toBe(true)
-        expect(placed.left).toBeGreaterThanOrEqual(EDGE_MARGIN)
-        expect(placed.top).toBeGreaterThanOrEqual(EDGE_MARGIN)
-        expect(placed.left + PANEL.width).toBeLessThanOrEqual(VIEWPORT.width - EDGE_MARGIN)
-        expect(placed.top + PANEL.height).toBeLessThanOrEqual(VIEWPORT.height - EDGE_MARGIN)
-      }
+  const POINTS = [
+    { x: 0, y: 0 },
+    { x: VIEWPORT.width / 2, y: VIEWPORT.height / 2 },
+    { x: VIEWPORT.width - ICON_SIZE, y: VIEWPORT.height - ICON_SIZE },
+    { x: 0, y: VIEWPORT.height - ICON_SIZE },
+    { x: VIEWPORT.width - ICON_SIZE, y: 0 }
+  ] as const
+
+  it('clamps the panel inside the viewport margins wherever the icon is', () => {
+    for (const point of POINTS) {
+      const placed = panelPosition(point, VIEWPORT, PANEL)
+      expect(Number.isFinite(placed.left)).toBe(true)
+      expect(Number.isFinite(placed.top)).toBe(true)
+      expect(placed.left).toBeGreaterThanOrEqual(EDGE_MARGIN)
+      expect(placed.top).toBeGreaterThanOrEqual(EDGE_MARGIN)
+      expect(placed.left + PANEL.width).toBeLessThanOrEqual(VIEWPORT.width - EDGE_MARGIN)
+      expect(placed.top + PANEL.height).toBeLessThanOrEqual(VIEWPORT.height - EDGE_MARGIN)
     }
   })
 
   it('keeps one margin and never returns NaN when the window is smaller than the panel', () => {
     const small = { width: 200, height: 150 }
 
-    for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
-      for (const along of [0, 0.5, 1]) {
-        const placed = panelPosition({ edge, along }, small, PANEL)
-        expect(placed).toEqual({ left: EDGE_MARGIN, top: EDGE_MARGIN })
-      }
+    for (const point of POINTS) {
+      expect(panelPosition(point, small, PANEL)).toEqual({ left: EDGE_MARGIN, top: EDGE_MARGIN })
     }
   })
 })

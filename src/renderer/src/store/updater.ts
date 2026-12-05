@@ -12,14 +12,14 @@
 import { create } from 'zustand'
 
 import {
-  DEFAULT_ICON_SPOT,
+  DEFAULT_ICON_POSITION,
   RECONNECT_DEBOUNCE_MS,
   checkDue,
   clampProgress,
   nextCardState,
   reconcileSkip,
   shouldShowLaunchCard,
-  type IconSpot,
+  type IconPosition,
   type LaunchContext
 } from '@shared/updater/policy'
 import {
@@ -28,6 +28,7 @@ import {
   type UpdaterState
 } from '@shared/updater/types'
 import {
+  DEFAULT_UPDATER_PREFS,
   UPDATER_COUNT_MAX,
   readUpdaterPrefs,
   writeUpdaterPrefs,
@@ -95,11 +96,15 @@ interface UpdaterData extends UpdaterState {
   online: boolean
   waitingForConnection: boolean
   downloadsInProgress: number
-  iconSpot: IconSpot
+  iconPosition: IconPosition
   panelOpen: boolean
   cardOpen: boolean
   /** What failed last, so Retry repeats it instead of guessing at the phase (FR-ABOUT-05h). */
   lastFailure: 'check' | 'download' | null
+  /** FR-ABOUT-05r: the three Tray & updates switches, persisted with the rest of the prefs. */
+  autoCheck: boolean
+  downloadAutomatically: boolean
+  showPrompts: boolean
 }
 
 export interface UpdaterStore extends UpdaterData {
@@ -108,7 +113,13 @@ export interface UpdaterStore extends UpdaterData {
   hydrate(): void
   setOnline(online: boolean): void
   setDownloadsInProgress(n: number): void
-  setIconSpot(spot: IconSpot): void
+  setIconPosition(position: IconPosition): void
+  /** FR-ABOUT-05f: Settings' Reset button puts the icon back at the default corner. */
+  resetIconPosition(): void
+  /** FR-ABOUT-05r: the Tray & updates switches. Each writes its pref and takes effect at once. */
+  setAutoCheck(value: boolean): void
+  setDownloadAutomatically(value: boolean): void
+  setShowPrompts(value: boolean): void
   check(opts?: { manual?: boolean }): Promise<void>
   /** Interval-gated automatic check (FR-ABOUT-05l); the host calls it on launch and on a timer. */
   checkAuto(): Promise<void>
@@ -171,10 +182,13 @@ function initialData(): UpdaterData {
     online: deviceOnline(),
     waitingForConnection: false,
     downloadsInProgress: 0,
-    iconSpot: { ...DEFAULT_ICON_SPOT },
+    iconPosition: { ...DEFAULT_ICON_POSITION },
     panelOpen: false,
     cardOpen: false,
-    lastFailure: null
+    lastFailure: null,
+    autoCheck: DEFAULT_UPDATER_PREFS.autoCheck,
+    downloadAutomatically: DEFAULT_UPDATER_PREFS.downloadAutomatically,
+    showPrompts: DEFAULT_UPDATER_PREFS.showPrompts
   }
 }
 
@@ -240,13 +254,16 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
     if (hydrated) return
     const prefs = readUpdaterPrefs(prefsStorage)
     set({
-      iconSpot: prefs.iconSpot ?? { ...DEFAULT_ICON_SPOT },
+      iconPosition: prefs.iconPosition ?? { ...DEFAULT_ICON_POSITION },
       skippedVersion: prefs.skippedVersion,
       lastNotifiedVersion: prefs.lastNotifiedVersion,
       lastCardShownVersion: prefs.lastCardShownVersion,
       cardShownCount: prefs.cardShownCount,
       dismissedCount: prefs.dismissedCount,
-      lastCheckedAt: prefs.lastCheckedAt
+      lastCheckedAt: prefs.lastCheckedAt,
+      autoCheck: prefs.autoCheck,
+      downloadAutomatically: prefs.downloadAutomatically,
+      showPrompts: prefs.showPrompts
     })
     hydrated = true
   },
@@ -295,14 +312,55 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
   },
 
   setDownloadsInProgress: (n) => {
-    set({ downloadsInProgress: Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0 })
+    const next = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0
+    set({ downloadsInProgress: next })
+    // FR-ABOUT-05l: with auto-download on, the update waits for the chapter queue to go idle and
+    // starts itself the moment it does — never competing with the reader's own downloads.
+    const s = get()
+    if (
+      next === 0 &&
+      s.downloadAutomatically &&
+      s.online &&
+      s.phase === 'available' &&
+      s.release !== null
+    ) {
+      s.download()
+    }
   },
 
-  setIconSpot: (spot) => {
+  setAutoCheck: (value) => {
+    get().hydrate()
+    set({ autoCheck: value })
+    persistPrefs({ autoCheck: value })
+  },
+
+  setDownloadAutomatically: (value) => {
+    get().hydrate()
+    set({ downloadAutomatically: value })
+    persistPrefs({ downloadAutomatically: value })
+    // Turning it on with an update already waiting starts the download now, queue permitting.
+    const s = get()
+    if (value && s.downloadsInProgress === 0 && s.online && s.phase === 'available') s.download()
+  },
+
+  setShowPrompts: (value) => {
+    get().hydrate()
+    set({ showPrompts: value })
+    persistPrefs({ showPrompts: value })
+  },
+
+  setIconPosition: (position) => {
     // Load stored prefs first so a position chosen before hydrate cannot erase the rest.
     get().hydrate()
-    set({ iconSpot: { edge: spot.edge, along: spot.along } })
-    persistPrefs({ iconSpot: spot })
+    set({ iconPosition: { x: position.x, y: position.y } })
+    persistPrefs({ iconPosition: position })
+  },
+
+  resetIconPosition: () => {
+    get().hydrate()
+    const position = { ...DEFAULT_ICON_POSITION }
+    set({ iconPosition: position })
+    persistPrefs({ iconPosition: position })
   },
 
   check: async (opts) => {
@@ -352,6 +410,9 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
         skippedVersion
       })
       persistPrefs({ lastCheckedAt: checkedAt, skippedVersion })
+      // FR-ABOUT-05l: auto-download honours the chapter queue; `setDownloadsInProgress` picks the
+      // download up when the queue drains if it is not idle right now.
+      if (get().downloadAutomatically && get().downloadsInProgress === 0) get().download()
     } catch {
       // A completed check is recorded even when it failed, so it is not retried in a loop.
       set({
@@ -367,6 +428,9 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
   /** FR-ABOUT-05l: launch and periodic checks are interval-gated; the host owns the timer. */
   checkAuto: async () => {
     get().hydrate()
+    // FR-ABOUT-05r: "Check for updates automatically" off means no launch or periodic check at all;
+    // the manual Check button still works, because that is a user action.
+    if (!get().autoCheck) return
     if (!checkDue(get().lastCheckedAt, Date.now())) return
     await get().check()
   },
@@ -497,6 +561,9 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
    */
   openCard: (context) => {
     get().hydrate()
+    // FR-ABOUT-05r: "Show update prompts at launch" off silences the card entirely. The icon and the
+    // sidebar signals stay, so the update is still one click away.
+    if (!get().showPrompts) return false
     // One appearance must not spend both shows (FR-ABOUT-05o): if the card is already open the
     // call is a no-op, because the show was recorded when it opened.
     if (get().cardOpen) return true

@@ -6,7 +6,12 @@ import type { LaunchContext } from './policy'
 import {
   CARD_MAX_SHOWS,
   CHECK_INTERVAL_MS,
-  DEFAULT_ICON_SPOT,
+  DEFAULT_ICON_POSITION,
+  ICON_MARGIN,
+  asIconPosition,
+  clampIconPoint,
+  iconPositionToPixels,
+  pixelsToIconPosition,
   cardBlockedBy,
   checkDue,
   clampProgress,
@@ -22,9 +27,7 @@ import {
   reconcileSkip,
   shouldNotify,
   shouldShowLaunchCard,
-  shouldShowUpdatedCard,
-  snapToEdge,
-  spotToPixels
+  shouldShowUpdatedCard
 } from './policy'
 
 const VIEWPORT = { width: 1000, height: 800 }
@@ -71,14 +74,14 @@ describe('constants with live consumers (FR-ABOUT-05l/05o)', () => {
   // slice, is its only consumer. Adding a value assertion now would pin copy the UI does not use.
 })
 
-describe('DEFAULT_ICON_SPOT (FR-ABOUT-05f)', () => {
-  it('starts the icon flush in the bottom-right corner', () => {
-    // Owner decision: the icon begins at the bottom-right, so the default spot must map to the
-    // bottom-right pixel of any viewport, not just to a stored pair of numbers.
-    expect(DEFAULT_ICON_SPOT).toEqual({ edge: 'right', along: 1 })
-    expect(spotToPixels(DEFAULT_ICON_SPOT, SIZE, VIEWPORT)).toEqual({
-      x: VIEWPORT.width - SIZE,
-      y: VIEWPORT.height - SIZE
+describe('DEFAULT_ICON_POSITION (FR-ABOUT-05f)', () => {
+  it('starts the icon in the bottom-right corner, inside the margin', () => {
+    // Owner decision: the icon begins at the bottom-right. The stored value is the far corner;
+    // clamping is what turns it into the visible pixel, with the margin respected.
+    expect(DEFAULT_ICON_POSITION).toEqual({ x: 1, y: 1 })
+    expect(iconPositionToPixels(DEFAULT_ICON_POSITION, SIZE, VIEWPORT)).toEqual({
+      x: VIEWPORT.width - SIZE - ICON_MARGIN,
+      y: VIEWPORT.height - SIZE - ICON_MARGIN
     })
   })
 })
@@ -412,95 +415,58 @@ describe('clampProgress', () => {
   })
 })
 
-describe('snapToEdge (FR-ABOUT-05f)', () => {
-  it('snaps to the left edge and keeps the vertical fraction', () => {
-    expect(snapToEdge(20, 300, SIZE, VIEWPORT)).toEqual({ edge: 'left', along: 0.375 })
+describe('the icon position (FR-ABOUT-05f)', () => {
+  it('places a fraction of the window and keeps a dropped position exact', () => {
+    const point = { x: 400, y: 300 }
+    const position = pixelsToIconPosition(point, SIZE, VIEWPORT)
+    expect(position).toEqual({ x: 0.4, y: 0.375 })
+    expect(iconPositionToPixels(position, SIZE, VIEWPORT)).toEqual(point)
   })
 
-  it('snaps to the right edge', () => {
-    expect(snapToEdge(930, 300, SIZE, VIEWPORT)).toEqual({ edge: 'right', along: 0.375 })
-  })
-
-  it('snaps to the top edge and keeps the horizontal fraction', () => {
-    expect(snapToEdge(400, 10, SIZE, VIEWPORT)).toEqual({ edge: 'top', along: 0.4 })
-  })
-
-  it('snaps to the bottom edge', () => {
-    expect(snapToEdge(400, 740, SIZE, VIEWPORT)).toEqual({ edge: 'bottom', along: 0.4 })
-  })
-
-  it('picks the nearest edge by the icon centre at an exact corner', () => {
-    // Centre (25, 25) is equally close to left and top; the documented tie order picks left.
-    expect(snapToEdge(0, 0, SIZE, VIEWPORT)).toEqual({ edge: 'left', along: 0 })
-  })
-
-  it('clamps an icon dragged past an edge so it stays fully inside', () => {
-    // Centre (10, 820) is closest to the bottom edge; the horizontal fraction is off-canvas and
-    // must clamp to 0 rather than push the icon outside on the way back.
-    expect(snapToEdge(-40, 770, 100, VIEWPORT)).toEqual({ edge: 'bottom', along: 0 })
-  })
-
-  it('keeps a fraction of zero when the viewport is smaller than the icon', () => {
-    const tiny = { width: 60, height: 40 }
-    expect(snapToEdge(10, 10, 100, tiny)).toEqual({ edge: 'bottom', along: 0 })
-  })
-})
-
-describe('spotToPixels (FR-ABOUT-05f)', () => {
-  it('places the icon flush against each edge', () => {
-    expect(spotToPixels({ edge: 'left', along: 0.375 }, SIZE, VIEWPORT)).toEqual({ x: 0, y: 300 })
-    expect(spotToPixels({ edge: 'right', along: 0.375 }, SIZE, VIEWPORT)).toEqual({
-      x: 950,
-      y: 300
-    })
-    expect(spotToPixels({ edge: 'top', along: 0.375 }, SIZE, VIEWPORT)).toEqual({ x: 375, y: 0 })
-    expect(spotToPixels({ edge: 'bottom', along: 0.375 }, SIZE, VIEWPORT)).toEqual({
-      x: 375,
-      y: 750
+  it('keeps the relative place across a resize', () => {
+    const position = pixelsToIconPosition({ x: 400, y: 300 }, SIZE, VIEWPORT)
+    expect(iconPositionToPixels(position, SIZE, { width: 2000, height: 1600 })).toEqual({
+      x: 800,
+      y: 600
     })
   })
 
-  it('clamps a persisted fraction so the icon stays visible', () => {
-    expect(spotToPixels({ edge: 'right', along: 0.99 }, SIZE, VIEWPORT)).toEqual({
-      x: 950,
-      y: 750
+  it('clamps only to the margin, the caption strip and the sidebar', () => {
+    const insets = { top: 58, left: 72 }
+    expect(clampIconPoint({ x: -500, y: -500 }, SIZE, VIEWPORT, insets)).toEqual({
+      x: ICON_MARGIN + 72,
+      y: ICON_MARGIN + 58
     })
-    expect(spotToPixels({ edge: 'left', along: -1 }, SIZE, VIEWPORT)).toEqual({ x: 0, y: 0 })
-  })
-
-  it('collapses to the origin when the viewport is smaller than the icon', () => {
-    expect(spotToPixels({ edge: 'bottom', along: 0.5 }, 100, { width: 60, height: 40 })).toEqual({
-      x: 0,
-      y: 0
+    expect(clampIconPoint({ x: 5000, y: 5000 }, SIZE, VIEWPORT, insets)).toEqual({
+      x: VIEWPORT.width - SIZE - ICON_MARGIN,
+      y: VIEWPORT.height - SIZE - ICON_MARGIN
     })
   })
 
-  it('round-trips with snapToEdge for every edge', () => {
-    for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
-      const spot = { edge, along: 0.375 }
-      const pixels = spotToPixels(spot, SIZE, VIEWPORT)
-      expect(snapToEdge(pixels.x, pixels.y, SIZE, VIEWPORT)).toEqual(spot)
-    }
+  it('treats a corrupt or out-of-range stored position as absent', () => {
+    expect(asIconPosition(null)).toBeNull()
+    expect(asIconPosition({ x: Number.NaN, y: 0.5 })).toBeNull()
+    expect(asIconPosition({ x: 1.5, y: 0.5 })).toBeNull()
+    expect(asIconPosition({ x: 0.25, y: 0.75 })).toEqual({ x: 0.25, y: 0.75 })
   })
 
-  it('round-trips the start of an edge', () => {
-    const pixels = spotToPixels({ edge: 'left', along: 0 }, SIZE, VIEWPORT)
-    expect(pixels).toEqual({ x: 0, y: 0 })
-    expect(snapToEdge(pixels.x, pixels.y, SIZE, VIEWPORT)).toEqual({ edge: 'left', along: 0 })
-  })
-
-  it('round-trips the bottom-right corner, where left/right and top/bottom tie', () => {
-    const corner = { x: VIEWPORT.width - SIZE, y: VIEWPORT.height - SIZE }
-    const spot = snapToEdge(corner.x, corner.y, SIZE, VIEWPORT)
-    expect(spot.edge).toBe('right')
-    expect(spotToPixels(spot, SIZE, VIEWPORT)).toEqual(corner)
-  })
-
-  it('treats a corrupt persisted fraction as zero instead of producing NaN', () => {
-    const pixels = spotToPixels({ edge: 'right', along: Number.NaN }, SIZE, VIEWPORT)
-    expect(pixels).toEqual({ x: 950, y: 0 })
+  it('never returns NaN for a corrupt fraction', () => {
+    const pixels = iconPositionToPixels(
+      { x: Number.NaN, y: Number.POSITIVE_INFINITY },
+      SIZE,
+      VIEWPORT
+    )
     expect(Number.isFinite(pixels.x)).toBe(true)
     expect(Number.isFinite(pixels.y)).toBe(true)
+  })
+
+  it('keeps the icon on screen when the window is smaller than the reserved strips', () => {
+    const point = clampIconPoint({ x: 10, y: 10 }, 100, { width: 60, height: 40 }, {
+      top: 58,
+      left: 72
+    })
+    expect(point.x).toBe(ICON_MARGIN + 72)
+    expect(point.y).toBe(ICON_MARGIN + 58)
   })
 })
 

@@ -7,10 +7,11 @@
  * untrusted localStorage, so each field is validated on read rather than trusting the object.
  */
 
-import type { IconSpot } from '@shared/updater/policy'
+import { asIconPosition, type IconPosition } from '@shared/updater/policy'
 
 export interface UpdaterPrefs {
-  iconSpot: IconSpot | null
+  /** FR-ABOUT-05f: the icon's place as window fractions; null means the bottom-right default. */
+  iconPosition: IconPosition | null
   skippedVersion: string | null
   lastNotifiedVersion: string | null
   lastCardShownVersion: string | null
@@ -19,6 +20,10 @@ export interface UpdaterPrefs {
   lastCheckedAt: string | null
   /** The version that last launched; a mismatch is what shows the post-update card (FR-ABOUT-05n). */
   lastRunVersion: string | null
+  /** FR-ABOUT-05r: the Tray & updates toggles. Auto-check on, auto-download off, prompts on. */
+  autoCheck: boolean
+  downloadAutomatically: boolean
+  showPrompts: boolean
 }
 
 /** The storage surface the prefs layer needs: a fake in tests, `undefined` in Node/SSR. */
@@ -33,14 +38,17 @@ export const UPDATER_PREFS_KEY = 'yomuverse.updater'
 export const UPDATER_COUNT_MAX = 999
 
 export const DEFAULT_UPDATER_PREFS: UpdaterPrefs = {
-  iconSpot: null,
+  iconPosition: null,
   skippedVersion: null,
   lastNotifiedVersion: null,
   lastCardShownVersion: null,
   cardShownCount: 0,
   dismissedCount: 0,
   lastCheckedAt: null,
-  lastRunVersion: null
+  lastRunVersion: null,
+  autoCheck: true,
+  downloadAutomatically: false,
+  showPrompts: true
 }
 
 const BAD_KEY = `${UPDATER_PREFS_KEY}.bad`
@@ -48,7 +56,6 @@ const BAD_KEY = `${UPDATER_PREFS_KEY}.bad`
 /** A version has to look like semver before it can gate a skip or a show count (FR-ABOUT-05o). */
 const VERSION_PATTERN = /^\d+\.\d+\.\d+/
 
-const EDGES: readonly IconSpot['edge'][] = ['left', 'right', 'top', 'bottom']
 
 /**
  * Read `localStorage` lazily, never at module scope: the store is imported by Node tests that have
@@ -77,14 +84,11 @@ function asTimestamp(value: unknown): string | null {
   return Number.isNaN(Date.parse(value)) ? null : value
 }
 
-function asSpot(value: unknown): IconSpot | null {
-  if (value === null || typeof value !== 'object') return null
-  const candidate = value as { edge?: unknown; along?: unknown }
-  if (!EDGES.includes(candidate.edge as IconSpot['edge'])) return null
-  if (typeof candidate.along !== 'number' || !Number.isFinite(candidate.along)) return null
-  if (candidate.along < 0 || candidate.along > 1) return null
-  return { edge: candidate.edge as IconSpot['edge'], along: candidate.along }
+/** A switch is only a switch: anything that is not a boolean falls back to the shipped default. */
+function asBool(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback
 }
+
 
 /**
  * Validate an untrusted object field by field. Junk never throws and never clears a good sibling,
@@ -96,14 +100,21 @@ function parsePrefs(raw: unknown): UpdaterPrefs {
   }
   const stored = raw as Record<string, unknown>
   return {
-    iconSpot: asSpot(stored.iconSpot),
+    // An old edge spot is not a position: it fails this check and the icon starts bottom-right.
+    iconPosition: asIconPosition(stored.iconPosition),
     skippedVersion: asVersion(stored.skippedVersion),
     lastNotifiedVersion: asVersion(stored.lastNotifiedVersion),
     lastCardShownVersion: asVersion(stored.lastCardShownVersion),
     cardShownCount: asCount(stored.cardShownCount, DEFAULT_UPDATER_PREFS.cardShownCount),
     dismissedCount: asCount(stored.dismissedCount, DEFAULT_UPDATER_PREFS.dismissedCount),
     lastCheckedAt: asTimestamp(stored.lastCheckedAt),
-    lastRunVersion: asVersion(stored.lastRunVersion)
+    lastRunVersion: asVersion(stored.lastRunVersion),
+    autoCheck: asBool(stored.autoCheck, DEFAULT_UPDATER_PREFS.autoCheck),
+    downloadAutomatically: asBool(
+      stored.downloadAutomatically,
+      DEFAULT_UPDATER_PREFS.downloadAutomatically
+    ),
+    showPrompts: asBool(stored.showPrompts, DEFAULT_UPDATER_PREFS.showPrompts)
   }
 }
 
@@ -141,12 +152,14 @@ export function writeUpdaterPrefs(
   storage: StorageLike | undefined = defaultStorage()
 ): UpdaterPrefs {
   const current = readUpdaterPrefs(storage)
-  // A patch carrying a malformed spot must not wipe a good stored one: validate it with the same
-  // `asSpot` the read path uses and fall back to the position already on disk (FR-ABOUT-05f).
-  const iconSpot =
-    patch.iconSpot === undefined ? current.iconSpot : (asSpot(patch.iconSpot) ?? current.iconSpot)
+  // A patch carrying a malformed position must not wipe a good stored one: validate it with the
+  // same `asIconPosition` the read path uses and fall back to the position already on disk.
+  const iconPosition =
+    patch.iconPosition === undefined
+      ? current.iconPosition
+      : (asIconPosition(patch.iconPosition) ?? current.iconPosition)
   const merged = parsePrefs({
-    iconSpot,
+    iconPosition,
     skippedVersion:
       patch.skippedVersion !== undefined ? patch.skippedVersion : current.skippedVersion,
     lastNotifiedVersion:
