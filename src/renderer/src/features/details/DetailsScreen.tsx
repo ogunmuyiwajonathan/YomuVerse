@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import {
   ArrowDownWideNarrow,
+  ArrowRightLeft,
   ArrowUpNarrowWide,
   ChevronLeft,
   Download as DownloadIcon,
@@ -75,6 +76,7 @@ import { DescriptionBlock } from './DescriptionBlock'
 import { DetailsSkeleton } from './DetailsSkeleton'
 import { CategoryPicker } from './CategoryPicker'
 import { LibraryToggle } from './LibraryToggle'
+import { MigrateDialog } from './MigrateDialog'
 
 /** "30 Oct 2026" — the meta line reads as a sentence, not a table. */
 const UPDATED_FORMAT = new Intl.DateTimeFormat('en-GB', {
@@ -113,6 +115,8 @@ export function DetailsScreen() {
   const [menuChapter, setMenuChapter] = useState<number | null>(null)
   /** Deleting a stored file is permanent, so it asks first (FR-UI-06). */
   const [confirmDelete, setConfirmDelete] = useState<{ id: number; name: string } | null>(null)
+  /** FR-DET-12: the migrate-source flow, opened from the header's swap button. */
+  const [migrateOpen, setMigrateOpen] = useState(false)
 
   const details = useQuery({
     queryKey: ['details', mangaId],
@@ -926,6 +930,18 @@ export function DetailsScreen() {
                       />
                     </button>
                     <LibraryToggle key={manga.id} manga={manga} />
+                    {manga.source ? (
+                      <button
+                        type="button"
+                        data-testid="details-migrate"
+                        aria-label="Migrate source"
+                        title="Migrate to another source"
+                        onClick={() => setMigrateOpen(true)}
+                        className="hit-target flex size-10 cursor-pointer items-center justify-center rounded-card border border-border text-text-muted transition-colors hover:text-text"
+                      >
+                        <ArrowRightLeft className="size-4" aria-hidden="true" />
+                      </button>
+                    ) : null}
                   </div>
 
                   {/* FR-LIB-14: file the title; the Library's tabs count what this writes. */}
@@ -1238,6 +1254,18 @@ export function DetailsScreen() {
           onClose={() => setDownloadPickerOpen(false)}
           onQueue={(ids) => void queuePicked(ids)}
         />
+
+        {migrateOpen ? (
+          <MigrateDialog
+            open
+            onOpenChange={setMigrateOpen}
+            details={view.data}
+            onMigrated={() => {
+              void queryClient.invalidateQueries({ queryKey: ['details'] })
+              void queryClient.invalidateQueries({ queryKey: ['library'] })
+            }}
+          />
+        ) : null}
 
         <ConfirmDialog
           open={confirmDelete !== null}
