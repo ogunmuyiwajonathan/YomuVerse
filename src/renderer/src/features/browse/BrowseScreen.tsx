@@ -34,7 +34,7 @@ import type {
   DiscoverySource,
   SourceFilter
 } from '@shared/discovery'
-import { buildFilterChanges, countActiveFilters, isFilterControl, nextBrowsePage } from '@shared/discovery'
+import { buildFilterChanges, countActiveFilters, isFilterControl, isVisibleUnderAdult, nextBrowsePage } from '@shared/discovery'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
 import { MangaCover } from '@/components/MangaCover'
@@ -51,6 +51,7 @@ import { DiscoverScreen } from '@/features/discover/DiscoverScreen'
 import { parseAllOrigin, parseAllTarget } from '@/features/discover/allTitles'
 import { createCatalogueProvider } from '@/features/discover/catalogueProvider'
 import { useEngineStatus } from '@/lib/useEngineStatus'
+import { describeFailure, reportFailure } from '@/lib/errors'
 import { sourceStillInstalled } from '@/lib/sourceStillInstalled'
 import { useViewPref } from '@/lib/useViewPref'
 import { takeDiscoverSearch } from '@shared/discover/handoff'
@@ -58,6 +59,14 @@ import { useSettings } from '@/store/settings'
 import { readBrowseMemory, writeBrowseMemory } from './browseMemory'
 import { BrowseSkeleton } from './BrowseSkeleton'
 import { BrowseTabs } from './BrowseTabs'
+import {
+  initialGroups,
+  loadingGroup,
+  runGlobalSearch,
+  type GlobalSearchGroup,
+  type GlobalSearchGroups,
+  type GlobalSearchTarget
+} from './globalSearch'
 
 /** Filter values are primitives, strings or `{index, ascending}` objects, so a value compare is enough. */
 function sameFilterValues(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
@@ -119,6 +128,29 @@ export function BrowseScreen() {
   // parameter falls back to the remembered preference, so every old link still works.
   const [storedBrowseTab, setStoredBrowseTab] = useViewPref('browseTab')
   const [searchParams, setSearchParams] = useSearchParams()
+  /**
+   * FR-BRW-06/10: "All sources" is a place, not a preference, so it rides in the URL beside the
+   * tab — Back from a title returns to it — and is deliberately never written to settings. The
+   * stored default therefore stays the last-used single source on first run and after a restart.
+   */
+  const scopeParam = searchParams.get('scope')
+  const allSources = scopeParam === 'all'
+  const setAllSources = useCallback(
+    (next: boolean) => {
+      setSearchParams(
+        (current) => {
+          const params = new URLSearchParams(current)
+          if (next) params.set('scope', 'all')
+          else params.delete('scope')
+          return params
+        },
+        { replace: true }
+      )
+    },
+    [setSearchParams]
+  )
+  /** One-shot: the palette's "Search all sources" asks Browse to focus the query box (FR-BRW-10). */
+  const focusParam = searchParams.get('focus')
   const tabParam = searchParams.get('tab')
   const browseTab: BrowseTab =
     tabParam === 'discover' || tabParam === 'sources'
@@ -193,6 +225,21 @@ export function BrowseScreen() {
    */
   const [listOffset, setListOffset] = useState(0)
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
+  /**
+   * FR-BRW-06: the fan-out's answer, one row per source, keyed by source id. The keying is what
+   * makes the states independent — a slow or failed source writes into its own slot and cannot
+   * touch the others, and a retry rewrites exactly one.
+   */
+  const [groups, setGroups] = useState<GlobalSearchGroups>({})
+  /**
+   * Which run each group is waiting on. An answer whose stamp no longer matches has been
+   * superseded (a new query, a Refresh, a source that left the list) and is dropped instead of
+   * overwriting what is on screen. The stamp is per group, so retrying one never freezes another.
+   */
+  const groupStamp = useRef(new Map<string, number>())
+  const stampSeq = useRef(0)
+  /** The query box the palette's "Search all sources" asks for (FR-BRW-10). */
+  const searchInputRef = useRef<HTMLInputElement>(null)
 
   const handleScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     const element = event.currentTarget
@@ -270,6 +317,19 @@ export function BrowseScreen() {
   const sourceList: readonly DiscoverySource[] = sourcesOk ? view.data : []
 
   /**
+   * Who the global fan-out asks (FR-BRW-06 / FR-NSFW): every installed source, minus the adult
+   * ones while the setting is off. The picker still lists them — a single source is the owner's
+   * explicit choice — but a search across *all* of them must not reach one they cannot see.
+   */
+  const searchTargets = useMemo<GlobalSearchTarget[]>(
+    () =>
+      sourceList
+        .filter((entry) => isVisibleUnderAdult(entry.contentWarning, showAdultContent))
+        .map((entry) => ({ id: entry.id, name: entry.name })),
+    [sourceList, showAdultContent]
+  )
+
+  /**
    * The stored id is a wish, not a fact: the extension behind it can be uninstalled while Browse
    * still remembers it, and the id survives in settings. Resolving it against the list the engine
    * just answered with keeps the dropdown honest and the query runnable; a dead id falls back to
@@ -317,6 +377,17 @@ export function BrowseScreen() {
    * only when it has been applied, cleared, or the source changed underneath it.
    */
   const toggleFilters = useCallback(() => setFiltersOpen((open) => !open), [])
+
+  /**
+   * FR-BRW-06/10: "All sources" is the fan-out's scope. Entering it is a search, so it also puts
+   * the kind on Search — once, here — which leaves Popular and Latest clickable afterwards: they
+   * then decide what every source is asked for instead of being disabled by the mode.
+   */
+  const toggleAllSources = useCallback(() => {
+    const next = !allSources
+    setAllSources(next)
+    if (next) setKind('SEARCH')
+  }, [allSources, setAllSources, setKind])
 
   const submitSearch = useCallback(
     (event: FormEvent) => {
@@ -371,7 +442,7 @@ export function BrowseScreen() {
       if (request === null) throw new Error('Choose a source first.')
       return api.discoveryBrowse(request)
     },
-    enabled: sourcesOk && Boolean(source) && paging === 'pages',
+    enabled: sourcesOk && Boolean(source) && paging === 'pages' && !allSources,
     retry: false
   })
 
@@ -388,7 +459,7 @@ export function BrowseScreen() {
     },
     initialPageParam: 1,
     getNextPageParam: (last) => nextBrowsePage(last),
-    enabled: sourcesOk && Boolean(source) && paging === 'auto',
+    enabled: sourcesOk && Boolean(source) && paging === 'auto' && !allSources,
     retry: false
   })
 
@@ -431,18 +502,89 @@ export function BrowseScreen() {
     else await auto.refetch()
   }, [sources, sourceId, source, pages, auto, paging])
 
+  /**
+   * One global fan-out run over `targets` (FR-BRW-06). `reset` starts a fresh one: every group
+   * goes back to loading. Without it — the Retry on a single group — only the groups passed in
+   * are touched, which is what keeps one source's failure off everyone else's rows.
+   */
+  const runSearch = useCallback(
+    (targets: readonly GlobalSearchTarget[], reset: boolean) => {
+      // An empty query would ask every installed source for nothing; the box says what to do.
+      if (kind === 'SEARCH' && query.trim() === '') {
+        if (reset) setGroups({})
+        return
+      }
+      if (reset) setGroups(initialGroups(targets))
+      const stamps = new Map<string, number>()
+      for (const target of targets) {
+        const stamp = ++stampSeq.current
+        stamps.set(target.id, stamp)
+        groupStamp.current.set(target.id, stamp)
+        if (!reset) setGroups((current) => ({ ...current, [target.id]: loadingGroup(target.id) }))
+      }
+      void runGlobalSearch(
+        targets,
+        (target) =>
+          api.discoveryBrowse({
+            sourceId: target.id,
+            kind,
+            page: 1,
+            ...(kind === 'SEARCH' ? { query: query.trim() } : {})
+          }),
+        (group) => {
+          // Superseded: a newer run owns this group now, so the late answer is not shown.
+          if (groupStamp.current.get(group.sourceId) !== stamps.get(group.sourceId)) return
+          if (group.status === 'error') reportFailure('browse:global-search', group.error)
+          setGroups((current) => ({ ...current, [group.sourceId]: group }))
+        }
+      )
+    },
+    [api, kind, query]
+  )
+
+  /** FR-BRW-06: Retry re-runs the one group it belongs to, and nothing else. */
+  const retryGroup = useCallback(
+    (target: GlobalSearchTarget) => runSearch([target], false),
+    [runSearch]
+  )
+
   /** TopBar Refresh: the catalogue, then the mode that is actually on screen. */
   const refreshActive = useCallback(async () => {
+    // All sources re-asks every source in the same order. The list of sources itself is refreshed
+    // when Browse mounts and when the engine comes back, so there is nothing to wait for here.
+    if (allSources) {
+      runSearch(searchTargets, true)
+      return
+    }
     await sources.refetch()
     if (paging === 'pages') await pages.refetch()
     else await auto.refetch()
-  }, [sources, pages, auto, paging])
+  }, [allSources, runSearch, searchTargets, sources, pages, auto, paging])
 
   /** The next page is only ever fetched from the end of the list, once per answer. */
   const loadMore = useCallback(() => {
     if (!autoHasNext || auto.isFetchingNextPage) return
     void auto.fetchNextPage()
   }, [autoHasNext, auto])
+
+  /**
+   * FR-BRW-06: the fan-out itself. One run per (scope, kind, committed query, source list). Each
+   * run gives every group its own loading row and then lets the sources settle on their own
+   * schedules — no group waits on another, and nothing is retried behind the owner's back.
+   */
+  useEffect(() => {
+    if (!allSources) return undefined
+    runSearch(searchTargets, true)
+  }, [allSources, searchTargets, runSearch])
+
+  /** The toolbar's Refresh says "Refreshing…" while any group is still asking. */
+  const groupsBusy = Object.values(groups).some((group) => group.status === 'loading')
+  /** What Refresh is waiting on: the global fan-out, or the single-source page in view. */
+  const refreshing = allSources
+    ? groupsBusy
+    : paging === 'pages'
+      ? pages.isFetching
+      : auto.isFetching
 
   /**
    * "The engine is still booting" is not a failure, and it is not success either — it is the
@@ -468,13 +610,42 @@ export function BrowseScreen() {
   useEffect(() => {
     if (engineReady && !wasReady.current) {
       void sources.refetch()
-      if (sourcesOk) {
+      // All sources was asking while the JVM was warming up, so every group is holding an engine
+      // failure: asking again is the honest fix, and it is the same call Refresh would make.
+      if (allSources) runSearch(searchTargets, true)
+      else if (sourcesOk) {
         if (paging === 'pages') void pages.refetch()
         else void auto.refetch()
       }
     }
     wasReady.current = engineReady
-  }, [engineReady, sources, pages, auto, sourcesOk, paging])
+  }, [engineReady, sources, pages, auto, sourcesOk, paging, allSources, runSearch, searchTargets])
+
+  /**
+   * FR-BRW-10(2): the palette's "Search all sources" arrives as `?focus=search`. The query box
+   * only exists once the Sources tab, the Search kind and the source list are all on screen, so
+   * each step waits its turn; the parameter is dropped only once focus has actually landed, so a
+   * slow boot cannot silently lose the request.
+   */
+  useEffect(() => {
+    if (focusParam !== 'search' || browseTab !== 'sources') return
+    if (kind !== 'SEARCH') {
+      setKind('SEARCH')
+      return
+    }
+    if (!sourcesOk || sourcesWaiting) return
+    const input = searchInputRef.current
+    if (input === null) return
+    input.focus()
+    setSearchParams(
+      (current) => {
+        const params = new URLSearchParams(current)
+        params.delete('focus')
+        return params
+      },
+      { replace: true }
+    )
+  }, [focusParam, browseTab, kind, setKind, sourcesOk, sourcesWaiting, setSearchParams])
 
   /** What the page on screen was asked with: only the controls the user changed count. */
   const activeFilters = useMemo(
@@ -588,7 +759,10 @@ export function BrowseScreen() {
     )
   }
 
-  if (sources.isError || (paging === 'pages' ? pages.isError : auto.isError)) {
+  // A failed single-source page takes the whole screen — unless All sources is on: those queries
+  // are parked there and every group owns its own failure (FR-BRW-06), so only the source list
+  // itself can fail the screen.
+  if (sources.isError || (!allSources && (paging === 'pages' ? pages.isError : auto.isError))) {
     return (
       <BrowseFrame tab={browseTab} onTab={setBrowseTab}>
         <ErrorState cause={errorObj} onRetry={() => void retryPage()} />
@@ -701,10 +875,10 @@ export function BrowseScreen() {
               testId="browse-refresh"
               label="Refresh"
               onClick={() => void refreshActive()}
-              disabled={paging === 'pages' ? pages.isFetching : auto.isFetching}
+              disabled={refreshing}
               className="text-sm"
             >
-              {(paging === 'pages' ? pages.isFetching : auto.isFetching) ? 'Refreshing…' : 'Refresh'}
+              {refreshing ? 'Refreshing…' : 'Refresh'}
             </ToolbarButton>
           </>
         }
@@ -744,6 +918,26 @@ export function BrowseScreen() {
                 triggerClassName="max-w-[26rem]"
               />
 
+              {/*
+                FR-BRW-06/10: the second mode beside the picker. It is a session choice only —
+                `?scope=all` — so the stored default stays the last-used single source, and the
+                anchor is here for the tour without touching the tour's own files.
+              */}
+              <button
+                type="button"
+                data-testid="browse-all-sources"
+                data-tour="global-search"
+                aria-pressed={allSources}
+                onClick={toggleAllSources}
+                className={`hit-target cursor-pointer rounded-pill border px-3 py-1.5 text-xs font-medium transition-colors ${
+                  allSources
+                    ? 'border-accent bg-accent/10 text-accent'
+                    : 'border-border text-text-muted hover:bg-hover-tint hover:text-text'
+                }`}
+              >
+                All sources
+              </button>
+
               <div className="flex gap-1">
                 {['POPULAR', 'LATEST', 'SEARCH'].map((k) => (
                   <button
@@ -768,42 +962,45 @@ export function BrowseScreen() {
                 ))}
               </div>
 
-              <div
-                role="group"
-                aria-label="Paging"
-                className="flex items-center gap-1 rounded-pill border border-border p-0.5"
-              >
-                <button
-                  type="button"
-                  data-testid="browse-paging-pages"
-                  aria-pressed={paging === 'pages'}
-                  title="One page at a time"
-                  onClick={() => {
-                    setPaging('pages')
-                    resetPage()
-                  }}
-                  className={`hit-target cursor-pointer rounded-pill px-2.5 py-1 text-xs font-medium transition-colors ${
-                    paging === 'pages' ? 'bg-accent/10 text-accent' : 'text-text-muted hover:text-text'
-                  }`}
+              {/* Paging is a single-source question: every global group is one page deep. */}
+              {allSources ? null : (
+                <div
+                  role="group"
+                  aria-label="Paging"
+                  className="flex items-center gap-1 rounded-pill border border-border p-0.5"
                 >
-                  Pages
-                </button>
-                <button
-                  type="button"
-                  data-testid="browse-paging-auto"
-                  aria-pressed={paging === 'auto'}
-                  title="Load the next page as you scroll"
-                  onClick={() => {
-                    setPaging('auto')
-                    resetPage()
-                  }}
-                  className={`hit-target cursor-pointer rounded-pill px-2.5 py-1 text-xs font-medium transition-colors ${
-                    paging === 'auto' ? 'bg-accent/10 text-accent' : 'text-text-muted hover:text-text'
-                  }`}
-                >
-                  Auto
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    data-testid="browse-paging-pages"
+                    aria-pressed={paging === 'pages'}
+                    title="One page at a time"
+                    onClick={() => {
+                      setPaging('pages')
+                      resetPage()
+                    }}
+                    className={`hit-target cursor-pointer rounded-pill px-2.5 py-1 text-xs font-medium transition-colors ${
+                      paging === 'pages' ? 'bg-accent/10 text-accent' : 'text-text-muted hover:text-text'
+                    }`}
+                  >
+                    Pages
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="browse-paging-auto"
+                    aria-pressed={paging === 'auto'}
+                    title="Load the next page as you scroll"
+                    onClick={() => {
+                      setPaging('auto')
+                      resetPage()
+                    }}
+                    className={`hit-target cursor-pointer rounded-pill px-2.5 py-1 text-xs font-medium transition-colors ${
+                      paging === 'auto' ? 'bg-accent/10 text-accent' : 'text-text-muted hover:text-text'
+                    }`}
+                  >
+                    Auto
+                  </button>
+                </div>
+              )}
 
               {isSearch ? (
                 <form
@@ -815,6 +1012,7 @@ export function BrowseScreen() {
                   </label>
                   <input
                     id="browse-search"
+                    ref={searchInputRef}
                     value={queryDraft}
                     onChange={(e) => setQueryDraft(e.target.value)}
                     placeholder="Search titles…"
@@ -833,7 +1031,8 @@ export function BrowseScreen() {
           </section>
 
           {/* Filters ----------------------------------------------------------------- */}
-          {source && source.filters.length > 0 && (
+          {/* Filters: a single source's own control list, so they do not apply to All sources. */}
+          {!allSources && source && source.filters.length > 0 && (
             <section className="mb-6">
               <div className="mb-2 flex items-center gap-2">
                 <button
@@ -1017,6 +1216,16 @@ export function BrowseScreen() {
           )}
 
           {/* Results ------------------------------------------------------------------ */}
+          {allSources ? (
+            <GlobalSearchResults
+              targets={searchTargets}
+              groups={groups}
+              kind={kind}
+              query={query}
+              mode={mode}
+              onRetry={retryGroup}
+            />
+          ) : (
           <TimeoutBoundary
             waiting={pageWaiting}
             skeleton={<BrowseSkeleton mode={mode} />}
@@ -1180,8 +1389,142 @@ export function BrowseScreen() {
             </div>
           ) : null}
           </TimeoutBoundary>
+          )}
       </BrowseFrame>
     </div>
+  )
+}
+
+/**
+ * FR-BRW-06: the All sources body — one block per installed source, each owning its own loading,
+ * empty and error + Retry state. The blocks are independent on purpose: a source that is slow or
+ * down holds up only its own row, and its Retry re-runs only that source (FR-BRW-06).
+ */
+function GlobalSearchResults({
+  targets,
+  groups,
+  kind,
+  query,
+  mode,
+  onRetry
+}: {
+  targets: readonly GlobalSearchTarget[]
+  groups: GlobalSearchGroups
+  kind: BrowseKind
+  query: string
+  mode: 'grid' | 'list'
+  onRetry: (target: GlobalSearchTarget) => void
+}) {
+  // Every source filtered out by the adult setting: say which switch to flip (FR-NSFW).
+  if (targets.length === 0) {
+    return (
+      <EmptyState
+        title="Nothing to search"
+        description="Every installed source is NSFW and adult content is off. Turn on Show adult content in Settings to search them here."
+      />
+    )
+  }
+  // A fan-out for an empty query would ask every source for nothing; say what the box is for.
+  if (kind === 'SEARCH' && query.trim() === '') {
+    return (
+      <EmptyState
+        title="Search every source at once"
+        description="Type a title above — one query fans out to all of them and each answers on its own."
+      />
+    )
+  }
+  return (
+    <div data-testid="browse-global-search" className="flex flex-col gap-6">
+      {targets.map((target) => (
+        <GlobalSearchGroupView
+          key={target.id}
+          // A group can be missing for one render (targets and list settle at different times).
+          group={groups[target.id] ?? loadingGroup(target.id)}
+          target={target}
+          mode={mode}
+          onRetry={onRetry}
+        />
+      ))}
+    </div>
+  )
+}
+
+/** One source's block: header with a status line, then loading / error + Retry / empty / rows. */
+function GlobalSearchGroupView({
+  target,
+  group,
+  mode,
+  onRetry
+}: {
+  target: GlobalSearchTarget
+  group: GlobalSearchGroup
+  mode: 'grid' | 'list'
+  onRetry: (target: GlobalSearchTarget) => void
+}) {
+  const statusText =
+    group.status === 'loading'
+      ? 'Searching…'
+      : group.status === 'error'
+        ? 'Failed'
+        : `${group.mangas.length} found`
+  return (
+    <section aria-label={target.name} className="flex flex-col gap-3">
+      <header className="flex items-baseline justify-between gap-3">
+        <h2 className="text-sm font-semibold">{target.name}</h2>
+        <span className="text-xs text-text-muted">{statusText}</span>
+      </header>
+
+      {group.status === 'loading' ? (
+        <p
+          role="status"
+          data-testid={`global-search-loading-${target.id}`}
+          className="flex items-center gap-2 text-sm text-text-muted"
+        >
+          <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+          Searching {target.name}…
+        </p>
+      ) : group.status === 'error' ? (
+        <div
+          role="alert"
+          data-testid={`global-search-error-${target.id}`}
+          className="flex flex-wrap items-center gap-3 rounded-card border border-border bg-surface-raised px-4 py-3"
+        >
+          {/* The raw cause is for the log; this is the translated sentence (NFR-05). */}
+          <p className="min-w-0 flex-1 text-sm text-text-muted">
+            {describeFailure(group.error).message}
+          </p>
+          <button
+            type="button"
+            data-testid={`global-search-retry-${target.id}`}
+            onClick={() => onRetry(target)}
+            className="hit-target shrink-0 cursor-pointer rounded-pill border border-accent/60 px-3 py-1 text-xs text-accent transition-colors hover:bg-accent/10"
+          >
+            Retry
+          </button>
+        </div>
+      ) : group.mangas.length === 0 ? (
+        <p
+          data-testid={`global-search-empty-${target.id}`}
+          className="rounded-card border border-dashed border-border px-4 py-6 text-center text-sm text-text-muted"
+        >
+          Nothing found on {target.name}.
+        </p>
+      ) : (
+        <ul
+          className={
+            mode === 'grid'
+              ? 'grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4'
+              : 'flex flex-col gap-2'
+          }
+        >
+          {group.mangas.map((manga) => (
+            <li key={manga.id} data-testid={`global-search-row-${target.id}-${manga.id}`}>
+              {mode === 'grid' ? <MangaTile manga={manga} /> : <MangaLine manga={manga} />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 

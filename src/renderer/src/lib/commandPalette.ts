@@ -7,7 +7,7 @@ import { NAV_GROUPS } from './nav'
  */
 export type CommandKind = 'screen' | 'action' | 'manga'
 
-export type CommandRun = 'toggleSidebar' | 'toggleIncognito' | 'openLogs'
+export type CommandRun = 'toggleSidebar' | 'toggleIncognito' | 'openLogs' | 'searchAllSources'
 
 export interface CommandItem {
   readonly id: string
@@ -63,6 +63,15 @@ export function buildCommands({ incognito, sidebarCollapsed, library }: CommandI
       detail: 'Action · local files',
       keywords: ['data', 'folder', 'logs', 'engine', 'storage', 'files'],
       run: 'openLogs'
+    },
+    {
+      // FR-BRW-10: an entry point, not a keybinding — Ctrl+K stays the palette (FR-CMD-01).
+      id: 'action:search-all-sources',
+      kind: 'action',
+      label: 'Search all sources',
+      detail: 'Action · browse',
+      keywords: ['search', 'all', 'global', 'sources', 'everywhere', 'find', 'discover'],
+      run: 'searchAllSources'
     }
   ]
 

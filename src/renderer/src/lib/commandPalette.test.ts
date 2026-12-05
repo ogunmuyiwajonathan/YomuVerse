@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { buildCommands, filterCommands } from './commandPalette'
+import { resolveShortcuts } from './shortcuts'
 
 const input = {
   incognito: false,
@@ -21,7 +22,12 @@ describe('buildCommands', () => {
     expect(screens.length).toBeGreaterThanOrEqual(12)
     expect(screens.map((i) => i.path)).toContain('/library')
     expect(screens.map((i) => i.path)).toContain('/settings')
-    expect(actions.map((i) => i.run)).toEqual(['toggleSidebar', 'toggleIncognito', 'openLogs'])
+    expect(actions.map((i) => i.run)).toEqual([
+      'toggleSidebar',
+      'toggleIncognito',
+      'openLogs',
+      'searchAllSources'
+    ])
     expect(titles.map((i) => i.mangaId)).toEqual([11, 12])
     expect(items[0].kind).toBe('screen')
     expect(items[screens.length].kind).toBe('action')
@@ -65,5 +71,33 @@ describe('filterCommands', () => {
     expect(goResults.every((i) => i.kind === 'screen')).toBe(true)
     expect(goResults.map((i) => i.label)).toContain('Library')
     expect(goResults.map((i) => i.label)).toContain('Categories')
+  })
+})
+
+describe('Search all sources (FR-BRW-10)', () => {
+  it('is one action in the registry, not a screen and not a shortcut', () => {
+    const item = buildCommands(input).find((i) => i.run === 'searchAllSources')
+
+    expect(item).toMatchObject({
+      id: 'action:search-all-sources',
+      kind: 'action',
+      label: 'Search all sources'
+    })
+    expect(item?.path).toBeUndefined()
+    expect(item?.mangaId).toBeUndefined()
+  })
+
+  it('is found by the words someone would type for it', () => {
+    const items = buildCommands(input)
+
+    expect(filterCommands(items, 'search all')[0]?.run).toBe('searchAllSources')
+    expect(filterCommands(items, 'global search')[0]?.run).toBe('searchAllSources')
+    expect(filterCommands(items, 'all sources')[0]?.run).toBe('searchAllSources')
+  })
+
+  it('leaves Ctrl+K on the palette opener (FR-CMD-01)', () => {
+    const quickSearch = resolveShortcuts({}).find((s) => s.id === 'nav.quickSearch')
+
+    expect(quickSearch).toMatchObject({ ctrl: true, shift: false, alt: false, key: 'k' })
   })
 })

@@ -79,6 +79,10 @@ export function CommandPalette() {
     if (item.run === 'toggleSidebar') void setSidebarCollapsed(!sidebarCollapsed)
     else if (item.run === 'toggleIncognito') void setIncognito(!incognito)
     else if (item.run === 'openLogs') void window.api?.engineOpenLogs().catch(() => undefined)
+    // FR-BRW-10: land on Browse with All sources on and the query box focused. The scope lives
+    // in the URL, never in a stored preference, so the default Browse mode stays the last-used
+    // single source (FR-BRW-06).
+    else if (item.run === 'searchAllSources') navigate('/browse?scope=all&focus=search')
   }
 
   if (!open) return null
