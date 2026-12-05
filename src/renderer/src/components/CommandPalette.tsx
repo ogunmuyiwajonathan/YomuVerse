@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 
 import { resolveShortcuts, matchesShortcut } from '@/lib/shortcuts'
 import { buildCommands, filterCommands, type CommandItem } from '@/lib/commandPalette'
+import { reportFailure } from '@/lib/errors'
+import { toast } from '@/store/toasts'
 import { useSettings } from '@/store/settings'
 
 /**
@@ -83,6 +85,20 @@ export function CommandPalette() {
     // in the URL, never in a stored preference, so the default Browse mode stays the last-used
     // single source (FR-BRW-06).
     else if (item.run === 'searchAllSources') navigate('/browse?scope=all&focus=search')
+    // FR-CMD-04: both reuse the existing bridge calls the screens already use.
+    else if (item.run === 'createBackup')
+      void window.api
+        ?.backupCreate()
+        .then(() => toast.success('Backup created', 'Saved with your other backups.'))
+        .catch((cause: unknown) => reportFailure('palette:createBackup', cause))
+    else if (item.run === 'pauseDownloads')
+      void window.api
+        ?.downloadsSet(false)
+        .then((result) => {
+          if (result.ok) toast.info('Downloads paused')
+          else reportFailure('palette:pauseDownloads', result.error)
+        })
+        .catch((cause: unknown) => reportFailure('palette:pauseDownloads', cause))
   }
 
   if (!open) return null

@@ -7,7 +7,13 @@ import { NAV_GROUPS } from './nav'
  */
 export type CommandKind = 'screen' | 'action' | 'manga'
 
-export type CommandRun = 'toggleSidebar' | 'toggleIncognito' | 'openLogs' | 'searchAllSources'
+export type CommandRun =
+  | 'toggleSidebar'
+  | 'toggleIncognito'
+  | 'openLogs'
+  | 'searchAllSources'
+  | 'createBackup'
+  | 'pauseDownloads'
 
 export interface CommandItem {
   readonly id: string
@@ -72,8 +78,29 @@ export function buildCommands({ incognito, sidebarCollapsed, library }: CommandI
       detail: 'Action · browse',
       keywords: ['search', 'all', 'global', 'sources', 'everywhere', 'find', 'discover'],
       run: 'searchAllSources'
+    },
+    {
+      // FR-CMD-04: the same manual backup the Data and storage screen creates (FR-DATA-06).
+      id: 'action:create-backup',
+      kind: 'action',
+      label: 'Create backup',
+      detail: 'Action · data safety',
+      keywords: ['backup', 'save', 'export', 'zip', 'restore', 'data'],
+      run: 'createBackup'
+    },
+    {
+      // FR-CMD-04: the Downloads screen's Pause all, reachable from anywhere.
+      id: 'action:pause-downloads',
+      kind: 'action',
+      label: 'Pause all downloads',
+      detail: 'Action · downloads',
+      keywords: ['downloads', 'pause', 'stop', 'queue', 'downloading'],
+      run: 'pauseDownloads'
     }
   ]
+
+  // FR-CMD-04 also names "Go to Library" and "Go to Downloads": those already exist as the
+  // Library and Downloads screen rows above (Ctrl+1 / Ctrl+5), so they are not duplicated here.
 
   const titles: CommandItem[] = library.slice(0, 20).map((entry) => ({
     id: `manga:${entry.id}`,

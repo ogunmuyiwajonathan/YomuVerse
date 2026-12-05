@@ -26,7 +26,9 @@ describe('buildCommands', () => {
       'toggleSidebar',
       'toggleIncognito',
       'openLogs',
-      'searchAllSources'
+      'searchAllSources',
+      'createBackup',
+      'pauseDownloads'
     ])
     expect(titles.map((i) => i.mangaId)).toEqual([11, 12])
     expect(items[0].kind).toBe('screen')
@@ -43,6 +45,15 @@ describe('buildCommands', () => {
     const collapsed = buildCommands({ ...input, sidebarCollapsed: true }).find((i) => i.run === 'toggleSidebar')
     expect(expanded?.label).toBe('Collapse sidebar')
     expect(collapsed?.label).toBe('Expand sidebar')
+  })
+})
+
+describe('Create backup and Pause all downloads (FR-CMD-04)', () => {
+  it('are actions found by the words someone would type for them', () => {
+    const items = buildCommands(input)
+
+    expect(filterCommands(items, 'backup')[0]?.run).toBe('createBackup')
+    expect(filterCommands(items, 'pause all')[0]?.run).toBe('pauseDownloads')
   })
 })
 
@@ -93,6 +104,15 @@ describe('Search all sources (FR-BRW-10)', () => {
     expect(filterCommands(items, 'search all')[0]?.run).toBe('searchAllSources')
     expect(filterCommands(items, 'global search')[0]?.run).toBe('searchAllSources')
     expect(filterCommands(items, 'all sources')[0]?.run).toBe('searchAllSources')
+  })
+
+  it('reaches Library and Downloads through their screen rows, not duplicated actions', () => {
+    const screens = buildCommands(input)
+      .filter((i) => i.kind === 'screen')
+      .map((i) => i.path)
+
+    expect(screens).toContain('/library')
+    expect(screens).toContain('/downloads')
   })
 
   it('leaves Ctrl+K on the palette opener (FR-CMD-01)', () => {
