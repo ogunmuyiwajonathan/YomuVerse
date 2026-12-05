@@ -29,7 +29,8 @@ function entry(id: number, sourceId: string | null): LibraryEntry {
     sourceName: sourceId === null ? null : 'Source',
     status: 'ONGOING',
     inLibraryAt: 1_700_000_000_000 + id,
-    categories: []
+    categories: [],
+    latestChapterNumber: null
   }
 }
 

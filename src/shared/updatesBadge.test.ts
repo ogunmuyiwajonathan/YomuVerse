@@ -7,7 +7,7 @@ function entry(id: number, unreadCount: number): LibraryEntry {
   return {
     id, title: `Title ${id}`, thumbnailUrl: null, unreadCount,
     sourceId: '42', sourceName: 'Source', status: 'ONGOING',
-    inLibraryAt: 1, categories: []
+    inLibraryAt: 1, categories: [], latestChapterNumber: null
   }
 }
 

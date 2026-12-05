@@ -17,7 +17,8 @@ function entry(id: number, categories: ReadonlyArray<{ id: number; name: string 
     sourceName: 'Source',
     status: 'ONGOING',
     inLibraryAt: 1_700_000_000_000 + id,
-    categories
+    categories,
+    latestChapterNumber: null
   }
 }
 

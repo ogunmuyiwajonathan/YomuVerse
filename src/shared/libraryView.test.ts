@@ -28,6 +28,7 @@ function entry(id: number, overrides: Partial<LibraryEntry> = {}): LibraryEntry 
     status: 'ONGOING',
     inLibraryAt: 1_700_000_000_000 + id,
     categories: [],
+    latestChapterNumber: null,
     ...overrides
   }
 }
@@ -66,6 +67,16 @@ describe('sortLibraryEntries', () => {
       entry(4, { title: 'D', unreadCount: 0 })
     ]
     expect(sortLibraryEntries(rows, 'unread').map((row) => row.id)).toEqual([3, 2, 1, 4])
+  })
+
+  it('sorts latest chapter newest first, unknown chapters last and ties by title', () => {
+    const rows = [
+      entry(1, { title: 'B', latestChapterNumber: 120 }),
+      entry(2, { title: 'A', latestChapterNumber: 120 }),
+      entry(3, { title: 'C', latestChapterNumber: 300 }),
+      entry(4, { title: 'D', latestChapterNumber: null })
+    ]
+    expect(sortLibraryEntries(rows, 'latest').map((row) => row.id)).toEqual([3, 2, 1, 4])
   })
 
   it('sorts last read newest first, and puts never-read titles after the read ones', () => {
@@ -234,6 +245,7 @@ describe('filter copy', () => {
       'Date added',
       'Title',
       'Last read',
+      'Latest chapter',
       'Unread count',
       'My order'
     ])

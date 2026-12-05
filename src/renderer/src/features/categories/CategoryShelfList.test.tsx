@@ -22,7 +22,8 @@ function entry(id: number, title: string): LibraryEntry {
     sourceName: 'Source',
     status: 'ONGOING',
     inLibraryAt: 1_700_000_000_000 + id,
-    categories: []
+    categories: [],
+    latestChapterNumber: null
   }
 }
 

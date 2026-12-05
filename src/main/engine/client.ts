@@ -255,6 +255,19 @@ export interface EngineManga {
   readonly inLibraryAt?: string | null
   readonly unreadCount?: number
   /**
+   * FR-LIB-16: the newest chapter the source lists, for the Library's latest-chapter sort.
+   * `latestUploadedChapter` is the source's own newest; `latestFetchedChapter` is the fallback
+   * for a source that reports nothing as uploaded. Either can be null on a title never opened.
+   */
+  readonly latestUploadedChapter?: {
+    readonly chapterNumber?: number | null
+    readonly name?: string | null
+  } | null
+  readonly latestFetchedChapter?: {
+    readonly chapterNumber?: number | null
+    readonly name?: string | null
+  } | null
+  /**
    * FR-LIB-14: the engine's own groupings for this title. Requested on the shelf query and on the
    * details query — the shelf because a tab count must cost no second round trip, details because
    * the picker has to show what this title is already filed under.
@@ -465,7 +478,7 @@ const LIST_LIBRARY: Operation = {
         first: $first
       ) {
         totalCount
-        nodes { id title thumbnailUrl unreadCount sourceId inLibrary inLibraryAt status source { id name displayName lang } categories { nodes { id name order } } }
+        nodes { id title thumbnailUrl unreadCount sourceId inLibrary inLibraryAt status source { id name displayName lang } categories { nodes { id name order } } latestUploadedChapter { chapterNumber name } latestFetchedChapter { chapterNumber name } }
       }
     }
   `

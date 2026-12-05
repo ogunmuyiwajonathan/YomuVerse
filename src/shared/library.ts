@@ -15,6 +15,8 @@ import type { MangaStatus } from './discovery'
 export interface LibraryCategory {
   readonly id: number
   readonly name: string
+  /** FR-LIB-06: the engine's default grouping for new additions; undefined on shelf-row nodes. */
+  readonly default?: boolean
 }
 
 /** One title on the shelf, already reduced to what a card prints. */
@@ -45,6 +47,11 @@ export interface LibraryEntry {
    * what keeps the Library's tab strip hidden until there is something to tab between.
    */
   readonly categories: readonly LibraryCategory[]
+  /**
+   * FR-LIB-16: the newest chapter number the source lists (uploaded, else fetched), or null
+   * when the engine has not fetched any chapters yet. The latest-chapter sort reads this.
+   */
+  readonly latestChapterNumber: number | null
 }
 
 /** What `librarySet` takes: the id and the state it should end in. */

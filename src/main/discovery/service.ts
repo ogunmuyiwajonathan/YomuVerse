@@ -213,7 +213,11 @@ export function toLibraryEntry(manga: EngineManga): LibraryEntry {
     sourceName: manga.source ? manga.source.displayName || manga.source.name : null,
     status: statusOf(manga.status),
     inLibraryAt: libraryStamp(manga.inLibraryAt),
-    categories: libraryCategories(manga.categories?.nodes)
+    categories: libraryCategories(manga.categories?.nodes),
+    latestChapterNumber:
+      manga.latestUploadedChapter?.chapterNumber ??
+      manga.latestFetchedChapter?.chapterNumber ??
+      null
   }
 }
 

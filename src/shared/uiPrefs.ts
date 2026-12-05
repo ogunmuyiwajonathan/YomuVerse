@@ -51,7 +51,7 @@ export const VIEW_PREF_CHOICES = {
    *
    * `manual` (FR-LIB-15) is the reader's own arrangement; dragging a card selects it.
    */
-  librarySort: ['added', 'title', 'lastRead', 'unread', 'manual'],
+  librarySort: ['added', 'title', 'lastRead', 'latest', 'unread', 'manual'],
   libraryFilter: ['all', 'unread', 'completed', 'favourites'],
   libraryGridSize: ['2', '3', '4', '5', '6']
 } as const satisfies Record<string, readonly string[]>

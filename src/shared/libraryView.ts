@@ -17,7 +17,7 @@ import { orderedEntries } from './libraryOrder'
  * How the shelf is ordered. `added` is the engine's own order, `manual` is the arrangement the
  * reader built by dragging cards (FR-LIB-15).
  */
-export type LibrarySort = 'added' | 'title' | 'lastRead' | 'unread' | 'manual'
+export type LibrarySort = 'added' | 'title' | 'lastRead' | 'latest' | 'unread' | 'manual'
 
 /** What the grid shows. `downloaded` stays inert until Stage 5 owns the download store. */
 export type LibraryFilter = 'all' | 'unread' | 'completed' | 'favourites' | 'downloaded'
@@ -47,6 +47,7 @@ export const LIBRARY_SORT_OPTIONS: readonly LibrarySortOption[] = [
   { value: 'added', label: 'Date added' },
   { value: 'title', label: 'Title' },
   { value: 'lastRead', label: 'Last read' },
+  { value: 'latest', label: 'Latest chapter' },
   { value: 'unread', label: 'Unread count' },
   { value: 'manual', label: 'My order' }
 ]
@@ -218,6 +219,20 @@ export function sortLibraryEntries(
       if (at !== null) return -1
       if (bt !== null) return 1
       return addedOrder(a, b)
+    })
+    return rows
+  }
+
+  // FR-LIB-16: the newest chapter first. A title the engine has no chapters for yet has
+  // nothing to order by, so it goes after the known ones instead of pretending to be oldest.
+  if (sort === 'latest') {
+    rows.sort((a, b) => {
+      const an = a.latestChapterNumber
+      const bn = b.latestChapterNumber
+      if (an === null && bn === null) return titleOrder(a, b)
+      if (an === null) return 1
+      if (bn === null) return -1
+      return bn - an || titleOrder(a, b)
     })
     return rows
   }
