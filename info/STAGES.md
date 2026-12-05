@@ -990,9 +990,17 @@ lets it be built before the release stage exists.
 1. **Floating update icon (FR-ABOUT-05f).** A circular button with a download icon, shown **only
    while an update is available** and app-wide by default at the bottom-right of the window. It is
    **hidden in the reader** (the reader owns its own chrome and a floating button over a page is
-   noise). It can be **dragged anywhere inside the window**, is clamped to the window bounds, and
-   **snaps to the nearest edge on release**; the position is **persisted locally** so it comes back
-   where it was left. It carries a **soft pulse until it has been opened once**, then stays static.
+   noise). It can be **dragged anywhere inside the window** and **stays exactly where it is
+   dropped** — no edge snapping, no settle animation. The position is stored as **x/y fractions**
+   of the window size and **persisted locally**, so it keeps its relative place across resize,
+   maximize and restart; an old edge-based value migrates to bottom-right. It is only **clamped**
+   to stay fully inside the window (about 8 px margin, clear of the window controls and the
+   sidebar's clickable area), re-clamped on resize. A press that moves under ~4 px is a **click**
+   (opens the panel); more is a **drag** and never opens it. Pointer events with **pointer
+   capture** (mouse, touch, pen); reduced motion respected. The panel stays anchored to the icon,
+   opens on the side with more space and flips rather than going off-screen. **Reset icon
+   position** lives in Settings → Tray & updates. It carries a **soft pulse until it has been
+   opened once**, then stays static.
    **Later** dismisses it until the next launch.
 2. **Sidebar signals (FR-ABOUT-05g).** A **coloured dot in the same accent colour** on the main
    sidebar's **Settings** item and on the **Tray & updates** tab inside Settings while an update is
@@ -1100,8 +1108,10 @@ tour actually covers the updater**; otherwise skip them — an anchor with no st
       the release channel" hint is gone (FR-ABOUT-05i)
 - [ ] One updater store feeds the icon, both dots, the version line, the panel, the launch card and both
       Settings boards — no surface calls the updater API directly (FR-ABOUT-05j)
-- [ ] The floating icon appears only while an update waits, is hidden in the reader, drags and snaps
-      to an edge, and its position survives a restart (FR-ABOUT-05f)
+- [ ] The floating icon appears only while an update waits, is hidden in the reader, stays exactly
+      where dropped (no snapping; only clamped inside the window), keeps its relative x/y position
+      across resize/maximize, survives a restart, and Reset icon position restores the default
+      (FR-ABOUT-05f)
 - [ ] The Settings dot, the Tray & updates dot and the `v0.0.1 · Update available` line appear and
       clear together, from the same store (FR-ABOUT-05g, 05j)
 - [ ] The panel opens anchored to the icon, closes on outside click / Esc / the icon, and a download
