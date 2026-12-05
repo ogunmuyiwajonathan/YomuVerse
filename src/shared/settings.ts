@@ -125,6 +125,11 @@ export interface Settings {
   adultConfirmedAt: string | null
   blurAdultCovers: boolean
   incognito: boolean
+  /**
+   * FR-LIB-08 (2026-12-04): start every launch with Incognito on. It is the same switch, not a
+   * second privacy mode; the session can still turn it off.
+   */
+  incognitoOnLaunch: boolean
   setupCompleted: boolean
   /** 0 = not started; 1..6 is the step a first launch resumes at (FR-SETUP-07). */
   setupStep: number
@@ -169,6 +174,7 @@ export const DEFAULT_SETTINGS: Settings = {
   adultConfirmedAt: null,
   blurAdultCovers: true,
   incognito: false,
+  incognitoOnLaunch: false,
   setupCompleted: false,
   setupStep: 0,
   repos: [],
@@ -362,6 +368,7 @@ export function validateSettings(parsed: unknown): Settings {
     adultConfirmedAt: typeof adultAt === 'string' || adultAt === null ? adultAt : d.adultConfirmedAt,
     blurAdultCovers: pickBoolean(parsed['blurAdultCovers'], d.blurAdultCovers),
     incognito: pickBoolean(parsed['incognito'], d.incognito),
+    incognitoOnLaunch: pickBoolean(parsed['incognitoOnLaunch'], d.incognitoOnLaunch),
     setupCompleted: pickBoolean(parsed['setupCompleted'], d.setupCompleted),
     setupStep: Math.min(6, Math.max(0, Math.trunc(pickNumber(parsed['setupStep'], d.setupStep)))),
     repos: pickStringArray(parsed['repos']),

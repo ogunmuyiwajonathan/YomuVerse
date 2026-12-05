@@ -87,6 +87,8 @@ interface SettingsState {
    * flip it, and the reader shows a pill while it is on.
    */
   incognito: boolean
+  /** FR-LIB-08: the persisted launch default for the same switch. */
+  incognitoOnLaunch: boolean
   /** FR-DSC-02: the Discover opt-in. False means the catalogue makes no request at all. */
   discoveryEnabled: boolean
   load: () => Promise<void>
@@ -132,6 +134,7 @@ interface SettingsState {
    * switch show it.
    */
   setIncognito: (on: boolean) => Promise<void>
+  setIncognitoOnLaunch: (on: boolean) => Promise<void>
 }
 
 /**
@@ -156,6 +159,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
   reader: DEFAULT_SETTINGS.reader,
   reading: EMPTY_READING,
   incognito: false,
+  incognitoOnLaunch: false,
   discoveryEnabled: false,
 
   load: async () => {
@@ -178,7 +182,9 @@ export const useSettings = create<SettingsState>((set, get) => ({
         viewPrefs: stored.ui?.viewPrefs ?? {},
         shortcuts: stored.shortcuts,
         reader: stored.reader,
-        incognito: stored.incognito === true,
+        // The launch default turns the same switch on; the session can still turn it off.
+        incognito: stored.incognito === true || stored.incognitoOnLaunch === true,
+        incognitoOnLaunch: stored.incognitoOnLaunch === true,
         discoveryEnabled: stored.discoveryEnabled === true,
         // A save that happened while the read was in flight must not be rewound.
         reading: mergeReading(get().reading, stored.reading)
@@ -197,6 +203,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
         viewPrefs: {},
         shortcuts: {},
         incognito: false,
+        incognitoOnLaunch: false,
         discoveryEnabled: false
       })
     }
@@ -371,6 +378,16 @@ export const useSettings = create<SettingsState>((set, get) => ({
       await window.api.settingsSet({ incognito: on })
     } catch (cause) {
       reportFailure('settings:incognito', cause)
+    }
+  },
+
+  setIncognitoOnLaunch: async (on: boolean) => {
+    // The default is read at the next launch, not now: the switch above stays the live state.
+    set({ incognitoOnLaunch: on })
+    try {
+      await window.api.settingsSet({ incognitoOnLaunch: on })
+    } catch (cause) {
+      reportFailure('settings:incognitoOnLaunch', cause)
     }
   },
 

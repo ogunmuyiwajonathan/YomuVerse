@@ -27,6 +27,8 @@ export function ContentSettingsBoard() {
   const setDiscoveryEnabled = useSettings((state) => state.setDiscoveryEnabled)
   const incognito = useSettings((state) => state.incognito)
   const setIncognito = useSettings((state) => state.setIncognito)
+  const incognitoOnLaunch = useSettings((state) => state.incognitoOnLaunch)
+  const setIncognitoOnLaunch = useSettings((state) => state.setIncognitoOnLaunch)
   const [confirming, setConfirming] = useState(false)
 
   const confirmedDate = adultConfirmedAt ? new Date(adultConfirmedAt) : null
@@ -114,6 +116,24 @@ export function ContentSettingsBoard() {
               While on, the reader keeps nothing: no resume point, no Recent entry and no
               statistics. The Library chip shows the same switch, and a pill marks the reader
               while it is on.
+            </span>
+          </span>
+        </label>
+
+        <label className="mt-3 flex cursor-pointer items-start gap-3 border-t border-white/5 pt-3">
+          <input
+            data-testid="settings-incognito-launch-toggle"
+            type="checkbox"
+            checked={incognitoOnLaunch}
+            onChange={(event) => void setIncognitoOnLaunch(event.target.checked)}
+            className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+          />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium">Start in Incognito</span>
+            <span className="mt-1 block text-xs text-text-muted">
+              Turns the same Incognito switch on at every launch. It is not a second privacy
+              mode: the chip, the reader pill and what is kept are exactly the same, and you can
+              still turn it off for the session.
             </span>
           </span>
         </label>

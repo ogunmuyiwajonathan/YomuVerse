@@ -45,6 +45,13 @@ describe('validateSettings — reader mode', () => {
     expect(validateSettings({ sidebarAutoHide: 'yes' }).sidebarAutoHide).toBe(false)
   })
 
+  it('starts non-incognito unless the launch default says otherwise (FR-LIB-08)', () => {
+    expect(DEFAULT_SETTINGS.incognitoOnLaunch).toBe(false)
+    expect(validateSettings(null).incognitoOnLaunch).toBe(false)
+    expect(validateSettings({ incognitoOnLaunch: true }).incognitoOnLaunch).toBe(true)
+    expect(validateSettings({ incognitoOnLaunch: 'yes' }).incognitoOnLaunch).toBe(false)
+  })
+
   it('opens the reader at 1:1 on a fresh profile', () => {
     expect(validateSettings(null).reader.fit).toBe('original')
     expect(DEFAULT_SETTINGS.reader.fit).toBe('original')
