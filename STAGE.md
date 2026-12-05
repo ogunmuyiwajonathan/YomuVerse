@@ -1,12 +1,12 @@
 # Stages
 
 ## Active
-- Stage: Stage 4 build order, item A4 — global search (FR-BRW-06/10)
-- Goal: All sources mode in Browse + palette "Search all sources"; concurrency 3, per-group loading/empty/error+Retry; Ctrl+K stays the palette. Met.
-- Files in play: `src/renderer/src/features/browse/{BrowseScreen.tsx,globalSearch.ts,globalSearch.test.ts}`, `src/renderer/src/lib/commandPalette.ts` (+ test), `src/renderer/src/components/CommandPalette.tsx`; `info/STAGES.md` boxes ticked.
-- Evidence: commit `8e40e40` (6 files, +760/−47). tsc web: no errors in these files; eslint 0 errors (3 pre-existing warnings in BrowseScreen); `npx vitest run src/renderer/src/features/browse src/renderer/src/lib/commandPalette.test.ts` → 2 files / 15 tests passed; full `npm test` → 1656 passed, 10 failed, all failures outside this slice (9 updater WIP in `features/updater/*` owned by another session, 1 novels `registry.test.ts` 5 s timeout).
-- Next step: A5 migrate source (FR-DET-12) in Stage 4.
-- Blockers: None. Note: two coder subagents died to infrastructure (free quota, then network); finished in-session per the recorded fallback. Two-stage review done in-session (spec PASS, quality PASS, one nit fixed) because subagent dispatch was failing.
+- Stage: Stage 4 build order, item A5 — migrate source (FR-DET-12)
+- Goal: Move a library title between sources preserving category, favourite, read state and resume; preview before confirm; source kept until the new entry is complete. Met.
+- Files in play: `src/shared/migrate.ts` (+ test), `src/renderer/src/features/details/MigrateDialog.tsx` (+ test), `DetailsScreen.tsx` (header swap button, conditional mount); `info/STAGES.md` boxes ticked.
+- Evidence: commit `50c1796` (5 files, +1083). Gates: tsc web 0; eslint 0 on all five; `npm test` full suite **172 files / 1693 tests passed, 1 skipped** (green); migrate 11/11, MigrateDialog 4/4, details+shared run 24/24.
+- Next step: library polish (FR-LIB-16 sort/filter acceptance, private-mode chip) then palette actions (FR-CMD-04) in Stage 4.
+- Blockers: None. Two-stage review done in-session: spec PASS (every FR-DET-12 clause), quality PASS (fixed a stuck-"running" risk by catching bridge rejections; moved all effect setState into handlers for the project's hooks lint).
 - Last update: 2026-12-05
 
 - Stage: Manga tour — PAUSED (B4/B5 cancelled by owner)
@@ -45,6 +45,7 @@
 | 6 | Final Stage update behaviour docs FR-ABOUT-05f–05s (icon, panel, launch card, later/skip, notification, offline gating, download policy, store; docs only) | done | 2026-12-04 |
 | 7 | Priority A1–A5 + library polish + QoL docs pass (SRS/STAGES/ROADMAP/PRD + BACKLOG reader-upgrades; `61c87f3`) | done | 2026-12-04 |
 | 8 | Global search across all installed sources FR-BRW-06/10 (`8e40e40`) | done | 2026-12-05 |
+| 9 | Migrate source with chapter-mapping preview FR-DET-12 (`50c1796`) | done | 2026-12-05 |
 
 ## Unresolved
 
