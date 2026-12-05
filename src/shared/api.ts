@@ -15,6 +15,7 @@ import type {
 } from '@shared/discovery'
 import type { ExtensionAction, ExtensionsView } from '@shared/extensions'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
+import type { LocalSourceStatus } from '@shared/localSource'
 import type {
   CategoryAssignRequest,
   CategoryAssignResult,
@@ -299,6 +300,13 @@ export interface AppApi {
   downloadsSet(started: boolean): Promise<DiscoveryResult<void>>
   /** FR-DL-02: empty the queue without touching downloaded files. */
   downloadsClear(): Promise<DiscoveryResult<void>>
+  /**
+   * FR-DL-08: point the engine's built-in Local source at one folder and re-index it. The
+   * renderer saves `localSourceDir` first; null clears the path.
+   */
+  localSourceApply(dir: string | null): Promise<DiscoveryResult<LocalSourceStatus>>
+  /** FR-DL-08: re-index the saved folder without changing it (Rescan, and the launch auto-scan). */
+  localSourceRescan(): Promise<DiscoveryResult<LocalSourceStatus>>
 
   // --- Categories (Stage 4, FR-LIB-14) -----------------------------------------------------
 

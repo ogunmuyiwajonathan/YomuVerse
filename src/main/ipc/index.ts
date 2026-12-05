@@ -32,7 +32,9 @@ import type { ScreenshotEntry, ScreenshotSaveRequest } from '@shared/screenshots
 import type { ClearCoversResult } from '@shared/setup'
 import { resolveDataDir } from '@main/data/dataLocation'
 import { openArchiveBytes, readArchiveInfo } from '@main/local/archives'
+import { applyLocalSource, scanLocalSource } from '@main/local/source'
 import type { LocalArchiveResult } from '@shared/local'
+import type { LocalSourceStatus } from '@shared/localSource'
 import { createRotatingLogger, type RotatingLogger } from '@main/services/logger'
 import { applyShellZoom } from '@main/shellZoom'
 import { repoUrlProblem } from '@shared/setup'
@@ -2268,6 +2270,36 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       return { ok: true, archive: await readArchiveInfo(dataDir, id) }
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : 'That archive is no longer available' }
+    }
+  })
+
+  /**
+   * FR-DL-08: the Local source folder. The renderer saves `localSourceDir` first and then calls
+   * this; indexing, chapters and reading stay the engine's. `null` clears the path (its old rows
+   * remain, which is why the reply stops counting on clear).
+   */
+  ipcMain.handle(
+    'local:source-apply',
+    async (_event, dir: unknown): Promise<DiscoveryResult<LocalSourceStatus>> => {
+      if (dir !== null && typeof dir !== 'string') {
+        throw new Error('local:source-apply expects a folder path or null')
+      }
+      try {
+        const folder = dir === '' ? null : dir
+        return success(await engine.withClient((client) => applyLocalSource(client, folder)))
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  /** FR-DL-08: Rescan the saved folder (the same scan also runs on every launch). */
+  ipcMain.handle('local:source-rescan', async (): Promise<DiscoveryResult<LocalSourceStatus>> => {
+    try {
+      const dir = (await settingsService().get()).localSourceDir
+      return success(await engine.withClient((client) => scanLocalSource(client, dir)))
+    } catch (error) {
+      return failure('failed', error instanceof Error ? error.message : String(error))
     }
   })
 

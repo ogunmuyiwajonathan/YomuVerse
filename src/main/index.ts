@@ -29,6 +29,7 @@ import { restoreWindowRect, needsWorkAreaRefit } from '@main/windowMemory'
 import { installConsoleGuard } from '@main/consoleGuard'
 import { getShellZoom } from '@main/shellZoom'
 import { installLocalArchiveProtocol, registerLocalArchiveScheme } from '@main/local/protocol'
+import { applyLocalSource } from '@main/local/source'
 
 // FR-DL-05: a privileged scheme must be registered before the app is ready, so the dropped
 // archive's pages are a loadable image source rather than a blocked one.
@@ -123,6 +124,14 @@ async function startEngine(dataDir: string): Promise<void> {
       console.error('[main] engine did not become ready; see the [engine] status above')
     } else {
       await reconcileStores(runtime, dataDir)
+      // FR-DL-08: re-index the Local source folder on every launch (auto-scan). Not awaited:
+      // the engine owns the scan and Browse refetches on demand, so startup is never held up.
+      if (saved.localSourceDir !== null) {
+        const localSourceDir = saved.localSourceDir
+        void runtime
+          .withClient((client) => applyLocalSource(client, localSourceDir))
+          .catch((cause: unknown) => console.error('[main] local source scan failed', cause))
+      }
       // FR-DATA-08/13: start the automatic backup scheduler once the engine is ready.
       backupScheduler = createBackupScheduler({
         settings: {

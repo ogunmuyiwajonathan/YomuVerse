@@ -445,6 +445,24 @@ const LIST_SOURCES: Operation = {
  * is misleading (engine-api-notes §5.5). POPULAR and LATEST ignore it; only SEARCH reads it,
  * so it stays optional here.
  */
+const SET_LOCAL_SOURCE_PATH: Operation = {
+  name: 'SetLocalSourcePath',
+  document: `
+    mutation SetLocalSourcePath($input: SetSettingsInput!) {
+      setSettings(input: $input) { settings { localSourcePath } }
+    }
+  `
+}
+
+const COUNT_SOURCE_MANGA: Operation = {
+  name: 'CountSourceManga',
+  document: `
+    query CountSourceManga($sourceId: String!) {
+      mangas(condition: { sourceId: $sourceId }) { totalCount }
+    }
+  `
+}
+
 const FETCH_SOURCE_MANGA: Operation = {
   name: 'FetchSourceManga',
   document: `
@@ -971,6 +989,10 @@ export interface EngineClientOptions {
 export interface EngineClient {
   ping(): Promise<string | null>
   sources(): Promise<EngineSource[]>
+  /** FR-DL-08: point the engine's built-in Local source at one folder ('' clears it). */
+  setLocalSourcePath(path: string): Promise<void>
+  /** FR-DL-08: how many titles the engine holds for one source. */
+  sourceMangaCount(sourceId: string): Promise<number>
   fetchSourceManga(input: {
     source: string
     type: BrowseKind
@@ -1346,6 +1368,23 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
             : null
         }
       })
+    },
+
+    async setLocalSourcePath(path: string): Promise<void> {
+      await withRetry<{ setSettings: { settings: { localSourcePath: string } } }>(
+        SET_LOCAL_SOURCE_PATH,
+        { input: { settings: { localSourcePath: path } } },
+        'local-source'
+      )
+    },
+
+    async sourceMangaCount(sourceId: string): Promise<number> {
+      const data = await withRetry<{ mangas: { totalCount: number } | null }>(
+        COUNT_SOURCE_MANGA,
+        { sourceId },
+        `source-count:${sourceId}`
+      )
+      return data.mangas?.totalCount ?? 0
     },
 
     async libraryMangas(): Promise<EngineManga[]> {

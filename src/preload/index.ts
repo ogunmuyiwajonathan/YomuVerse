@@ -4,6 +4,7 @@ import type { EngineStatusView } from '@shared/engine'
 import type { ReadingTimeRequest, StatsEventRequest } from '@shared/stats'
 import type { Settings } from '@shared/settings'
 import type { LocalArchiveResult } from '@shared/local'
+import type { LocalSourceStatus } from '@shared/localSource'
 import type { ScreenshotEntry, ScreenshotSaveRequest } from '@shared/screenshots'
 import type { FolderCheck, SetupInfo, SetupReposResult, StorageUsage, ClearCoversResult } from '@shared/setup'
 import type {
@@ -194,6 +195,10 @@ const api: AppApi = {
     ipcRenderer.invoke('downloads:set', started) as Promise<DiscoveryResult<void>>,
   downloadsClear: () =>
     ipcRenderer.invoke('downloads:clear') as Promise<DiscoveryResult<void>>,
+  localSourceApply: (dir: string | null) =>
+    ipcRenderer.invoke('local:source-apply', dir) as Promise<DiscoveryResult<LocalSourceStatus>>,
+  localSourceRescan: () =>
+    ipcRenderer.invoke('local:source-rescan') as Promise<DiscoveryResult<LocalSourceStatus>>,
   categoriesList: () =>
     ipcRenderer.invoke('categories:list') as Promise<DiscoveryResult<readonly LibraryCategory[]>>,
   categoriesCreate: (request: CategoryCreateRequest) =>

@@ -136,6 +136,11 @@ export interface Settings {
   repos: string[]
   /** FR-DATA-01: chosen Downloads folder; null means `<Data folder>/downloads`. */
   downloadsDir: string | null
+  /**
+   * FR-DL-08: the folder the engine's own Local source reads. Null means no folder; the
+   * setting is re-applied to the engine on every launch (auto-scan) and on Rescan.
+   */
+  localSourceDir: string | null
   reader: ReaderSettings
   /** Per-chapter resume points and the manga's last read chapter (Stage 3). */
   reading: ReadingState
@@ -179,6 +184,7 @@ export const DEFAULT_SETTINGS: Settings = {
   setupStep: 0,
   repos: [],
   downloadsDir: null,
+  localSourceDir: null,
   reader: {
     mode: 'webtoon',
     direction: 'ltr',
@@ -348,6 +354,7 @@ export function validateSettings(parsed: unknown): Settings {
   const adultAt = parsed['adultConfirmedAt']
   const backupDir = storage['backupDir']
   const downloadsDir = parsed['downloadsDir']
+  const localSourceDir = parsed['localSourceDir']
   const shortcuts = parsed['shortcuts']
   const tours = isRecord(parsed['tours']) ? parsed['tours'] : {}
   return {
@@ -376,6 +383,10 @@ export function validateSettings(parsed: unknown): Settings {
       typeof downloadsDir === 'string' && downloadsDir.trim() !== ''
         ? downloadsDir
         : d.downloadsDir,
+    localSourceDir:
+      typeof localSourceDir === 'string' && localSourceDir.trim() !== ''
+        ? localSourceDir
+        : d.localSourceDir,
     reader: validateReader(parsed['reader']),
     reading: validateReading(parsed['reading']),
     updates: {

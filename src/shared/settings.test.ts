@@ -52,6 +52,13 @@ describe('validateSettings — reader mode', () => {
     expect(validateSettings({ incognitoOnLaunch: 'yes' }).incognitoOnLaunch).toBe(false)
   })
 
+  it('keeps a local source folder only when it is a real path (FR-DL-08)', () => {
+    expect(validateSettings(null).localSourceDir).toBeNull()
+    expect(validateSettings({ localSourceDir: 'C:/comics' }).localSourceDir).toBe('C:/comics')
+    expect(validateSettings({ localSourceDir: '   ' }).localSourceDir).toBeNull()
+    expect(validateSettings({ localSourceDir: 7 }).localSourceDir).toBeNull()
+  })
+
   it('opens the reader at 1:1 on a fresh profile', () => {
     expect(validateSettings(null).reader.fit).toBe('original')
     expect(DEFAULT_SETTINGS.reader.fit).toBe('original')
