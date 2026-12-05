@@ -1,12 +1,12 @@
 # Stages
 
 ## Active
-- Stage: Stage 4 build order, library polish (FR-LIB-16 + FR-LIB-08 launch default)
-- Goal: Add the latest-chapter sort and make the Incognito launch default real. Met.
-- Files in play: `src/main/engine/client.ts`, `src/main/discovery/service.ts` (my hunk only), `src/shared/{library,libraryView,uiPrefs,settings}.ts` (+ tests), `src/renderer/src/store/settings.ts`, `src/renderer/src/features/settings/ContentSettingsBoard.tsx`, category/library test fixtures.
-- Evidence: `5bbb44d` (latest-chapter sort, 12 files) + `5501c46` (Start in Incognito, 4 files). Gates: tsc web 0, eslint 0, full `npm test` **172 files / 1713 tests passed, 1 skipped** (green). Node tsc still shows 2 pre-existing errors in `src/main/images/covers.ts` (another session's WIP, untouched here).
-- Next step: palette action set (FR-CMD-04) closes the Stage 4 additions.
-- Blockers: None. Note: `service.ts` and `CategoryShelfList.test.tsx` carried another session's WIP, so only my hunks were staged via a patch; their changes stay uncommitted.
+- Stage: Stage 4 additions COMPLETE (A4, A5, library polish, palette)
+- Goal: All four Stage 4 additions from the 2026-12-04 docs pass are built. Met.
+- Files in play: latest `src/renderer/src/lib/commandPalette.ts` (+ test), `src/renderer/src/components/CommandPalette.tsx`; earlier `5bbb44d`, `5501c46`, `50c1796`, `8e40e40`.
+- Evidence: `9cd2d30` (palette: Create backup + Pause all downloads). Gates this slice: tsc web 0, eslint 0, palette tests 10/10, full `npm test` **172 files / 1715 tests passed, 1 skipped** (green).
+- Next step: none in Stage 4. Stage 5 additions (FR-DL-08 local source folder, FR-DL-09 smart downloads, FR-SET-11 data saver) and Stage 7 additions (FR-DATA-14/15/16, FR-SET-10) are scheduled for those stages, not started.
+- Blockers: None.
 - Last update: 2026-12-05
 
 - Stage: Manga tour — PAUSED (B4/B5 cancelled by owner)
@@ -48,6 +48,7 @@
 | 9 | Migrate source with chapter-mapping preview FR-DET-12 (`50c1796`) | done | 2026-12-05 |
 | 10 | Library latest-chapter sort FR-LIB-16 (`5bbb44d`) | done | 2026-12-05 |
 | 11 | Incognito launch default FR-LIB-08 (`5501c46`) | done | 2026-12-05 |
+| 12 | Palette action set FR-CMD-04 (`9cd2d30`) | done | 2026-12-05 |
 
 ## Unresolved
 
