@@ -643,7 +643,7 @@ With discovery on, the **search/browse terms and the user's IP address reach Ani
 
 ### Planned additions (2026-12-04, docs-only — nothing built; owner spread: A2/A3/data-saver)
 
-- [ ] **Local source folder (FR-DL-08).** Settings → Downloads (and Data and storage) points at a folder of `.cbz` / `.zip` / image folders; indexed as a **Local** source (subfolder or archive = manga, inner image sets = chapters, cover = first image); Rescan + auto-scan on start; opens in the reader like any other item. Distinct from one-off drag-drop (FR-DL-05), which still works and MAY offer "add parent folder".
+- [x] **Local source folder (FR-DL-08).** Settings → Downloads (and Data and storage) points at a folder of `.cbz` / `.zip` / image folders; indexed as a **Local** source (subfolder or archive = manga, inner image sets = chapters, cover = first image); Rescan + auto-scan on start; opens in the reader like any other item. Distinct from one-off drag-drop (FR-DL-05), which still works and MAY offer "add parent folder". Built 2026-12-05: `2247d71`; drives the engine's own `eu.kanade.tachiyomi.source.local` through `setSettings { localSourcePath }`, then one source fetch; folder picker + Rescan/Clear in Settings → Downloads; auto-scan at launch. The engine side was verified against the real jar (a temp folder with Series A / Series B indexed as two manga); the Settings→Browse→reader click-through is NOT run live yet.
 - [ ] **Smart downloads (FR-DL-09), all opt-in.** Download next N while reading (default 0 off); auto-delete after read (default off, ConfirmDialog — permanent); keep last N per manga (0 = keep all); global storage cap with threshold warning (default 90%) and clear refusal past the cap. Free-space check (FR-DL-07) still runs first. Queue UI stays FR-DL-01.
 - [ ] **Data saver (FR-SET-11).** Prefer lower-quality page images where the source supports it (**VERIFY** — same caveat as FR-RDR-32), skip cover preloads on metered connections, cap concurrent downloads to 1 while on. Default off. Not a reader-upgrade feature.
 
@@ -653,7 +653,7 @@ With discovery on, the **search/browse terms and the user's IP address reach Ani
 - [x] Dropping a `.cbz` onto the window opens it in the reader — unpacker in 0.114, gesture and route in 0.119 (107 ms to route, 134 ms to first page)
 - [x] Clear empties both caches — page cache 19,331,568 → 0 B (46 files → 0) and cover cache 70,467,241 → 0 B (engine 33 files + app 972 files → 0), downloads untouched (0.106). There is no cache-size limit to measure: the engine exposes none and D-18 demotes app-side eviction to P2.
 - [x] Low disk space shows a clear error instead of failing silently — one `assertFreeSpace` rule on every queue path in 0.124; refusal message names the needed and free bytes (branch unmeasurable on this drive)
-- [ ] Pointing at a folder of CBZ/ZIP/image folders indexes them as a Local source; Rescan works; titles open in the reader (FR-DL-08)
+- [ ] Pointing at a folder of CBZ/ZIP/image folders indexes them as a Local source; Rescan works; titles open in the reader (FR-DL-08) — engine indexing verified against the real jar 2026-12-05 (Series A / Series B became two manga under the Local source); Rescan and the live reader path not run in the app yet
 - [ ] Smart-download settings apply: next-N while reading, auto-delete after read, keep last N, storage cap warning/refusal (FR-DL-09)
 - [ ] Data saver on lowers image quality where supported and caps concurrency to 1; off restores defaults (FR-SET-11)
 

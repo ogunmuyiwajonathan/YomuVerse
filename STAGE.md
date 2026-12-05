@@ -1,12 +1,12 @@
 # Stages
 
 ## Active
-- Stage: Stage 4 additions COMPLETE (A4, A5, library polish, palette)
-- Goal: All four Stage 4 additions from the 2026-12-04 docs pass are built. Met.
-- Files in play: latest `src/renderer/src/lib/commandPalette.ts` (+ test), `src/renderer/src/components/CommandPalette.tsx`; earlier `5bbb44d`, `5501c46`, `50c1796`, `8e40e40`.
-- Evidence: `9cd2d30` (palette: Create backup + Pause all downloads). Gates this slice: tsc web 0, eslint 0, palette tests 10/10, full `npm test` **172 files / 1715 tests passed, 1 skipped** (green).
-- Next step: none in Stage 4. Stage 5 additions (FR-DL-08 local source folder, FR-DL-09 smart downloads, FR-SET-11 data saver) and Stage 7 additions (FR-DATA-14/15/16, FR-SET-10) are scheduled for those stages, not started.
-- Blockers: None.
+- Stage: Stage 5 addition A2 — local source folder (FR-DL-08)
+- Goal: Point the engine's built-in Local source at one folder, index it, Rescan, auto-scan at launch. Built; engine behaviour verified, app click-through not yet.
+- Files in play: `src/main/local/source.ts` (+ test), `src/shared/localSource.ts` (+ test), `src/shared/settings.ts`, `src/main/engine/client.ts`, `src/main/ipc/index.ts`, `src/preload/index.ts`, `src/shared/api.ts`, `src/renderer/src/features/settings/DownloadsSettingsBoard.tsx`, `src/main/index.ts`.
+- Evidence: commit `2247d71` (12 files, +411). Probe against the real pinned jar: `setSettings { localSourcePath }` accepted, the Local source appeared (`eu.kanade.tachiyomi.source.local`, id 0), and a POPULAR fetch indexed Series A and Series B as manga ids 1 and 2 (temp engine, cleanly stopped, temp folder removed, probe file deleted). Gates: tsc web 0, eslint 0 on all files, full `npm test` **174 files / 1723 tests passed, 2 skipped** (green), local-source 8/8.
+- Next step: FR-DL-09 smart downloads, then FR-SET-11 data saver; a live Settings→Browse→reader check for FR-DL-08 when the app is next run.
+- Blockers: None. Note: `src/main/ipc/index.ts` had a stale 3-day claim (`ses_builder_langfilter`, inactive); coord.takeover does not exist in this build, so a board WARN was posted and only my hunks were committed.
 - Last update: 2026-12-05
 
 - Stage: Manga tour — PAUSED (B4/B5 cancelled by owner)
@@ -49,6 +49,7 @@
 | 10 | Library latest-chapter sort FR-LIB-16 (`5bbb44d`) | done | 2026-12-05 |
 | 11 | Incognito launch default FR-LIB-08 (`5501c46`) | done | 2026-12-05 |
 | 12 | Palette action set FR-CMD-04 (`9cd2d30`) | done | 2026-12-05 |
+| 13 | Local source folder FR-DL-08 (`2247d71`) | done (engine verified; app click-through pending) | 2026-12-05 |
 
 ## Unresolved
 
