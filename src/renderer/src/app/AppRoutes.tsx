@@ -4,6 +4,7 @@ import { AboutScreen } from '@/features/about/AboutScreen'
 import { DevComponents } from '@/features/dev/DevComponents'
 import { DevDiscover } from '@/features/dev/DevDiscover'
 import { DevSplash } from '@/features/dev/DevSplash'
+import { DevUpdater } from '@/features/dev/DevUpdater'
 import { ReaderFixture } from '@/features/dev/ReaderFixture'
 import { ScrollSpike } from '@/features/dev/ScrollSpike'
 import { BrowseScreen } from '@/features/browse/BrowseScreen'
@@ -42,6 +43,8 @@ export function AppRoutes({ version }: { version: string }) {
         Outside AppLayout so the reader owns the full window as it does on /read.
       */}
       <Route path="/dev/reader-fixture" element={<ReaderFixture />} />
+
+      <Route path="/dev/updater-fixture" element={<DevUpdater />} />
 
       {/* FR-DL-05: a dropped .cbz/.zip reads outside the layout, like the readers. */}
       <Route path="/local/read/:id" element={<LocalReader />} />
