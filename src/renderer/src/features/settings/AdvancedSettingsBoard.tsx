@@ -4,6 +4,8 @@ import type { ReactNode } from 'react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import type { EngineStatusView } from '@shared/engine'
 import { useEngineStatus } from '@/lib/useEngineStatus'
+import { useUpdaterStore } from '@/store/updater'
+import { lastCheckedText } from '@/features/updater/updateLayout'
 
 import { SettingsBoard } from './SettingsBoard'
 
@@ -63,6 +65,12 @@ export function AdvancedSettingsBoard() {
   const [confirming, setConfirming] = useState(false)
   const [restarting, setRestarting] = useState(false)
   const [logError, setLogError] = useState<string | null>(null)
+  // FR-ABOUT-05i: Advanced gets only a manual check and the last-checked time. No restart here —
+  // "Restart engine" above is the one restart this tab owns.
+  const lastCheckedAt = useUpdaterStore((store) => store.lastCheckedAt)
+  const checking = useUpdaterStore((store) => store.phase === 'checking')
+  const online = useUpdaterStore((store) => store.online)
+  const check = useUpdaterStore((store) => store.check)
 
   useEffect(() => {
     let active = true
@@ -157,20 +165,35 @@ export function AdvancedSettingsBoard() {
         ) : null}
       </div>
 
-      <Row
-        label="YomuVerse"
-        value={appVersion ?? '…'}
-        hint="The app version. Update checks arrive with the release channel."
-      >
+      <Row label="YomuVerse" value={appVersion ?? '…'}>
         <p className="text-xs text-text-muted">
           Engine and app run separately: restarting the engine never closes this window.
         </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            data-testid="settings-advanced-update-check"
+            onClick={() => void check({ manual: true })}
+            disabled={!online || checking}
+            className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {checking ? 'Checking…' : 'Check for updates'}
+          </button>
+          <span className="text-xs text-text-subtle">
+            Last checked: <span data-testid="settings-advanced-checked">{lastCheckedText(lastCheckedAt)}</span>
+          </span>
+        </div>
+        {!online ? (
+          <p className="mt-2 text-xs text-text-muted">
+            You're offline. Updates will be checked when you're back online.
+          </p>
+        ) : null}
       </Row>
 
       <p className="text-xs text-text-muted">
-        Debug mode, GPU acceleration, the embedded engine browser, the update channel, re-running
-        setup, resetting defaults and clearing app data are listed in the SRS for a later build.
-        They are not shown here because none of them is wired yet.
+        Debug mode, GPU acceleration, the embedded engine browser, re-running setup, resetting
+        defaults and clearing app data are listed in the SRS for a later build. They are not shown
+        here because none of them is wired yet. The update channel lives in Tray &amp; updates.
       </p>
 
       <ConfirmDialog

@@ -1,9 +1,12 @@
 import { Link, useLocation } from 'react-router-dom'
 import { Settings2 } from 'lucide-react'
 
+import { Badge } from '@/components/Badge'
 import { PageBanner } from '@/components/PageBanner'
 import { ScreenHeader } from '@/components/ScreenHeader'
 import { WindowBar } from '@/components/WindowBar'
+import { hasUpdate } from '@shared/updater/policy'
+import { useUpdaterStore } from '@/store/updater'
 
 import { AdvancedSettingsBoard } from './AdvancedSettingsBoard'
 import { AppearanceSettingsBoard } from './AppearanceSettingsBoard'
@@ -50,6 +53,9 @@ function Board({ section }: { readonly section: SettingsSectionId }) {
 export function SettingsScreen() {
   const { pathname } = useLocation()
   const active = sectionFromPath(pathname)
+  // FR-ABOUT-05g: the tab that holds the update controls carries the same accent dot as the
+  // sidebar, read from the one updater store (FR-ABOUT-05j).
+  const updateAvailable = useUpdaterStore((store) => hasUpdate(store))
 
   return (
     <div className="relative h-full">
@@ -80,11 +86,15 @@ export function SettingsScreen() {
             <ul className="space-y-1">
               {SETTINGS_SECTIONS.map((section) => {
                 const current = section.id === active
+                // FR-ABOUT-05g: the dot sits on Tray & updates while a release is waiting; the
+                // link's name says it too, so the colour is never the only signal.
+                const marked = updateAvailable && section.id === 'tray'
                 return (
                   <li key={section.id}>
                     <Link
                       to={settingsSectionPath(section.id)}
                       aria-current={current ? 'page' : undefined}
+                      aria-label={marked ? `${section.label}, update available` : undefined}
                       data-testid={`settings-nav-${section.id}`}
                       className={`block rounded-card px-3 py-2 text-sm transition-colors ${
                         current
@@ -93,6 +103,17 @@ export function SettingsScreen() {
                       }`}
                     >
                       {section.label}
+                      {marked ? (
+                        <Badge
+                          variant="dot"
+                          tone="accent"
+                          count={1}
+                          label="update available"
+                          decorative
+                          testId="settings-nav-tray-dot"
+                          className="ml-1.5 align-middle"
+                        />
+                      ) : null}
                     </Link>
                   </li>
                 )

@@ -16,6 +16,8 @@ import {
 import { chooseSidebarDensity, sidebarScrolls } from '@/lib/sidebarDensity'
 import { resolveShortcuts, shortcutLabelFor } from '@/lib/shortcuts'
 import { useSettings } from '@/store/settings'
+import { useUpdaterStore } from '@/store/updater'
+import { hasUpdate } from '@shared/updater/policy'
 
 export interface SidebarBadge {
   readonly count: number
@@ -23,6 +25,11 @@ export interface SidebarBadge {
   readonly label: string
   /** Red for "needs you"; accent for ordinary activity. */
   readonly tone?: BadgeTone
+  /**
+   * FR-ABOUT-05g: the update signal is a dot in the accent colour, not a count — there is one
+   * update, and a "1" would read as a second thing waiting.
+   */
+  readonly variant?: 'count' | 'dot'
 }
 
 interface SidebarProps {
@@ -80,6 +87,18 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
   const rowCount = groups.reduce((count, group) => count + group.length, 0)
   const density = chooseSidebarDensity(rowCount, groups.length, navHeight)
   const scrolls = sidebarScrolls(rowCount, groups.length, navHeight)
+
+  // FR-ABOUT-05g: a waiting update puts an accent dot on Settings — where the reader would go to
+  // turn updates off — and rewrites the version line. Both read the one updater store
+  // (FR-ABOUT-05j), so the sidebar and the panel cannot disagree about whether it exists.
+  const updateAvailable = useUpdaterStore((store) => hasUpdate(store))
+  const railBadges = useMemo<Partial<Record<string, SidebarBadge>>>(() => {
+    if (!updateAvailable) return badges
+    return {
+      ...badges,
+      settings: { count: 1, label: 'update available', tone: 'accent', variant: 'dot' }
+    }
+  }, [badges, updateAvailable])
 
   return (
     <div
@@ -174,7 +193,7 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
                   item={item}
                   collapsed={railCollapsed}
                   rowPx={density.rowPx}
-                  badge={badges[item.id]}
+                  badge={railBadges[item.id]}
                   shortcutLabel={shortcutLabelFor(`nav.${item.id}`, resolvedShortcuts)}
                 />
               ))}
@@ -194,7 +213,10 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
             }`}
           >
             <EngineStatusBadge />
-            <div>v{version}</div>
+            <div data-testid="sidebar-version">
+              v{version}
+              {updateAvailable ? ' · Update available' : ''}
+            </div>
           </div>
         ) : null}
       </motion.aside>
@@ -220,9 +242,15 @@ function SidebarRow({
   const Icon = item.icon
   const hasBadge = badge !== undefined && badge.count > 0
   const rowRef = useRef<HTMLAnchorElement>(null)
-  // FR-NAV-05: the number is never the only signal. The row's own label carries it too, so a
-  // screen reader hears "Extensions, 1 extension update available" and colour is decoration.
-  const rowLabel = hasBadge ? `${item.label}, ${badge.count} ${badge.label}` : item.label
+  // FR-NAV-05: the number is never the only signal. A count row says "Extensions, 1 extension
+  // update available"; a dot row says "Settings, update available" — the dot itself is decoration
+  // once the label carries the sentence (FR-ABOUT-05g).
+  const badgeName = hasBadge
+    ? badge.variant === 'dot'
+      ? badge.label
+      : `${badge.count} ${badge.label}`
+    : ''
+  const rowLabel = hasBadge ? `${item.label}, ${badgeName}` : item.label
 
   const row = ({ isActive }: { isActive: boolean }) =>
     // Rows take the rail's chosen height (44 px unless the window forced a tighter step —
@@ -267,6 +295,8 @@ function SidebarRow({
           <span className="flex-1 truncate text-[0.9375rem]">{item.label}</span>
           {hasBadge ? (
             <Badge
+              variant={badge.variant}
+              decorative={badge.variant === 'dot'}
               tone={badge.tone}
               count={badge.count}
               label={badge.label}
@@ -311,7 +341,7 @@ function SidebarRow({
         shortcut={shortcutLabel}
         // The dot in the collapsed rail has no room for a number, so the count moves into
         // the tooltip where it is still readable.
-        detail={hasBadge ? `${badge.count} ${badge.label}` : undefined}
+        detail={hasBadge ? badgeName : undefined}
       />
     </>
   )

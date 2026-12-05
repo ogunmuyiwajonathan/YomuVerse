@@ -15,6 +15,8 @@ import { ScreenTransition } from './ScreenTransition'
 import { useExtensionUpdates } from '@/lib/extensionUpdates'
 import { useUpdatesCount } from '@/lib/updatesCount'
 import { AppTourHost } from '@/features/tour/AppTourHost'
+import { useTour } from '@/features/tour/tourstore'
+import { UpdaterHost } from '@/features/updater/UpdaterHost'
 import { useSettings } from '@/store/settings'
 import { matchesShortcut, resolveShortcuts } from '@/lib/shortcuts'
 import { SURFACE_HEX } from '@shared/config'
@@ -204,6 +206,10 @@ export function AppLayout({ version }: { version: string }) {
   // FR-NAV-06: the reader owns the whole window — no sidebar while reading.
   const isReader = location.pathname.startsWith('/read')
 
+  // FR-ABOUT-05n: what the update card must know about the rest of the app. The wizard is
+  // excluded by construction — `SetupGate` mounts this layout only after setup is done.
+  const tourActive = useTour((state) => state.activeTour !== null)
+
   if (!loaded) {
     // Same surface as the splash, so settings loading can never paint the dark-blue homepage.
     return (
@@ -276,6 +282,18 @@ export function AppLayout({ version }: { version: string }) {
       </main>
       <AppShortcutOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <AppTourHost />
+      {/* FR-ABOUT-05f/05h/05n: the icon, its panel and the launch card, mounted once for the app.
+          The version is the one main reported, so the "Updated to X" card has a real basis. */}
+      <UpdaterHost
+        version={version}
+        context={{
+          tourActive,
+          inReader: false,
+          splashVisible: showSplash,
+          otherPopupOpen: shortcutsOpen,
+          onMainPage: true
+        }}
+      />
       </div>
     </>
   )
