@@ -171,7 +171,11 @@ describe('validateSettings — the queue preferences (FR-SET-04)', () => {
       maxSourcesInParallel: 6,
       autoDownloadNext: false,
       keepAfterRead: true,
-      compress: false
+      compress: false,
+      nextWhileReading: 0,
+      autoDeleteAfterRead: false,
+      keepLastPerManga: 0,
+      storageCapMb: 0
     })
   })
 
@@ -181,6 +185,23 @@ describe('validateSettings — the queue preferences (FR-SET-04)', () => {
     expect(validateSettings({ downloads: { maxConcurrent: 40 } }).downloads.maxConcurrent).toBe(8)
     expect(validateSettings({ downloads: { maxConcurrent: 2.7 } }).downloads.maxConcurrent).toBe(2)
     expect(validateSettings({ downloads: { maxConcurrent: 'many' } }).downloads.maxConcurrent).toBe(2)
+  })
+
+  it('clamps the smart-download numbers and defaults them off (FR-DL-09)', () => {
+    expect(validateSettings(null).downloads).toMatchObject({
+      nextWhileReading: 0,
+      autoDeleteAfterRead: false,
+      keepLastPerManga: 0,
+      storageCapMb: 0
+    })
+    expect(validateSettings({ downloads: { nextWhileReading: 3 } }).downloads.nextWhileReading).toBe(3)
+    expect(validateSettings({ downloads: { nextWhileReading: 99 } }).downloads.nextWhileReading).toBe(10)
+    expect(validateSettings({ downloads: { nextWhileReading: -2 } }).downloads.nextWhileReading).toBe(0)
+    expect(validateSettings({ downloads: { keepLastPerManga: 12 } }).downloads.keepLastPerManga).toBe(12)
+    expect(validateSettings({ downloads: { keepLastPerManga: 5000 } }).downloads.keepLastPerManga).toBe(1000)
+    expect(validateSettings({ downloads: { storageCapMb: 2048 } }).downloads.storageCapMb).toBe(2048)
+    expect(validateSettings({ downloads: { storageCapMb: -1 } }).downloads.storageCapMb).toBe(0)
+    expect(validateSettings({ downloads: { autoDeleteAfterRead: 'yes' } }).downloads.autoDeleteAfterRead).toBe(false)
   })
 
   it('keeps source parallelism inside the engine range 1..20, default 6', () => {

@@ -153,6 +153,14 @@ export interface Settings {
     autoDownloadNext: boolean
     keepAfterRead: boolean
     compress: boolean
+    /** FR-DL-09: queue the next N unread chapters when a chapter opens; 0 is off. */
+    nextWhileReading: number
+    /** FR-DL-09: delete a chapter's files once it is read; permanent, so the UI confirms. */
+    autoDeleteAfterRead: boolean
+    /** FR-DL-09: keep only the newest N downloaded chapters per title; 0 keeps all. */
+    keepLastPerManga: number
+    /** FR-DL-09: total downloads size cap in MB; 0 means no cap. */
+    storageCapMb: number
   }
   storage: { cacheLimitMb: number; autoBackup: 'off' | 'daily' | 'weekly'; keepBackups: number; backupDir: string | null }
   shortcuts: Record<string, string>
@@ -215,7 +223,11 @@ export const DEFAULT_SETTINGS: Settings = {
     maxSourcesInParallel: 6,
     autoDownloadNext: false,
     keepAfterRead: true,
-    compress: false
+    compress: false,
+    nextWhileReading: 0,
+    autoDeleteAfterRead: false,
+    keepLastPerManga: 0,
+    storageCapMb: 0
   },
   storage: { cacheLimitMb: 500, autoBackup: 'off', keepBackups: 5, backupDir: null },
   shortcuts: {},
@@ -407,7 +419,20 @@ export function validateSettings(parsed: unknown): Settings {
       ),
       autoDownloadNext: pickBoolean(downloads['autoDownloadNext'], d.downloads.autoDownloadNext),
       keepAfterRead: pickBoolean(downloads['keepAfterRead'], d.downloads.keepAfterRead),
-      compress: pickBoolean(downloads['compress'], d.downloads.compress)
+      compress: pickBoolean(downloads['compress'], d.downloads.compress),
+      nextWhileReading: Math.min(
+        10,
+        Math.max(0, Math.trunc(pickNumber(downloads['nextWhileReading'], d.downloads.nextWhileReading)))
+      ),
+      autoDeleteAfterRead: pickBoolean(downloads['autoDeleteAfterRead'], d.downloads.autoDeleteAfterRead),
+      keepLastPerManga: Math.min(
+        1000,
+        Math.max(0, Math.trunc(pickNumber(downloads['keepLastPerManga'], d.downloads.keepLastPerManga)))
+      ),
+      storageCapMb: Math.min(
+        1048576,
+        Math.max(0, Math.trunc(pickNumber(downloads['storageCapMb'], d.downloads.storageCapMb)))
+      )
     },
     storage: {
       cacheLimitMb: pickNumber(storage['cacheLimitMb'], d.storage.cacheLimitMb),

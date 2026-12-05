@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { toast } from '@/store/toasts'
 import { DEFAULT_SETTINGS, type Settings } from '@shared/settings'
 import { localSourceSummary, type LocalSourceStatus } from '@shared/localSource'
@@ -19,6 +20,8 @@ export function DownloadsSettingsBoard() {
   const [localDir, setLocalDir] = useState<string | null>(null)
   const [localStatus, setLocalStatus] = useState<LocalSourceStatus | null>(null)
   const [localBusy, setLocalBusy] = useState(false)
+  /** FR-DL-09: deleting after reading is permanent, so turning it on asks first (FR-UI-06). */
+  const [confirmAutoDelete, setConfirmAutoDelete] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -197,6 +200,99 @@ export function DownloadsSettingsBoard() {
           </span>
         </label>
       ))}
+
+      <div className="rounded-card bg-surface-raised p-4" data-testid="settings-smart-downloads">
+        <p className="text-sm font-medium">Smart downloads</p>
+        <p className="mt-1 text-xs text-text-muted">
+          All off by default. The free-space check still runs before anything is queued.
+        </p>
+        <label className="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-muted">
+          Queue the next
+          <input
+            type="number"
+            min={0}
+            max={10}
+            value={settings.nextWhileReading}
+            data-testid="settings-downloads-next-while-reading"
+            onChange={(event) => {
+              const value = Number(event.target.value)
+              if (Number.isInteger(value) && value >= 0 && value <= 10) {
+                void write({ nextWhileReading: value })
+              }
+            }}
+            className="w-16 rounded-card border border-border bg-surface px-2 py-1 text-sm"
+          />
+          unread chapters while reading (0 is off)
+        </label>
+        <label className="mt-3 flex cursor-pointer items-start gap-3">
+          <input
+            type="checkbox"
+            checked={settings.autoDeleteAfterRead}
+            data-testid="settings-downloads-auto-delete"
+            onChange={(event) => {
+              if (event.target.checked) setConfirmAutoDelete(true)
+              else void write({ autoDeleteAfterRead: false })
+            }}
+            className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+          />
+          <span>
+            <span className="block text-sm font-medium">Delete after reading</span>
+            <span className="mt-1 block text-xs text-text-muted">
+              A chapter&apos;s files are removed once it is read. This cannot be undone.
+            </span>
+          </span>
+        </label>
+        <label className="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-muted">
+          Keep the newest
+          <input
+            type="number"
+            min={0}
+            max={1000}
+            value={settings.keepLastPerManga}
+            data-testid="settings-downloads-keep-last"
+            onChange={(event) => {
+              const value = Number(event.target.value)
+              if (Number.isInteger(value) && value >= 0 && value <= 1000) {
+                void write({ keepLastPerManga: value })
+              }
+            }}
+            className="w-20 rounded-card border border-border bg-surface px-2 py-1 text-sm"
+          />
+          downloaded chapters per title (0 keeps all)
+        </label>
+        <label className="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-muted">
+          Storage cap
+          <input
+            type="number"
+            min={0}
+            max={1048576}
+            step={100}
+            value={settings.storageCapMb}
+            data-testid="settings-downloads-storage-cap"
+            onChange={(event) => {
+              const value = Number(event.target.value)
+              if (Number.isInteger(value) && value >= 0) {
+                void write({ storageCapMb: value })
+              }
+            }}
+            className="w-24 rounded-card border border-border bg-surface px-2 py-1 text-sm"
+          />
+          MB (0 is no cap; queueing warns at 90 % and refuses past it)
+        </label>
+      </div>
+
+      <ConfirmDialog
+        open={confirmAutoDelete}
+        title="Delete downloaded chapters after reading?"
+        description="Once a chapter is read, its downloaded files are removed. This cannot be undone, and reading it again means downloading it again."
+        confirmLabel="Turn on"
+        destructive
+        onCancel={() => setConfirmAutoDelete(false)}
+        onConfirm={() => {
+          setConfirmAutoDelete(false)
+          void write({ autoDeleteAfterRead: true })
+        }}
+      />
 
       <div className="rounded-card bg-surface-raised p-4" data-testid="settings-local-source">
         <p className="text-sm font-medium">Local source folder</p>
