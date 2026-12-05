@@ -334,6 +334,27 @@ describe('updater store: restart', () => {
     expect(store().release).not.toBeNull()
   })
 
+  it('restarts anyway when the confirmed press forces it', () => {
+    // This is the "Restart anyway" path: the first press is refused, the confirmed one must land in
+    // the post-restart state instead of swallowing the press (FR-ABOUT-05h).
+    store().devSet({ phase: 'ready', release: RELEASE, progress: 100 })
+    store().setDownloadsInProgress(2)
+
+    expect(store().restart()).toBe(false)
+    expect(store().phase).toBe('ready')
+
+    expect(store().restart(true)).toBe(true)
+
+    const s = store()
+    expect(s.phase).toBe('idle')
+    expect(s.updatedTo).toBe(RELEASE.version)
+    expect(s.release).toBeNull()
+    expect(s.panelOpen).toBe(false)
+    expect(s.cardOpen).toBe(false)
+    // The download count belongs to the downloads queue, not to the updater.
+    expect(s.downloadsInProgress).toBe(2)
+  })
+
   it('does nothing unless the download is ready', () => {
     store().devSet({ phase: 'available', release: RELEASE })
 
@@ -452,19 +473,155 @@ describe('updater store: prompts', () => {
     expect(storage.readJson().dismissedCount).toBe(4)
   })
 
-  it('gives the launch card at most two shows per version', () => {
+  it('gives the launch card at most CARD_MAX_SHOWS shows per version', () => {
     store().devSet({ phase: 'available', release: RELEASE })
-    expect(shouldShowLaunchCard(store().state(), IDLE_CTX)).toBe(true)
 
-    store().markCardShown()
+    expect(store().openCard(IDLE_CTX)).toBe(true)
     expect(store().cardShownCount).toBe(1)
     expect(store().cardOpen).toBe(true)
-    expect(shouldShowLaunchCard(store().state(), IDLE_CTX)).toBe(true)
 
-    store().markCardShown()
+    // A second appearance is still allowed, and only a real appearance spends a show.
+    store().closeCard()
+    expect(store().openCard(IDLE_CTX)).toBe(true)
     expect(store().cardShownCount).toBe(CARD_MAX_SHOWS)
-    expect(shouldShowLaunchCard(store().state(), IDLE_CTX)).toBe(false)
+
+    // The cap is spent: the host's open is refused and the icon is the only prompt left.
+    store().closeCard()
+    expect(store().openCard(IDLE_CTX)).toBe(false)
+    expect(store().cardOpen).toBe(false)
     expect(storage.readJson().cardShownCount).toBe(CARD_MAX_SHOWS)
+  })
+
+  it('the card Later closes and counts without hiding the icon', () => {
+    store().devSet({ phase: 'available', release: RELEASE })
+    expect(store().openCard(IDLE_CTX)).toBe(true)
+
+    store().dismissCard()
+
+    const s = store()
+    expect(s.cardOpen).toBe(false)
+    expect(s.dismissedCount).toBe(1)
+    // The icon's Later is the one that dismisses until the next launch; the card's must not.
+    expect(s.dismissedThisLaunch).toBe(false)
+    expect(iconVisible(s.state())).toBe(true)
+    expect(storage.readJson().dismissedCount).toBe(1)
+  })
+})
+
+describe('updater store: opening the launch card', () => {
+  it('opens on an idle main page and records the show', () => {
+    store().devSet({ phase: 'available', release: RELEASE })
+
+    expect(store().openCard(IDLE_CTX)).toBe(true)
+    expect(store().cardOpen).toBe(true)
+    expect(store().lastCardShownVersion).toBe(RELEASE.version)
+    expect(store().cardShownCount).toBe(1)
+  })
+
+  it('does not spend a second show when the card is already open', () => {
+    store().devSet({ phase: 'available', release: RELEASE })
+
+    expect(store().openCard(IDLE_CTX)).toBe(true)
+    expect(store().cardShownCount).toBe(1)
+
+    // A second open while the card is on screen is the same appearance: no extra count.
+    expect(store().openCard(IDLE_CTX)).toBe(true)
+    expect(store().cardOpen).toBe(true)
+    expect(store().cardShownCount).toBe(1)
+    expect(storage.readJson().cardShownCount).toBe(1)
+  })
+
+  it('opening the panel closes the launch card', () => {
+    store().devSet({ phase: 'available', release: RELEASE })
+    expect(store().openCard(IDLE_CTX)).toBe(true)
+
+    store().openPanel()
+    expect(store().panelOpen).toBe(true)
+    expect(store().cardOpen).toBe(false)
+
+    store().closePanel()
+    expect(store().openCard(IDLE_CTX)).toBe(true)
+    store().togglePanel()
+    expect(store().panelOpen).toBe(true)
+    expect(store().cardOpen).toBe(false)
+  })
+
+  it('refuses every blocked context and leaves the card closed', () => {
+    const blocked: Array<[string, Partial<LaunchContext>]> = [
+      ['tour', { tourActive: true }],
+      ['wizard', { wizardActive: true }],
+      ['splash', { splashVisible: true }],
+      ['reader', { inReader: true }],
+      ['another popup', { otherPopupOpen: true }],
+      ['offline', { online: false }],
+      ['not on a main page', { onMainPage: false }]
+    ]
+
+    for (const [name, patch] of blocked) {
+      store().devSet({ phase: 'available', release: RELEASE })
+
+      expect(store().openCard({ ...IDLE_CTX, ...patch }), name).toBe(false)
+      expect(store().cardOpen, name).toBe(false)
+    }
+  })
+
+  it('refuses when there is nothing to announce', () => {
+    // A skipped version, a running download and the post-update card all outrank it.
+    store().devSet({ phase: 'available', release: RELEASE, skipped: true })
+    expect(store().openCard(IDLE_CTX)).toBe(false)
+
+    store().devSet({ phase: 'downloading', release: RELEASE })
+    expect(store().openCard(IDLE_CTX)).toBe(false)
+
+    store().devSet({ phase: 'idle', release: null })
+    store().markUpdatedTo('0.2.0')
+    expect(store().openCard(IDLE_CTX)).toBe(false)
+  })
+})
+
+describe('updater store: retry', () => {
+  it('restarts a failed download instead of re-checking', () => {
+    store().devSet({ phase: 'error', release: RELEASE, error: 'The download stopped.' })
+    expect(store().lastFailure).toBe('download')
+
+    store().retry()
+
+    expect(store().phase).toBe('downloading')
+    expect(store().progress).toBe(0)
+
+    vi.advanceTimersByTime(MOCK_TICK_MS)
+    expect(store().progress).toBe(MOCK_STEP_PERCENT)
+    expect(vi.getTimerCount()).toBe(1)
+  })
+
+  it('re-checks after a failed check', async () => {
+    store().devSet({ phase: 'error', error: 'The update check failed.' })
+    expect(store().lastFailure).toBe('check')
+
+    store().retry()
+    expect(store().phase).toBe('checking')
+
+    await vi.advanceTimersByTimeAsync(MOCK_CHECK_MS + 1)
+
+    expect(store().phase).toBe('available')
+    expect(store().release?.version).toBe(RELEASE.version)
+    expect(store().lastFailure).toBeNull()
+  })
+
+  it('defaults to the check when nothing has failed yet', () => {
+    store().retry()
+
+    expect(store().phase).toBe('checking')
+  })
+
+  it('clears the recorded failure when the retried download succeeds', () => {
+    store().devSet({ phase: 'error', release: RELEASE, error: 'The download stopped.' })
+    store().retry()
+
+    vi.advanceTimersByTime(MOCK_TICK_MS * Math.ceil(100 / MOCK_STEP_PERCENT))
+
+    expect(store().phase).toBe('ready')
+    expect(store().lastFailure).toBeNull()
   })
 })
 

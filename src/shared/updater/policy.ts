@@ -55,9 +55,19 @@ export function isSkipped(state: UpdaterState): boolean {
 /**
  * FR-ABOUT-05f: the icon exists only while an update waits. "Later" hides it until the next
  * launch; offline is a normal state, so the icon simply is not there (FR-ABOUT-05q).
+ *
+ * FR-ABOUT-05h: a failed check or download is not "nothing to see". When a release is still held
+ * the icon stays, because the panel's error state is the only place its Retry lives — hiding the
+ * icon would make that Retry unreachable for the rest of the session.
  */
 export function iconVisible(state: UpdaterState): boolean {
-  return hasUpdate(state) && !state.dismissedThisLaunch && state.phase !== 'offline'
+  if (state.dismissedThisLaunch) return false
+  if (state.phase === 'offline') return false
+  // A background re-check while a release is already held must not blink the icon away
+  // (FR-ABOUT-05q): keep the surface mounted across the check so focus and the panel survive.
+  if (state.phase === 'checking') return state.release !== null
+  if (state.phase === 'error') return state.release !== null && !isSkipped(state)
+  return hasUpdate(state)
 }
 
 /** FR-ABOUT-05o: a skipped version dims the icon instead of removing it, so a manual update stays one click away. */

@@ -1,9 +1,10 @@
 /**
  * Update UI state (FR-ABOUT-05j/05s), built mock-first (FR-ABOUT-05k).
  *
- * These types are the contract between the updater store and every surface that reads it: the
- * floating icon, the sidebar dots, the panel, the launch card and both Settings boards. They live
- * in `src/shared` because the final stage's main-process module fills the same shape from
+ * These types are the contract between the updater store and the surfaces that read it. The store is
+ * the single source; the floating icon, the panel and the launch card read it today, while the
+ * sidebar signals, the Settings rows and the app-shell mount land in the integration slice. They
+ * live in `src/shared` because the final stage's main-process module fills the same shape from
  * `electron-updater` events, and nothing here may depend on the renderer or on Electron — the
  * whole UI is reviewable in a dev build before a release channel exists.
  */

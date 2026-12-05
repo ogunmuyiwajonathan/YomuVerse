@@ -141,8 +141,12 @@ export function writeUpdaterPrefs(
   storage: StorageLike | undefined = defaultStorage()
 ): UpdaterPrefs {
   const current = readUpdaterPrefs(storage)
+  // A patch carrying a malformed spot must not wipe a good stored one: validate it with the same
+  // `asSpot` the read path uses and fall back to the position already on disk (FR-ABOUT-05f).
+  const iconSpot =
+    patch.iconSpot === undefined ? current.iconSpot : (asSpot(patch.iconSpot) ?? current.iconSpot)
   const merged = parsePrefs({
-    iconSpot: patch.iconSpot !== undefined ? patch.iconSpot : current.iconSpot,
+    iconSpot,
     skippedVersion:
       patch.skippedVersion !== undefined ? patch.skippedVersion : current.skippedVersion,
     lastNotifiedVersion:

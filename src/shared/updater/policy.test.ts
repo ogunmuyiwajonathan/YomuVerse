@@ -7,8 +7,6 @@ import {
   CARD_MAX_SHOWS,
   CHECK_INTERVAL_MS,
   DEFAULT_ICON_SPOT,
-  LAUNCH_CARD_DELAY_MS,
-  RECONNECT_DEBOUNCE_MS,
   cardBlockedBy,
   checkDue,
   clampProgress,
@@ -60,18 +58,23 @@ function ctx(overrides: Partial<LaunchContext> = {}): LaunchContext {
   return { ...IDLE_CTX, ...overrides }
 }
 
-describe('updater constants', () => {
-  it('checks every four hours, which is cheap for a latest.yml request', () => {
+describe('constants with live consumers (FR-ABOUT-05l/05o)', () => {
+  it('checks every four hours', () => {
     expect(CHECK_INTERVAL_MS).toBe(4 * 60 * 60 * 1000)
   })
 
-  it('caps the launch card at two shows and keeps the delay short', () => {
+  it('gives the launch card two shows per version', () => {
     expect(CARD_MAX_SHOWS).toBe(2)
-    expect(LAUNCH_CARD_DELAY_MS).toBe(2500)
-    expect(RECONNECT_DEBOUNCE_MS).toBe(1500)
   })
 
-  it('starts the icon at the bottom-right, flush with the corner', () => {
+  // LAUNCH_CARD_DELAY_MS is not asserted here: the host's scheduler, which mounts in the next
+  // slice, is its only consumer. Adding a value assertion now would pin copy the UI does not use.
+})
+
+describe('DEFAULT_ICON_SPOT (FR-ABOUT-05f)', () => {
+  it('starts the icon flush in the bottom-right corner', () => {
+    // Owner decision: the icon begins at the bottom-right, so the default spot must map to the
+    // bottom-right pixel of any viewport, not just to a stored pair of numbers.
     expect(DEFAULT_ICON_SPOT).toEqual({ edge: 'right', along: 1 })
     expect(spotToPixels(DEFAULT_ICON_SPOT, SIZE, VIEWPORT)).toEqual({
       x: VIEWPORT.width - SIZE,
@@ -126,6 +129,31 @@ describe('iconVisible (FR-ABOUT-05f, FR-ABOUT-05q)', () => {
 
   it('hides when there is no update', () => {
     expect(iconVisible(state({ phase: 'idle', release: null }))).toBe(false)
+  })
+
+  it('stays for a background re-check while a release is held (FR-ABOUT-05q)', () => {
+    // A reconnect check goes through `checking` for the mock's 400 ms; unmounting the icon there
+    // would blink the surface and strand the panel's focus.
+    expect(iconVisible(state({ phase: 'checking' }))).toBe(true)
+  })
+
+  it('has nothing to show for a first check with no release', () => {
+    expect(iconVisible(state({ phase: 'checking', release: null }))).toBe(false)
+  })
+
+  it('stays for a failed download so the panel Retry cannot be stranded (FR-ABOUT-05h)', () => {
+    // Without this the icon vanishes in `error`, the panel cannot be reopened, and its Retry is
+    // unreachable for the rest of the session.
+    expect(iconVisible(state({ phase: 'error' }))).toBe(true)
+  })
+
+  it('has nothing to show for a failed check with no release', () => {
+    expect(iconVisible(state({ phase: 'error', release: null }))).toBe(false)
+  })
+
+  it('still respects Later and Skip while in error', () => {
+    expect(iconVisible(state({ phase: 'error', dismissedThisLaunch: true }))).toBe(false)
+    expect(iconVisible(state({ phase: 'error', skippedVersion: '0.2.0' }))).toBe(false)
   })
 })
 
@@ -255,15 +283,24 @@ describe('shouldShowLaunchCard (FR-ABOUT-05n, FR-ABOUT-05o)', () => {
     expect(shouldShowLaunchCard(state({ updatedTo: '0.2.0' }), ctx())).toBe(false)
   })
 
-  it('stops after two shows of the same version', () => {
+  it('stops after the show cap for the same version', () => {
     expect(
-      shouldShowLaunchCard(state({ lastCardShownVersion: '0.2.0', cardShownCount: 1 }), ctx())
+      shouldShowLaunchCard(
+        state({ lastCardShownVersion: '0.2.0', cardShownCount: CARD_MAX_SHOWS - 1 }),
+        ctx()
+      )
     ).toBe(true)
     expect(
-      shouldShowLaunchCard(state({ lastCardShownVersion: '0.2.0', cardShownCount: 2 }), ctx())
+      shouldShowLaunchCard(
+        state({ lastCardShownVersion: '0.2.0', cardShownCount: CARD_MAX_SHOWS }),
+        ctx()
+      )
     ).toBe(false)
     expect(
-      shouldShowLaunchCard(state({ lastCardShownVersion: '0.2.0', cardShownCount: 3 }), ctx())
+      shouldShowLaunchCard(
+        state({ lastCardShownVersion: '0.2.0', cardShownCount: CARD_MAX_SHOWS + 1 }),
+        ctx()
+      )
     ).toBe(false)
   })
 

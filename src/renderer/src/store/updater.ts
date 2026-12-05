@@ -2,10 +2,11 @@
  * The one updater state every surface reads (FR-ABOUT-05j), driven by a mock until the final
  * stage connects `electron-updater` (FR-ABOUT-05k).
  *
- * Nothing in the renderer talks to the updater directly: the floating icon, the sidebar dots, the
- * panel, the launch card and both Settings boards all read this store, and the pure helpers in
- * `@shared/updater/policy` decide what they show. The mock is confined to `MOCK_ADAPTER` plus the
- * two module-level timers, so the final stage swaps it for IPC without touching the UI.
+ * Nothing in the renderer talks to the updater directly: this store is the single source, and the
+ * pure helpers in `@shared/updater/policy` decide what each surface shows. The floating icon, the
+ * panel and the launch card read it today; the sidebar signals, the Settings rows and the app-shell
+ * mount land in the integration slice. The mock is confined to `MOCK_ADAPTER` plus the two
+ * module-level timers, so the final stage swaps it for IPC without touching the UI.
  */
 
 import { create } from 'zustand'
@@ -17,7 +18,9 @@ import {
   clampProgress,
   nextCardState,
   reconcileSkip,
-  type IconSpot
+  shouldShowLaunchCard,
+  type IconSpot,
+  type LaunchContext
 } from '@shared/updater/policy'
 import {
   DEFAULT_UPDATER_STATE,
@@ -31,9 +34,6 @@ import {
   type StorageLike,
   type UpdaterPrefs
 } from '@/features/updater/updaterPrefs'
-
-/** Re-exported so the host can reuse the reconnect debounce without importing policy twice. */
-export { RECONNECT_DEBOUNCE_MS }
 
 /** Long enough for the panel's spinner to be seen, never a blocking startup wait (FR-ABOUT-05q). */
 export const MOCK_CHECK_MS = 400
@@ -98,6 +98,8 @@ interface UpdaterData extends UpdaterState {
   iconSpot: IconSpot
   panelOpen: boolean
   cardOpen: boolean
+  /** What failed last, so Retry repeats it instead of guessing at the phase (FR-ABOUT-05h). */
+  lastFailure: 'check' | 'download' | null
 }
 
 export interface UpdaterStore extends UpdaterData {
@@ -112,12 +114,20 @@ export interface UpdaterStore extends UpdaterData {
   checkAuto(): Promise<void>
   download(): void
   cancelDownload(): void
-  restart(): boolean
+  /** `force` is the confirmed "Restart anyway": the user accepted the downloads left behind (FR-ABOUT-05h). */
+  restart(force?: boolean): boolean
+  /** Repeat the action that failed: the download, or the check when nothing else failed (FR-ABOUT-05h). */
+  retry(): void
+  /** The icon's Later: hides the icon until the next launch (FR-ABOUT-05o). */
   later(): void
+  /** The card's Later: closes the card and counts it, leaving the icon alone (FR-ABOUT-05o). */
+  dismissCard(): void
   skipThisVersion(): void
   resetSkip(): void
   closeCard(): void
   markCardShown(): void
+  /** Open the card when the launch policy allows it; returns whether it opened (FR-ABOUT-05n). */
+  openCard(context: LaunchContext): boolean
   openPanel(): void
   closePanel(): void
   togglePanel(): void
@@ -163,7 +173,8 @@ function initialData(): UpdaterData {
     downloadsInProgress: 0,
     iconSpot: { ...DEFAULT_ICON_SPOT },
     panelOpen: false,
-    cardOpen: false
+    cardOpen: false,
+    lastFailure: null
   }
 }
 
@@ -336,6 +347,7 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
         release,
         progress: null,
         error: null,
+        lastFailure: null,
         lastCheckedAt: checkedAt,
         skippedVersion
       })
@@ -345,6 +357,7 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
       set({
         phase: 'error',
         error: 'The update check failed. Try again in a moment.',
+        lastFailure: 'check',
         lastCheckedAt: checkedAt
       })
       persistPrefs({ lastCheckedAt: checkedAt })
@@ -373,7 +386,8 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
       percent = Math.min(100, percent + MOCK_STEP_PERCENT)
       if (percent >= 100) {
         clearDownloadTimer()
-        set({ phase: 'ready', progress: 100 })
+        // Success clears the failure, so a later Retry cannot re-run something that already worked.
+        set({ phase: 'ready', progress: 100, lastFailure: null })
         return
       }
       set({ progress: percent })
@@ -383,12 +397,24 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
   cancelDownload: () => {
     if (get().phase !== 'downloading' && !get().waitingForConnection) return
     clearDownloadTimer()
-    set({ phase: 'available', progress: null, error: null, waitingForConnection: false })
+    set({ phase: 'available', progress: null, error: null, waitingForConnection: false, lastFailure: null })
   },
 
-  restart: () => {
-    // Chapters still downloading must finish (or be stopped) before the app relaunches (FR-ABOUT-05h).
-    if (get().downloadsInProgress > 0) return false
+  /**
+   * FR-ABOUT-05h: Retry repeats the action that failed. A failed download restarts the transfer; a
+   * failed check re-checks. Nothing else reaches the panel's Retry, so the check is the default.
+   */
+  retry: () => {
+    if (get().lastFailure === 'download') {
+      get().download()
+      return
+    }
+    void get().check()
+  },
+
+  restart: (force = false) => {
+    // Chapters still downloading must finish (or be explicitly accepted) before the relaunch (FR-ABOUT-05h).
+    if (get().downloadsInProgress > 0 && !force) return false
     // Only a finished download can restart; the panel offers no Restart in any other phase.
     if (get().phase !== 'ready') return false
     const release = get().release
@@ -406,6 +432,7 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
       phase: 'idle',
       waitingForConnection: false,
       error: null,
+      lastFailure: null,
       panelOpen: false,
       cardOpen: false
     })
@@ -417,6 +444,19 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
     get().hydrate()
     const dismissedCount = Math.min(UPDATER_COUNT_MAX, get().dismissedCount + 1)
     set({ dismissedThisLaunch: true, cardOpen: false, dismissedCount })
+    persistPrefs({ dismissedCount })
+  },
+
+  /**
+   * FR-ABOUT-05o: the launch card's Later. It closes the card and counts the dismissal, but it is
+   * not the icon's Later — the icon keeps showing the update, and the card's own show cap decides
+   * whether it may appear again.
+   */
+  dismissCard: () => {
+    // Load stored prefs first so an early card "Later" cannot overwrite a stored count.
+    get().hydrate()
+    const dismissedCount = Math.min(UPDATER_COUNT_MAX, get().dismissedCount + 1)
+    set({ cardOpen: false, dismissedCount })
     persistPrefs({ dismissedCount })
   },
 
@@ -449,6 +489,23 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
 
   closeCard: () => set({ cardOpen: false }),
 
+  /**
+   * FR-ABOUT-05n: the host schedules `LAUNCH_CARD_DELAY_MS` and then asks to open the card. The
+   * shared policy decides whether it may appear, so no timer and no local rule lives here; a
+   * refused open leaves the card closed. The show is recorded here because this is the moment the
+   * card is actually announced, which is what the two-show cap in FR-ABOUT-05o counts.
+   */
+  openCard: (context) => {
+    get().hydrate()
+    // One appearance must not spend both shows (FR-ABOUT-05o): if the card is already open the
+    // call is a no-op, because the show was recorded when it opened.
+    if (get().cardOpen) return true
+    if (!shouldShowLaunchCard(get().state(), context)) return false
+    // Records the show for the current version and sets `cardOpen`.
+    get().markCardShown()
+    return get().cardOpen
+  },
+
   /** Record a show for the current version; the caller checks `shouldShowLaunchCard` first. */
   markCardShown: () => {
     get().hydrate()
@@ -462,14 +519,15 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
     })
   },
 
-  openPanel: () => set({ panelOpen: true, openedOnce: true }),
+  // The panel and the card are mutually exclusive: opening the panel closes the card (FR-ABOUT-05h/05n).
+  openPanel: () => set({ panelOpen: true, cardOpen: false, openedOnce: true }),
   closePanel: () => set({ panelOpen: false }),
   togglePanel: () => {
     if (get().panelOpen) {
       set({ panelOpen: false })
       return
     }
-    set({ panelOpen: true, openedOnce: true })
+    set({ panelOpen: true, cardOpen: false, openedOnce: true })
   },
 
   /**
@@ -515,6 +573,12 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
     if (patch.release !== undefined) next.release = patch.release
 
     const release = patch.release !== undefined ? patch.release : current.release
+    if (patch.phase !== undefined) {
+      // A forced error remembers what failed, so the panel's Retry repeats it (FR-ABOUT-05h). The
+      // switch is the only seam that can produce a failed download, and a release on screen means
+      // the download is what failed; without one, the check is all that could have gone wrong.
+      next.lastFailure = patch.phase === 'error' ? (release === null ? 'check' : 'download') : null
+    }
     let skippedVersion = current.skippedVersion
     if (patch.release !== undefined) {
       // A newer release ends the old skip; the same version keeps it (FR-ABOUT-05o).

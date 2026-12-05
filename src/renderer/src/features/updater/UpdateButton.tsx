@@ -28,14 +28,12 @@ import {
   spotToPixels
 } from '@shared/updater/policy'
 import { useUpdaterStore } from '@/store/updater'
+import { ICON_CLASS, ICON_SIZE, readViewport, type Point, type Viewport } from './updateLayout'
 
 export interface UpdateButtonProps {
   /** Lets the host hide the icon for a moment (a full-screen surface, a modal it owns). */
   hidden?: boolean
 }
-
-/** `size-10` below is 40px, and the policy maths must use the same square. */
-const ICON_SIZE = 40
 
 /** Up to this distance the pointer is tapping, not dragging, so a shaky hand still opens the panel. */
 const CLICK_SLOP_PX = 4
@@ -44,21 +42,8 @@ const CLICK_SLOP_PX = 4
 const DRAG_CLICK_WINDOW_MS = 500
 
 /** The ring sits 2px inside the 40px button, leaving room for its 2px stroke. */
-const RING_RADIUS = 18
+const RING_RADIUS = ICON_SIZE / 2 - 2
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
-
-/** A dev build can render before the window is measured; the icon must still land in a real place. */
-const FALLBACK_VIEWPORT = { width: 1280, height: 800 }
-
-interface Viewport {
-  width: number
-  height: number
-}
-
-interface Point {
-  x: number
-  y: number
-}
 
 interface DragSession {
   pointerId: number
@@ -67,16 +52,6 @@ interface DragSession {
   originX: number
   originY: number
   moved: boolean
-}
-
-function readViewport(): Viewport {
-  // `renderToStaticMarkup` in tests and any pre-DOM render has no window; a zero-sized window
-  // (minimised on some platforms) would place the icon at 0,0 and is treated the same way.
-  if (typeof window === 'undefined') return FALLBACK_VIEWPORT
-  const width = window.innerWidth
-  const height = window.innerHeight
-  if (!(width > 0) || !(height > 0)) return FALLBACK_VIEWPORT
-  return { width, height }
 }
 
 /** Keep the square fully on screen: dragging past an edge parks the icon against it instead. */
@@ -218,7 +193,7 @@ export function UpdateButton({ hidden = false }: UpdateButtonProps): ReactElemen
   const label = version === null ? 'Update available' : `Update available, version ${version}`
 
   const classes = [
-    'hit-target fixed z-40 grid size-10 cursor-pointer place-items-center rounded-full bg-surface-raised text-text shadow-lg',
+    `hit-target fixed z-40 grid ${ICON_CLASS} cursor-pointer place-items-center rounded-full bg-surface-raised text-text shadow-lg`,
     // During a download the ring is the border, so the plain edge would double-draw it.
     downloading ? '' : 'border border-border',
     // FR-ABOUT-05f: pulse until the panel has been opened once, then stay still.
@@ -234,6 +209,9 @@ export function UpdateButton({ hidden = false }: UpdateButtonProps): ReactElemen
     <button
       type="button"
       data-testid="update-button"
+      // The panel returns focus here when it closes (FR-ABOUT-05h); the panel is portalled, so it
+      // finds the icon by this attribute rather than by a ref it cannot hold.
+      data-updater-icon=""
       aria-label={label}
       title={label}
       aria-haspopup="dialog"
@@ -244,19 +222,22 @@ export function UpdateButton({ hidden = false }: UpdateButtonProps): ReactElemen
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
+      // A drag that leaves the window can lose capture without a cancel event; park it on an edge
+      // the same way, so the icon never sits at a position that was never persisted (FR-ABOUT-05f).
+      onLostPointerCapture={onPointerCancel}
       onClick={onClick}
     >
       {downloading ? (
         // -90° puts the 3 o'clock start of the arc at 12 o'clock, so progress fills clockwise from
         // the top like every other downloader (FR-ABOUT-05h).
         <svg
-          viewBox="0 0 40 40"
+          viewBox={`0 0 ${ICON_SIZE} ${ICON_SIZE}`}
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 size-10 -rotate-90"
+          className={`pointer-events-none absolute inset-0 -rotate-90 ${ICON_CLASS}`}
         >
           <circle
-            cx="20"
-            cy="20"
+            cx={ICON_SIZE / 2}
+            cy={ICON_SIZE / 2}
             r={RING_RADIUS}
             fill="none"
             stroke="currentColor"

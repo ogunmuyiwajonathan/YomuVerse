@@ -21,8 +21,8 @@ export interface ReleaseNotesProps {
 /** A release heading's class, by the markdown level it came from (1 → h4, 2 → h5, 3 → h6). */
 const HEADING_CLASS: Record<1 | 2 | 3, string> = {
   1: 'mt-3 text-sm font-semibold text-text',
-  2: 'text-xs font-semibold uppercase tracking-wide text-text-subtle',
-  3: 'text-xs text-text-subtle'
+  2: 'text-xs font-semibold uppercase tracking-wide text-text-muted',
+  3: 'text-xs text-text-muted'
 }
 
 /**
