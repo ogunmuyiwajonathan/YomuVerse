@@ -1,12 +1,12 @@
 # Stages
 
 ## Active
-- Stage: Stage 4 build order, item A5 — migrate source (FR-DET-12)
-- Goal: Move a library title between sources preserving category, favourite, read state and resume; preview before confirm; source kept until the new entry is complete. Met.
-- Files in play: `src/shared/migrate.ts` (+ test), `src/renderer/src/features/details/MigrateDialog.tsx` (+ test), `DetailsScreen.tsx` (header swap button, conditional mount); `info/STAGES.md` boxes ticked.
-- Evidence: commit `50c1796` (5 files, +1083). Gates: tsc web 0; eslint 0 on all five; `npm test` full suite **172 files / 1693 tests passed, 1 skipped** (green); migrate 11/11, MigrateDialog 4/4, details+shared run 24/24.
-- Next step: library polish (FR-LIB-16 sort/filter acceptance, private-mode chip) then palette actions (FR-CMD-04) in Stage 4.
-- Blockers: None. Two-stage review done in-session: spec PASS (every FR-DET-12 clause), quality PASS (fixed a stuck-"running" risk by catching bridge rejections; moved all effect setState into handlers for the project's hooks lint).
+- Stage: Stage 4 build order, library polish (FR-LIB-16 + FR-LIB-08 launch default)
+- Goal: Add the latest-chapter sort and make the Incognito launch default real. Met.
+- Files in play: `src/main/engine/client.ts`, `src/main/discovery/service.ts` (my hunk only), `src/shared/{library,libraryView,uiPrefs,settings}.ts` (+ tests), `src/renderer/src/store/settings.ts`, `src/renderer/src/features/settings/ContentSettingsBoard.tsx`, category/library test fixtures.
+- Evidence: `5bbb44d` (latest-chapter sort, 12 files) + `5501c46` (Start in Incognito, 4 files). Gates: tsc web 0, eslint 0, full `npm test` **172 files / 1713 tests passed, 1 skipped** (green). Node tsc still shows 2 pre-existing errors in `src/main/images/covers.ts` (another session's WIP, untouched here).
+- Next step: palette action set (FR-CMD-04) closes the Stage 4 additions.
+- Blockers: None. Note: `service.ts` and `CategoryShelfList.test.tsx` carried another session's WIP, so only my hunks were staged via a patch; their changes stay uncommitted.
 - Last update: 2026-12-05
 
 - Stage: Manga tour — PAUSED (B4/B5 cancelled by owner)
@@ -46,6 +46,8 @@
 | 7 | Priority A1–A5 + library polish + QoL docs pass (SRS/STAGES/ROADMAP/PRD + BACKLOG reader-upgrades; `61c87f3`) | done | 2026-12-04 |
 | 8 | Global search across all installed sources FR-BRW-06/10 (`8e40e40`) | done | 2026-12-05 |
 | 9 | Migrate source with chapter-mapping preview FR-DET-12 (`50c1796`) | done | 2026-12-05 |
+| 10 | Library latest-chapter sort FR-LIB-16 (`5bbb44d`) | done | 2026-12-05 |
+| 11 | Incognito launch default FR-LIB-08 (`5501c46`) | done | 2026-12-05 |
 
 ## Unresolved
 
