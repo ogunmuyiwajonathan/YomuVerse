@@ -1,13 +1,13 @@
 # Stages
 
 ## Active
-- Stage: Priority A1–A5 + library polish + QoL docs pass (done, awaiting owner review)
-- Goal: Stage the new requirements across the four info docs — DONE, committed `61c87f3`.
-- Files in play: `info/YomuVerse-SRS.md` (v0.8), `info/STAGES.md` (v0.55), `info/ROADMAP.md` (v0.155), `info/PRD.md` (v0.4), `info/BACKLOG.md`.
-- Evidence: git `61c87f3` — 5 files, +114/−29, only those paths staged. New IDs verified present in docs (FR-BRW-10, FR-DET-12, FR-LIB-16, FR-DATA-14/15/16, FR-DL-08/09, FR-CMD-04, FR-SET-10/11). Reader-upgrade items appear only in BACKLOG.md + PRD pointer, no IDs/boxes/stage slots.
-- Next step: owner reviews the five docs; build later per stage order (Stage 4 → 5 → 7, tours/splash/GitHub Final Stage last).
-- Blockers: None. Mihon `.tachibk` container and low-quality image support remain VERIFY items.
-- Last update: 2026-12-04
+- Stage: Stage 4 build order, item A4 — global search (FR-BRW-06/10)
+- Goal: All sources mode in Browse + palette "Search all sources"; concurrency 3, per-group loading/empty/error+Retry; Ctrl+K stays the palette. Met.
+- Files in play: `src/renderer/src/features/browse/{BrowseScreen.tsx,globalSearch.ts,globalSearch.test.ts}`, `src/renderer/src/lib/commandPalette.ts` (+ test), `src/renderer/src/components/CommandPalette.tsx`; `info/STAGES.md` boxes ticked.
+- Evidence: commit `8e40e40` (6 files, +760/−47). tsc web: no errors in these files; eslint 0 errors (3 pre-existing warnings in BrowseScreen); `npx vitest run src/renderer/src/features/browse src/renderer/src/lib/commandPalette.test.ts` → 2 files / 15 tests passed; full `npm test` → 1656 passed, 10 failed, all failures outside this slice (9 updater WIP in `features/updater/*` owned by another session, 1 novels `registry.test.ts` 5 s timeout).
+- Next step: A5 migrate source (FR-DET-12) in Stage 4.
+- Blockers: None. Note: two coder subagents died to infrastructure (free quota, then network); finished in-session per the recorded fallback. Two-stage review done in-session (spec PASS, quality PASS, one nit fixed) because subagent dispatch was failing.
+- Last update: 2026-12-05
 
 - Stage: Manga tour — PAUSED (B4/B5 cancelled by owner)
 - Goal: B2 tour engine `f6ffc62` and B3 app tour host `175b470` (+ encoding fix `e1412d2`) shipped. B4 reader-host and B5 full gates cancelled — owner: "stop the manga tour for now".
@@ -44,6 +44,7 @@
 | 5 | Hybrid two-tour docs FR-UI-09/FR-RDR-50 + splash 30s wording (B1) | done | 2026-12-03 |
 | 6 | Final Stage update behaviour docs FR-ABOUT-05f–05s (icon, panel, launch card, later/skip, notification, offline gating, download policy, store; docs only) | done | 2026-12-04 |
 | 7 | Priority A1–A5 + library polish + QoL docs pass (SRS/STAGES/ROADMAP/PRD + BACKLOG reader-upgrades; `61c87f3`) | done | 2026-12-04 |
+| 8 | Global search across all installed sources FR-BRW-06/10 (`8e40e40`) | done | 2026-12-05 |
 
 ## Unresolved
 
