@@ -1,6 +1,14 @@
 # Stages
 
 ## Active
+- Stage: Update UI against the mock updater (FR-ABOUT-05f–05s, FR-ABOUT-05k)
+- Goal: Build the whole update experience before `electron-updater` exists, so the locked Final Stage only swaps the mock adapter for real events. UI built and live-verified; mounting in the app shell still blocked by foreign WIP.
+- Files in play: `src/shared/updater/{types,policy,releaseNotes}.ts` (+ tests), `src/renderer/src/store/updater.ts` (+ test), `src/renderer/src/features/updater/{updateLayout,UpdateButton,UpdatePanel,LaunchCard,ReleaseNotes}.tsx` (+ tests, `updateLayout.ts`/`.test.ts`), `src/renderer/src/features/dev/DevUpdater.tsx`, `src/renderer/src/app/AppRoutes.tsx`.
+- Evidence: commits `6eb0f74` (pure layer, 101 tests), `e7f4a05` (store + prefs, 44 tests), `bfaf821` (notes + icon), `e0b449a` (panel + card + layout + review fixes), `995eaf2` (dev fixture + `/dev/updater-fixture`). Gates now: `npx vitest run src/shared/updater src/renderer/src/store/updater.test.ts src/renderer/src/features/updater` → **9 files / 220 tests passed**; eslint 0 on every updater file plus `DevUpdater`/`AppRoutes`; `tsc -p tsconfig.web.json` → 0 errors in any updater file (6 pre-existing foreign fixture errors remain elsewhere). Live on the built app (CDP 9408, viewport 1280x719): idle shows nothing; available shows a pulsing 40px icon; panel opens 12px from the icon on its far side, clamped, focus on Download, Escape closes it and focus returns to the icon; downloading shows the ring (dashoffset 65.6 of 113.1 at 42%), the bar (`aria-valuenow=42`, `42% — 33.6 MB of 80.1 MB`), Cancel, and closing the panel leaves the ring/dashoffset unchanged; ready reads "Ready to update" with `Restart to update` + `Later` only and the live line "Download complete — ready to restart."; error keeps the icon and the panel offers Retry with the message announced; skipped dims the icon and stops the pulse; offline shows no icon, panel or card; going back online re-checks silently (`phase: checking` with the release held, icon visible); launch card renders `fixed inset-0 z-[45] bg-black/60` + `aria-modal` dialog "YomuVerse 0.1.0 is available" with Close/Download/Later/Skip, focus inside, Escape closes it and the icon survives; post-update card reads "Updated to 0.1.0, here's what changed" / "You're now on v0.1.0." and stays closed. Real-mouse drag (CDP `Input.dispatchMouseEvent`): left edge → `iconSpot: left / 0.31` at x 0, bottom edge → `bottom / 0.08` with `bottom == viewport height`, and the trailing click did not open the panel.
+- Next step: the integration slice once the tour WIP lands — mount `UpdateButton`/`UpdatePanel`/`LaunchCard` in `AppLayout`, sidebar dot + `v0.0.1 · Update available`, Tray & updates + Advanced rows (`AdvancedSettingsBoard` still says "Update checks arrive with the release channel"), the `LaunchContext` provider + `LAUNCH_CARD_DELAY_MS` timer, and the `syncRunningVersion` / `setDownloadsInProgress` callers. Then check the icon's flush top-left docking against the real title bar, and `Toast` (`right-4 bottom-4 z-50`) colliding with the icon's default corner (`z-40`).
+- Blockers: `AppLayout.tsx`, `Sidebar.tsx`, `store/settings.ts` carry uncommitted tour WIP claimed by `ses_manga_tour`; nothing in the app imports `useUpdaterStore`, so the feature is unreachable outside `/dev/updater-fixture`.
+- Last update: 2026-12-05
+
 - Stage: Stage 5 addition A2 — local source folder (FR-DL-08)
 - Goal: Point the engine's built-in Local source at one folder, index it, Rescan, auto-scan at launch. Built; engine behaviour verified, app click-through not yet.
 - Files in play: `src/main/local/source.ts` (+ test), `src/shared/localSource.ts` (+ test), `src/shared/settings.ts`, `src/main/engine/client.ts`, `src/main/ipc/index.ts`, `src/preload/index.ts`, `src/shared/api.ts`, `src/renderer/src/features/settings/DownloadsSettingsBoard.tsx`, `src/main/index.ts`.
@@ -50,8 +58,11 @@
 | 11 | Incognito launch default FR-LIB-08 (`5501c46`) | done | 2026-12-05 |
 | 12 | Palette action set FR-CMD-04 (`9cd2d30`) | done | 2026-12-05 |
 | 13 | Local source folder FR-DL-08 (`2247d71`) | done (engine verified; app click-through pending) | 2026-12-05 |
+| 14 | Update UI against the mock updater FR-ABOUT-05f–05s (`6eb0f74`, `e7f4a05`, `bfaf821`, `e0b449a`, `995eaf2`) | done (UI only; shell mount blocked) | 2026-12-05 |
 
 ## Unresolved
 
+- The post-update launch card has two buttons with the same accessible name ("Close": the corner X and the primary); decide whether the X should hide in that variant or the primary should say something distinct.
+- The floating update icon docks flush to the window edge (`spotToPixels` returns 0 for that axis); check it against the real title bar/window chrome when the icon is mounted in `AppLayout`.
 - Pausing a chapter already in flight cannot stop the engine's current write; it reads "Paused" once dequeued.
 - `src/main/images/covers.ts` still carries two inert options from the abandoned cover-pinning slice.
