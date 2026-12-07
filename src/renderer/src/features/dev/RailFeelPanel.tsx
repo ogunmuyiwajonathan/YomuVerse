@@ -7,7 +7,7 @@ import {
   resetRailFeel,
   setRailFeel,
   subscribeRailFeel
-} from '@/features/discover/rail'
+} from '@/lib/rail'
 
 /**
  * Dev-only tuning panel for the shared rail (owner, 2026-11-15: "I want to tune the feel by hand
