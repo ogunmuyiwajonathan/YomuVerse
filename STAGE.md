@@ -65,6 +65,14 @@
 - Blockers: None.
 - Last update: 2026-12-04
 
+- Stage: Stage 5 closeout — smart downloads + data saver (FR-DL-09, FR-SET-11)
+- Goal: Both shipped and verified, with the acceptance boxes ticked.
+- Files in play: `src/main/downloads/smart.ts` (+ test), `src/main/engine/client.ts` (+ test), `src/shared/settings.ts` (+ test), `src/renderer/src/features/settings/DownloadsSettingsBoard.tsx`, `src/main/index.ts`, `info/STAGES.md`.
+- Evidence: FR-DL-09 `17ac1fb`, `243671a`, `2403cdd` (live: opening a chapter with next-N=1 queued the following unread chapter; cap refusal toast; auto-delete confirm); FR-SET-11 `c25694b` (toggle persisted live; engine parallelism forced to 1 at launch). Gates: full suite 1753 passed, tsc web 0, eslint 0 (only the pre-existing `covers.ts` node errors from another session).
+- Next step: Stage 7 items (AMOLED FR-SET-10, storage manager FR-DATA-16, full backup FR-DATA-14, Mihon import FR-DATA-15) or the Final Stage.
+- Blockers: None.
+- Last update: 2026-12-07
+
 ## History
 
 | # | Stage | Status | Finished |
