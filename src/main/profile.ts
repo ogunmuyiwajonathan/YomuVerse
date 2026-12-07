@@ -21,6 +21,17 @@ export const PROFILE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 /** Folder under the OS temp directory that holds every profile. */
 export const PROFILE_ROOT_DIR = 'yomuverse-profiles'
 
+/**
+ * Marker the reset action adds to its relaunch arguments (owner 2026-12-07).
+ *
+ * "Reset first-run state" relaunches the app so the wizard starts from memory that has never seen
+ * the deleted settings. The child is spawned while the resetting instance is still letting go of
+ * the single-instance lock, so it would normally die as a "second instance". With this marker the
+ * startup path retries the lock for a few seconds instead of quitting; an ordinary double launch
+ * never carries it and still exits at once.
+ */
+export const RELAUNCH_FLAG = '--after-reset'
+
 export interface ProfilePaths {
   /** The name as given, already validated. */
   readonly name: string

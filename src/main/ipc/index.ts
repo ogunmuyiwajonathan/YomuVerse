@@ -38,6 +38,8 @@ import { applyLocalSource, scanLocalSource } from '@main/local/source'
 import type { LocalArchiveResult } from '@shared/local'
 import type { LocalSourceStatus } from '@shared/localSource'
 import { createRotatingLogger, type RotatingLogger } from '@main/services/logger'
+import { offlineFetch, setOfflineSimulation } from '@main/offline'
+import { RELAUNCH_FLAG } from '@main/profile'
 import { applyShellZoom } from '@main/shellZoom'
 import { repoUrlProblem } from '@shared/setup'
 import { failure, success, type BrowsePage, type BrowseRequest, type DiscoveryResult, type MangaDetails, type DiscoverySource } from '@shared/discovery'
@@ -345,14 +347,18 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     const dir = await resolveAppDataDir(app.getPath('userData'))
     await rm(join(dir, SETTINGS_FILE), { force: true })
     await rm(join(dir, DATA_LOCATION_FILE), { force: true })
-    app.relaunch()
-    app.exit(0)
+    app.relaunch({ args: [...process.argv.slice(1), RELAUNCH_FLAG] })
+    // `quit`, never `exit`: `exit` skips `before-quit`, which is the only place the engine is
+    // stopped. Skipping it left an orphan JVM holding this profile's engine database, and the
+    // relaunched app then sat in an engine restart loop.
+    app.quit()
   })
 
   /** Owner 2026-12-07: the failure states, without unplugging the machine. Profile-only. */
   ipcMain.handle('profile:setOffline', (_event, on: unknown): boolean => {
     profileOnly('Simulating being offline')
     applyOfflineSimulation(on === true)
+    setOfflineSimulation(on === true)
     return offlineSimulation
   })
 
@@ -2223,7 +2229,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
 
   // --- Discover catalogue (Stage 4.5, FR-DSC-01..22) ---------------------------------------
 
-  const catalogue = createAniListCatalogue()
+  const catalogue = createAniListCatalogue({ fetchImpl: offlineFetch() })
 
   /**
    * The renderer's chips, validated into the one request shape the provider understands.

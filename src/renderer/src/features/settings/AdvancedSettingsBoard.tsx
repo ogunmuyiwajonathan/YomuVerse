@@ -288,8 +288,9 @@ export function AdvancedSettingsBoard() {
           </div>
           {offline === true ? (
             <p role="status" className="mt-2 text-xs text-warning">
-              Offline simulation is on: this window's internet requests are cancelled. The engine and
-              already-downloaded chapters keep working.
+              Offline simulation is on: Discover's catalogue requests fail as if the network were
+              down, and this window's other internet requests are cancelled. The engine and your
+              library keep working.
             </p>
           ) : null}
           {profileError ? (
@@ -313,6 +314,7 @@ export function AdvancedSettingsBoard() {
         description={`This deletes the test profile "${profile ?? ''}" settings and Data-folder pointer, then relaunches at the wizard with the tours unseen. Nothing outside %TEMP%\\yomuverse-profiles is touched, and the real library keeps everything.`}
         confirmLabel="Reset and relaunch"
         cancelLabel="Cancel"
+        destructive
         onCancel={() => setConfirmingReset(false)}
         onConfirm={resetFirstRun}
       />

@@ -70,6 +70,21 @@ will not let go of a folder holding an open database, so the command renames the
 tells you to quit the window marked **TEST PROFILE: <name>** and try again. Nothing is deleted in
 that case.
 
+## The three test-profile actions
+
+Settings → Advanced shows a **Test profile** card in a profile launch only. It is not rendered in a
+normal launch, and main refuses the calls outside a profile even if a stale window asks.
+
+| Action | What it does |
+|---|---|
+| **Replay tour** | Marks the app tour unseen and starts it again from step 1 — for checking a tour change without clearing the profile |
+| **Simulate offline** | Makes the app's own internet requests fail the way a dead network does (today: the Discover catalogue), and cancels this window's other HTTP(S) while leaving the engine's loopback alone. The card says so while it is on; press again to stop |
+| **Reset first-run state** | Deletes this profile's `settings.json` and `data-location.json`, stops the engine and relaunches straight into the first-run wizard. The profile folder itself (caches, database) stays; use `profile:reset` for a truly empty profile |
+
+`Reset first-run state` relaunches the same profile: it passes the original command line back plus
+a `--after-reset` marker, which is what lets the new window wait a moment for the old one to release
+the single-instance lock instead of exiting as a second instance.
+
 ## Notes
 
 - A profile is disposable by design. Deleting it loses that profile's library and settings; the
@@ -77,4 +92,5 @@ that case.
 - Profiles live under `%TEMP%`, so Windows cleanup may remove them eventually. `profile:list`
   shows what is there.
 - The **Reset first-run state**, **Replay tour** and **Simulate offline** actions in Settings are
-  test-profile-only; they do not appear in a normal launch.
+  test-profile-only; they do not appear in a normal launch. See the table above for exactly what
+  each one does.

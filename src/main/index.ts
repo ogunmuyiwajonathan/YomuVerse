@@ -33,6 +33,7 @@ import { loadWindowBounds, saveWindowBounds } from '@main/windowBoundsFile'
 import { restoreWindowRect, needsWorkAreaRefit } from '@main/windowMemory'
 import { installConsoleGuard } from '@main/consoleGuard'
 import {
+  RELAUNCH_FLAG,
   isInsideDir,
   parseProfileRequest,
   profilePaths,
@@ -665,8 +666,23 @@ function createWindow(): BrowserWindow {
  *
  * It must be requested before `whenReady` does anything: acquiring after the window is created
  * would already be too late.
+ *
+ * The single exception is the relaunch that follows "Reset first-run state" (test profiles only):
+ * that child is spawned by the instance that still owns the lock, so it waits for the handover
+ * instead of quitting. See `RELAUNCH_FLAG`.
  */
-const hasSingleInstanceLock = app.requestSingleInstanceLock()
+function acquireSingleInstanceLock(): boolean {
+  if (app.requestSingleInstanceLock()) return true
+  if (!process.argv.includes(RELAUNCH_FLAG)) return false
+  const pause = new Int32Array(new SharedArrayBuffer(4))
+  for (let attempt = 0; attempt < 20; attempt++) {
+    Atomics.wait(pause, 0, 0, 250)
+    if (app.requestSingleInstanceLock()) return true
+  }
+  return false
+}
+
+const hasSingleInstanceLock = acquireSingleInstanceLock()
 
 function focusExistingWindow(): void {
   const win = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed())

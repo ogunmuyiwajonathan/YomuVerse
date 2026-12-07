@@ -842,7 +842,7 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 
 **SRS IDs:** NFR-15; FR-SETUP-01..07; FR-UI-09; FR-RDR-50; SYS-04, SYS-09; NFR-05
 
-**Status:** ✅ Done (2026-12-07) — the launch switch, the isolation and the management commands. The three test-profile-only Settings actions (§6) are the only open boxes.
+**Status:** ✅ Done (2026-12-07) — the launch switch, the isolation, the management commands and the three test-profile-only Settings actions.
 
 **Operator doc:** `info/TEST-PROFILES.md` (PowerShell commands, what is isolated, how cleanup behaves).
 
@@ -863,9 +863,9 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 - [x] `npm run dev:profile -- <name>` runs the normal dev server for that profile
 - [x] A test pins `scripts/profile.mjs` to `src/main/profile.ts` (name pattern, root, `isInsideDir`), so the CLI and the app can never disagree
 - [x] The operator doc lists every PowerShell command, what is isolated and what cleanup does
-- [ ] **Reset first-run state** — a Settings action, visible only in a profile, that wipes the profile's settings/pointer and returns to the wizard
-- [ ] **Replay tour** — the same, for the product tours (FR-UI-09 / FR-RDR-50)
-- [ ] **Simulate offline** — a profile-only switch that makes the app behave as if the network is down, so the failure states can be checked without pulling the cable
+- [x] **Reset first-run state** — a Settings action, visible only in a profile, that deletes the profile's `settings.json` and `data-location.json`, stops the engine and relaunches at the wizard (verified live: the confirm dialog, then a new window with `setup-wizard` and the TEST PROFILE badge, no tour)
+- [x] **Replay tour** — the same card, for the product tours (FR-UI-09 / FR-RDR-50): marks the app tour unseen and starts it again (verified live: overlay at step 1 / 5)
+- [x] **Simulate offline** — a profile-only switch that fails the app's own internet requests (the Discover catalogue) with the same error a dead network throws, and cancels this window's other HTTP(S) while exempting loopback (verified live: the same fresh request took 842 ms and succeeded with the switch off, then failed in 4 ms with "AniList could not be reached" with it on, then succeeded again after turning it off)
 
 ### Non-goals
 - Sandboxing the app or the engine at the OS level; this is a folder boundary inside our own code, not a security sandbox.
@@ -874,8 +874,12 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 
 ### Report
 - Requirement IDs covered: NFR-15; FR-SETUP-01..07; SYS-04, SYS-09; NFR-05
-- Evidence: `src/main/profile.test.ts` + `src/main/data/dataLocation.test.ts` (25 tests), live launch log and badge probe (2026-12-07), `npm run profile:list` / `profile:reset` transcript
-- Still manual: the three Settings actions above
+- Evidence: `src/main/profile.test.ts` + `src/main/data/dataLocation.test.ts` + `src/main/offline.test.ts` (28 tests), live launch log and badge probe (2026-12-07), `npm run profile:list` / `profile:reset` transcript, and the live run of all three Settings actions
+- Two things the live run taught, both now in the code:
+  - The reset must **`quit`, not `exit`**: `exit` skips `before-quit`, which is the only place the engine is stopped, so an orphan JVM kept the profile's engine database and the relaunched app sat in an engine restart loop (`reason= 8 (LocalSourceSetupFailure)`).
+  - The relaunch must **name its arguments**: a bare `app.relaunch()` did not keep `--profile`, and the child came up as the real app. It now passes `process.argv.slice(1)` plus `RELAUNCH_FLAG`, and the child retries the single-instance lock for a moment instead of dying as a second instance.
+- "Simulate offline" is scoped honestly: it fails the app's own internet requests (today that is the AniList catalogue) and cancels this window's other HTTP(S) while exempting loopback for the engine. The engine is a separate process and keeps doing its own source requests; the card says so.
+- Still manual: none of the three actions. The profile **walk-through** itself (add a repo, install an extension, read a chapter on a clean slate) is still a manual pass until Stage 7.5 automates it.
 
 ---
 
