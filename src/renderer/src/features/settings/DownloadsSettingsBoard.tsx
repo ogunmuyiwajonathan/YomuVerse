@@ -5,6 +5,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { toast } from '@/store/toasts'
 import { DEFAULT_SETTINGS, type Settings } from '@shared/settings'
 import { localSourceSummary, type LocalSourceStatus } from '@shared/localSource'
+import type { StorageUsage } from '@shared/setup'
 
 type DownloadsSettings = Settings['downloads']
 
@@ -20,6 +21,8 @@ export function DownloadsSettingsBoard() {
   const [localDir, setLocalDir] = useState<string | null>(null)
   const [localStatus, setLocalStatus] = useState<LocalSourceStatus | null>(null)
   const [localBusy, setLocalBusy] = useState(false)
+  /** FR-DL-09: the measured downloads size, for the cap warning the storage cap needs. */
+  const [usage, setUsage] = useState<StorageUsage | null>(null)
   /** FR-DL-09: deleting after reading is permanent, so turning it on asks first (FR-UI-06). */
   const [confirmAutoDelete, setConfirmAutoDelete] = useState(false)
 
@@ -35,6 +38,12 @@ export function DownloadsSettingsBoard() {
       .catch(() => {
         if (active) setSettings(DEFAULT_SETTINGS.downloads)
       })
+    void window.api
+      .storageUsage()
+      .then((value) => {
+        if (active) setUsage(value)
+      })
+      .catch(() => undefined)
     return () => {
       active = false
     }
@@ -279,6 +288,22 @@ export function DownloadsSettingsBoard() {
           />
           MB (0 is no cap; queueing warns at 90 % and refuses past it)
         </label>
+        {settings.storageCapMb > 0 && usage !== null ? (
+          <p
+            data-testid="settings-downloads-cap-usage"
+            className={`mt-1 text-xs ${
+              usage.downloadsBytes >= settings.storageCapMb * 1024 * 1024 * 0.9
+                ? 'text-warning'
+                : 'text-text-muted'
+            }`}
+          >
+            Downloads use {Math.round(usage.downloadsBytes / (1024 * 1024))} MB of the{' '}
+            {settings.storageCapMb} MB cap
+            {usage.downloadsBytes >= settings.storageCapMb * 1024 * 1024 * 0.9
+              ? ' — near the cap. New chapters are refused once it is reached.'
+              : '.'}
+          </p>
+        ) : null}
       </div>
 
       <ConfirmDialog

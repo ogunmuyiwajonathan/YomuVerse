@@ -32,6 +32,7 @@ import type { ScreenshotEntry, ScreenshotSaveRequest } from '@shared/screenshots
 import type { ClearCoversResult } from '@shared/setup'
 import { resolveDataDir } from '@main/data/dataLocation'
 import { openArchiveBytes, readArchiveInfo } from '@main/local/archives'
+import { afterChaptersRead, idsFromKeys, queueNextUnread } from '@main/downloads/smart'
 import { applyLocalSource, scanLocalSource } from '@main/local/source'
 import type { LocalArchiveResult } from '@shared/local'
 import type { LocalSourceStatus } from '@shared/localSource'
@@ -367,6 +368,34 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       ...(typeof value.chapterKey === 'string' ? { chapterKey: value.chapterKey } : {}),
       ...(Number.isInteger(value.pageIndex) ? { pageIndex: value.pageIndex as number } : {})
     })
+    // FR-DL-09: the same events drive smart downloads. Fire and forget: a slow source must
+    // never hold up the event write, and a failure is logged rather than shown in the reader.
+    const ids = idsFromKeys(
+      typeof value.mangaKey === 'string' ? value.mangaKey : undefined,
+      typeof value.chapterKey === 'string' ? value.chapterKey : undefined
+    )
+    if (ids !== null) {
+      const smart = (await settingsService().get()).downloads
+      if (value.type === 'chapter_opened' && smart.nextWhileReading > 0) {
+        void engine
+          .withClient((client) =>
+            queueNextUnread(client, ids.mangaId, ids.chapterId, smart.nextWhileReading)
+          )
+          .catch((cause: unknown) => console.warn('[main] smart downloads: next unread failed', cause))
+      } else if (
+        value.type === 'chapter_read' &&
+        (smart.autoDeleteAfterRead || smart.keepLastPerManga > 0)
+      ) {
+        void engine
+          .withClient((client) => afterChaptersRead(client, [ids.chapterId], smart))
+          .then((outcome) => {
+            if (outcome.failed > 0) {
+              console.warn(`[main] smart downloads: ${outcome.failed} deletion(s) refused`)
+            }
+          })
+          .catch((cause: unknown) => console.warn('[main] smart downloads: cleanup failed', cause))
+      }
+    }
   })
 
   ipcMain.handle('stats:reading:add', async (_event, request: unknown): Promise<void> => {
@@ -859,6 +888,17 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       }
       try {
         await engine.withClient((client) => client.setChaptersRead(ids, value.isRead as boolean))
+        // FR-DL-09: a chapter marked read counts as read for delete-after-read and keep-last.
+        if (value.isRead === true) {
+          const smart = (await settingsService().get()).downloads
+          if (smart.autoDeleteAfterRead || smart.keepLastPerManga > 0) {
+            void engine
+              .withClient((client) => afterChaptersRead(client, ids, smart))
+              .catch((cause: unknown) =>
+                console.warn('[main] smart downloads: mark-read cleanup failed', cause)
+              )
+          }
+        }
         return success({ marked: ids.length })
       } catch (error) {
         return failure('failed', error instanceof Error ? error.message : String(error))
@@ -1039,6 +1079,22 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     if (!verdict.ok) throw new Error(verdict.message ?? 'Not enough free space')
   }
 
+  /**
+   * FR-DL-09 (4): the optional downloads cap, checked beside the free-space rule on every queue
+   * path. 0 means no cap. The meter caches its scan, so this reads the same numbers the Data and
+   * storage screen shows instead of walking the folder again.
+   */
+  async function assertStorageCap(): Promise<void> {
+    const capMb = (await settingsService().get()).downloads.storageCapMb
+    if (capMb <= 0) return
+    const usedMb = Math.round((await meter().get()).downloadsBytes / (1024 * 1024))
+    if (usedMb >= capMb) {
+      throw new Error(
+        `Downloads are at the ${capMb} MB storage cap (${usedMb} MB used). Remove some chapters or raise the cap in Settings.`
+      )
+    }
+  }
+
   ipcMain.handle(
     'downloads:downloaded',
     async (): Promise<DiscoveryResult<DownloadedChapters>> => {
@@ -1061,6 +1117,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       }
       return downloadWrite(async (client) => {
         await assertFreeSpace(1)
+        await assertStorageCap()
         await client.enqueueDownload(id)
       })
     }
@@ -1130,6 +1187,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       }
       try {
         await assertFreeSpace(ids.length)
+        await assertStorageCap()
         await engine.withClient((client) => client.enqueueDownloads(ids))
         return success({ queued: ids.length })
       } catch (error) {
