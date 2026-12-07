@@ -1100,7 +1100,7 @@ export function DetailsScreen() {
               ) : null}
 
               <ul ref={listRef} className="mt-1 space-y-1">
-                {visibleRows.map(({ chapter, read, download, downloadProgress }) => {
+                {visibleRows.map(({ chapter, download, downloadProgress }) => {
                   const progress = restoreProgress(reading, sourceId, mangaId, chapter.id)
                   const previousCount = previousCountById.get(chapter.id) ?? 0
                   return (
@@ -1118,7 +1118,7 @@ export function DetailsScreen() {
                     // against 62px, and the list slid under the pointer on every scroll). `auto`
                     // keeps the browser's remembered size once a row has actually been laid out.
                     style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 38px' }}
-                    className={`group relative flex items-center justify-between gap-3 rounded-card bg-surface-raised px-3 py-3 transition-colors hover:bg-hover-tint ${read ? 'opacity-60' : ''} ${jumpFlash === chapter.id ? 'ring-2 ring-accent' : ''}`}
+                    className={`group relative flex items-center justify-between gap-3 rounded-card bg-surface-raised px-3 py-3 transition-colors hover:bg-hover-tint ${jumpFlash === chapter.id ? 'ring-2 ring-accent' : ''}`}
                     // The kebab is the visible affordance; a right-click on the row opens the same
                     // menu, which is what the Library and Downloads rows do. Shift+F10 / the Menu
                     // key do it from the keyboard, on the row button the user already focused.
