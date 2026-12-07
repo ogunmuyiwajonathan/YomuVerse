@@ -129,6 +129,11 @@ interface SettingsState {
   /** D-61: mark one first-run tour seen; writes the whole `tours` object. */
   setTourSeen: (kind: 'app' | 'reader') => Promise<void>
   /**
+   * Owner 2026-12-07: clear one first-run tour's flag so it runs again. Test-profile only — the
+   * Settings button that calls it is shown only there.
+   */
+  setTourUnseen: (kind: 'app' | 'reader') => Promise<void>
+  /**
    * FR-LIB-08: incognito reading. While on, the reader restores nothing and writes nothing —
    * no resume point, no Recent row, no statistics — and both the Library chip and the Settings
    * switch show it.
@@ -357,6 +362,14 @@ export const useSettings = create<SettingsState>((set, get) => ({
     const current = get().tours
     if (current[kind]) return
     const next = { ...current, [kind]: true }
+    set({ tours: next })
+    await persist({ tours: next })
+  },
+
+  setTourUnseen: async (kind) => {
+    const current = get().tours
+    if (!current[kind]) return
+    const next = { ...current, [kind]: false }
     set({ tours: next })
     await persist({ tours: next })
   },

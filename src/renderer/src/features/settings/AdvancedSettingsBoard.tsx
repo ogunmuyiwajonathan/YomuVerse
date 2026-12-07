@@ -5,6 +5,8 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import type { EngineStatusView } from '@shared/engine'
 import { useEngineStatus } from '@/lib/useEngineStatus'
 import { useUpdaterStore } from '@/store/updater'
+import { useSettings } from '@/store/settings'
+import { useTour } from '@/features/tour/tourstore'
 import { lastCheckedText } from '@/features/updater/updateLayout'
 
 import { SettingsBoard } from './SettingsBoard'
@@ -65,6 +67,14 @@ export function AdvancedSettingsBoard() {
   const [confirming, setConfirming] = useState(false)
   const [restarting, setRestarting] = useState(false)
   const [logError, setLogError] = useState<string | null>(null)
+  // Owner 2026-12-07: the throwaway-profile actions. `profile` is null in a normal launch, which
+  // is what keeps this card out of the real app — the main handlers refuse it there too.
+  const [profile, setProfile] = useState<string | null>(null)
+  const [confirmingReset, setConfirmingReset] = useState(false)
+  const [offline, setOffline] = useState<boolean | null>(null)
+  const [profileError, setProfileError] = useState<string | null>(null)
+  const setTourUnseen = useSettings((store) => store.setTourUnseen)
+  const startTour = useTour((store) => store.start)
   // FR-ABOUT-05i: Advanced gets only a manual check and the last-checked time. No restart here —
   // "Restart engine" above is the one restart this tab owns.
   const lastCheckedAt = useUpdaterStore((store) => store.lastCheckedAt)
@@ -87,6 +97,22 @@ export function AdvancedSettingsBoard() {
     }
   }, [])
 
+  useEffect(() => {
+    let active = true
+    void window.api
+      ?.appProfile()
+      .then((name) => {
+        if (active) setProfile(name)
+      })
+      .catch(() => {
+        // A failed read only means no card: it must never take the board down.
+        if (active) setProfile(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
   function openLogs(): void {
     setLogError(null)
     void window.api?.engineOpenLogs().catch((cause: unknown) => {
@@ -98,6 +124,29 @@ export function AdvancedSettingsBoard() {
     setConfirming(false)
     setRestarting(true)
     void window.api?.engineRestart().catch(() => setRestarting(false))
+  }
+
+  function replayTour(): void {
+    setProfileError(null)
+    void setTourUnseen('app').then(() => startTour('app'))
+  }
+
+  function resetFirstRun(): void {
+    setConfirmingReset(false)
+    setProfileError(null)
+    void window.api?.profileResetFirstRun().catch((cause: unknown) => {
+      setProfileError(cause instanceof Error ? cause.message : String(cause))
+    })
+  }
+
+  function toggleOffline(): void {
+    setProfileError(null)
+    void window.api
+      ?.profileSetOffline(offline !== true)
+      .then((now) => setOffline(now))
+      .catch((cause: unknown) => {
+        setProfileError(cause instanceof Error ? cause.message : String(cause))
+      })
   }
 
   const status = view?.status ?? 'stopped'
@@ -190,11 +239,83 @@ export function AdvancedSettingsBoard() {
         ) : null}
       </Row>
 
+      {profile !== null ? (
+        <div
+          data-testid="settings-test-profile"
+          className="rounded-card border border-warning/40 bg-warning/5 p-4"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <span className="text-sm font-medium">
+              Test profile: <span className="font-mono text-warning">{profile}</span>
+            </span>
+            <span className="text-xs text-warning">throwaway — deleted with profile:reset</span>
+          </div>
+          <p className="mt-1 text-xs text-text-muted">
+            This launch keeps everything under{' '}
+            <span className="font-mono">%TEMP%\yomuverse-profiles\{profile}</span>. The real library,
+            settings and login item are not read or written. These three actions exist only here.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              data-testid="settings-profile-replay-tour"
+              onClick={replayTour}
+              className="hit-target cursor-pointer rounded-pill border border-border px-4 text-sm text-text-muted transition-colors hover:border-accent hover:text-text"
+            >
+              Replay tour
+            </button>
+            <button
+              type="button"
+              data-testid="settings-profile-offline"
+              aria-pressed={offline === true}
+              onClick={toggleOffline}
+              className={`hit-target cursor-pointer rounded-pill border px-4 text-sm transition-colors ${
+                offline === true
+                  ? 'border-warning text-warning hover:bg-warning/10'
+                  : 'border-border text-text-muted hover:border-accent hover:text-text'
+              }`}
+            >
+              {offline === true ? 'Stop simulating offline' : 'Simulate offline'}
+            </button>
+            <button
+              type="button"
+              data-testid="settings-profile-reset"
+              onClick={() => setConfirmingReset(true)}
+              className="hit-target cursor-pointer rounded-pill border border-danger/60 px-4 text-sm text-danger transition-colors hover:bg-danger/10"
+            >
+              Reset first-run state…
+            </button>
+          </div>
+          {offline === true ? (
+            <p role="status" className="mt-2 text-xs text-warning">
+              Offline simulation is on: this window's internet requests are cancelled. The engine and
+              already-downloaded chapters keep working.
+            </p>
+          ) : null}
+          {profileError ? (
+            <p role="alert" className="mt-2 text-xs text-danger">
+              {profileError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
       <p className="text-xs text-text-muted">
-        Debug mode, GPU acceleration, the embedded engine browser, re-running setup, resetting
-        defaults and clearing app data are listed in the SRS for a later build. They are not shown
-        here because none of them is wired yet. The update channel lives in Tray &amp; updates.
+        Debug mode, GPU acceleration, the embedded engine browser, resetting defaults and clearing
+        app data are listed in the SRS for a later build. They are not shown here because none of
+        them is wired yet. Re-running setup exists only inside a test profile (the card above). The
+        update channel lives in Tray &amp; updates.
       </p>
+
+      <ConfirmDialog
+        open={confirmingReset}
+        title="Reset first-run state?"
+        description={`This deletes the test profile "${profile ?? ''}" settings and Data-folder pointer, then relaunches at the wizard with the tours unseen. Nothing outside %TEMP%\\yomuverse-profiles is touched, and the real library keeps everything.`}
+        confirmLabel="Reset and relaunch"
+        cancelLabel="Cancel"
+        onCancel={() => setConfirmingReset(false)}
+        onConfirm={resetFirstRun}
+      />
 
       <ConfirmDialog
         open={confirming}

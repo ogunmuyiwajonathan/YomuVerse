@@ -105,6 +105,17 @@ export interface AppApi {
    * settings screen offers the test-profile-only resets.
    */
   appProfile(): Promise<string | null>
+  /**
+   * Test profile only: delete that profile's settings and Data-folder pointer, then relaunch, so
+   * the next window is a genuine first launch. Rejects for the real app.
+   */
+  profileResetFirstRun(): Promise<void>
+  /**
+   * Test profile only: cancel this window's non-loopback HTTP(S) requests so the offline failure
+   * states can be checked without unplugging anything. The engine (loopback) keeps working.
+   * Resolves with the state now in force.
+   */
+  profileSetOffline(on: boolean): Promise<boolean>
   /** Native folder picker (FR-SYS-06). */
   pickFolder(title?: string): Promise<PickedFolder>
   /** Validated `settings.json` read (SRS 5.5, DAT-03). Returns the full settings object. */

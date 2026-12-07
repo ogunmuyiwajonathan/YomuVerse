@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, powerSaveBlocker, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, powerSaveBlocker, session, shell } from 'electron'
 import { join, basename } from 'node:path'
 import { readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -30,7 +30,8 @@ import { createStorageMeter, clearCacheDirectory, engineCacheRoots, measureStora
 import { createScreenshotService, SCREENSHOTS_SUBDIR, type ScreenshotService } from '@main/data/screenshots'
 import type { ScreenshotEntry, ScreenshotSaveRequest } from '@shared/screenshots'
 import type { ClearCoversResult } from '@shared/setup'
-import { resolveAppDataDir } from '@main/data/dataLocation'
+import { DATA_LOCATION_FILE, resolveAppDataDir } from '@main/data/dataLocation'
+import { SETTINGS_FILE } from '@main/data/settings'
 import { openArchiveBytes, readArchiveInfo } from '@main/local/archives'
 import { afterChaptersRead, idsFromKeys, queueNextUnread } from '@main/downloads/smart'
 import { applyLocalSource, scanLocalSource } from '@main/local/source'
@@ -257,6 +258,42 @@ export function setTestProfile(name: string | null): void {
   testProfileName = name
 }
 
+/**
+ * The test-profile-only "Simulate offline" switch (owner 2026-12-07). Kept in main because the
+ * block is a session request filter, not a renderer flag: images, discovery and the updater all go
+ * through the same session, so one filter covers them. Loopback is never blocked — the engine lives
+ * on 127.0.0.1, and an offline simulation that killed the engine would say nothing about what a
+ * person sees when their internet drops.
+ */
+let offlineSimulation = false
+
+function profileOnly(action: string): void {
+  if (testProfileName === null) {
+    throw new Error(`${action} is only available in a throwaway test profile.`)
+  }
+}
+
+function isLoopback(url: string): boolean {
+  try {
+    const host = new URL(url).hostname
+    return host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1'
+  } catch {
+    return false
+  }
+}
+
+function applyOfflineSimulation(on: boolean): void {
+  offlineSimulation = on
+  const webRequest = session.defaultSession.webRequest
+  if (!on) {
+    webRequest.onBeforeRequest(null)
+    return
+  }
+  webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+    callback({ cancel: offlineSimulation && !isLoopback(details.url) })
+  })
+}
+
 /** Stage 6: the renderer and the main process share one discovery service, held inside registerIpc. */
 let updatesDiscovery: DiscoveryService | null = null
 export function getUpdatesDiscovery(): DiscoveryService | null {
@@ -295,6 +332,29 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
   ipcMain.handle('app:isE2E', () => process.env['YOMUVERSE_E2E'] === '1')
   // The name of the throwaway profile this launch writes to, or null. The badge reads only this.
   ipcMain.handle('app:profile', () => testProfileName)
+
+  /**
+   * Owner 2026-12-07: walk the first-run wizard again without destroying the real installation.
+   * Only a test profile reaches this: it deletes that profile's own settings and folder pointer,
+   * then relaunches, so the next window is a genuine first launch (defaults, wizard, tours).
+   * Deleting settings.json is the honest reset — every first-run flag lives there, and a profile
+   * has nothing else worth keeping.
+   */
+  ipcMain.handle('profile:resetFirstRun', async (): Promise<void> => {
+    profileOnly('Resetting first-run state')
+    const dir = await resolveAppDataDir(app.getPath('userData'))
+    await rm(join(dir, SETTINGS_FILE), { force: true })
+    await rm(join(dir, DATA_LOCATION_FILE), { force: true })
+    app.relaunch()
+    app.exit(0)
+  })
+
+  /** Owner 2026-12-07: the failure states, without unplugging the machine. Profile-only. */
+  ipcMain.handle('profile:setOffline', (_event, on: unknown): boolean => {
+    profileOnly('Simulating being offline')
+    applyOfflineSimulation(on === true)
+    return offlineSimulation
+  })
 
   // NFR-05: the screen shows a translated sentence, this keeps the real cause for View Logs.
   // Lazily created so `registerIpc` stays synchronous; the file lands next to settings.json.
