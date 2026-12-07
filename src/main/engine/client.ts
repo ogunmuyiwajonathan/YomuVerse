@@ -709,6 +709,25 @@ const LIST_DOWNLOADED_CHAPTERS: Operation = {
 
 const DOWNLOADED_PAGE_SIZE = 500
 
+/**
+ * FR-DL-09: one title's chapter rows, read from the engine's local table. `fetchMangaAndChapters`
+ * is the wrong tool here: with nothing to fetch the engine answers with an error envelope (and can
+ * fail outright), which the transport rightly treats as a failure.
+ */
+const LIST_MANGA_CHAPTERS: Operation = {
+  name: 'MangaChapters',
+  document: `
+    query MangaChapters($mangaId: Int!, $first: Int!, $offset: Int!) {
+      chapters(filter: { mangaId: { equalTo: $mangaId } }, first: $first, offset: $offset) {
+        totalCount
+        nodes { id chapterNumber isRead }
+      }
+    }
+  `
+}
+
+const CHAPTER_PAGE_SIZE = 500
+
 const ENQUEUE_DOWNLOAD: Operation = {
   name: 'EnqueueDownload',
   document: `
@@ -1009,6 +1028,8 @@ export interface EngineClient {
     fetchManga?: boolean
     fetchChapters?: boolean
   }): Promise<MangaWithChapters>
+  /** FR-DL-09: one title's chapters from the local table, no source fetch. */
+  mangaChapters(mangaId: number): Promise<readonly EngineChapter[]>
   /** FR-LIB-01: the engine's shelf, newest addition first, thumbnails already absolute. */
   libraryMangas(): Promise<EngineManga[]>
   /** FR-DET-10: put one title on the shelf or take it off; null when the engine lost the id. */
@@ -1508,6 +1529,37 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
         'downloadStatus'
       )
       return data.downloadStatus ?? { state: 'STOPPED', queue: [] }
+    },
+
+    async mangaChapters(mangaId: number): Promise<readonly EngineChapter[]> {
+      const rows: EngineChapter[] = []
+      let offset = 0
+      for (;;) {
+        const data = await withRetry<{
+          chapters:
+            | {
+                totalCount: number | null
+                nodes: readonly { id: number; chapterNumber: number | null; isRead: boolean }[] | null
+              }
+            | null
+        }>(
+          LIST_MANGA_CHAPTERS,
+          { mangaId, first: CHAPTER_PAGE_SIZE, offset },
+          `mangaChapters:${mangaId}`
+        )
+        const nodes = data.chapters?.nodes ?? []
+        rows.push(
+          ...nodes.map((node) => ({
+            id: node.id,
+            chapterNumber: node.chapterNumber ?? null,
+            isRead: node.isRead === true
+          }))
+        )
+        const total = data.chapters?.totalCount ?? rows.length
+        if (nodes.length === 0 || rows.length >= total) break
+        offset += nodes.length
+      }
+      return rows
     },
 
     async downloadedChapters(): Promise<DownloadedChapters> {

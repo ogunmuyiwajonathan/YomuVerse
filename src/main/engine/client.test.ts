@@ -318,6 +318,30 @@ describe('operations', () => {
     })
   })
 
+  it('lists one title\x27s chapters from the local table, paging until the total is reached', async () => {
+    const page = (ids: number[], total: number) =>
+      jsonResponse({
+        data: {
+          chapters: {
+            totalCount: total,
+            nodes: ids.map((id) => ({ id, chapterNumber: id / 10, isRead: id % 2 === 0 }))
+          }
+        }
+      })
+    const { api, calls } = client({}, [page([1, 2], 3), page([3], 3)])
+
+    expect(await api.mangaChapters(42)).toEqual([
+      { id: 1, chapterNumber: 0.1, isRead: false },
+      { id: 2, chapterNumber: 0.2, isRead: true },
+      { id: 3, chapterNumber: 0.3, isRead: false }
+    ])
+    expect(calls).toHaveLength(2)
+    const second = (
+      JSON.parse(String(calls[1].init.body)) as { variables: Record<string, unknown> }
+    ).variables
+    expect(second).toEqual({ mangaId: 42, first: 500, offset: 2 })
+  })
+
   it('returns engine-relative chapter pages', async () => {
     const { api, calls } = client({}, [
       jsonResponse({

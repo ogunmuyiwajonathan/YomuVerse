@@ -24,7 +24,7 @@ export interface SmartReadOutcome {
 
 export type SmartQueueClient = Pick<
   EngineClient,
-  'mangaWithChapters' | 'downloadStatus' | 'downloadedChapters' | 'enqueueDownloads'
+  'mangaChapters' | 'downloadStatus' | 'downloadedChapters' | 'enqueueDownloads'
 >
 
 export type SmartReadClient = Pick<EngineClient, 'downloadedChapters' | 'deleteDownloadedChapter'>
@@ -72,12 +72,8 @@ export async function queueNextUnread(
   count: number
 ): Promise<number> {
   if (count <= 0) return 0
-  const { chapters } = await client.mangaWithChapters({
-    mangaId,
-    fetchManga: false,
-    fetchChapters: false
-  })
-  const ordered = readingOrder(chapters)
+  // The local chapter table, never a source fetch: opening a chapter must not hit the network.
+  const ordered = readingOrder(await client.mangaChapters(mangaId))
   const currentIndex = ordered.findIndex((chapter) => chapter.id === currentChapterId)
   const after = currentIndex >= 0 ? ordered.slice(currentIndex + 1) : ordered
 

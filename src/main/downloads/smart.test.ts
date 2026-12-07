@@ -49,7 +49,7 @@ describe('idsFromKeys', () => {
 describe('queueNextUnread (FR-DL-09)', () => {
   function client(chapters: { id: number; chapterNumber: number | null; isRead?: boolean }[]) {
     return {
-      mangaWithChapters: vi.fn(async () => ({ manga: null, chapters })),
+      mangaChapters: vi.fn(async () => chapters),
       downloadStatus: vi.fn(async (): Promise<DownloadStatus> => ({ state: 'STARTED', queue: [] })),
       downloadedChapters: vi.fn(
         async (): Promise<DownloadedChapters> => ({ totalCount: 0, chapters: [] })
@@ -87,7 +87,7 @@ describe('queueNextUnread (FR-DL-09)', () => {
     const fake = client([{ id: 10, chapterNumber: 1 }, { id: 20, chapterNumber: 2 }])
 
     expect(await queueNextUnread(fake, 7, 10, 0)).toBe(0)
-    expect(fake.mangaWithChapters).not.toHaveBeenCalled()
+    expect(fake.mangaChapters).not.toHaveBeenCalled()
   })
 
   it('starts from the beginning when the current chapter is not in the list', async () => {
