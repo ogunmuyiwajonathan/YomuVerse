@@ -175,8 +175,14 @@ describe('validateSettings — the queue preferences (FR-SET-04)', () => {
       nextWhileReading: 0,
       autoDeleteAfterRead: false,
       keepLastPerManga: 0,
-      storageCapMb: 0
+      storageCapMb: 0,
+      dataSaver: false
     })
+  })
+
+  it('keeps a data saver the user chose, and rejects anything but a boolean', () => {
+    expect(validateSettings({ downloads: { dataSaver: true } }).downloads.dataSaver).toBe(true)
+    expect(validateSettings({ downloads: { dataSaver: 'on' } }).downloads.dataSaver).toBe(false)
   })
 
   it('keeps a concurrency the user chose inside 1..8', () => {

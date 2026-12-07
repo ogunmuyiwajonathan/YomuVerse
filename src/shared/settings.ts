@@ -161,6 +161,8 @@ export interface Settings {
     keepLastPerManga: number
     /** FR-DL-09: total downloads size cap in MB; 0 means no cap. */
     storageCapMb: number
+    /** FR-SET-11: on slow or metered networks; caps the engine at one source and trims preloads. */
+    dataSaver: boolean
   }
   storage: { cacheLimitMb: number; autoBackup: 'off' | 'daily' | 'weekly'; keepBackups: number; backupDir: string | null }
   shortcuts: Record<string, string>
@@ -227,7 +229,8 @@ export const DEFAULT_SETTINGS: Settings = {
     nextWhileReading: 0,
     autoDeleteAfterRead: false,
     keepLastPerManga: 0,
-    storageCapMb: 0
+    storageCapMb: 0,
+    dataSaver: false
   },
   storage: { cacheLimitMb: 500, autoBackup: 'off', keepBackups: 5, backupDir: null },
   shortcuts: {},
@@ -432,7 +435,8 @@ export function validateSettings(parsed: unknown): Settings {
       storageCapMb: Math.min(
         1048576,
         Math.max(0, Math.trunc(pickNumber(downloads['storageCapMb'], d.downloads.storageCapMb)))
-      )
+      ),
+      dataSaver: pickBoolean(downloads['dataSaver'], d.downloads.dataSaver)
     },
     storage: {
       cacheLimitMb: pickNumber(storage['cacheLimitMb'], d.storage.cacheLimitMb),

@@ -162,6 +162,27 @@ export function DownloadsSettingsBoard() {
       </div>
 
       <div className="rounded-card bg-surface-raised p-4">
+        <label className="flex cursor-pointer items-start gap-3">
+          <input
+            type="checkbox"
+            checked={settings.dataSaver}
+            data-testid="settings-downloads-data-saver"
+            disabled={saving}
+            onChange={(event) => void write({ dataSaver: event.target.checked })}
+            className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+          />
+          <span>
+            <span className="block text-sm font-medium">Data saver</span>
+            <span className="mt-1 block text-xs text-text-muted">
+              Caps the engine at one source at a time, applied at the next launch.
+              Lower-quality page images and metered-network cover skipping are not supported by
+              the engine yet.
+            </span>
+          </span>
+        </label>
+      </div>
+
+      <div className="rounded-card bg-surface-raised p-4">
         <label className="block" htmlFor="settings-downloads-sources">
           <span className="block text-sm font-medium">Sources downloaded in parallel</span>
           <span className="mt-1 block text-xs text-text-muted">

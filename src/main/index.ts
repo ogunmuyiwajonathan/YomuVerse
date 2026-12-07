@@ -156,7 +156,8 @@ async function startEngine(dataDir: string): Promise<void> {
       downloadsPath: resolveDownloadsDir(dataDir, saved.downloadsDir),
       // Owner 2026-11-27: an explicit throughput setting, not the D-99 stored-only maxConcurrent
       // preference. The engine reads server.conf at boot, so a change takes effect on restart.
-      maxSourcesInParallel: saved.downloads.maxSourcesInParallel,
+      // FR-SET-11: data saver caps the engine at one source, whatever the stored setting.
+      maxSourcesInParallel: saved.downloads.dataSaver ? 1 : saved.downloads.maxSourcesInParallel,
       onStatus: broadcastEngineStatus,
       // D-01: the renderer's `<img>` tags cannot carry a header, so the engine's credential is
       // injected for the loopback origin only.
