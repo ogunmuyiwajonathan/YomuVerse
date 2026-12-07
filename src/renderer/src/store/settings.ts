@@ -74,6 +74,11 @@ interface SettingsState {
   /** First-run tours: true once finished or skipped (D-61 whole-object write on setTourSeen). */
   tours: { app: boolean; reader: boolean }
   /**
+   * FR-UI-09: the step a paused tour resumes at. Written on every step change, cleared when the
+   * tour finishes or is ended on purpose, so quitting mid-tour resumes instead of restarting.
+   */
+  tourProgress: { app: number; reader: number }
+  /**
    * Stage 3: the reader's own settings (fit, zoom, and the rest of the schema). Loaded with the
    * rest of `settings.json`; the reader writes a full copy on every change.
    */
@@ -128,6 +133,8 @@ interface SettingsState {
   setNovelPluginLanguages: (languages: string[]) => Promise<void>
   /** D-61: mark one first-run tour seen; writes the whole `tours` object. */
   setTourSeen: (kind: 'app' | 'reader') => Promise<void>
+  /** FR-UI-09: remember where a paused tour left off (0 clears it). */
+  setTourProgress: (kind: 'app' | 'reader', stepIndex: number) => Promise<void>
   /**
    * Owner 2026-12-07: clear one first-run tour's flag so it runs again. Test-profile only — the
    * Settings button that calls it is shown only there.
@@ -161,6 +168,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
   viewPrefs: {},
   shortcuts: {},
   tours: { app: false, reader: false },
+  tourProgress: { app: 0, reader: 0 },
   reader: DEFAULT_SETTINGS.reader,
   reading: EMPTY_READING,
   incognito: false,
@@ -180,6 +188,10 @@ export const useSettings = create<SettingsState>((set, get) => ({
         tours: {
           app: stored.tours?.app === true,
           reader: stored.tours?.reader === true
+        },
+        tourProgress: {
+          app: Math.max(0, Math.trunc(stored.tourProgress?.app ?? 0)),
+          reader: Math.max(0, Math.trunc(stored.tourProgress?.reader ?? 0))
         },
         sidebarAutoHide: stored.sidebarAutoHide === true,
         reduceMotion: stored.reduceMotion ?? 'system',
@@ -203,6 +215,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
         novelsEnabled: false,
         novelPluginLanguages: [...DEFAULT_SETTINGS.novelPluginLanguages],
         tours: { app: false, reader: false },
+        tourProgress: { app: 0, reader: 0 },
         sidebarAutoHide: false,
         adultConfirmedAt: null,
         viewPrefs: {},
@@ -360,18 +373,30 @@ export const useSettings = create<SettingsState>((set, get) => ({
 
   setTourSeen: async (kind) => {
     const current = get().tours
-    if (current[kind]) return
+    const progress = get().tourProgress
+    if (current[kind] && progress[kind] === 0) return
     const next = { ...current, [kind]: true }
-    set({ tours: next })
-    await persist({ tours: next })
+    const nextProgress = { ...progress, [kind]: 0 }
+    set({ tours: next, tourProgress: nextProgress })
+    await persist({ tours: next, tourProgress: nextProgress })
   },
 
   setTourUnseen: async (kind) => {
     const current = get().tours
-    if (!current[kind]) return
+    const progress = get().tourProgress
     const next = { ...current, [kind]: false }
-    set({ tours: next })
-    await persist({ tours: next })
+    const nextProgress = { ...progress, [kind]: 0 }
+    set({ tours: next, tourProgress: nextProgress })
+    await persist({ tours: next, tourProgress: nextProgress })
+  },
+
+  setTourProgress: async (kind, stepIndex) => {
+    const index = Math.max(0, Math.trunc(stepIndex))
+    const current = get().tourProgress
+    if (current[kind] === index) return
+    const next = { ...current, [kind]: index }
+    set({ tourProgress: next })
+    await persist({ tourProgress: next })
   },
 
   setNovelPluginLanguages: async (languages) => {

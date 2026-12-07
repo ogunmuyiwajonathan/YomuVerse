@@ -20,10 +20,11 @@ function renderHost(): string {
 }
 
 beforeEach(() => {
-  useTour.setState({ activeTour: null, stepIndex: 0 })
+  useTour.setState({ activeTour: null, stepIndex: 0, completed: false })
   useSettings.setState({
     loaded: true,
-    tours: { app: false, reader: false }
+    tours: { app: false, reader: false },
+    tourProgress: { app: 0, reader: 0 }
   })
 })
 
@@ -38,8 +39,9 @@ describe('AppTourHost', () => {
   })
 
   it('attempts to mount when the app tour is active', () => {
-    // Static markup has no document, so TourOverlay measures null and renders nothing;
-    // the host still returns the overlay element tree without throwing.
+    // zustand's server snapshot is the initial state, so a store-driven tour cannot render in
+    // static markup. The never-empty guarantee is asserted directly on TourOverlay (rect=null
+    // still renders the card); here we only prove the host mounts without throwing.
     useTour.setState({ activeTour: 'app', stepIndex: 0 })
     expect(() => renderHost()).not.toThrow()
   })

@@ -1,40 +1,51 @@
 import { create } from 'zustand'
 
-import { stepsFor, type TourId, type TourStep } from './steps'
+import { stepsFor, type TourActionId, type TourId, type TourStep } from './steps'
 
 interface TourState {
   /** null when no tour is running. */
   activeTour: TourId | null
   stepIndex: number
-  start: (tour: TourId) => void
+  /**
+   * true when the tour ended because the user reached the end or chose End tour. A paused tour
+   * leaves it false so the next launch resumes instead of treating it as done (FR-UI-09).
+   */
+  completed: boolean
+  /** `fromStep` is the persisted resume point; it is clamped to the current step list. */
+  start: (tour: TourId, fromStep?: number) => void
+  /** The tour is done on purpose: mark it seen and clear the resume point. */
   finish: () => void
-  cancel: () => void
+  /** Close for now, keep the resume point, leave `tours` false. */
+  pause: () => void
   back: () => void
-  /** Advance only when the current step is `next` mode (or last step → finish). */
+  /** Advance only when the current step is `info` (or last step → finish). */
   next: () => void
   /** Skip the current step (always allowed). */
   skipStep: () => void
   /**
-   * Action steps: advance only if `stepId` matches the current action step.
-   * Hosts call this from the real interaction (repo added, library add, download…).
+   * Action steps: advance only if the current step declares this completion id.
+   * Screens call this from the real write (repo added, library add, download…).
    */
-  completeAction: (stepId: string) => void
+  completeAction: (action: TourActionId) => void
 }
 
 function canAdvance(step: TourStep | undefined): boolean {
-  return step !== undefined && step.mode === 'next'
+  return step !== undefined && step.kind === 'info'
 }
 
 export const useTour = create<TourState>((set, get) => ({
   activeTour: null,
   stepIndex: 0,
+  completed: false,
 
-  start: (tour) => {
-    set({ activeTour: tour, stepIndex: 0 })
+  start: (tour, fromStep = 0) => {
+    const steps = stepsFor(tour)
+    const index = Math.min(Math.max(0, Math.trunc(fromStep)), Math.max(0, steps.length - 1))
+    set({ activeTour: tour, stepIndex: index, completed: false })
   },
 
-  finish: () => set({ activeTour: null, stepIndex: 0 }),
-  cancel: () => set({ activeTour: null, stepIndex: 0 }),
+  finish: () => set({ activeTour: null, stepIndex: 0, completed: true }),
+  pause: () => set({ activeTour: null, stepIndex: 0, completed: false }),
 
   back: () => {
     const { activeTour, stepIndex } = get()
@@ -66,12 +77,12 @@ export const useTour = create<TourState>((set, get) => ({
     set({ stepIndex: stepIndex + 1 })
   },
 
-  completeAction: (stepId) => {
+  completeAction: (action) => {
     const { activeTour, stepIndex } = get()
     if (activeTour === null) return
     const steps = stepsFor(activeTour)
     const step = steps[stepIndex]
-    if (!step || step.mode !== 'action' || step.id !== stepId) return
+    if (!step || step.completion !== action) return
     if (stepIndex >= steps.length - 1) {
       get().finish()
       return

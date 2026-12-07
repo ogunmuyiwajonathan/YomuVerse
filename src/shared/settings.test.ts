@@ -37,6 +37,22 @@ describe('validateSettings — reader mode', () => {
     expect(validateSettings({ tours: 'yes' }).tours).toEqual({ app: false, reader: false })
   })
 
+  it('keeps a paused tour resume point and clamps a hand-edited one (FR-UI-09)', () => {
+    expect(DEFAULT_SETTINGS.tourProgress).toEqual({ app: 0, reader: 0 })
+    expect(validateSettings(null).tourProgress).toEqual({ app: 0, reader: 0 })
+    // A quit mid-tour must resume at the same step, not restart at 0.
+    expect(validateSettings({ tourProgress: { app: 3 } }).tourProgress).toEqual({
+      app: 3,
+      reader: 0
+    })
+    // A stale or hand-edited index is clamped, never trusted past the list.
+    expect(validateSettings({ tourProgress: { app: -5 } }).tourProgress.app).toBe(0)
+    expect(validateSettings({ tourProgress: { app: 99 } }).tourProgress.app).toBe(24)
+    expect(validateSettings({ tourProgress: { app: 2.9 } }).tourProgress.app).toBe(2)
+    expect(validateSettings({ tourProgress: { app: '3' } }).tourProgress.app).toBe(0)
+    expect(validateSettings({ tourProgress: 'yes' }).tourProgress).toEqual({ app: 0, reader: 0 })
+  })
+
   it('keeps the sidebar pinned by default and honours an explicit auto-hide', () => {
     // FR-NAV-09: a rail that hides itself is a choice, so a fresh profile never starts hidden.
     expect(DEFAULT_SETTINGS.sidebarAutoHide).toBe(false)

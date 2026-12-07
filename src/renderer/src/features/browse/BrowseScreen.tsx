@@ -938,7 +938,7 @@ export function BrowseScreen() {
                 All sources
               </button>
 
-              <div className="flex gap-1">
+              <div className="flex gap-1" data-tour="browse-kinds">
                 {['POPULAR', 'LATEST', 'SEARCH'].map((k) => (
                   <button
                     key={k}

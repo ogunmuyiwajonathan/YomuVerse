@@ -476,6 +476,7 @@ export function ExtensionsScreen() {
               aria-selected={tab === 'repos'}
               aria-controls="extensions-panel"
               data-testid="extensions-tab-repos"
+              data-tour="extensions-repos-tab"
               onClick={() => setTab('repos')}
               className={`hit-target -mb-px cursor-pointer rounded-t-card border-b-2 px-4 text-sm font-medium transition-colors ${
                 tab === 'repos'

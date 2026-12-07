@@ -168,6 +168,11 @@ export interface Settings {
   shortcuts: Record<string, string>
   /** First-run tours (FR-UI-09 / FR-RDR-50): true once that tour finished or was skipped. */
   tours: { app: boolean; reader: boolean }
+  /**
+   * FR-UI-09: the step a paused tour resumes at. `tours` stays false while a tour is merely
+   * paused, so quitting mid-tour picks up here instead of restarting at step 0.
+   */
+  tourProgress: { app: number; reader: number }
 }
 
 export const SETTINGS_FILE = 'settings.json'
@@ -234,7 +239,8 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   storage: { cacheLimitMb: 500, autoBackup: 'off', keepBackups: 5, backupDir: null },
   shortcuts: {},
-  tours: { app: false, reader: false }
+  tours: { app: false, reader: false },
+  tourProgress: { app: 0, reader: 0 }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -281,6 +287,18 @@ function pickOneOf<T extends string>(value: unknown, allowed: readonly T[], fall
 function pickStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   return value.filter((item): item is string => typeof item === 'string')
+}
+
+/**
+ * A tour step index is only meaningful inside the current step list, so a hand-edited or stale
+ * value is clamped to a sane range instead of trusting it (`MAX_TOUR_STEPS` is well above any
+ * real tour, and the host clamps to the actual length before starting).
+ */
+const MAX_TOUR_STEPS = 24
+
+function pickStepIndex(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.min(MAX_TOUR_STEPS, Math.max(0, Math.trunc(value)))
 }
 
 /**
@@ -372,6 +390,7 @@ export function validateSettings(parsed: unknown): Settings {
   const localSourceDir = parsed['localSourceDir']
   const shortcuts = parsed['shortcuts']
   const tours = isRecord(parsed['tours']) ? parsed['tours'] : {}
+  const progress = isRecord(parsed['tourProgress']) ? parsed['tourProgress'] : {}
   return {
     version: 1,
     sidebarCollapsed: pickBoolean(parsed['sidebarCollapsed'], d.sidebarCollapsed),
@@ -452,6 +471,10 @@ export function validateSettings(parsed: unknown): Settings {
     tours: {
       app: pickBoolean(tours['app'], d.tours.app),
       reader: pickBoolean(tours['reader'], d.tours.reader)
+    },
+    tourProgress: {
+      app: pickStepIndex(progress['app'], d.tourProgress.app),
+      reader: pickStepIndex(progress['reader'], d.tourProgress.reader)
     }
   }
 }

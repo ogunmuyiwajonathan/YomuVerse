@@ -35,7 +35,8 @@ function renderOverlay(overrides: Partial<Parameters<typeof TourOverlay>[0]> = {
       onBack={vi.fn()}
       onSkipStep={vi.fn()}
       onFinish={vi.fn()}
-      onCancel={vi.fn()}
+      onEndTour={vi.fn()}
+      onPause={vi.fn()}
       rect={fakeRect}
       {...overrides}
     />
@@ -47,7 +48,7 @@ describe('TourOverlay', () => {
     const html = renderOverlay()
     expect(html).toContain('data-testid="tour-card"')
     expect(html).toContain(base.title)
-    expect(html).toContain('1 / 5')
+    expect(html).toContain('1 of 5')
     expect(html).toContain('data-testid="tour-next"')
     expect(html).toContain('data-testid="tour-skip-step"')
     expect(html).toContain('data-testid="tour-back"')
@@ -55,21 +56,23 @@ describe('TourOverlay', () => {
     expect(html).toContain('aria-modal="true"')
   })
 
-  it('renders nothing when the target rect is missing', () => {
+  it('still renders the card when the rect is missing, so the tour is never invisible', () => {
     const html = renderOverlay({ rect: null })
-    expect(html).toBe('')
+    expect(html).toContain('data-testid="tour-card"')
+    expect(html).toContain(base.title)
+    // No spotlight ring while the anchor is not measured.
+    expect(html).not.toContain('motion-safe:animate-pulse')
   })
 
   it('hides Next on an action step and shows the action hint', () => {
-    const action = APP_TOUR_STEPS[1]
-    const html = renderOverlay({ step: action, index: 1 })
+    const action = APP_TOUR_STEPS[4]
+    const html = renderOverlay({ step: action, index: 4 })
     expect(html).not.toContain('data-testid="tour-next"')
     expect(html).toContain('data-testid="tour-action-hint"')
     expect(html).toContain('data-testid="tour-skip-step"')
   })
 
-  it('labels the last next-mode step Done', () => {
-    // Reader step 0 is next-mode; use index that is last within total=1.
+  it('labels the last info step Done', () => {
     const html = renderOverlay({ index: 0, total: 1 })
     expect(html).toContain('Done')
   })

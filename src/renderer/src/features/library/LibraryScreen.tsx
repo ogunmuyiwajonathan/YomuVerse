@@ -409,6 +409,7 @@ export function LibraryScreen() {
                 action={
                   <button
                     type="button"
+                    data-tour="library-start"
                     onClick={() => navigate(LIBRARY_EMPTY_STATE.actionTo)}
                     className="hit-target btn-primary cursor-pointer rounded-pill px-4 text-sm font-semibold"
                   >

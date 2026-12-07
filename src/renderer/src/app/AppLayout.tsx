@@ -281,7 +281,7 @@ export function AppLayout({ version }: { version: string }) {
         </ScreenTransition>
       </main>
       <AppShortcutOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
-      <AppTourHost />
+      <AppTourHost idle={shellRevealed && !shortcutsOpen} />
       {/* FR-ABOUT-05f/05h/05n: the icon, its panel and the launch card, mounted once for the app.
           The version is the one main reported, so the "Updated to X" card has a real basis. */}
       <UpdaterHost

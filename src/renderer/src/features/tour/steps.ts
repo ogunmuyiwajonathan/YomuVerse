@@ -1,66 +1,102 @@
 /**
- * First-run tour step lists (FR-UI-09 hybrid app tour, FR-RDR-50 reader tour).
+ * First-run tour step lists (FR-UI-09 app tour, FR-RDR-50 reader tour).
  *
- * One file for both tours. Anchors are `data-tour` attributes on the real elements —
- * never `data-testid`. Every step is skippable; action steps advance only on the real
- * user action (host in B3/B4) or on Skip.
+ * One file for both tours, and the only place a step is described. Anchors are `data-tour`
+ * attributes on real elements — never `data-testid`. Every step is skippable.
+ *
+ * A step owns three things the host needs to keep the tour from ever going blank:
+ * - `route`: the screen the anchor lives on. The host navigates there before measuring.
+ * - `anchor`: the `data-tour` value to wait for (up to ~2 s). Still missing → the step is
+ *   skipped and the tour continues.
+ * - `kind`: `info` steps advance with Next/Enter/Space/→; `click`/`input` steps advance on the
+ *   real interaction (the action bridge) or on Skip.
  */
 
 export type TourId = 'app' | 'reader'
 
-/** `next` advances with the card button; `action` waits for the real interaction or Skip. */
-export type TourStepMode = 'next' | 'action'
+/** `info` advances with the card's button; the others wait for the real interaction. */
+export type TourStepKind = 'info' | 'click' | 'input' | 'navigate'
+
+/** Preferred card side. The overlay flips to the opposite side when there is no room. */
+export type TourPlacement = 'auto' | 'top' | 'bottom' | 'left' | 'right'
+
+/** Real app events that complete an action step (see `actionBridge`). */
+export type TourActionId = 'repo-added' | 'library-added' | 'chapter-downloaded'
 
 export interface TourStep {
   id: string
+  tour: TourId
   /** Value of `data-tour` on the highlighted element. */
-  target: string
+  anchor: string
   title: string
   body: string
-  mode: TourStepMode
-  /** Host-side signal for action steps (which UI event counts as completion). */
-  actionEvent?: string
+  placement: TourPlacement
+  kind: TourStepKind
+  /** Screen to open before measuring. Omitted = the step lives on the current screen. */
+  route?: string
+  /** Action step: the app event that completes it (fired by the real write, not by a button). */
+  completion?: TourActionId
+  /** One-line instruction shown while an action step waits for the user. */
+  hint?: string
 }
 
-/** FR-UI-09: five content steps — hybrid next/action. */
+/**
+ * FR-UI-09: five steps, each on a screen that exists on a fresh install. The order is the
+ * first-run story: where things live → how to get a title → how to browse → where sources come
+ * from. The last step is the only real action; the rest are readable at a glance.
+ */
 export const APP_TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'sidebar',
-    target: 'sidebar',
+    tour: 'app',
+    anchor: 'sidebar',
+    route: '/library',
     title: 'Your rail',
-    body: 'Jump between Library, Browse and more. Shortcuts: Ctrl+B collapses the rail; Ctrl+1…6 open sections; Ctrl+, opens Settings.',
-    mode: 'next'
+    body: 'Library, Browse, Recent and Settings live here. Ctrl+B collapses it; Ctrl+1…6 jump between sections.',
+    placement: 'right',
+    kind: 'info'
+  },
+  {
+    id: 'library-start',
+    tour: 'app',
+    anchor: 'library-start',
+    route: '/library',
+    title: 'Start your library',
+    body: 'Add a title from Browse and it lands here, with updates and downloads in one place.',
+    placement: 'bottom',
+    kind: 'info'
+  },
+  {
+    id: 'global-search',
+    tour: 'app',
+    anchor: 'global-search',
+    route: '/browse',
+    title: 'Search every source',
+    body: 'All sources searches every installed source at once instead of one at a time.',
+    placement: 'bottom',
+    kind: 'info'
+  },
+  {
+    id: 'browse-kinds',
+    tour: 'app',
+    anchor: 'browse-kinds',
+    route: '/browse',
+    title: 'Popular, latest or search',
+    body: 'Switch how Browse lists titles: what is popular, what just updated, or a search.',
+    placement: 'bottom',
+    kind: 'info'
   },
   {
     id: 'add-repo',
-    target: 'repos-add',
+    tour: 'app',
+    anchor: 'extensions-repos-tab',
+    route: '/extensions',
     title: 'Add an extension repo',
-    body: 'Paste a repo URL to install manga sources. Do it now, or Skip and add one later from Extensions.',
-    mode: 'action',
-    actionEvent: 'repo-added'
-  },
-  {
-    id: 'discover',
-    target: 'browse-discover-tab',
-    title: 'Discover',
-    body: 'Browse popular titles from AniList in the Discover tab — only after you turn online discovery on.',
-    mode: 'next'
-  },
-  {
-    id: 'add-library',
-    target: 'title-add-library',
-    title: 'Save a title',
-    body: 'Open any title and add it to your library so updates and downloads land there.',
-    mode: 'action',
-    actionEvent: 'library-added'
-  },
-  {
-    id: 'download-chapter',
-    target: 'chapter-download',
-    title: 'Download a chapter',
-    body: 'Download chapters from Details to read offline. Do it once, or Skip and explore later.',
-    mode: 'action',
-    actionEvent: 'chapter-downloaded'
+    body: 'Open Repos and paste a repo URL to install manga sources. Do it now, or skip and add one later.',
+    placement: 'bottom',
+    kind: 'click',
+    completion: 'repo-added',
+    hint: 'Open Repos and add a repo to finish this step, or skip it.'
   }
 ] as const
 
@@ -68,38 +104,48 @@ export const APP_TOUR_STEPS: readonly TourStep[] = [
 export const READER_TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'back-title',
-    target: 'reader-back-title',
+    tour: 'reader',
+    anchor: 'reader-back-title',
     title: 'Back to the title',
     body: 'Leave the reader and return to the manga’s details page.',
-    mode: 'next'
+    placement: 'bottom',
+    kind: 'info'
   },
   {
     id: 'fit-zoom',
-    target: 'reader-fit-zoom',
+    tour: 'reader',
+    anchor: 'reader-fit-zoom',
     title: 'Fit and zoom',
     body: 'Switch page fit and zoom; your choice is remembered the next time you open a chapter.',
-    mode: 'next'
+    placement: 'bottom',
+    kind: 'info'
   },
   {
     id: 'counter-scrubber',
-    target: 'reader-scrubber-host',
+    tour: 'reader',
+    anchor: 'reader-scrubber-host',
     title: 'Where you are',
     body: 'The counter shows page progress; the scrubber jumps anywhere in the chapter.',
-    mode: 'next'
+    placement: 'top',
+    kind: 'info'
   },
   {
     id: 'gear',
-    target: 'reader-gear',
+    tour: 'reader',
+    anchor: 'reader-gear',
     title: 'Reader settings',
     body: 'Mode, direction, chrome and more live under the gear — Settings for this reader only.',
-    mode: 'next'
+    placement: 'bottom',
+    kind: 'info'
   },
   {
     id: 'auto-scroll',
-    target: 'reader-auto-scroll',
+    tour: 'reader',
+    anchor: 'reader-auto-scroll',
     title: 'Hands-free reading',
     body: 'Space starts and pauses auto-scroll so you can read without the wheel.',
-    mode: 'next'
+    placement: 'bottom',
+    kind: 'info'
   }
 ] as const
 
