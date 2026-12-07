@@ -12,10 +12,15 @@ import {
 } from '@shared/config'
 import { IDLE_ENGINE_STATUS, type EngineStatusView } from '@shared/engine'
 import { buildCsp } from '@main/csp'
-import { registerIpc, setBackupScheduler } from '@main/ipc'
+import { registerIpc, setBackupScheduler, setTestProfile } from '@main/ipc'
 import { openDatabase, listTables, DB_FILE } from '@main/db'
 import { currentVersion } from '@main/db/migrations'
-import { resolveDataDir, createSettingsStore, writeDataDir } from '@main/data/dataLocation'
+import {
+  createSettingsStore,
+  resolveAppDataDir,
+  setDataDirBoundary,
+  writeDataDir
+} from '@main/data/dataLocation'
 import { SETTINGS_FILE } from '@main/data/settings'
 import { checkFolder, resolveDownloadsDir } from '@main/data/folders'
 import { createEngineRuntime, type EngineRuntime } from '@main/engine/runtime'
@@ -27,6 +32,12 @@ import { createAppTray, type AppTray } from '@main/tray'
 import { loadWindowBounds, saveWindowBounds } from '@main/windowBoundsFile'
 import { restoreWindowRect, needsWorkAreaRefit } from '@main/windowMemory'
 import { installConsoleGuard } from '@main/consoleGuard'
+import {
+  isInsideDir,
+  parseProfileRequest,
+  profilePaths,
+  type ProfilePaths
+} from '@main/profile'
 import { getShellZoom } from '@main/shellZoom'
 import { installLocalArchiveProtocol, registerLocalArchiveScheme } from '@main/local/protocol'
 import { applyLocalSource } from '@main/local/source'
@@ -41,6 +52,34 @@ registerLocalArchiveScheme()
  * though the window and the engine are fine. See `consoleGuard.ts`.
  */
 installConsoleGuard()
+
+/**
+ * Owner 2026-12-07: a throwaway profile, for walking through the first-run wizard on a clean
+ * slate and then deleting everything it wrote.
+ *
+ * Everything this launch persists — Electron's `userData` (Chromium cache, `localStorage`, window
+ * memory) and, because the Data-folder pointer falls back to `userData`, settings, SQLite,
+ * downloads and the engine's rootDir — lands under one temp folder. Set before the
+ * single-instance lock, because that lock is keyed on `userData`; a profile therefore never
+ * collides with the real app and can run beside it.
+ */
+const profileRequest = parseProfileRequest(process.env['YOMUVERSE_PROFILE'], process.argv)
+if (profileRequest.kind === 'invalid') {
+  console.error(`[main] test profile not started: ${profileRequest.reason}`)
+  app.exit(2)
+}
+const testProfile: ProfilePaths | null =
+  profileRequest.kind === 'profile' ? profilePaths(tmpdir(), profileRequest.name) : null
+if (testProfile !== null) {
+  app.setPath('userData', testProfile.userData)
+  void mkdir(testProfile.userData, { recursive: true }).catch((cause: unknown) => {
+    console.error('[main] could not create the test profile folder:', cause)
+  })
+  console.log(`[main] test profile "${testProfile.name}" -> ${testProfile.root}`)
+}
+// The Data-folder pointer may not leave the profile (or, outside one, nowhere at all).
+setDataDirBoundary(testProfile?.root ?? null)
+setTestProfile(testProfile?.name ?? null)
 
 // NOTE: do NOT declare __dirname here. electron-vite injects a CommonJS shim that already
 // defines it for the ESM main bundle, and redeclaring it is a fatal SyntaxError at startup
@@ -58,6 +97,15 @@ let engineStarting = false
 let engineDataDir: string | null = null
 /** The resolved Data folder, needed after a first-launch choice moves it. */
 let currentDataDir: string | null = null
+
+/**
+ * One way to read the Data-folder pointer. `resolveAppDataDir` carries the profile boundary set
+ * above, so a pointer naming anything outside a test profile is ignored rather than followed into
+ * the real library.
+ */
+function readDataDir(): Promise<string> {
+  return resolveAppDataDir(app.getPath('userData'))
+}
 /** The open SQLite handle, kept so the first-launch folder move can take a consistent backup. */
 export let appDb: Awaited<ReturnType<typeof openDatabase>> | null = null
 let backupScheduler: Awaited<ReturnType<typeof createBackupScheduler>> | null = null
@@ -162,8 +210,12 @@ async function startEngine(dataDir: string): Promise<void> {
         },
         appVersion: app.getVersion()
       })
-      backupScheduler.start()
-      setBackupScheduler(backupScheduler)
+      // A profile never schedules anything: it is thrown away, and a notification fired for it
+      // would outlive the data it talks about.
+      if (testProfile === null) {
+        backupScheduler.start()
+        setBackupScheduler(backupScheduler)
+      }
 
       // FR-UPD-01/02/04: scheduled library checks on the same engine, with Windows notifications.
       updatesScheduler = createUpdatesScheduler({
@@ -200,7 +252,7 @@ async function startEngine(dataDir: string): Promise<void> {
           new Notification({ title: APP_NAME, body: copy }).show()
         }
       })
-      updatesScheduler.start()
+      if (testProfile === null) updatesScheduler.start()
     }
   } catch (error) {
     console.error('[main] engine start threw:', error instanceof Error ? error.message : error)
@@ -269,6 +321,13 @@ async function switchDataDir(target: string): Promise<void> {
   const current = currentDataDir
   if (current === null) throw new Error('The Data folder is not ready yet.')
   if (target === current) return
+
+  // A test profile is deleted afterwards, so it may not adopt a folder that outlives it.
+  if (testProfile !== null && !isInsideDir(testProfile.root, target)) {
+    throw new Error(
+      `A test profile can only use folders inside ${testProfile.root}. Quit and start YomuVerse normally to change the real Data folder.`
+    )
+  }
 
   const check = await checkFolder(target)
   if (!check.ok) throw new Error(check.message ?? 'That folder cannot be used.')
@@ -474,12 +533,14 @@ function createWindow(): BrowserWindow {
 
   // FR-UPD-07: the tray owns the app's lifetime while the window is hidden. Read settings from
   // disk (the window may open before the renderer store is ready), then apply launch-at-login.
-  void resolveDataDir(app.getPath('userData'))
+  void readDataDir()
     .then((dir) => createSettingsStore(dir).load())
     .then((saved) => {
       appTray = createAppTray({
       icon: nativeImage.createFromPath(join(__dirname, '../../resources/icon.ico')),
       settings: saved.tray,
+      // FR-UPD-07: never write the Windows login item from a profile that will be deleted.
+      manageLoginItem: testProfile === null,
       onShow: () => {
         win.show()
         win.focus()
@@ -508,7 +569,7 @@ function createWindow(): BrowserWindow {
     boundsTimer = setTimeout(() => {
       boundsTimer = null
       const bounds = win.getBounds()
-      void resolveDataDir(app.getPath('userData'))
+      void readDataDir()
         .then((dir) => saveWindowBounds(dir, bounds))
         .catch(() => undefined)
     }, 300)
@@ -525,7 +586,7 @@ function createWindow(): BrowserWindow {
   })
 
   win.once('ready-to-show', () => {
-    void resolveDataDir(app.getPath('userData'))
+    void readDataDir()
       .then((dir) => loadWindowBounds(dir))
       .then((saved) => {
         const area = screen.getDisplayMatching(win.getBounds()).workArea
@@ -636,7 +697,7 @@ app.whenReady().then(() => {
 
   // FR-DL-05: serve the pages of a dropped archive from the resolved Data folder. Resolved per
   // launch because the first-launch wizard can move the folder before any archive exists.
-  void resolveDataDir(app.getPath('userData')).then((dir) =>
+  void readDataDir().then((dir) =>
     installLocalArchiveProtocol(async () => dir)
   )
 
@@ -697,7 +758,7 @@ app.whenReady().then(() => {
       await appDb.close()
       appDb = null
       const { rollback } = await swapAppFiles({
-        dataDir: await resolveDataDir(app.getPath('userData')),
+        dataDir: await readDataDir(),
         stagedDbPath,
         stagedSettingsPath
       })
@@ -705,7 +766,7 @@ app.whenReady().then(() => {
     },
     reopenDatabase: async () => {
       if (appDb !== null) return
-      const dataDir = await resolveDataDir(app.getPath('userData'))
+      const dataDir = await readDataDir()
       const db = await openDatabase(dataDir)
       appDb = db
       app.on('will-quit', () => db.close())
@@ -720,7 +781,7 @@ app.whenReady().then(() => {
   // instead of surfacing later as a missing table.
   void (async () => {
     try {
-      const dataDir = await resolveDataDir(app.getPath('userData'))
+      const dataDir = await readDataDir()
       currentDataDir = dataDir
       const db = await openDatabase(dataDir)
       appDb = db

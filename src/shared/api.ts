@@ -99,6 +99,12 @@ export interface AppApi {
   getVersion(): Promise<string>
   /** FR-NAV-14: true when the app was launched by the E2E harness (the splash is skipped). */
   appIsE2E(): Promise<boolean>
+  /**
+   * The throwaway test profile this launch runs in, or null for the real app. Every folder the app
+   * writes lives under `%TEMP%\\yomuverse-profiles\\<name>\\`; the shell shows a badge and the
+   * settings screen offers the test-profile-only resets.
+   */
+  appProfile(): Promise<string | null>
   /** Native folder picker (FR-SYS-06). */
   pickFolder(title?: string): Promise<PickedFolder>
   /** Validated `settings.json` read (SRS 5.5, DAT-03). Returns the full settings object. */

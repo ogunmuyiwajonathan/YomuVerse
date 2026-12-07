@@ -8,12 +8,38 @@
 
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
+import { isInsideDir } from '../profile.js'
 import { SETTINGS_FILE, validateSettings, DEFAULT_SETTINGS, type Settings } from './settings.js'
 
 export const DATA_LOCATION_FILE = 'data-location.json'
 
-/** Read the data dir from the pointer file; falls back to `defaultUserData`. */
-export async function resolveDataDir(defaultUserData: string): Promise<string> {
+/**
+ * The one folder this launch may write in, when it is a throwaway test profile. Set once at
+ * startup (before any window exists); null means the normal, unrestricted app. Kept here so
+ * every reader goes through `resolveAppDataDir` and no call site can forget the boundary.
+ */
+let dataDirBoundary: string | null = null
+
+export function setDataDirBoundary(boundary: string | null): void {
+  dataDirBoundary = boundary
+}
+
+/** `resolveDataDir` for the running app: `app.getPath('userData')` plus the profile boundary. */
+export function resolveAppDataDir(defaultUserData: string): Promise<string> {
+  return resolveDataDir(defaultUserData, dataDirBoundary)
+}
+
+/**
+ * Read the data dir from the pointer file; falls back to `defaultUserData`.
+ *
+ * `boundary` is the one folder a throwaway test profile may write in. A pointer that names
+ * anything outside it is ignored — a copied or stale `data-location.json` must never send a test
+ * run into the real library.
+ */
+export async function resolveDataDir(
+  defaultUserData: string,
+  boundary: string | null = null
+): Promise<string> {
   try {
     const raw = await readFile(join(defaultUserData, DATA_LOCATION_FILE), 'utf8')
     const parsed: unknown = JSON.parse(raw)
@@ -23,7 +49,9 @@ export async function resolveDataDir(defaultUserData: string): Promise<string> {
       !Array.isArray(parsed) &&
       typeof (parsed as Record<string, unknown>)['dataDir'] === 'string'
     ) {
-      return (parsed as Record<string, string>)['dataDir'] ?? defaultUserData
+      const pointed = (parsed as Record<string, string>)['dataDir'] ?? defaultUserData
+      if (boundary !== null && !isInsideDir(boundary, pointed)) return defaultUserData
+      return pointed
     }
     return defaultUserData
   } catch {

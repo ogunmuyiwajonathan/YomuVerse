@@ -21,6 +21,7 @@ Read in this order. Where documents disagree, the one on the left wins.
 | 3 | `info/PRD.md` | Product context and rationale only |
 | 4 | `info/ROADMAP.md` | Build order and stage prompts |
 | 5 | `info/STAGES.md` | Progress tracker, VERIFY tracker, and the **Decision log (D-01…D-12)** |
+| — | `info/TEST-PROFILES.md` | How to run the app against a throwaway profile (clean-slate testing) |
 | — | `info/References/*.png` | **Visual style only.** Never a spec |
 
 **Authority rule (SRS 1.1):** where a mockup conflicts with the SRS, **the SRS wins**. Section 11 (Design Overrides) is the explicit list of what mockups get deleted. This is not theoretical — see the override column below.

@@ -31,7 +31,9 @@ Tick a box only on **evidence**: a command output, a screenshot, a number. Paste
 | 5 | Offline | v1 | ⬜ Not started | Stage 4 |
 | 6 | Updates | v1 | ⬜ Not started | Stage 4 |
 | 7 | Polish, backup/restore, data-folder move | v1 | ⬜ Not started | Stage 4 |
-| 8 | Ship | v1 | ⬜ Not started | 5, 6, 7 |
+| 7.4 | Throwaway test profiles | v1 | ✅ Done — `--profile=<name>` / `YOMUVERSE_PROFILE`, everything under `%TEMP%\yomuverse-profiles\<name>\`, own lock and engine port, badge, `profile:list/reset/clean` (2026-12-07) | 7 |
+| 7.5 | Automated end-to-end verification | v1 | ⬜ Not started — runs against a 7.4 profile | 7.4 |
+| 8 | Ship | v1 | ⬜ Not started | 5, 6, 7, 7.5 |
 | 9 | Backend | Later | 🔒 Split into 9a UI / 9b discussions / 9c accounts+moderation (FR-COM-06…11) | Privacy policy + backend contract before 9b |
 
 **Status key:** ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
@@ -832,6 +834,51 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 
 ---
 
+## Stage 7.4: Throwaway test profiles
+
+**Goal:** Run YomuVerse against a clean slate on demand — a disposable profile that owns every folder, database, cache, lock and port it uses — so first-run setup, the product tours and any wizard change can be walked again and again without touching the real library, and then deleted in one command.
+
+**Why this is its own stage, not a dev script:** before it, the app had exactly one `userData`, one data-folder pointer, one engine `rootDir`, one single-instance lock and one Windows login entry, and several of those were written on every launch. Testing first run therefore meant destroying the real installation, and the Stage 7.5 suite needs to start from an empty profile on every run. **Owner request, 2026-12-07:** walk the wizard and tour on a clean slate, keep the real profile intact, delete the test one afterwards.
+
+**SRS IDs:** NFR-15; FR-SETUP-01..07; FR-UI-09; FR-RDR-50; SYS-04, SYS-09; NFR-05
+
+**Status:** ✅ Done (2026-12-07) — the launch switch, the isolation and the management commands. The three test-profile-only Settings actions (§6) are the only open boxes.
+
+**Operator doc:** `info/TEST-PROFILES.md` (PowerShell commands, what is isolated, how cleanup behaves).
+
+**How it works:** one parsed request (`YOMUVERSE_PROFILE` or `--profile=<name>` / `--profile <name>`, never both) validated by `src/main/profile.ts`; `app.setPath('userData', …)` runs **before** the single-instance lock, so the lock is keyed on the profile; every app-side Data-folder read goes through one boundary-guarded resolver (`resolveAppDataDir`), which ignores a pointer naming anything outside the profile root instead of following it into the real library; the engine keeps its `rootDir` under the profile and already picks its own free loopback port; the backup and update schedulers do not start; the tray never writes the login item.
+
+### Done when
+
+- [x] `YOMUVERSE_PROFILE=<name>` and `--profile=<name>` / `--profile <name>` both start the same profile; setting both is refused (`set either YOMUVERSE_PROFILE or --profile, not both`) instead of guessed
+- [x] A name must be 1–64 characters of letters, digits, dash or underscore, starting with a letter or digit; empty, `..`, path separators, a leading dot, spaces and accents are refused with a sentence and exit code 2 before any window opens
+- [x] Electron's `userData`, SQLite, `settings.json`, `data-location.json`, Chromium caches, the engine database, extensions, downloads, page and cover caches all live under `%TEMP%\yomuverse-profiles\<name>\` — verified live: `sqlite ready: …\yomuverse-profiles\wizard\userData\yomuverse.db`, and the real `%APPDATA%\YomuVerse` received no write during a profile launch
+- [x] A profile runs beside the real app: its own single-instance lock (taken after `setPath`) and its own free engine port
+- [x] Choosing a different Data folder inside setup is refused unless the target is inside the profile, with a sentence naming the real app as the way to change it
+- [x] No automatic backup and no update check runs in a profile; Windows launch-at-login is never written (`manageLoginItem: false`), so the real autostart entry is left exactly as it was
+- [x] The window shows a **TEST PROFILE: <name>** pill at the bottom centre for the whole launch, tooltip naming the folder — including on the first-run wizard, which is where it matters most
+- [x] The wizard really starts empty in a profile: no tour overlay, empty localStorage, `setup-wizard` rendered, `customDataDir: false`
+- [x] `npm run profile:list` prints each profile's name, size and path; `profile:reset -- <name>` and `profile:clean` print path and size, refuse without a TTY unless `--yes`, and require typing the name
+- [x] Both delete commands refuse a profile that is still running (rename-first check) and delete nothing in that case; after the app quits, `profile:reset` frees the folder and reports the bytes
+- [x] `npm run dev:profile -- <name>` runs the normal dev server for that profile
+- [x] A test pins `scripts/profile.mjs` to `src/main/profile.ts` (name pattern, root, `isInsideDir`), so the CLI and the app can never disagree
+- [x] The operator doc lists every PowerShell command, what is isolated and what cleanup does
+- [ ] **Reset first-run state** — a Settings action, visible only in a profile, that wipes the profile's settings/pointer and returns to the wizard
+- [ ] **Replay tour** — the same, for the product tours (FR-UI-09 / FR-RDR-50)
+- [ ] **Simulate offline** — a profile-only switch that makes the app behave as if the network is down, so the failure states can be checked without pulling the cable
+
+### Non-goals
+- Sandboxing the app or the engine at the OS level; this is a folder boundary inside our own code, not a security sandbox.
+- Keeping profiles as long-term libraries or syncing them between machines — they live under `%TEMP%` on purpose.
+- Replacing `YOMUVERSE_E2E=1` for the Stage 7.5 suite: profiles give it the folder, lock and port; the E2E flag still turns off tours and the splash.
+
+### Report
+- Requirement IDs covered: NFR-15; FR-SETUP-01..07; SYS-04, SYS-09; NFR-05
+- Evidence: `src/main/profile.test.ts` + `src/main/data/dataLocation.test.ts` (25 tests), live launch log and badge probe (2026-12-07), `npm run profile:list` / `profile:reset` transcript
+- Still manual: the three Settings actions above
+
+---
+
 ## Stage 7.5: Automated end-to-end verification (before Ship)
 
 **Goal:** Prove the **built** app works the way a person uses it — first launch, setup, add a repo, install an extension, browse, read, close, reopen — automatically and repeatably, so a release never depends on someone remembering to click through everything.
@@ -844,7 +891,7 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 
 **Tool:** Playwright's first-party Electron driver (`_electron.launch`), against the **built** app. It gives real Chromium, real IPC, a trace, video and screenshots on failure, and one exit code. The existing `scripts/cdp.mjs` stays the manual debugging path; it is not the regression gate.
 
-**Prerequisite — isolation, first task, no exceptions:** a suite that writes into the real profile is unsafe to run. `resolveDataDir` gains a test-only `YOMUVERSE_DATA_DIR` override (checked before `data-location.json`) plus `YOMUVERSE_E2E=1` to disable the single-instance lock, tray, updater and both first-run tours (FR-UI-09/FR-RDR-50), so the suite never sees an offer card or a reader tour. It also skips the startup splash (FR-NAV-14), so the suite never waits on a landing animation. Each run starts from an empty temp folder and deletes it on success; on failure the folder and trace are kept.
+**Prerequisite — isolation, first task, no exceptions:** a suite that writes into the real profile is unsafe to run. **Stage 7.4** delivers the isolation: each run launches the built app with `--profile=<run name>`, so the lock, the data folder, the engine database and the port all belong to that run, and `profile:reset` deletes it afterwards. What 7.4 does not do is turn the UI's own interruptions off, so the suite also sets `YOMUVERSE_E2E=1` to disable the tray, the updater and both first-run tours (FR-UI-09/FR-RDR-50), so it never sees an offer card or a reader tour. It also skips the startup splash (FR-NAV-14), so the suite never waits on a landing animation. Each run starts from an empty profile directory and deletes it on success; on failure the folder and trace are kept.
 
 ### Done when
 - [ ] `npm run e2e` builds the app and runs the suite against a temp Data folder; the exit code is the verdict, and a failure saves a Playwright trace plus a screenshot
@@ -1520,4 +1567,4 @@ Owner: "add these to stagemd we will do that later." Nothing here blocks the cur
 | 0.168 | 2026-12-04 | **A Downloads chapter row has its own menu, and the list sorts Oldest/Newest.** Owner: the per-chapter controls should be there like Library's, by kebab and by right-click, and the chapter list should sort either way. Each row now carries the same `RowActionsMenu` the manga page uses, with state-matched actions: Pause this download (queued or downloading), Move to the front (queued), Resume download (paused), Retry download (failed), Remove from the queue with Undo (queued or failed), and Read chapter plus Delete download behind the destructive confirmation (stored). Every item calls an existing handler - `pauseChapter`/`resumeChapter`/`queueChapterFirst` from `downloadScope`, so a single-chapter pause and Pause all mean the same thing - and Read now goes through one `openChapter` helper instead of an inline navigate. Right-click on a row and Shift+F10 open the same menu, and `downloads-sort` toggles Oldest first / Newest first over the same merged list (newest is that list reversed, so the two can never disagree about reading order). Measured live over CDP on Overgeared 228 with the downloader stopped so the queue held: rows read #0,#1 then #1,#0 after one sort click and back again; the queued kebab read Pause this download / Move to the front / Remove from the queue; Pause left the row reading Paused with the chapter gone from the engine queue and the menu reduced to Resume download, which put it back as Queued; Move to the front took it from position 409 to 0; Remove took the row off the list and offered Undo, which brought the row and the queue entry back; right-click and Shift+F10 opened the identical menu; on a stored Eleceed chapter the menu read Read chapter / Delete download and Delete opened the Delete/Cancel confirmation, which was cancelled with the file still stored. Both probe chapters were dequeued and the downloader restored to STARTED. 57/57 targeted tests (6 files), eslint 0, tsc web 0, build green. |
 
 | 0.169 | 2026-12-04 | **The Downloads chapter order is remembered.** Owner: the Oldest/Newest toggle (0.168) reset itself as soon as the page was left, so the sort only ever held for one visit. It now lives in the `ui.viewPrefs` registry as `downloadsChapterOrder: ['oldest','newest']` with `oldest` as the default and is read through `useViewPref`, so it travels the same `settings:get/set` path as the Details sort and survives a restart; `validateViewPrefs` drops an unknown value, so a hand-edited profile falls back to reading order instead of reaching the toggle as a third state. Measured live: the toggle read Oldest first with rows 1508/1509, one click gave Newest first with 1509/1508, leaving the page and reopening it kept Newest first, `settings.json` then held `"downloadsChapterOrder": "newest"`, and a full app restart opened the page on Newest first before anything was clicked; toggling back wrote `"oldest"` and the owner's list was left that way. 40/40 targeted tests (5 files, including the new `validateViewPrefs` case), eslint 0, build green. `tsc -p tsconfig.web.json` still stops on one unrelated error from uncommitted work in the parallel tour session - `features/tour/AppTourHost.tsx(21,47)` reads a `setupCompleted` field that `SettingsState` does not have yet; neither this slice nor the build touches that file. |
-| 0.170 | 2026-12-07 | **Read chapters are no longer dimmed.** Owner: "i dont want that dim stop that" � the Details chapter list faded every read row to `opacity-60`, so a shelf of already-read chapters looked like a disabled list. The row class is now identical for read and unread chapters; the Unread filter and its count remain the way to tell them apart, and the in-progress row still shows its page. FR-DET-11, the Stage 3 C item and its acceptance box were updated to say the rows are never dimmed. |
+| 0.170 | 2026-12-07 | **Read chapters are no longer dimmed.** Owner: "i dont want that dim stop that" � the Details chapter list faded every read row to `opacity-60`, so a shelf of already-read chapters looked like a disabled list. The row class is now identical for read and unread chapters; the Unread filter and its count remain the way to tell them apart, and the in-progress row still shows its page. FR-DET-11, the Stage 3 C item and its acceptance box were updated to say the rows are never dimmed. |

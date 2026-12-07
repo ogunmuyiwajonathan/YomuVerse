@@ -21,6 +21,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "spike": "node scripts/spike-runner.mjs",
+    "profile:list": "node scripts/profile.mjs list",
+    "profile:reset": "node scripts/profile.mjs reset",
+    "profile:clean": "node scripts/profile.mjs clean",
+    "dev:profile": "node scripts/profile.mjs dev",
     "engine:fetch": "node scripts/fetch-engine.mjs",
     "engine:codegen": "node scripts/generate-engine-client.mjs",
     "readme:check": "node scripts/readme-check.mjs"

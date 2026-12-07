@@ -9,7 +9,7 @@
  *   default userData  →  pointer file's `dataDir` when present and valid  →  else default.
  */
 
-import { resolveDataDir, createSettingsStore, type SettingsStore } from './dataLocation.js'
+import { resolveAppDataDir, createSettingsStore, type SettingsStore } from './dataLocation.js'
 import type { Settings } from '@shared/settings'
 
 export interface SettingsService {
@@ -24,7 +24,7 @@ export function createSettingsService(defaultUserData: string): SettingsService 
   let store: SettingsStore | null = null
 
   const resolve = async (): Promise<{ dir: string; store: SettingsStore }> => {
-    dirPromise ??= resolveDataDir(defaultUserData)
+    dirPromise ??= resolveAppDataDir(defaultUserData)
     const dir = await dirPromise
     store ??= createSettingsStore(dir)
     return { dir, store }

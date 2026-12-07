@@ -4,6 +4,7 @@ import { CommandPalette } from '@/components/CommandPalette'
 import { ArchiveDropTarget } from '@/features/local/ArchiveDropTarget'
 import { EngineGate } from '@/components/EngineGate'
 import { SetupGate } from '@/components/SetupGate'
+import { TestProfileBadge } from '@/components/TestProfileBadge'
 import { ToastHost } from '@/components/Toast'
 import type { AppApi } from '@shared/api'
 
@@ -32,6 +33,9 @@ export default function App() {
 
   return (
     <>
+      {/* Owner 2026-12-07: a launch inside a throwaway profile says so on every screen, the
+          wizard included — the shell is not mounted during setup. */}
+      <TestProfileBadge />
       {/* FR-SETUP-01/07: the wizard owns a first launch, before the shell and its engine gate. */}
       <SetupGate>
         {/* SYS-09: a failed engine replaces the shell with an error screen and a Retry action. */}

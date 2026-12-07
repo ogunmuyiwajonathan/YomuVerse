@@ -68,6 +68,7 @@ import type {
 const api: AppApi = {
   getVersion: () => ipcRenderer.invoke('app:getVersion') as Promise<string>,
   appIsE2E: () => ipcRenderer.invoke('app:isE2E') as Promise<boolean>,
+  appProfile: () => ipcRenderer.invoke('app:profile') as Promise<string | null>,
   pickFolder: (title?: string) =>
     ipcRenderer.invoke('dialog:pickFolder', title) as Promise<PickedFolder>,
   settingsGet: () => ipcRenderer.invoke('settings:get') as Promise<Settings>,

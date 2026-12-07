@@ -30,7 +30,7 @@ import { createStorageMeter, clearCacheDirectory, engineCacheRoots, measureStora
 import { createScreenshotService, SCREENSHOTS_SUBDIR, type ScreenshotService } from '@main/data/screenshots'
 import type { ScreenshotEntry, ScreenshotSaveRequest } from '@shared/screenshots'
 import type { ClearCoversResult } from '@shared/setup'
-import { resolveDataDir } from '@main/data/dataLocation'
+import { resolveAppDataDir } from '@main/data/dataLocation'
 import { openArchiveBytes, readArchiveInfo } from '@main/local/archives'
 import { afterChaptersRead, idsFromKeys, queueNextUnread } from '@main/downloads/smart'
 import { applyLocalSource, scanLocalSource } from '@main/local/source'
@@ -247,6 +247,16 @@ export function setBackupScheduler(scheduler: BackupScheduler): void {
   backupScheduler = scheduler
 }
 
+/**
+ * The throwaway test profile this launch is running in, or null for the real one. Set once by the
+ * main entry point; the renderer only reads it to show its badge.
+ */
+let testProfileName: string | null = null
+
+export function setTestProfile(name: string | null): void {
+  testProfileName = name
+}
+
 /** Stage 6: the renderer and the main process share one discovery service, held inside registerIpc. */
 let updatesDiscovery: DiscoveryService | null = null
 export function getUpdatesDiscovery(): DiscoveryService | null {
@@ -283,6 +293,8 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
 
   ipcMain.handle('app:getVersion', () => app.getVersion())
   ipcMain.handle('app:isE2E', () => process.env['YOMUVERSE_E2E'] === '1')
+  // The name of the throwaway profile this launch writes to, or null. The badge reads only this.
+  ipcMain.handle('app:profile', () => testProfileName)
 
   // NFR-05: the screen shows a translated sentence, this keeps the real cause for View Logs.
   // Lazily created so `registerIpc` stays synchronous; the file lands next to settings.json.
@@ -293,7 +305,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     }`
     try {
       if (appLog === null) {
-        appLog = createRotatingLogger({ dir: await resolveDataDir(app.getPath('userData')) })
+        appLog = createRotatingLogger({ dir: await resolveAppDataDir(app.getPath('userData')) })
       }
       appLog.error(line)
     } catch {
@@ -2302,7 +2314,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
    * The bytes are what the renderer has: a sandboxed drop never hands over a filesystem path.
    */
   ipcMain.handle('local:openArchive', async (_event, request: unknown): Promise<LocalArchiveResult> => {
-    const dataDir = await resolveDataDir(app.getPath('userData'))
+    const dataDir = await resolveAppDataDir(app.getPath('userData'))
     try {
       if (typeof request !== 'object' || request === null) {
         throw new Error('local:openArchive expects an archive request')
@@ -2322,7 +2334,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
 
   /** FR-DL-05: the pages of an archive opened earlier, for a reload or a shared link. */
   ipcMain.handle('local:archiveInfo', async (_event, id: unknown): Promise<LocalArchiveResult> => {
-    const dataDir = await resolveDataDir(app.getPath('userData'))
+    const dataDir = await resolveAppDataDir(app.getPath('userData'))
     try {
       if (typeof id !== 'string') throw new Error('local:archiveInfo expects an archive id')
       return { ok: true, archive: await readArchiveInfo(dataDir, id) }

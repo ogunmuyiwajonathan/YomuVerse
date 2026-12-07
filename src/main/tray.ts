@@ -48,8 +48,14 @@ export function createAppTray(options: {
   settings: TraySettings
   onShow: () => void
   onQuit: () => void
+  /**
+   * A test profile must not touch the real login item: `applyLaunchAtLogin(false)` *removes* the
+   * registry entry, so with a fresh profile's default settings it would silently turn the
+   * owner's autostart off. Absent means true.
+   */
+  manageLoginItem?: boolean
 }): AppTray {
-  applyLaunchAtLogin(options.settings.launchAtLogin)
+  if (options.manageLoginItem !== false) applyLaunchAtLogin(options.settings.launchAtLogin)
   const tray = new Tray(options.icon)
   tray.setToolTip('YomuVerse')
   tray.setContextMenu(trayMenu(options.onShow, options.onQuit))

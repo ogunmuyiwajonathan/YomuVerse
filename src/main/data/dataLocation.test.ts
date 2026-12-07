@@ -2,12 +2,18 @@
  * Stage 1b slice 1 tests: settings validation (SRS 5.5) + data-dir pointer + store I/O (DAT-03).
  * Pure filesystem tests in a temp dir — no Electron, no real userData touched.
  */
-import { describe, expect, it, beforeEach } from 'vitest'
+import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, writeFile, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { validateSettings, DEFAULT_SETTINGS } from './settings.js'
-import { resolveDataDir, writeDataDir, createSettingsStore } from './dataLocation.js'
+import {
+  resolveAppDataDir,
+  resolveDataDir,
+  setDataDirBoundary,
+  writeDataDir,
+  createSettingsStore
+} from './dataLocation.js'
 
 describe('validateSettings', () => {
   it('accepts the full SRS 5.5 shape unchanged', () => {
@@ -65,6 +71,39 @@ describe('data-dir pointer', () => {
   it('ignores a corrupt pointer', async () => {
     await writeFile(join(dir, 'data-location.json'), '{oops', 'utf8')
     await expect(resolveDataDir(dir)).resolves.toBe(dir)
+  })
+
+  /**
+   * The test-profile boundary (2026-12-07): a profile's pointer may only name a folder inside the
+   * profile. A copied or hand-edited pointer that reaches the real library is ignored, never read.
+   */
+  describe('profile boundary', () => {
+    afterEach(() => {
+      setDataDirBoundary(null)
+    })
+
+    it('honours a pointer inside the boundary', async () => {
+      const inside = join(dir, 'profile', 'data')
+      await writeDataDir(dir, inside)
+      await expect(resolveDataDir(dir, join(dir, 'profile'))).resolves.toBe(inside)
+    })
+
+    it('ignores a pointer that leaves the boundary', async () => {
+      await writeDataDir(dir, 'D:\\YomuData')
+      const root = join(dir, 'profile')
+      await expect(resolveDataDir(dir, root)).resolves.toBe(dir)
+    })
+
+    it('carries the boundary through resolveAppDataDir, and a reset clears it', async () => {
+      const root = join(dir, 'profile')
+      const inside = join(root, 'data')
+      await writeDataDir(dir, inside)
+      setDataDirBoundary(root)
+      await expect(resolveAppDataDir(dir)).resolves.toBe(inside)
+      setDataDirBoundary(null)
+      await writeDataDir(dir, 'D:\\YomuData')
+      await expect(resolveAppDataDir(dir)).resolves.toBe('D:\\YomuData')
+    })
   })
 })
 
