@@ -857,6 +857,7 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 - [ ] **Persistence (FR-UI-04):** switch Extensions to grid + Z–A, visit Data and storage, return — still grid + Z–A; **quit and relaunch the same temp profile** — still grid + Z–A; the same for Browse's selected source
 - [ ] **18+ gate:** with adult off the catalogue hides NSFW rows and shows the hidden-count notice; enabling it reveals them
 - [ ] **Failure state:** with the engine stopped, the affected screen shows the translated sentence and a working Retry — never a raw IPC string, never a silent empty pane
+- [ ] **Pointer rails:** the Continue reading strip and a Discover rail drag with the mouse — the strip scrolls 1:1, settles onto a card edge, and the release does not open the card it started on; a plain click still opens the saved chapter; `ArrowRight` on the focused strip steps one card
 - [ ] **On disk:** `settings.json` contains `ui.viewPrefs`; installed extensions are still listed after a relaunch
 - [ ] **Determinism:** two consecutive clean runs both pass, and a deliberately broken build (one IPC handler removed) fails with a message that names the screen and the action
 - [ ] **Wiring:** the suite is a required step before publishing a release, and Stage 8's release gate references it

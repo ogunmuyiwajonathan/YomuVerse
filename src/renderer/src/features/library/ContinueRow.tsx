@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 
 import { MangaCover } from '@/components/MangaCover'
 import { useEngineStatus } from '@/lib/useEngineStatus'
+import { useRailDrag } from '@/lib/useRailDrag'
 import { useSettings } from '@/store/settings'
 import type { LibraryEntry } from '@shared/library'
 import {
@@ -33,6 +34,19 @@ export function ContinueRow({ shelf }: { shelf: readonly LibraryEntry[] }) {
     () => continueEntries(shelf, reading, undefined, incognito),
     [shelf, reading, incognito]
   )
+  // Same drag, glide, snap and keyboard step as Discover's rows (`useRailDrag`).
+  const {
+    attach,
+    dragging,
+    onScroll,
+    onKeyDown,
+    onPointerDown,
+    onPointerMove,
+    onPointerUp,
+    onPointerCancel,
+    onDragStart,
+    onClickCapture
+  } = useRailDrag({ snap: true })
 
   const sources = useQuery({
     queryKey: ['browse', 'sources'],
@@ -77,7 +91,25 @@ export function ContinueRow({ shelf }: { shelf: readonly LibraryEntry[] }) {
         </h2>
         <span className="text-[11px] text-text-subtle">Pick up where you left off</span>
       </div>
-      <div className="flex gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div
+        ref={attach}
+        role="group"
+        aria-label={`Continue reading, ${cards.length} ${cards.length === 1 ? 'title' : 'titles'}`}
+        tabIndex={0}
+        onScroll={onScroll}
+        onKeyDown={onKeyDown}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onDragStart={onDragStart}
+        onClickCapture={onClickCapture}
+        data-dragging={dragging ? 'true' : 'false'}
+        data-testid="library-continue-rail"
+        className={`flex cursor-grab gap-2.5 overflow-x-auto scroll-smooth pb-1 select-none active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden snap-x snap-mandatory focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+          dragging ? '**:pointer-events-none' : ''
+        }`}
+      >
         {cards.map((card) => (
           <ContinueCard key={card.recent.key} card={card} onOpen={() => open(card)} />
         ))}

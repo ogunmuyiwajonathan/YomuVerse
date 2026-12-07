@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { DiscoverRail } from './DiscoverRail'
-import { RAIL_FEEL, resetRailFeel, setRailFeel } from './rail'
+import { RAIL_FEEL, resetRailFeel, setRailFeel } from '@/lib/rail'
 
 /**
  * The rail is a hook-driven component, so this renders it to static markup: no effects run, which
