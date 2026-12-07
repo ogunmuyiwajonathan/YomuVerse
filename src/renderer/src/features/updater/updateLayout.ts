@@ -2,7 +2,8 @@
  * Shared geometry, class strings and store-bound handlers for the update surfaces.
  *
  * Two reasons this lives outside the components. First, the icon and the panel must agree on one
- * 40px square, or the panel's anchor walks away from the icon the user pressed. Second, a component
+ * square (see `ICON_SIZE`), or the panel's anchor walks away from the icon the user pressed.
+ * Second, a component
  * file that also exports helpers breaks Vite's fast refresh
  * (`react-refresh/only-export-components`), so every non-component export lives here instead: the
  * `<X>.tsx` files export components only.
@@ -11,14 +12,45 @@
  * updater store (FR-ABOUT-05j).
  */
 
+import type { CSSProperties } from 'react'
+
 import { TOP_BAR_PX } from '@shared/config'
 import { formatBytes, formatReleaseDate, type IconInsets } from '@shared/updater/policy'
 import { SIDEBAR_COLLAPSED_REM, SIDEBAR_EXPANDED_REM } from '@/lib/nav'
 import { useUpdaterStore } from '@/store/updater'
 
-/** The icon is a 40px square; `ICON_CLASS` is that same square in Tailwind form, so the two cannot drift. */
-export const ICON_SIZE = 40
-export const ICON_CLASS = 'size-10'
+/**
+ * FR-ABOUT-05f: the icon's edge in CSS pixels, and the one place its size is written.
+ *
+ * The circle, the progress ring, the download glyph, the drag clamp and the panel anchor all read
+ * this constant, and the button publishes it to CSS as `--update-icon-size`, so the class strings
+ * carry `var(--update-icon-size)` instead of a size of their own. Owner, 2026-12-05: a 56 px
+ * circle (3.5rem) so it reads next to the sidebar, with a ~26 px glyph and a 3 px ring.
+ */
+export const ICON_SIZE = 56
+/** The download glyph inside the circle. */
+export const ICON_GLYPH_SIZE = 26
+export const ICON_CLASS = 'size-[var(--update-icon-size)]'
+export const ICON_GLYPH_CLASS = 'size-[var(--update-icon-glyph)]'
+
+/**
+ * The custom properties `ICON_CLASS`/`ICON_GLYPH_CLASS` consume, set on the button from the
+ * constants above. One number, one source: a size change here moves the ring, the clamp and the
+ * panel anchor with it.
+ */
+export const ICON_STYLE_VARS: CSSProperties & Record<`--${string}`, string> = {
+  '--update-icon-size': `${ICON_SIZE}px`,
+  '--update-icon-glyph': `${ICON_GLYPH_SIZE}px`
+}
+
+/**
+ * FR-ABOUT-05h: the progress ring. 3 px wide and inset far enough that the stroke sits inside the
+ * circle instead of clipping on its edge; `ICON_RING_CIRCUMFERENCE` is what the dash maths uses.
+ */
+export const ICON_RING_STROKE = 3
+export const ICON_RING_INSET = 4
+export const ICON_RING_RADIUS = ICON_SIZE / 2 - ICON_RING_INSET
+export const ICON_RING_CIRCUMFERENCE = 2 * Math.PI * ICON_RING_RADIUS
 
 export interface Viewport {
   width: number

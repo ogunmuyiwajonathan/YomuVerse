@@ -13,6 +13,8 @@ import { resetUpdaterStoreForTests, useUpdaterStore } from '@/store/updater'
 import {
   EDGE_MARGIN,
   FALLBACK_VIEWPORT,
+  ICON_RING_RADIUS,
+  ICON_RING_STROKE,
   ICON_SIZE,
   PANEL_GAP,
   nextFocusIndex,
@@ -55,9 +57,18 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('icon size token', () => {
+  it('is the 56px circle the owner asked for, with a ring that fits inside it', () => {
+    expect(ICON_SIZE).toBe(56)
+    // The stroke is centred on the radius line, so half of it must stay inside the circle edge.
+    expect(ICON_RING_RADIUS + ICON_RING_STROKE / 2).toBeLessThan(ICON_SIZE / 2)
+    expect(ICON_RING_STROKE).toBe(3)
+  })
+})
+
 describe('panelPosition', () => {
   it('opens on the roomier side of the icon', () => {
-    // The icon is a 40px square; the panel takes the side with more room and keeps one gap.
+    // The icon is one `ICON_SIZE` square; the panel takes the side with more room and keeps one gap.
     const nearRight = panelPosition({ x: VIEWPORT.width - ICON_SIZE, y: 380 }, VIEWPORT, PANEL)
     expect(nearRight.left + PANEL.width).toBe(VIEWPORT.width - ICON_SIZE - PANEL_GAP)
 

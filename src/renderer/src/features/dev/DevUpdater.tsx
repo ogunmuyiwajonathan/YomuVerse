@@ -16,6 +16,7 @@ import { useUpdaterStore } from '@/store/updater'
 import { LaunchCard } from '@/features/updater/LaunchCard'
 import { UpdateButton } from '@/features/updater/UpdateButton'
 import { UpdatePanel } from '@/features/updater/UpdatePanel'
+import { ICON_GLYPH_SIZE, ICON_RING_STROKE, ICON_SIZE } from '@/features/updater/updateLayout'
 
 /**
  * A release shaped like the one the real updater will forward, notes included: a heading, prose,
@@ -256,6 +257,9 @@ export function DevUpdater() {
         <div>updatedTo: {updatedTo ?? 'null'}</div>
         <div>
           iconPosition: {iconPosition.x.toFixed(2)} / {iconPosition.y.toFixed(2)}
+        </div>
+        <div>
+          icon: {ICON_SIZE}px · glyph {ICON_GLYPH_SIZE}px · ring {ICON_RING_STROKE}px
         </div>
         <button
           type="button"

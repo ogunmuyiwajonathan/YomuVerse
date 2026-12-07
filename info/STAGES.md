@@ -987,8 +987,11 @@ Items 1, 3, 5 and 6 are closed by D-36…D-38 and the 0.10 change row; item 2 is
 Owner-specified 2026-12-03. This is the shape the UI must have; the mock-first build order below
 lets it be built before the release stage exists.
 
-1. **Floating update icon (FR-ABOUT-05f).** A circular button with a download icon, shown **only
-   while an update is available** and app-wide by default at the bottom-right of the window. It is
+1. **Floating update icon (FR-ABOUT-05f).** A circular button with a download icon — **56 px across
+   (3.5rem) with a 26 px glyph and a 3 px progress ring**, and one size constant (`ICON_SIZE`) behind
+   the circle, the ring, the drag clamp and the panel anchor, published to CSS as
+   `--update-icon-size` — shown **only while an update is available** and app-wide by default at the
+   bottom-right of the window. It is
    **hidden in the reader** (the reader owns its own chrome and a floating button over a page is
    noise). It can be **dragged anywhere inside the window** and **stays exactly where it is
    dropped** — no edge snapping, no settle animation. The position is stored as **x/y fractions**
@@ -1110,8 +1113,9 @@ tour actually covers the updater**; otherwise skip them — an anchor with no st
       Settings boards — no surface calls the updater API directly (FR-ABOUT-05j)
 - [ ] The floating icon appears only while an update waits, is hidden in the reader, stays exactly
       where dropped (no snapping; only clamped inside the window), keeps its relative x/y position
-      across resize/maximize, survives a restart, and Reset icon position restores the default
-      (FR-ABOUT-05f)
+      across resize/maximize, survives a restart, and Reset icon position restores the default. It
+      is a **56 px** circle (26 px glyph, 3 px ring) and that one size drives the ring, the dimmed
+      skipped state, the drag clamp and the panel anchor (FR-ABOUT-05f)
 - [ ] The Settings dot, the Tray & updates dot and the `v0.0.1 · Update available` line appear and
       clear together, from the same store (FR-ABOUT-05g, 05j)
 - [ ] The panel opens anchored to the icon, closes on outside click / Esc / the icon, and a download

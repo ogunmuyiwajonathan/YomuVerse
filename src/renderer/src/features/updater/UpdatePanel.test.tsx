@@ -56,6 +56,7 @@ import {
 import { UpdatePanel } from './UpdatePanel'
 import {
   EDGE_MARGIN,
+  ICON_SIZE,
   onEscapeKeyDown,
   panelPosition,
   pressRestart,
@@ -100,6 +101,24 @@ describe('UpdatePanel (FR-ABOUT-05h)', () => {
   it('renders nothing while the panel is closed', () => {
     useUpdaterStore.setState((previous) => ({ ...previous, phase: 'available', release: RELEASE }))
 
+    expect(renderPanel()).toBe('')
+  })
+
+  it('cannot outlive its icon: a dismissed icon leaves no orphaned panel', () => {
+    // `later()` closes both, but the gate is the backstop: whatever leaves `panelOpen` set, a panel
+    // with no icon to anchor to must not render.
+    openPanel()
+    expect(renderPanel()).toContain('Update available')
+
+    useUpdaterStore.setState((previous) => ({ ...previous, dismissedThisLaunch: true }))
+    expect(renderPanel()).toBe('')
+  })
+
+  it('closes with the icon when the app goes offline', () => {
+    openPanel()
+    expect(renderPanel()).toContain('Update available')
+
+    useUpdaterStore.setState((previous) => ({ ...previous, phase: 'offline', online: false }))
     expect(renderPanel()).toBe('')
   })
 
@@ -256,15 +275,16 @@ describe('UpdatePanel (FR-ABOUT-05h)', () => {
     expect(right.left + size.width).toBe(1240 - 12)
     // An icon at the left edge puts the panel on its right, one gap and one icon away.
     const left = panelPosition({ x: 0, y: 380 }, viewport, size)
-    expect(left.left).toBe(0 + 40 + 12)
+    expect(left.left).toBe(0 + ICON_SIZE + 12)
     // A bottom-edge icon puts the panel above it.
     const bottom = panelPosition({ x: 620, y: 760 }, viewport, size)
     expect(bottom.top + size.height).toBe(760 - 12)
     // A top-edge icon puts the panel below it.
-    expect(panelPosition({ x: 620, y: 0 }, viewport, size).top).toBe(0 + 40 + 12)
-    // A viewport shorter than the panel still keeps the 12px margin.
-    expect(panelPosition({ x: 620, y: 160 }, { width: 1280, height: 200 }, size)).toEqual({
-      left: 672,
+    expect(panelPosition({ x: 620, y: 0 }, viewport, size).top).toBe(0 + ICON_SIZE + 12)
+    // A viewport shorter than the panel still keeps the 12px margin; at x=900 the roomier side
+    // is unambiguously the left one, so the expectation does not sit on the flip midpoint.
+    expect(panelPosition({ x: 900, y: 160 }, { width: 1280, height: 200 }, size)).toEqual({
+      left: 528,
       top: 12
     })
 

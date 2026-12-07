@@ -414,6 +414,16 @@ describe('updater store: prompts', () => {
     expect(storage.readJson().dismissedCount).toBe(2)
   })
 
+  it('later closes the open panel with the icon, so no orphaned popover is left behind', () => {
+    store().devSet({ phase: 'available', release: RELEASE })
+    store().openPanel()
+    expect(store().panelOpen).toBe(true)
+
+    store().later()
+    expect(store().panelOpen).toBe(false)
+    expect(iconVisible(store().state())).toBe(false)
+  })
+
   it('skip stores the version, silences the card, and a newer release clears the skip', () => {
     store().devSet({ phase: 'available', release: RELEASE })
     store().markCardShown()

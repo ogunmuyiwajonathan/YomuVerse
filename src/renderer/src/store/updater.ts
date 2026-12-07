@@ -507,7 +507,9 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
     // Load stored prefs first so an early "Later" cannot overwrite a stored dismissal count.
     get().hydrate()
     const dismissedCount = Math.min(UPDATER_COUNT_MAX, get().dismissedCount + 1)
-    set({ dismissedThisLaunch: true, cardOpen: false, dismissedCount })
+    // The icon is the panel's anchor, so "Later" takes both away in one write: leaving the panel
+    // open over a hidden icon strands an orphaned popover with no way back to it.
+    set({ dismissedThisLaunch: true, cardOpen: false, panelOpen: false, dismissedCount })
     persistPrefs({ dismissedCount })
   },
 

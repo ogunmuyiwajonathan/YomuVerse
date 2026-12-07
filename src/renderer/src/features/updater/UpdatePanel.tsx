@@ -7,8 +7,8 @@
  * updater store (FR-ABOUT-05j); this file only arranges them.
  *
  * Geometry, class strings and the store-bound handlers live in `./updateLayout`, both so the icon
- * and the panel share one 40px square and so this file exports nothing but the component (fast
- * refresh).
+ * and the panel share one icon square (`ICON_SIZE`) and so this file exports nothing but the
+ * component (fast refresh).
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
@@ -18,6 +18,7 @@ import {
   clampProgress,
   formatBytes,
   hasUpdate,
+  iconVisible,
   primaryAction,
   iconPositionToPixels
 } from '@shared/updater/policy'
@@ -49,9 +50,14 @@ import {
  * FR-ABOUT-05h: the panel has content for every phase that still owns a release, including a
  * failed download. `hasUpdate` deliberately excludes `error` (there is no download to offer), so
  * the error phase is named here rather than broadening a shared rule the icon also uses.
+ *
+ * The panel is a popover anchored to the icon, so it can never outlive it: whenever the icon is
+ * gone (Later, offline, skipped with a held release) the panel closes with it in the same render,
+ * whatever left `panelOpen` set.
  */
 function shouldRenderPanel(state: UpdaterState): boolean {
   if (state.release === null) return false
+  if (!iconVisible(state)) return false
   // A background re-check keeps the surface mounted while a release is held (FR-ABOUT-05q), so the
   // panel's focus and a half-confirmed Restart are not lost for the mock's 400 ms.
   if (state.phase === 'checking') return true

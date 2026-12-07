@@ -34,7 +34,12 @@ import { useSettings } from '@/store/settings'
 import { useUpdaterStore } from '@/store/updater'
 import {
   ICON_CLASS,
+  ICON_GLYPH_CLASS,
+  ICON_RING_CIRCUMFERENCE,
+  ICON_RING_RADIUS,
+  ICON_RING_STROKE,
   ICON_SIZE,
+  ICON_STYLE_VARS,
   iconInsets,
   readViewport,
   type Point,
@@ -51,10 +56,6 @@ const CLICK_SLOP_PX = 4
 
 /** A click that ends a drag arrives right after it; anything later is a real, separate click. */
 const DRAG_CLICK_WINDOW_MS = 500
-
-/** The ring sits 2px inside the 40px button, leaving room for its 2px stroke. */
-const RING_RADIUS = ICON_SIZE / 2 - 2
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 
 interface DragSession {
   pointerId: number
@@ -206,7 +207,7 @@ export function UpdateButton({ hidden = false }: UpdateButtonProps): ReactElemen
 
   const downloading = phase === 'downloading'
   const percent = clampProgress(progress ?? 0)
-  const ringOffset = RING_CIRCUMFERENCE * (1 - percent / 100)
+  const ringOffset = ICON_RING_CIRCUMFERENCE * (1 - percent / 100)
   const label = version === null ? 'Update available' : `Update available, version ${version}`
 
   const classes = [
@@ -235,7 +236,7 @@ export function UpdateButton({ hidden = false }: UpdateButtonProps): ReactElemen
       aria-haspopup="dialog"
       aria-expanded={panelOpen}
       className={`${classes} touch-none`}
-      style={{ left: position.x, top: position.y }}
+      style={{ left: position.x, top: position.y, ...ICON_STYLE_VARS }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -256,17 +257,17 @@ export function UpdateButton({ hidden = false }: UpdateButtonProps): ReactElemen
           <circle
             cx={ICON_SIZE / 2}
             cy={ICON_SIZE / 2}
-            r={RING_RADIUS}
+            r={ICON_RING_RADIUS}
             fill="none"
             stroke="currentColor"
-            strokeWidth="2"
-            strokeDasharray={RING_CIRCUMFERENCE}
+            strokeWidth={ICON_RING_STROKE}
+            strokeDasharray={ICON_RING_CIRCUMFERENCE}
             strokeDashoffset={ringOffset}
             className="text-accent"
           />
         </svg>
       ) : null}
-      <Download className="size-5" aria-hidden="true" />
+      <Download className={ICON_GLYPH_CLASS} aria-hidden="true" />
     </button>
   )
 }

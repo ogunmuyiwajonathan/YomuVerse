@@ -103,7 +103,9 @@ describe('UpdateButton', () => {
     expect(html).toContain('title="Update available, version 0.1.0"')
     expect(html).toContain('animate-pulse')
     expect(html).toContain('fixed')
-    expect(html).toContain('size-10')
+    expect(html).toContain('size-[var(--update-icon-size)]')
+    expect(html).toContain('--update-icon-size:56px')
+    expect(html).toContain('--update-icon-glyph:26px')
     expect(html).toContain('rounded-full')
     expect(html).toContain('touch-none')
   })
@@ -140,10 +142,10 @@ describe('UpdateButton', () => {
     withRelease()
     const html = renderButton()
 
-    // The 1280×800 fallback viewport, 40px square, an 8px margin: the stored far corner (1/1)
-    // clamps to 1232/752. The top strip and sidebar only raise the minimum, never this corner.
-    expect(html).toMatch(/left:\s*1232px/)
-    expect(html).toMatch(/top:\s*752px/)
+    // The 1280×800 fallback viewport, the 56px square, an 8px margin: the stored far corner (1/1)
+    // clamps to 1216/736. The top strip and sidebar only raise the minimum, never this corner.
+    expect(html).toMatch(/left:\s*1216px/)
+    expect(html).toMatch(/top:\s*736px/)
   })
 
   it('renders nothing offline when no release is known', () => {
