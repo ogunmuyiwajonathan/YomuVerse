@@ -1,8 +1,12 @@
 import { useState } from 'react'
+import { Info } from 'lucide-react'
 
-import { TopBar } from '@/components/TopBar'
+import { PageBanner } from '@/components/PageBanner'
+import { ScreenHeader } from '@/components/ScreenHeader'
+import { WindowBar } from '@/components/WindowBar'
 import { Wordmark } from '@/components/Wordmark'
 import { useEngineStatus } from '@/lib/useEngineStatus'
+import { TourReplayCard } from '@/features/tour/TourReplayCard'
 import { toast } from '@/store/toasts'
 
 /** `navigator.userAgent` is the only runtime string the renderer can read without another IPC. */
@@ -64,11 +68,25 @@ export function AboutScreen({ version }: { version: string }) {
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <TopBar title="About" />
+    <div className="relative h-full">
+      <div className="relative isolate h-full overflow-y-auto">
+        <PageBanner heightClassName="h-[190px]" />
+        <WindowBar
+          testid="about-drag-bar"
+          className="absolute inset-x-0 top-0 border-0 bg-transparent"
+        >
+          {null}
+        </WindowBar>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl px-6 py-8" data-testid="about">
+        <div className="mx-auto w-full max-w-3xl px-6 pt-5">
+          <ScreenHeader
+            icon={<Info aria-hidden="true" className="size-5" />}
+            title="About"
+            subtitle="The engine, the versions and the diagnostics behind YomuVerse."
+          />
+        </div>
+
+        <div className="mx-auto w-full max-w-3xl px-6 py-6" data-testid="about">
           <div className="flex items-center gap-3">
             <span className="scale-125">
               <Wordmark />
@@ -115,6 +133,8 @@ export function AboutScreen({ version }: { version: string }) {
           <p className="mt-2 text-xs text-text-muted">
             Update checks arrive with the release channel in a later build.
           </p>
+
+          <TourReplayCard />
 
           <p className="mt-8 max-w-prose text-sm">
             YomuVerse does not host or provide any manga content. Sources come from extensions you

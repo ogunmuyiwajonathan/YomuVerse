@@ -97,6 +97,84 @@
   }
 }
 
+/*
+ * Tour entrance beats (FR-UI-09). The welcome card and its logo rise once on mount; the finish
+ * checkmark and the completed progress segment pop once. Kept here rather than in an injected
+ * <style> for the same CSP reason as `shimmer` (D-38), and the reduced-motion rule at the bottom
+ * of this file collapses all of them.
+ */
+@keyframes tour-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes tour-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/*
+ * The ghost cursor's "show, don't tell" beat (FR-UI-09). Keyframes rather than timers: a hidden
+ * or occluded window throttles timers and requestAnimationFrame, which froze the demo mid-beat.
+ * `--ghost-dx/dy` carry the measured distance; 54% ≈ 620 ms of the 1150 ms beat, where the press
+ * and its ripple (their own delayed animations) take over.
+ */
+@keyframes tour-ghost-path {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  54% {
+    transform: translate3d(var(--ghost-dx, 0px), var(--ghost-dy, 0px), 0);
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--ghost-dx, 0px), var(--ghost-dy, 0px), 0);
+    opacity: 0;
+  }
+}
+
+@keyframes tour-ghost-press {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(0.86);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes tour-ghost-ripple {
+  0% {
+    opacity: 0.6;
+    transform: scale(0.3);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.2);
+  }
+}
+
 @layer base {
   :root {
     color-scheme: dark;

@@ -19,6 +19,22 @@ import { useSettings } from '@/store/settings'
 import { useUpdaterStore } from '@/store/updater'
 import { hasUpdate } from '@shared/updater/policy'
 
+/**
+ * Rail rows the tours point at (FR-UI-09). The rail step highlights the whole rail but its ghost
+ * cursor should press a real row, and the later steps point at their own entry so the tour can
+ * carry the user from screen to screen.
+ */
+const RAIL_TOUR_ANCHORS: Record<string, string | undefined> = {
+  library: 'nav-library',
+  browse: 'nav-discover',
+  updates: 'nav-updates',
+  downloads: 'nav-downloads',
+  categories: 'nav-categories',
+  statistics: 'nav-statistics',
+  storage: 'nav-storage',
+  settings: 'nav-settings'
+}
+
 export interface SidebarBadge {
   readonly count: number
   /** What is waiting, without the number: "extension update available". */
@@ -317,7 +333,13 @@ function SidebarRow({
   // is visible - and it must be the styled one (D-45), never the native `title` box.
   if (!collapsed) {
     return (
-      <NavLink to={item.path} aria-label={rowLabel} style={rowStyle} className={row}>
+      <NavLink
+        to={item.path}
+        aria-label={rowLabel}
+        data-tour={RAIL_TOUR_ANCHORS[item.id]}
+        style={rowStyle}
+        className={row}
+      >
         {content}
       </NavLink>
     )
@@ -330,6 +352,7 @@ function SidebarRow({
         to={item.path}
         aria-label={rowLabel}
         data-testid={`nav-${item.id}`}
+        data-tour={RAIL_TOUR_ANCHORS[item.id]}
         style={rowStyle}
         className={row}
       >

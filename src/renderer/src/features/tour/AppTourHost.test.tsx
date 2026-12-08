@@ -20,7 +20,7 @@ function renderHost(): string {
 }
 
 beforeEach(() => {
-  useTour.setState({ activeTour: null, stepIndex: 0, completed: false })
+  useTour.setState({ activeTour: null, stepIndex: 0, completed: false, celebrate: false })
   useSettings.setState({
     loaded: true,
     tours: { app: false, reader: false },
@@ -43,6 +43,11 @@ describe('AppTourHost', () => {
     // static markup. The never-empty guarantee is asserted directly on TourOverlay (rect=null
     // still renders the card); here we only prove the host mounts without throwing.
     useTour.setState({ activeTour: 'app', stepIndex: 0 })
+    expect(() => renderHost()).not.toThrow()
+  })
+
+  it('mounts on the closing card too, so a resumed tour always has a card', () => {
+    useTour.setState({ activeTour: 'app', stepIndex: 6 })
     expect(() => renderHost()).not.toThrow()
   })
 })

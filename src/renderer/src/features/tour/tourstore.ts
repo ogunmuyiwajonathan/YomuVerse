@@ -11,6 +11,11 @@ interface TourState {
    * leaves it false so the next launch resumes instead of treating it as done (FR-UI-09).
    */
   completed: boolean
+  /**
+   * An action step's real event just fired. The card shows the success beat for ~500 ms, then
+   * the host advances. Never advanced by a button — only by the app write itself.
+   */
+  celebrate: boolean
   /** `fromStep` is the persisted resume point; it is clamped to the current step list. */
   start: (tour: TourId, fromStep?: number) => void
   /** The tour is done on purpose: mark it seen and clear the resume point. */
@@ -30,27 +35,28 @@ interface TourState {
 }
 
 function canAdvance(step: TourStep | undefined): boolean {
-  return step !== undefined && step.kind === 'info'
+  return step !== undefined && (step.kind === 'info' || step.kind === 'welcome')
 }
 
 export const useTour = create<TourState>((set, get) => ({
   activeTour: null,
   stepIndex: 0,
   completed: false,
+  celebrate: false,
 
   start: (tour, fromStep = 0) => {
     const steps = stepsFor(tour)
     const index = Math.min(Math.max(0, Math.trunc(fromStep)), Math.max(0, steps.length - 1))
-    set({ activeTour: tour, stepIndex: index, completed: false })
+    set({ activeTour: tour, stepIndex: index, completed: false, celebrate: false })
   },
 
-  finish: () => set({ activeTour: null, stepIndex: 0, completed: true }),
-  pause: () => set({ activeTour: null, stepIndex: 0, completed: false }),
+  finish: () => set({ activeTour: null, stepIndex: 0, completed: true, celebrate: false }),
+  pause: () => set({ activeTour: null, stepIndex: 0, completed: false, celebrate: false }),
 
   back: () => {
     const { activeTour, stepIndex } = get()
     if (activeTour === null || stepIndex === 0) return
-    set({ stepIndex: stepIndex - 1 })
+    set({ stepIndex: stepIndex - 1, celebrate: false })
   },
 
   next: () => {
@@ -63,7 +69,7 @@ export const useTour = create<TourState>((set, get) => ({
       get().finish()
       return
     }
-    set({ stepIndex: stepIndex + 1 })
+    set({ stepIndex: stepIndex + 1, celebrate: false })
   },
 
   skipStep: () => {
@@ -74,20 +80,18 @@ export const useTour = create<TourState>((set, get) => ({
       get().finish()
       return
     }
-    set({ stepIndex: stepIndex + 1 })
+    set({ stepIndex: stepIndex + 1, celebrate: false })
   },
 
+  // The real write happened. Hold the card on its success beat; the host advances ~500 ms later.
+  // Advancing here would skip the beat, and a second identical event must not double-fire it.
   completeAction: (action) => {
-    const { activeTour, stepIndex } = get()
-    if (activeTour === null) return
+    const { activeTour, stepIndex, celebrate } = get()
+    if (activeTour === null || celebrate) return
     const steps = stepsFor(activeTour)
     const step = steps[stepIndex]
     if (!step || step.completion !== action) return
-    if (stepIndex >= steps.length - 1) {
-      get().finish()
-      return
-    }
-    set({ stepIndex: stepIndex + 1 })
+    set({ celebrate: true })
   }
 }))
 

@@ -22,6 +22,7 @@ import { toast } from '@/store/toasts'
 
 import { currentTourStep, useTour } from './tourstore'
 import { stepsFor } from './steps'
+import type { TourFinishAction } from './steps'
 import { TourOverlay } from './touroverlay'
 
 const START_DELAY_MS = 600
@@ -31,6 +32,8 @@ const ANCHOR_WAIT_MS = 2000
 const WATCHDOG_MS = 3000
 const WATCHDOG_TICK_MS = 500
 const ANCHOR_POLL_MS = 100
+/** How long the card holds an action step's success beat before the tour moves on. */
+const CELEBRATE_MS = 520
 
 function findAnchor(anchor: string): DOMRect | null {
   if (typeof document === 'undefined') return null
@@ -60,6 +63,7 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
   const activeTour = useTour((s) => s.activeTour)
   const stepIndex = useTour((s) => s.stepIndex)
   const completed = useTour((s) => s.completed)
+  const celebrate = useTour((s) => s.celebrate)
   const start = useTour((s) => s.start)
   const finish = useTour((s) => s.finish)
   const pause = useTour((s) => s.pause)
@@ -101,10 +105,17 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
     if (location.pathname !== step.route) navigate(step.route)
   }, [step, location.pathname, navigate])
 
+  // A step that is its own navigation (click Discover) completes when the user actually arrives.
+  useEffect(() => {
+    if (step === null || step.completion === undefined || step.completeOnRoute === undefined) return
+    if (location.pathname !== step.completeOnRoute) return
+    useTour.getState().completeAction(step.completion)
+  }, [step, location.pathname])
+
   // Wait for the anchor so the overlay can measure it. Still missing at the deadline → skip,
   // never block: the overlay renders a card without a spotlight in the meantime.
   useEffect(() => {
-    if (step === null) return
+    if (step === null || step.anchor === '') return
     if (step.route !== undefined && location.pathname !== step.route) return
     if (findAnchor(step.anchor) !== null) return
     let cancelled = false
@@ -148,12 +159,21 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
     void setTourSeen('app')
   }, [completed, setTourSeen])
 
+  // An action step's real event fired (never a button): hold the card on its success beat for a
+  // moment so the user sees that it registered, then move on automatically.
+  useEffect(() => {
+    if (!celebrate) return
+    const id = window.setTimeout(() => useTour.getState().skipStep(), CELEBRATE_MS)
+    return () => window.clearTimeout(id)
+  }, [celebrate])
+
   // Watchdog: an overlay with no visible card is a dead end. Skip and log.
   useEffect(() => {
     if (activeTour !== 'app') return
     let hiddenSince = 0
     const id = window.setInterval(() => {
-      if (document.querySelector('[data-testid="tour-card"]') !== null) {
+      const card = document.querySelector('[data-testid="tour-overlay"] [role="dialog"]')
+      if (card !== null) {
         hiddenSince = 0
         return
       }
@@ -175,6 +195,21 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
     pause()
   }, [pause])
 
+  // The closing card's next steps are real destinations: close the tour, then go there.
+  const finishStep = useCallback(
+    (action: TourFinishAction) => {
+      finish()
+      if (action === 'shortcuts') {
+        // The same chord the shell listens for (FR-UI-07); dispatched on the body so the
+        // handler's input guard sees a real element target.
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true }))
+        return
+      }
+      navigate(action === 'backup' ? '/storage' : '/categories')
+    },
+    [finish, navigate]
+  )
+
   if (activeTour !== 'app' || step === null) return null
 
   return (
@@ -182,12 +217,14 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
       step={step}
       index={stepIndex}
       total={total}
+      celebrate={celebrate}
       onNext={next}
       onBack={back}
       onSkipStep={skipStep}
       onFinish={finish}
       onEndTour={endTour}
       onPause={pauseTour}
+      onFinishStep={finishStep}
     />
   )
 }
