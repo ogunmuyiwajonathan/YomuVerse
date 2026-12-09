@@ -768,11 +768,11 @@ With discovery on, the **search/browse terms and the user's IP address reach Ani
 - **(5) Download a chapter** — highlights Download on a real chapter row. Advances only when the user **starts the download**, or on Skip.
 - Last card: "Go to Browse / Done". The tour never performs an action itself — no auto-install, auto-repo, auto-library-add, auto-download, or setting write — and a missing or impossible target skips that step without an empty card.
 
-**Reader tour (hybrid).** Inside `Reader`, once `loadState === 'ready'`, the engine is ready and `tours.reader` is false; never on the error screen, while loading, on the engine failure gate or on `/dev/reader-fixture`. It pauses auto-scroll on entry (`auto.pause('tour')`) and keeps the controls visible. **At most 5 steps (4 in horizontal/paged), every step individually skippable,** against the real bar: back arrow and title; fit modes and zoom; page counter and scrubber (highlight `reader-scrubber-host`); the gear/drawer (highlight the gear, do not open the panel); and in the vertical strip **Space bar** for auto-scroll. FR-RDR-37's middle-click control toggle is not built today, so the tour MUST NOT claim it; if it ships before this item, the fifth step may name it instead.
+**Reader tour (hybrid) — DEFERRED (owner, 2026-12-09).** The reader tour is not offered until the owner asks for it: nothing starts it, so opening a chapter never interrupts reading. Its step list (`READER_TOUR_STEPS`, 5 steps) and the `data-tour` anchors in the reader chrome stay in the code, and re-enabling is mounting `ReaderTourHost` back into `Reader` (the host, its idle gate, the "Continue reading" suppression and the first-ever-chapter trigger are described below and in git history). Built and verified before the deferral: inside `Reader`, once `loadState === 'ready'` and `tours.reader` is false, the tour walked the real bar — back arrow and title; fit modes and zoom; page counter and scrubber (`reader-scrubber-host`); the gear; and Space for auto-scroll, which anchors the bar itself because auto-scroll has no control of its own. It never ran on the error screen, while loading, on the engine failure gate, on `/dev/reader-fixture`, or when the chapter was opened from "Continue reading". FR-RDR-37's middle-click control toggle is not built today, so the tour MUST NOT claim it.
 
 **Keys, focus, chrome.** Esc skips, Left/Right step, Tab is trapped in the card and focus returns to the trigger on exit; the card is `role="dialog"` with `aria-modal="true"` and a labelled title. The card is clamped below the 64 px top bar and outside the 160 px caption reserve; the native caption strip is never painted (D-43/D-54/D-56) and its buttons stay clickable. No injected `<style>`; dynamic geometry uses style properties, never a stylesheet (D-38).
 
-**Replay.** Settings and About each get both tours; the reader gear panel gets **Reader tour**. App tour replay starts immediately. Reader replay in the drawer starts in place; from Settings/About it opens the last-read chapter when one exists, otherwise the button is disabled with "Open a chapter first".
+**Replay.** About carries the always-available "Guided tour / Replay tour" card (`TourReplayCard`), which marks the app tour unseen and starts it at the welcome card. The reader tour has no replay while it is deferred.
 
 **No "already used it" state.** Detecting that a user has already installed an extension, visited a screen or scrolled would need new cross-feature state for little gain. Steps are skipped only when their target is absent or the relevant data is empty; the report records that this rule was dropped.
 
@@ -781,11 +781,12 @@ With discovery on, the **search/browse terms and the user's IP address reach Ani
 **Acceptance (built app, unchecked):**
 - [ ] The app tour is offered once after the wizard on the handover screen; step 1 is the clustered sidebar+shortcuts; step 2 advances only on a real repo add (or Skip); step 3 is Discover; step 4 advances only on a real library add (or Skip); step 5 advances only on a real download start (or Skip); Done and Skip both mark it seen and it does not appear on the next launch.
 - [ ] No app-tour step advances on Next alone when it is an action step (2, 4, 5); the tour itself never installs, adds a repo, adds to library, downloads, or writes a setting.
-- [ ] The reader tour starts on the first chapter that reaches ready; Done and Skip both mark it seen; a second chapter does not start it again.
-- [ ] Every step on both tours is individually skippable and the tour still reaches Done.
-- [ ] Replay works from Settings, from About and from the reader gear panel.
+- [ ] ~~The reader tour starts on the first chapter that reaches ready~~ — **deferred (owner, 2026-12-09):** no reader tour is offered. Verified in the built app that opening a chapter shows no tour, while the anchors stay in the DOM.
+- [ ] The app tour never starts while reading: opening a chapter (including from "Continue reading") shows no tour.
+- [ ] Every step on the app tour is individually skippable and the tour still reaches Done.
+- [ ] Replay works from About (`settings-replay-tour`, reopens at the welcome card).
 - [ ] A missing target is skipped without an empty card (offline / no Repos flow, discovery off, no add action, no download action, collapsed sidebar force-expanded, no scrubber), and the tour still reaches Done.
-- [ ] No tour appears on the engine failure gate, while a chapter is loading, or on `/dev/reader-fixture`.
+- [ ] No tour appears on the engine failure gate, while a chapter is loading, on `/dev/reader-fixture`, or over the update launch card.
 - [ ] While a tour runs there is no auto-scroll, the controls stay visible, the card never covers the native caption strip, and the caption buttons remain clickable.
 - [ ] Esc skips, Left/Right step, focus stays in the card and returns to the trigger; with reduced motion the highlight is static.
 - [ ] The built app logs no CSP violation and injects no `<style>`.

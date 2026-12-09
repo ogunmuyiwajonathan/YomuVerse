@@ -70,6 +70,7 @@ export function ReaderBarLeft({
         onClick={onBack}
         aria-label="Back to manga details"
         title="Back to manga details"
+        data-tour="reader-back-title"
         className={`app-no-drag ${TOOL_ICON_BUTTON}`}
       >
         <ArrowLeft className="size-5" aria-hidden="true" />

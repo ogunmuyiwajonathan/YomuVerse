@@ -317,7 +317,7 @@ export const READER_TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'auto-scroll',
     tour: 'reader',
-    anchor: 'reader-auto-scroll',
+    anchor: 'reader-bar',
     title: 'Hands-free reading',
     body: 'Space starts and pauses auto-scroll so you can read without the wheel.',
     placement: 'bottom',

@@ -170,6 +170,11 @@ function pageAtScroll(spans: readonly PageSpan[], scrollTop: number): number {
   return spans.length === 0 ? 1 : spans[spans.length - 1]!.index
 }
 
+/**
+ * FR-RDR-50: the reader tour is built (steps, anchors) but switched off for now — owner decision
+ * 2026-12-09: no reader tour until it is asked for. Re-enabling is mounting `ReaderTourHost` here.
+ */
+
 /** One page of either a real chapter or the fixture chapter. */
 interface ReaderPage extends PageSize {
   readonly url: string
@@ -2290,6 +2295,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
           height: `calc(${BAR_PX}px / var(--ui-zoom, 1))`
         }}
         data-testid="reader-bar"
+        data-tour="reader-bar"
         data-chrome-alpha={controlsAlpha}
         data-chrome-visible={chromeVisible}
       >
@@ -2355,6 +2361,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
           */}
           <div
             data-testid="reader-fit-zoom-lane"
+            data-tour="reader-fit-zoom"
             className={`app-no-drag flex items-center gap-3 ${FIT_ZOOM_LANE_CLASS}`}
           >
             <ReaderFitMenu
@@ -2424,6 +2431,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
               aria-expanded={settingsOpen}
               aria-label="Reader settings"
               data-testid="reader-settings-button"
+              data-tour="reader-gear"
               onClick={() => setSettingsOpen(true)}
               className={`app-no-drag ${TOOL_ICON_BUTTON}`}
             >
@@ -2591,6 +2599,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
             chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
           }`}
           data-testid="reader-scrubber-host"
+          data-tour="reader-scrubber-host"
           data-chrome-visible={chromeVisible}
         >
           <div
