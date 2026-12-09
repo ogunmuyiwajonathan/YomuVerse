@@ -1,28 +1,40 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildCommands, filterCommands } from './commandPalette'
+import { buildCommands, parseQuery, rankCommands } from './commandPalette'
 import { resolveShortcuts } from './shortcuts'
 
 const input = {
   incognito: false,
   sidebarCollapsed: false,
   library: [
-    { id: 11, title: 'A Certain Manga', sourceName: 'MangaDex' },
-    { id: 12, title: 'Other Title', sourceName: 'Local' }
+    { id: 11, title: 'A Certain Manga', sourceName: 'MangaDex', thumbnailUrl: 'http://cover/11' },
+    { id: 12, title: 'Other Title', sourceName: 'Local', thumbnailUrl: null }
   ]
 }
 
-describe('buildCommands', () => {
-  it('lists every screen first, then shell actions, then shelf titles', () => {
-    const items = buildCommands(input)
-    const screens = items.filter((i) => i.kind === 'screen')
-    const actions = items.filter((i) => i.kind === 'action')
-    const titles = items.filter((i) => i.kind === 'manga')
+function manyTitles(count: number) {
+  return {
+    ...input,
+    library: Array.from({ length: count }, (_, index) => ({
+      id: 100 + index,
+      title: `Manga ${index + 1}`,
+      sourceName: 'MangaDex',
+      thumbnailUrl: null
+    }))
+  }
+}
 
-    expect(screens.length).toBeGreaterThanOrEqual(12)
-    expect(screens.map((i) => i.path)).toContain('/library')
-    expect(screens.map((i) => i.path)).toContain('/settings')
-    expect(actions.map((i) => i.run)).toEqual([
+describe('buildCommands', () => {
+  it('indexes screens first, then actions, then titles and sources', () => {
+    const items = buildCommands(input)
+    const screens = items.filter((entry) => entry.kind === 'screen')
+    const actions = items.filter((entry) => entry.kind === 'action')
+    const titles = items.filter((entry) => entry.kind === 'manga')
+    const sources = items.filter((entry) => entry.kind === 'source')
+
+    expect(screens.map((entry) => entry.path)).toContain('/library')
+    expect(screens.map((entry) => entry.path)).toContain('/settings')
+    expect(actions.map((entry) => entry.run)).toEqual([
       'toggleSidebar',
       'toggleIncognito',
       'openLogs',
@@ -30,94 +42,126 @@ describe('buildCommands', () => {
       'createBackup',
       'pauseDownloads'
     ])
-    expect(titles.map((i) => i.mangaId)).toEqual([11, 12])
-    expect(items[0].kind).toBe('screen')
-    expect(items[screens.length].kind).toBe('action')
+    expect(titles.map((entry) => entry.mangaId)).toEqual([11, 12])
+    expect(titles[0]?.thumbnailUrl).toBe('http://cover/11')
+    expect(sources.map((entry) => entry.label)).toEqual(['MangaDex', 'Local'])
+    expect(items[0]?.kind).toBe('screen')
   })
 
   it('names actions for the state they will leave behind', () => {
-    const off = buildCommands(input).find((i) => i.run === 'toggleIncognito')
-    const on = buildCommands({ ...input, incognito: true }).find((i) => i.run === 'toggleIncognito')
+    const off = buildCommands(input).find((entry) => entry.run === 'toggleIncognito')
+    const on = buildCommands({ ...input, incognito: true }).find((entry) => entry.run === 'toggleIncognito')
     expect(off?.label).toBe('Turn on incognito')
     expect(on?.label).toBe('Turn off incognito')
 
-    const expanded = buildCommands(input).find((i) => i.run === 'toggleSidebar')
-    const collapsed = buildCommands({ ...input, sidebarCollapsed: true }).find((i) => i.run === 'toggleSidebar')
+    const expanded = buildCommands(input).find((entry) => entry.run === 'toggleSidebar')
+    const collapsed = buildCommands({ ...input, sidebarCollapsed: true }).find(
+      (entry) => entry.run === 'toggleSidebar'
+    )
     expect(expanded?.label).toBe('Collapse sidebar')
     expect(collapsed?.label).toBe('Expand sidebar')
   })
-})
 
-describe('Create backup and Pause all downloads (FR-CMD-04)', () => {
-  it('are actions found by the words someone would type for them', () => {
-    const items = buildCommands(input)
-
-    expect(filterCommands(items, 'backup')[0]?.run).toBe('createBackup')
-    expect(filterCommands(items, 'pause all')[0]?.run).toBe('pauseDownloads')
+  it('disables Pause downloads only when the engine says nothing is downloading', () => {
+    const idle = buildCommands({ ...input, downloading: false }).find(
+      (entry) => entry.run === 'pauseDownloads'
+    )
+    const busy = buildCommands({ ...input, downloading: true }).find(
+      (entry) => entry.run === 'pauseDownloads'
+    )
+    expect(idle?.disabledReason).toBe('Nothing downloading')
+    expect(busy?.disabledReason).toBeUndefined()
   })
 })
 
-describe('filterCommands', () => {
+describe('parseQuery', () => {
+  it('peels one prefix and nothing more', () => {
+    expect(parseQuery('> pause')).toEqual({ prefix: '>', text: 'pause' })
+    expect(parseQuery('/ down')).toEqual({ prefix: '/', text: 'down' })
+    expect(parseQuery('@ man')).toEqual({ prefix: '@', text: 'man' })
+    expect(parseQuery('>@ both')).toEqual({ prefix: '>', text: '@ both' })
+    expect(parseQuery('plain')).toEqual({ prefix: '', text: 'plain' })
+  })
+})
+
+describe('rankCommands', () => {
   const items = buildCommands(input)
 
-  it('starts with the first screens on an empty query and honours the limit', () => {
-    expect(filterCommands(items, '', 3).map((i) => i.label)).toEqual(['Library', 'Discover', 'Updates'])
-    expect(filterCommands(items, '   ')).toHaveLength(9)
+  it('matches a fuzzy subsequence: "dwn" reaches Downloads', () => {
+    const first = rankCommands(items, 'dwn')[0]?.items[0]?.item
+    expect(first?.label).toBe('Downloads')
   })
 
-  it('finds screens, actions and shelf titles by different words', () => {
-    expect(filterCommands(items, 'settings')[0]?.path).toBe('/settings')
-    expect(filterCommands(items, 'incog')[0]?.run).toBe('toggleIncognito')
-    expect(filterCommands(items, 'mangadex')[0]?.mangaId).toBe(11)
-    expect(filterCommands(items, 'Certain')[0]?.mangaId).toBe(11)
-    expect(filterCommands(items, 'logs')[0]?.run).toBe('openLogs')
+  it('prefers a prefix over a scattered match', () => {
+    const sections = rankCommands(items, 'set')
+    const flat = sections.flatMap((section) => section.items.map((row) => row.item.label))
+    expect(flat[0]).toBe('Settings')
   })
 
-  it('requires every term and keeps build order for ties', () => {
-    expect(filterCommands(items, 'data folder')[0]?.run).toBe('openLogs')
-    expect(filterCommands(items, 'incognito nonexistent')).toEqual([])
-    const goResults = filterCommands(items, 'go').slice(0, 4)
-    // 'Categories' contains the letters "go"; the first four are still screens in build order
-    // among equal-scoring rows, and the registry order is preserved for ties.
-    expect(goResults.every((i) => i.kind === 'screen')).toBe(true)
-    expect(goResults.map((i) => i.label)).toContain('Library')
-    expect(goResults.map((i) => i.label)).toContain('Categories')
+  it('finds the screens someone actually means by catalogue, sources and repos', () => {
+    const labels = (query: string) =>
+      rankCommands(items, query).flatMap((section) => section.items.map((row) => row.item.label))
+
+    expect(labels('catalogue')).toContain('Catalogue')
+    expect(labels('catalogue')).toContain('Discover')
+    expect(labels('repos')).toContain('Extension repos')
+    expect(labels('sources')).toContain('Sources')
+  })
+
+  it('finds actions and titles by the words someone would type', () => {
+    const run = rankCommands(items, 'pause all')[0]?.items[0]?.item.run
+    expect(run).toBe('pauseDownloads')
+    expect(rankCommands(items, 'backup')[0]?.items[0]?.item.run).toBe('createBackup')
+    expect(rankCommands(items, 'certain')[0]?.items[0]?.item.mangaId).toBe(11)
+    expect(rankCommands(items, 'mangadex').some((section) => section.group === 'sources')).toBe(true)
+  })
+
+  it('honours the type prefixes', () => {
+    const kinds = (query: string) =>
+      rankCommands(items, query).flatMap((section) => section.items.map((row) => row.item.kind))
+
+    expect(kinds('> down').every((kind) => kind === 'action')).toBe(true)
+    expect(kinds('/ down').every((kind) => kind === 'screen')).toBe(true)
+    expect(kinds('@ manga').every((kind) => kind === 'source')).toBe(true)
+  })
+
+  it('a bare prefix lists that group instead of the empty state', () => {
+    const actions = rankCommands(items, '>').flatMap((section) => section.items.map((row) => row.item))
+    const screens = rankCommands(items, '/').flatMap((section) => section.items.map((row) => row.item))
+    expect(actions.length).toBeGreaterThan(0)
+    expect(actions.every((item) => item.kind === 'action')).toBe(true)
+    expect(screens.length).toBeGreaterThan(0)
+    expect(screens.every((item) => item.kind === 'screen')).toBe(true)
+  })
+
+  it('caps each group while typing, and an expanded group shows the rest', () => {
+    const capped = rankCommands(buildCommands(manyTitles(12)), 'manga')
+    const titles = capped.find((section) => section.group === 'titles')
+    expect(titles?.items).toHaveLength(5)
+    expect(titles?.hidden).toBe(7)
+
+    const expanded = rankCommands(buildCommands(manyTitles(12)), 'manga', {
+      expandedGroups: new Set(['titles'])
+    })
+    expect(expanded.find((section) => section.group === 'titles')?.items).toHaveLength(12)
+    expect(expanded.find((section) => section.group === 'titles')?.hidden).toBe(0)
+  })
+
+  it('returns no sections for a blank or unmatched query', () => {
+    expect(rankCommands(items, '   ')).toEqual([])
+    expect(rankCommands(items, 'zzzzzz')).toEqual([])
+  })
+
+  it('carries the matched indices for the highlight', () => {
+    const row = rankCommands(items, 'down')[0]?.items[0]
+    expect(row?.item.label).toBe('Downloads')
+    expect(row?.indices).toEqual([0, 1, 2, 3])
   })
 })
 
-describe('Search all sources (FR-BRW-10)', () => {
-  it('is one action in the registry, not a screen and not a shortcut', () => {
-    const item = buildCommands(input).find((i) => i.run === 'searchAllSources')
-
-    expect(item).toMatchObject({
-      id: 'action:search-all-sources',
-      kind: 'action',
-      label: 'Search all sources'
-    })
-    expect(item?.path).toBeUndefined()
-    expect(item?.mangaId).toBeUndefined()
-  })
-
-  it('is found by the words someone would type for it', () => {
-    const items = buildCommands(input)
-
-    expect(filterCommands(items, 'search all')[0]?.run).toBe('searchAllSources')
-    expect(filterCommands(items, 'global search')[0]?.run).toBe('searchAllSources')
-    expect(filterCommands(items, 'all sources')[0]?.run).toBe('searchAllSources')
-  })
-
-  it('reaches Library and Downloads through their screen rows, not duplicated actions', () => {
-    const screens = buildCommands(input)
-      .filter((i) => i.kind === 'screen')
-      .map((i) => i.path)
-
-    expect(screens).toContain('/library')
-    expect(screens).toContain('/downloads')
-  })
-
-  it('leaves Ctrl+K on the palette opener (FR-CMD-01)', () => {
-    const quickSearch = resolveShortcuts({}).find((s) => s.id === 'nav.quickSearch')
-
+describe('Ctrl+K stays the palette opener (FR-CMD-01)', () => {
+  it('is still the one chord', () => {
+    const quickSearch = resolveShortcuts({}).find((entry) => entry.id === 'nav.quickSearch')
     expect(quickSearch).toMatchObject({ ctrl: true, shift: false, alt: false, key: 'k' })
   })
 })

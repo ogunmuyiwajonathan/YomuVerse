@@ -381,8 +381,8 @@ The reader is the signature feature.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| FR-CMD-01 | **Ctrl+K** opens a palette searching: library manga, screens (every sidebar item), and actions (toggle sidebar, check for updates, open data folder, toggle Incognito) | P1 |
-| FR-CMD-02 | Keyboard-only operation: arrows, Enter, Esc | P1 |
+| FR-CMD-01 | **Ctrl+K** opens a palette searching: library manga, screens (every sidebar item), and actions (toggle sidebar, check for updates, open data folder, toggle Incognito). **Redesigned 2026-12-08:** one-line rows (icon, title, optional hint, keycap chips), sticky group headers (Recent, Go to, Actions, Titles, Sources), fuzzy ranking with the matched characters highlighted, an empty query showing only Recent / Continue reading / Suggested, `>` `/` `@` type filters, and a "Search all sources" fallback row when nothing matches | P1 |
+| FR-CMD-02 | Keyboard-only operation: arrows, Enter, Esc; Home/End, wrap at the ends, Tab shows more of a capped group; focus returns to the opener on close; combobox/listbox semantics with `aria-activedescendant` and an announced result count | P1 |
 | FR-CMD-03 | **Ctrl+K runs actions, not only navigation.** The palette also executes app actions ("Open Settings", "Toggle sidebar", "Start auto-scroll" once it ships) through the same registry the reader shortcut sheet uses, with the destructive ones absent | P2 |
 | FR-CMD-04 | **Palette action set (2026-12-04).** In addition to FR-CMD-01/03: **Search all sources** (FR-BRW-10; navigates, does not rebind Ctrl+K), **Create backup** (FR-DATA-14), **Open Data folder**, **Go to Library**, **Go to Downloads**, **Toggle Incognito**, **Pause all downloads**. Keyboard-only operation unchanged (FR-CMD-02). Destructive actions stay out (FR-CMD-03) | P1 |
 
