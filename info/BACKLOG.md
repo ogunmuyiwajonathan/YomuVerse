@@ -39,3 +39,9 @@ Owner removed this group from the 2026-12-04 planning pass. No requirement IDs, 
 - Per-manga reader settings — unscheduled; not in any stage.
 
 NOT YET SCHEDULED — do not build without this being pulled into a stage first.
+
+## BookOrbit server as a novel source
+
+A self-hosted [BookOrbit](https://github.com/bookorbit/bookorbit) server could feed the Novels module once it returns: a `bookorbit` source kind in `novel_sources` (URL + API key / OPDS credentials), OPDS catalogue browse and search, and EPUB/PDF download fed into the existing Local import pipeline. Integrate over HTTP only — BookOrbit is AGPL-3.0, so never vendor or copy its code or assets into YomuVerse. Its README states the JSON API is not a stable public surface, so start with OPDS and treat progress sync as optional. Extends: the FR-NOV-01 area and `NOVEL.md` Stages B/C. Novels stay disabled until the desktop release.
+
+NOT YET SCHEDULED — do not build without this being pulled into a stage first.
