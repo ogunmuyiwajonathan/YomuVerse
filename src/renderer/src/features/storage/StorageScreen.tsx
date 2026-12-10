@@ -61,6 +61,7 @@ export function StorageScreen() {
     title: string
     description: string
     destructive: boolean
+    confirmLabel?: string
     onConfirm: () => void
     onCancel: () => void
   } | null>(null)
@@ -422,7 +423,21 @@ export function StorageScreen() {
                 type="button"
                 data-testid="storage-create-backup"
                 disabled={creating}
-                onClick={() => void createBackup()}
+                onClick={() =>
+                  setConfirm({
+                    open: true,
+                    title: 'Create a backup?',
+                    description:
+                      'One .zip with the engine library backup, yomuverse.db (progress, favourites, bookmarks, history) and settings.json. Downloads, covers and caches are left out. Restore it from the list below.',
+                    destructive: false,
+                    confirmLabel: 'Create backup',
+                    onConfirm: () => {
+                      setConfirm(null)
+                      void createBackup()
+                    },
+                    onCancel: () => setConfirm(null)
+                  })
+                }
                 className="hit-target inline-flex cursor-pointer items-center gap-2 rounded-pill border border-border px-3 py-1.5 text-xs text-text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-60"
               >
                 <Save aria-hidden="true" className={`size-3.5 ${creating ? 'animate-spin' : ''}`} />
@@ -659,7 +674,7 @@ export function StorageScreen() {
           open={confirm.open}
           title={confirm.title}
           description={confirm.description}
-          confirmLabel={confirm.destructive ? 'Delete' : 'Restore'}
+          confirmLabel={confirm.confirmLabel ?? (confirm.destructive ? 'Delete' : 'Restore')}
           cancelLabel="Cancel"
           destructive={confirm.destructive}
           onConfirm={confirm.onConfirm}
