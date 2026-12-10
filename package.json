@@ -27,6 +27,7 @@
     "dev:profile": "node scripts/profile.mjs dev",
     "engine:fetch": "node scripts/fetch-engine.mjs",
     "engine:codegen": "node scripts/generate-engine-client.mjs",
+    "bench:engine": "node scripts/bench-engine.mjs",
     "readme:check": "node scripts/readme-check.mjs"
   },
   "build": {
