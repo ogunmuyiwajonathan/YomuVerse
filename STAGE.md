@@ -89,6 +89,14 @@
 - Blockers: include-downloads in backups needs a streaming zip writer.
 - Last update: 2026-12-10
 
+- Stage: Engine performance baseline (mission: own the engine)
+- Goal: Measure first, then optimize only what the numbers justify.
+- Files in play: `scripts/bench-engine.mjs`, `src/main/engine/orphans.ts`, `src/main/engine/runtime.ts` (+ test), local-only `docs/engine-perf.md`.
+- Evidence: baseline in `docs/engine-perf.md` (cold start 28-34 s, idle 489 MB flat, `chapterList` p95 166-310 ms, `sources`/`library` p95 ~50-95 ms, cached cover 16.5 ms, 0 real restarts, java leak 0). Orphan-JVM cleanup `5d4783e` (runtime 5/5); bench metric fixed to count distinct engine ports.
+- Next step: app-side request coalescing + a bounded TTL cache for idempotent reads, measured through the app's IPC; then re-measure chapterList.
+- Blockers: the engine's internals are a pinned third-party JVM jar (SYS-14/D-26) we do not build.
+- Last update: 2026-12-10
+
 ## History
 
 | # | Stage | Status | Finished |
