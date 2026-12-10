@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import type { StorageUsage } from '@shared/setup'
-import { createStorageMeter, clearCacheDirectory, directorySize, engineCacheRoots, measureStorage } from './storage.js'
+import { createStorageMeter, clearCacheDirectory, directorySize, engineCacheRoots, mangaDownloadSizes, measureStorage } from './storage.js'
 
 const dirs: string[] = []
 async function temp(): Promise<string> {
@@ -52,6 +52,28 @@ describe('directorySize', () => {
 
     await expect(directorySize(root)).resolves.toBe(60)
     await expect(directorySize(join(root, 'missing'))).resolves.toBe(0)
+  })
+})
+
+describe('mangaDownloadSizes (FR-DATA-16)', () => {
+  it('groups the engine layout per source and title, biggest first', async () => {
+    const downloads = await temp()
+    await put(downloads, join('mangas', 'Source A', 'Big Title', 'ch1', 'p1.jpg'), 300)
+    await put(downloads, join('mangas', 'Source A', 'Big Title', 'ch2', 'p1.jpg'), 200)
+    await put(downloads, join('mangas', 'Source A', 'Small Title', 'ch1', 'p1.jpg'), 50)
+    await put(downloads, join('mangas', 'Source B', 'Big Title', 'ch1', 'p1.jpg'), 100)
+    // Files outside the per-title tree are not part of any title's size.
+    await put(downloads, join('thumbnails', '233.jpg'), 999)
+
+    expect(await mangaDownloadSizes(downloads)).toEqual([
+      { key: 'Source A/Big Title', source: 'Source A', title: 'Big Title', bytes: 500 },
+      { key: 'Source B/Big Title', source: 'Source B', title: 'Big Title', bytes: 100 },
+      { key: 'Source A/Small Title', source: 'Source A', title: 'Small Title', bytes: 50 }
+    ])
+  })
+
+  it('answers an empty list for a missing downloads folder', async () => {
+    expect(await mangaDownloadSizes(join(tmpdir(), 'yomu-missing-downloads-xyz'))).toEqual([])
   })
 })
 

@@ -94,6 +94,15 @@ export interface SchedulerStatus {
   readonly lastAutomatic: BackupRecord | null
 }
 
+/** FR-DATA-16: one title's downloads on disk, as the engine lays them out. */
+export interface MangaDownloadSize {
+  /** `<source folder>/<title folder>`: unique even when two sources share a title. */
+  readonly key: string
+  readonly source: string
+  readonly title: string
+  readonly bytes: number
+}
+
 export interface AppApi {
   /** App version from Electron, not from package.json (FR-ABOUT-01). */
   getVersion(): Promise<string>
@@ -179,6 +188,8 @@ export interface AppApi {
   setupSetRepos(repos: string[]): Promise<SetupReposResult>
   /** Measured usage for the storage screen; cached in main for a minute (FR-DATA-04). */
   storageUsage(force?: boolean): Promise<StorageUsage>
+  /** FR-DATA-16: downloads grouped per title, biggest first, for the storage manager. */
+  storageDownloadsByManga(): Promise<readonly MangaDownloadSize[]>
 
   /** Empties both cover caches (derived data only) and re-measures. */
   storageClearCovers(): Promise<ClearCoversResult>

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { AppApi, BackupRecord, PickedFolder, RestoreResult, SchedulerStatus } from '@shared/api'
+import type { AppApi, BackupRecord, MangaDownloadSize, PickedFolder, RestoreResult, SchedulerStatus } from '@shared/api'
 import type { EngineStatusView } from '@shared/engine'
 import type { ReadingTimeRequest, StatsEventRequest } from '@shared/stats'
 import type { Settings } from '@shared/settings'
@@ -100,6 +100,8 @@ const api: AppApi = {
     ipcRenderer.invoke('setup:setRepos', repos) as Promise<SetupReposResult>,
   storageUsage: (force?: boolean) =>
     ipcRenderer.invoke('storage:usage', force) as Promise<StorageUsage>,
+  storageDownloadsByManga: () =>
+    ipcRenderer.invoke('storage:downloads-by-manga') as Promise<readonly MangaDownloadSize[]>,
   storageClearCovers: () => ipcRenderer.invoke('storage:clearCovers') as Promise<ClearCoversResult>,
   storageClearPages: () => ipcRenderer.invoke('storage:clearPages') as Promise<ClearCoversResult>,
   openArchiveBytes: (name, bytes) =>

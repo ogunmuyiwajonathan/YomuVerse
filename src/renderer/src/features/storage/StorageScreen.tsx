@@ -16,7 +16,7 @@ import type { LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
 import type { StorageUsage } from '@shared/setup'
-import type { BackupRecord, SchedulerStatus } from '@shared/api'
+import type { BackupRecord, MangaDownloadSize, SchedulerStatus } from '@shared/api'
 import { formatBytes } from '@shared/setup'
 import { PageBanner } from '@/components/PageBanner'
 import { ScreenHeader } from '@/components/ScreenHeader'
@@ -404,6 +404,9 @@ export function StorageScreen() {
                 </div>
               </div>
             </div>
+
+            {/* FR-DATA-16: per-title sizes and deleting read chapters. */}
+            <DownloadsByTitle onChanged={() => void refresh(true)} />
           </section>
 
           {/* ------------------------------------------------------------------ */
@@ -888,6 +891,161 @@ function UsageCard({
         {shareText}
       </p>
       {children}
+    </div>
+  )
+}
+
+/**
+ * FR-DATA-16: the storage manager's download list. Sizes come from one walk of the Downloads
+ * folder grouped per title; deleting targets only chapters the engine already stores and marks
+ * read, so this never removes something the reader might still want.
+ */
+function DownloadsByTitle({ onChanged }: { onChanged: () => void }) {
+  const api = window.api
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  const [pending, setPending] = useState<{ ids: number[]; titles: number; bytes: number } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const sizes = useQuery<readonly MangaDownloadSize[]>({
+    queryKey: ['storage', 'downloadsByManga'],
+    queryFn: () => api.storageDownloadsByManga()
+  })
+  const rows = (sizes.data ?? []).slice(0, 20)
+
+  const toggle = (key: string): void => {
+    setSelected((previous) => {
+      const next = new Set(previous)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  /** Collect the read+stored chapter ids behind the selection, and the size it would free. */
+  async function prepare(): Promise<void> {
+    if (selected.size === 0 || busy) return
+    setBusy(true)
+    try {
+      const downloaded = await api.downloadsDownloaded()
+      if (!downloaded.ok) {
+        toast.error('Could not read your downloads', downloaded.error.message)
+        return
+      }
+      const idByTitle = new Map<string, number>()
+      for (const chapter of downloaded.data.chapters) {
+        idByTitle.set(chapter.manga.title, chapter.manga.id)
+      }
+      const ids: number[] = []
+      let titles = 0
+      for (const key of selected) {
+        const row = rows.find((entry) => entry.key === key)
+        const mangaId = row ? idByTitle.get(row.title) : undefined
+        if (mangaId === undefined) continue
+        const details = await api.discoveryDetails(mangaId)
+        if (!details.ok) continue
+        const read = details.data.chapters
+          .filter((chapter) => chapter.isRead === true && chapter.isDownloaded === true)
+          .map((chapter) => chapter.id)
+        if (read.length > 0) {
+          ids.push(...read)
+          titles += 1
+        }
+      }
+      if (ids.length === 0) {
+        toast.info('Nothing to delete', 'No downloaded chapter in that selection is marked read.')
+        return
+      }
+      const bytes = rows
+        .filter((row) => selected.has(row.key))
+        .reduce((sum, row) => sum + row.bytes, 0)
+      setPending({ ids, titles, bytes })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function remove(): Promise<void> {
+    if (pending === null) return
+    const { ids } = pending
+    setPending(null)
+    setBusy(true)
+    try {
+      const result = await api.downloadsDeleteFiles(ids)
+      if (!result.ok) {
+        toast.error('Could not delete those chapters', result.error.message)
+        return
+      }
+      toast.success('Deleted read chapters', `${ids.length} chapter${ids.length === 1 ? '' : 's'} removed.`)
+      setSelected(new Set())
+      await sizes.refetch()
+      onChanged()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div
+      className="rounded-card border border-border bg-surface-raised p-4"
+      data-testid="storage-downloads-by-title"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Downloads by title</p>
+          <p className="mt-1 text-xs text-text-muted">
+            Biggest consumers first. Select titles, then delete the chapters you have already read.
+          </p>
+        </div>
+        <button
+          type="button"
+          data-testid="storage-delete-read-downloads"
+          disabled={selected.size === 0 || busy}
+          onClick={() => void prepare()}
+          className="hit-target shrink-0 cursor-pointer rounded-pill border border-border px-3 text-xs text-text-muted transition-colors hover:border-danger hover:text-danger disabled:opacity-50"
+        >
+          {busy ? 'Working…' : 'Delete read chapters'}
+        </button>
+      </div>
+
+      {sizes.isLoading ? (
+        <p className="mt-3 text-xs text-text-subtle">Measuring…</p>
+      ) : rows.length === 0 ? (
+        <p className="mt-3 text-xs text-text-subtle">Nothing downloaded yet.</p>
+      ) : (
+        <ul className="mt-3 space-y-0.5">
+          {rows.map((row) => (
+            <li key={row.key}>
+              <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs transition-colors hover:bg-white/5">
+                <input
+                  type="checkbox"
+                  checked={selected.has(row.key)}
+                  onChange={() => toggle(row.key)}
+                  data-testid={`storage-title-${row.key}`}
+                  className="size-3.5 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+                />
+                <span className="min-w-0 flex-1 truncate">{row.title}</span>
+                <span className="hidden max-w-32 truncate text-text-subtle sm:block">{row.source}</span>
+                <span className="w-16 shrink-0 text-right font-mono tabular-nums">
+                  {formatBytes(row.bytes)}
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <ConfirmDialog
+        open={pending !== null}
+        title="Delete downloaded chapters that are read?"
+        description={
+          pending === null
+            ? undefined
+            : `${pending.ids.length} read chapter${pending.ids.length === 1 ? '' : 's'} across ${pending.titles} title${pending.titles === 1 ? '' : 's'}, about ${formatBytes(pending.bytes)}. This cannot be undone.`
+        }
+        confirmLabel="Delete"
+        destructive
+        onConfirm={() => void remove()}
+        onCancel={() => setPending(null)}
+      />
     </div>
   )
 }

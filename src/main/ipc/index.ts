@@ -26,7 +26,7 @@ import {
 } from '@main/data/backup'
 import type { BackupRecord } from '@shared/api'
 import type { BackupScheduler } from '@main/data/backupScheduler'
-import { createStorageMeter, clearCacheDirectory, engineCacheRoots, measureStorage, type StorageMeter } from '@main/data/storage'
+import { createStorageMeter, clearCacheDirectory, engineCacheRoots, mangaDownloadSizes, measureStorage, type StorageMeter } from '@main/data/storage'
 import { createScreenshotService, SCREENSHOTS_SUBDIR, type ScreenshotService } from '@main/data/screenshots'
 import type { ScreenshotEntry, ScreenshotSaveRequest } from '@shared/screenshots'
 import type { ClearCoversResult } from '@shared/setup'
@@ -2338,6 +2338,14 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       throw new Error('storage:usage expects a boolean')
     }
     return meter().get(force === true)
+  })
+
+  // FR-DATA-16: per-title sizes for the storage manager, read from the same Downloads folder.
+  ipcMain.handle('storage:downloads-by-manga', async () => {
+    const service = settingsService()
+    const dataDir = await service.dataDir()
+    const saved = await service.get()
+    return mangaDownloadSizes(resolveDownloadsDir(dataDir, saved.downloadsDir))
   })
 
   /**

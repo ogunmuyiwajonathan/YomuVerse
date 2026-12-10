@@ -18,6 +18,7 @@ import { readdir, rm, stat, statfs } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import type { MangaDownloadSize } from '@shared/api'
 import type { StorageUsage } from '@shared/setup'
 
 export interface StorageInputs {
@@ -157,6 +158,46 @@ export async function measureStorage(inputs: StorageInputs): Promise<StorageUsag
     totalDiskBytes,
     measuredAt: Date.now()
   }
+}
+
+/**
+ * FR-DATA-16: downloads grouped per title.
+ *
+ * The engine stores files at `<downloads>/mangas/<source>/<title>/<chapter>/…`, so the two levels
+ * under `mangas` name exactly one title. Sorted biggest first: the storage manager exists to find
+ * the top consumers. A missing folder is an empty list, never an error.
+ */
+export async function mangaDownloadSizes(
+  downloadsDir: string
+): Promise<readonly MangaDownloadSize[]> {
+  const root = join(downloadsDir, 'mangas')
+  let sources
+  try {
+    sources = await readdir(root, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const sizes: MangaDownloadSize[] = []
+  for (const source of sources) {
+    if (!source.isDirectory()) continue
+    const sourceDir = join(root, source.name)
+    let titles
+    try {
+      titles = await readdir(sourceDir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const title of titles) {
+      if (!title.isDirectory()) continue
+      sizes.push({
+        key: `${source.name}/${title.name}`,
+        source: source.name,
+        title: title.name,
+        bytes: await directorySize(join(sourceDir, title.name))
+      })
+    }
+  }
+  return sizes.sort((a, b) => b.bytes - a.bytes)
 }
 
 export interface StorageMeter {
