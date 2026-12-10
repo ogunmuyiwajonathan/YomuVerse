@@ -238,7 +238,11 @@ async function main() {
       results.sockets = socketCount(pid)
     }
     results.electronProcesses = electronChildCount()
-    results.restarts = (log.match(/\[engine\] starting port=/g) ?? []).length
+    // One status line prints before the first spawn (port=-); a real restart shows a new port.
+    const starts = [...log.matchAll(/\[engine\] starting port=(\d+) pid=/g)].map((match) => match[1])
+    results.enginePorts = [...new Set(starts)]
+    results.restarts = Math.max(0, new Set(starts).size - 1)
+    results.restartLines = (log.match(/\[engine\] restarting/g) ?? []).length
     results.logTail = log.split('\n').slice(-5).join('\n').slice(0, 800)
   } catch (cause) {
     results.failure = String(cause).slice(0, 500)

@@ -75,6 +75,34 @@ describe('createEngineRuntime pre-flight', () => {
     expect(spawned[0]?.jarPath).toBe(jarPath)
   })
 
+  it('cleans up engine JVMs orphaned by a crashed instance before spawning', async () => {
+    if (!hasJar) return
+    const killed: number[] = []
+    const logged: string[] = []
+    const runtime = createEngineRuntime({
+      jarPath,
+      rootDir: resolve('target', 'runtime-test-rootdir'),
+      javaProbe: async () => ({ ok: true, path: 'java', major: 21, reason: null }),
+      pickPort: async () => 45_997,
+      listOrphanEngines: async () => [111, 222],
+      killTreeImpl: async (pid) => {
+        killed.push(pid)
+      },
+      spawnImpl: async () => ({
+        pid: 4244,
+        waitForExit: () => new Promise<number | null>(() => undefined)
+      }),
+      sleep: async () => undefined,
+      readyTimeoutMs: 0,
+      onLog: (line) => logged.push(line)
+    })
+
+    await expect(runtime.start()).resolves.toBe(false)
+    // The orphans go first; anything killed after is the failed spawn's own tree.
+    expect(killed.slice(0, 2)).toEqual([111, 222])
+    expect(logged.some((line) => line.includes('cleaned up orphaned engine process 111'))).toBe(true)
+  })
+
   it('appends the JVM error line that explains a failed launch', async () => {
     if (!hasJar) return // The engine output only exists once a spawn happened.
     const views: EngineStatusView[] = []

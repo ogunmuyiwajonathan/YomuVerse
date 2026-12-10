@@ -14,6 +14,7 @@ import { launchCredentials, throwawayCredentials, writeSafeAtRestConfig, type En
 import { reconcileRepos as reconcileStoreList, type ReconcileReposResult } from './repos'
 import { spawnEngine, verifyJar } from './spawn'
 import { probeJava, type JavaProbe } from './java'
+import { listOrphanEngineJvms } from './orphans'
 import { listWindowsListeners, runSelfTest, type Listener, type SelfTestResult } from './self-test'
 
 /**
@@ -51,6 +52,8 @@ export interface EngineRuntimeOptions {
   readonly sleep?: (ms: number) => Promise<void>
   /** Java pre-flight; the default probes the real machine before the first spawn. */
   readonly javaProbe?: () => Promise<JavaProbe>
+  /** JVMs already running for this root (orphans of a crashed instance); default reads Windows. */
+  readonly listOrphanEngines?: (rootDir: string) => Promise<readonly number[]>
 }
 
 export interface EngineRuntime {
@@ -279,6 +282,15 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
 
       const jar = await verifyJar(options.jarPath)
       if (!jar.ok) return fail(`engine bundle rejected: ${jar.reason ?? 'unknown reason'}`)
+
+      // A JVM left behind by a crashed instance holds the engine root's database lock and port;
+      // the fresh engine then exits before it is ready and the supervisor spends its restarts
+      // fighting it. Nothing of ours is running yet, so every match is an orphan.
+      const listOrphans = options.listOrphanEngines ?? listOrphanEngineJvms
+      for (const pid of await listOrphans(options.rootDir)) {
+        await killTreeImpl(pid)
+        options.onLog?.(`[engine] cleaned up orphaned engine process ${pid}`)
+      }
 
       const started = await sidecar.start()
       if (!started) return false
