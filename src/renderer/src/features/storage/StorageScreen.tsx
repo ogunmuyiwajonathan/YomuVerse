@@ -16,7 +16,7 @@ import type { LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
 import type { StorageUsage } from '@shared/setup'
-import type { BackupRecord, MangaDownloadSize, SchedulerStatus } from '@shared/api'
+import type { BackupImportPreview, BackupRecord, MangaDownloadSize, SchedulerStatus } from '@shared/api'
 import { formatBytes } from '@shared/setup'
 import { PageBanner } from '@/components/PageBanner'
 import { ScreenHeader } from '@/components/ScreenHeader'
@@ -40,6 +40,9 @@ export function StorageScreen() {
   const [changing, setChanging] = useState(false)
   const [downloadsChanged, setDownloadsChanged] = useState(false)
   const [clearing, setClearing] = useState(false)
+  // FR-DATA-15: the engine-format import (Mihon/Tachiyomi .tachibk or an engine backup).
+  const [importing, setImporting] = useState(false)
+  const [importPreview, setImportPreview] = useState<BackupImportPreview | null>(null)
 
   // Backup state
   const [creating, setCreating] = useState(false)
@@ -136,6 +139,34 @@ export function StorageScreen() {
       toast.error('Could not create backup', cause instanceof Error ? cause.message : String(cause))
     } finally {
       setCreating(false)
+    }
+  }
+
+  /** FR-DATA-15: main owns the file dialog; this only previews what the engine said. */
+  async function previewImport(): Promise<void> {
+    try {
+      const preview = await api.backupPreviewImport()
+      if (preview.kind === 'cancelled') return
+      setImportPreview(preview)
+    } catch (cause) {
+      toast.error('Could not read that backup', cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
+  async function runImport(): Promise<void> {
+    if (importPreview === null || importPreview.kind !== 'preview') return
+    const filePath = importPreview.path
+    setImportPreview(null)
+    setImporting(true)
+    try {
+      await api.backupImportFile(filePath)
+      toast.success('Backup imported', 'Your library was restored from the file.')
+      await refresh(true)
+      await loadBackups()
+    } catch (cause) {
+      toast.error('Could not import that backup', cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setImporting(false)
     }
   }
 
@@ -443,6 +474,17 @@ export function StorageScreen() {
                 <Save aria-hidden="true" className={`size-3.5 ${creating ? 'animate-spin' : ''}`} />
                 {creating ? 'Creating…' : 'Create backup'}
               </button>
+              {/* FR-DATA-15: the engine reads Mihon/Tachiyomi .tachibk files; main owns the dialog. */}
+              <button
+                type="button"
+                data-testid="storage-import-backup"
+                disabled={importing}
+                onClick={() => void previewImport()}
+                className="hit-target inline-flex cursor-pointer items-center gap-2 rounded-pill border border-border px-3 py-1.5 text-xs text-text-muted transition-colors hover:border-accent hover:text-text disabled:opacity-60"
+              >
+                <Package aria-hidden="true" className={`size-3.5 ${importing ? 'animate-spin' : ''}`} />
+                {importing ? 'Importing…' : 'Import Mihon/Tachiyomi backup'}
+              </button>
             </div>
 
             <p className="mt-1 text-xs text-text-muted">
@@ -682,6 +724,20 @@ export function StorageScreen() {
         />
       )}
 
+      {/* FR-DATA-15: the pre-import preview, counts and missing sources included. */}
+      <ConfirmDialog
+        open={importPreview !== null}
+        title="Import this backup?"
+        description={
+          importPreview !== null && importPreview.kind === 'preview'
+            ? importDescription(importPreview)
+            : undefined
+        }
+        confirmLabel="Import"
+        onConfirm={() => void runImport()}
+        onCancel={() => setImportPreview(null)}
+      />
+
       {/* Settings editor dialog */}
       {editingSettings && (
         <div
@@ -908,6 +964,18 @@ function UsageCard({
       {children}
     </div>
   )
+}
+
+/**
+ * FR-DATA-15: the preview sentence. Counts come from the file itself, read before anything is
+ * written; missing extensions are named afterwards on the Extensions screen, never silently.
+ */
+function importDescription(preview: Extract<BackupImportPreview, { kind: 'preview' }>): string {
+  const sources = preview.sourceIds.length
+  const titles = `${preview.titles} title${preview.titles === 1 ? '' : 's'}`
+  const categories = `${preview.categories} categor${preview.categories === 1 ? 'y' : 'ies'}`
+  const from = `${sources} source${sources === 1 ? '' : 's'}`
+  return `Restores ${titles} and ${categories} from ${from}. Read state and history come with the titles the file carries. Missing extensions can be installed from Extensions afterwards.`
 }
 
 /**

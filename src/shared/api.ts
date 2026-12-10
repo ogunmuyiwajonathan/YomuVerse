@@ -94,6 +94,18 @@ export interface SchedulerStatus {
   readonly lastAutomatic: BackupRecord | null
 }
 
+/** FR-DATA-15: the main-owned file pick plus a read-only summary of the backup. */
+export type BackupImportPreview =
+  | { readonly kind: 'cancelled' }
+  | {
+      readonly kind: 'preview'
+      readonly path: string
+      readonly titles: number
+      readonly categories: number
+      /** Distinct engine source ids the file's titles belong to. */
+      readonly sourceIds: readonly string[]
+    }
+
 /** FR-DATA-16: one title's downloads on disk, as the engine lays them out. */
 export interface MangaDownloadSize {
   /** `<source folder>/<title folder>`: unique even when two sources share a title. */
@@ -209,6 +221,13 @@ export interface AppApi {
 
   /** Create a manual backup of the engine zip, `yomuverse.db` and `settings.json`. */
   backupCreate(): Promise<BackupRecord>
+  /**
+   * FR-DATA-15: pick a Mihon/Tachiyomi or engine backup through a main-owned dialog and report
+   * what restoring it would need. The renderer never sees a path it did not pick through main.
+   */
+  backupPreviewImport(): Promise<BackupImportPreview>
+  /** FR-DATA-15: restore the file the preview named; resolves when the engine has finished. */
+  backupImportFile(filePath: string): Promise<void>
   /** List every owned backup archive, newest first. */
   backupList(): Promise<readonly BackupRecord[]>
   /** Delete one owned backup archive by file name. */

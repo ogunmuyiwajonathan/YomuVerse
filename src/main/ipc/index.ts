@@ -27,6 +27,7 @@ import {
 import type { BackupRecord } from '@shared/api'
 import type { BackupScheduler } from '@main/data/backupScheduler'
 import { createStorageMeter, clearCacheDirectory, engineCacheRoots, mangaDownloadSizes, measureStorage, type StorageMeter } from '@main/data/storage'
+import { summarizeTachibk } from '@main/data/tachibk'
 import { createScreenshotService, SCREENSHOTS_SUBDIR, type ScreenshotService } from '@main/data/screenshots'
 import type { ScreenshotEntry, ScreenshotSaveRequest } from '@shared/screenshots'
 import type { ClearCoversResult } from '@shared/setup'
@@ -693,6 +694,45 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       settingsBytes,
       keepManual: (await settingsService().get()).storage.keepBackups
     })
+  })
+
+  /**
+   * FR-DATA-15: a Mihon/Tachiyomi `.tachibk` (or engine backup) picked through main's dialog and
+   * validated by the engine before anything is written. The renderer only sees the preview.
+   */
+  ipcMain.handle('backup:previewImport', async () => {
+    const picked = await dialog.showOpenDialog({
+      title: 'Import a Mihon or Tachiyomi backup',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Backups', extensions: ['tachibk', 'gz', 'zip', 'proto'] },
+        { name: 'All files', extensions: ['*'] }
+      ]
+    })
+    const filePath = picked.filePaths[0]
+    if (picked.canceled || filePath === undefined) return { kind: 'cancelled' as const }
+    // Read-only: the preview parses the gzipped protobuf, it never writes.
+    const summary = summarizeTachibk(await readFile(filePath))
+    return { kind: 'preview' as const, path: filePath, ...summary }
+  })
+
+  ipcMain.handle('backup:importFile', async (_event, filePath: unknown): Promise<void> => {
+    if (typeof filePath !== 'string' || filePath.trim() === '') {
+      throw new Error('backup:importFile expects a file path')
+    }
+    const bytes = await readFile(filePath)
+    const id = await engine.withClient((client) =>
+      client.restoreBackupBytes(bytes, basename(filePath))
+    )
+    // Same poll budget the app's own restore uses.
+    const deadline = Date.now() + RESTORE_POLL_CEILING_MS
+    while (Date.now() < deadline) {
+      const status = await engine.withClient((client) => client.backupRestoreStatus(id))
+      if (status?.state === 'SUCCESS') return
+      if (status?.state === 'FAILURE') throw new Error('the engine could not restore that backup')
+      await new Promise((resolve) => setTimeout(resolve, RESTORE_POLL_INTERVAL_MS))
+    }
+    throw new Error('the engine took too long to restore that backup')
   })
 
   ipcMain.handle('backup:list', async (): Promise<readonly BackupRecord[]> => {

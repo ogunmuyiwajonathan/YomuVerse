@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { AppApi, BackupRecord, MangaDownloadSize, PickedFolder, RestoreResult, SchedulerStatus } from '@shared/api'
+import type { AppApi, BackupImportPreview, BackupRecord, MangaDownloadSize, PickedFolder, RestoreResult, SchedulerStatus } from '@shared/api'
 import type { EngineStatusView } from '@shared/engine'
 import type { ReadingTimeRequest, StatsEventRequest } from '@shared/stats'
 import type { Settings } from '@shared/settings'
@@ -109,6 +109,10 @@ const api: AppApi = {
   archiveInfo: (id) => ipcRenderer.invoke('local:archiveInfo', id) as Promise<LocalArchiveResult>,
   backupCreate: () =>
     ipcRenderer.invoke('backup:create') as Promise<BackupRecord>,
+  backupPreviewImport: () =>
+    ipcRenderer.invoke('backup:previewImport') as Promise<BackupImportPreview>,
+  backupImportFile: (filePath: string) =>
+    ipcRenderer.invoke('backup:importFile', filePath) as Promise<void>,
   backupList: () =>
     ipcRenderer.invoke('backup:list') as Promise<readonly BackupRecord[]>,
   backupDelete: (file: string) =>
