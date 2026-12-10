@@ -81,11 +81,11 @@
 - Blockers: None.
 - Last update: 2026-12-07
 
-- Stage: Stage 7 pass 1 — theme, storage manager, backup sheet (FR-SET-10, FR-DATA-16, FR-DATA-14)
-- Goal: AMOLED palette applied at runtime; per-title download sizes with a delete-read flow; a backup confirm sheet that states its scope.
-- Files in play: `src/renderer/src/lib/theme.ts` (+ test), `src/renderer/src/index.css`, `src/renderer/src/store/settings.ts`, `src/renderer/src/App.tsx`, `AppearanceSettingsBoard.tsx`, `src/main/data/storage.ts` (+ test), `src/main/ipc/index.ts`, `src/preload/index.ts`, `src/shared/api.ts`, `StorageScreen.tsx`, `src/shared/settings.ts` (+ test).
-- Evidence: AMOLED `c3f4aad` (data-theme='amoled' → --color-bg #000, survives a reload, Dark restores #050b1f); storage manager `ed88c13` (6 titles biggest first, 3.6 GB top row, dialog "340 read chapters across 1 title, about 3.6 GB", cancelled); backup sheet `8c0fe37` (scope text + Cancel/Create backup, cancelled). Full suite 1791 passed, tsc web 0, eslint 0 at the AMOLED commit; storage tests 8/8 and web tsc 0 after each later slice.
-- Next step: FR-DATA-15 Mihon/Tachiyomi import (VERIFY the container against a real file first), then the Final Stage.
+- Stage: Stage 7 pass 1 — theme, storage manager, backup sheet, backup import (FR-SET-10, FR-DATA-16, FR-DATA-14, FR-DATA-15)
+- Goal: AMOLED palette applied at runtime; per-title download sizes with a delete-read flow; a backup confirm sheet; Mihon/Tachiyomi import with a local read-only preview.
+- Files in play: `src/renderer/src/lib/theme.ts` (+ test), `src/renderer/src/index.css`, `src/renderer/src/store/settings.ts`, `src/renderer/src/App.tsx`, `AppearanceSettingsBoard.tsx`, `src/main/data/storage.ts` (+ test), `src/main/data/tachibk.ts` (+ test), `src/main/ipc/index.ts`, `src/preload/index.ts`, `src/shared/api.ts`, `StorageScreen.tsx`, `src/shared/settings.ts` (+ test).
+- Evidence: AMOLED `c3f4aad` (data-theme='amoled' → --color-bg #000, survives a reload, Dark restores #050b1f); storage manager `ed88c13` (6 titles biggest first, 3.6 GB top row, dialog "340 read chapters across 1 title, about 3.6 GB", cancelled); backup sheet `8c0fe37` (scope text + Cancel/Create backup, cancelled); Mihon/Tachiyomi import `1ec515c` (container verified gzip+protobuf against a real engine backup; local preview parser 3/3; import button live in the built app; the native file dialog keeps the end-to-end import unverified without a human). Full suite 1791 passed at the AMOLED commit; later slices re-ran their targeted tests (storage 8/8, tachibk 3/3) with web tsc 0 and eslint 0. The full suite now fails only in another session's in-flight `touroverlay.test.tsx` (14 tests) and node tsc only in its `covers.ts`.
+- Next step: Stage 7's planned additions are all built. The Final Stage (GitHub release + electron-updater) stays locked until the owner says "pushing to GitHub"; the palette/import click-throughs that need a native dialog or OS input are the only open verification.
 - Blockers: include-downloads in backups needs a streaming zip writer.
 - Last update: 2026-12-10
 
