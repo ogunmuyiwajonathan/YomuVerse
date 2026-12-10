@@ -6,10 +6,17 @@ import { EngineGate } from '@/components/EngineGate'
 import { SetupGate } from '@/components/SetupGate'
 import { TestProfileBadge } from '@/components/TestProfileBadge'
 import { ToastHost } from '@/components/Toast'
+import { applyTheme } from '@/lib/theme'
+import { useSettings } from '@/store/settings'
 import type { AppApi } from '@shared/api'
 
 export default function App() {
   const [version, setVersion] = useState('0.0.0')
+  // FR-SET-10: the palette is an attribute on <html>; index.css keys its overrides on it.
+  const theme = useSettings((state) => state.theme)
+  useEffect(() => {
+    applyTheme(theme)
+  }, [theme])
 
   // FR-ABOUT-01 reads the version from Electron, not package.json.
   useEffect(() => {

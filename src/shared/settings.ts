@@ -101,7 +101,7 @@ export interface Settings {
    * string map keyed by the registry in `uiPrefs.ts`; never component state, never localStorage.
    */
   ui: { viewPrefs: Record<string, string> }
-  theme: 'dark' | 'light' | 'system'
+  theme: 'dark' | 'light' | 'system' | 'amoled'
   accent: string
   fontScale: number
   /**
@@ -397,7 +397,7 @@ export function validateSettings(parsed: unknown): Settings {
     sidebarAutoHide: pickBoolean(parsed['sidebarAutoHide'], d.sidebarAutoHide),
     reduceMotion: pickOneOf(parsed['reduceMotion'], ['system', 'on', 'off'] as const, d.reduceMotion),
     ui: { viewPrefs: validateViewPrefs(ui['viewPrefs']) },
-    theme: pickOneOf(parsed['theme'], ['dark', 'light', 'system'] as const, d.theme),
+    theme: pickOneOf(parsed['theme'], ['dark', 'light', 'system', 'amoled'] as const, d.theme),
     accent: pickString(parsed['accent'], d.accent),
     fontScale: pickNumber(parsed['fontScale'], d.fontScale),
     uiZoom: clampUiZoom(pickNumber(parsed['uiZoom'], d.uiZoom)),

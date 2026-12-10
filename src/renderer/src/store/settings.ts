@@ -52,6 +52,8 @@ interface SettingsState {
   sidebarAutoHide: boolean
   /** FR-SET-09: OS preference, forced on, or forced off. */
   reduceMotion: 'system' | 'on' | 'off'
+  /** FR-SET-10: the stored palette choice; `lib/theme` decides what is painted. */
+  theme: 'dark' | 'light' | 'system' | 'amoled'
   /** When the owner confirmed the 18+ notice, or null if they never did. */
   adultConfirmedAt: string | null
   /**
@@ -100,6 +102,8 @@ interface SettingsState {
   setSidebarCollapsed: (collapsed: boolean) => Promise<void>
   setSidebarAutoHide: (on: boolean) => Promise<void>
   setReduceMotion: (value: 'system' | 'on' | 'off') => Promise<void>
+  /** FR-SET-10: store the palette choice and paint it immediately. */
+  setTheme: (value: 'dark' | 'light' | 'system' | 'amoled') => Promise<void>
   setAutoCollapsed: (auto: boolean) => void
   setViewPref: <K extends ViewPrefKey>(key: K, value: ViewPrefValues[K]) => Promise<void>
   /** FR-SET-03: set one shortcut's override, or pass null to reset that id to its default. */
@@ -163,6 +167,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
   novelPluginLanguages: [...DEFAULT_SETTINGS.novelPluginLanguages],
   sidebarAutoHide: false,
   reduceMotion: 'system',
+  theme: 'dark',
   adultConfirmedAt: null,
   autoCollapsed: false,
   viewPrefs: {},
@@ -195,6 +200,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
         },
         sidebarAutoHide: stored.sidebarAutoHide === true,
         reduceMotion: stored.reduceMotion ?? 'system',
+        theme: stored.theme ?? 'dark',
         adultConfirmedAt: stored.adultConfirmedAt ?? null,
         viewPrefs: stored.ui?.viewPrefs ?? {},
         shortcuts: stored.shortcuts,
@@ -445,6 +451,16 @@ export const useSettings = create<SettingsState>((set, get) => ({
       await window.api.settingsSet({ reduceMotion: value })
     } catch (cause) {
       reportFailure('settings:reduceMotion', cause)
+    }
+  },
+
+  setTheme: async (value) => {
+    // Paint first: the palette is an attribute, not a round-trip.
+    set({ theme: value })
+    try {
+      await window.api.settingsSet({ theme: value })
+    } catch (cause) {
+      reportFailure('settings:theme', cause)
     }
   }
 }))

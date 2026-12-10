@@ -18,6 +18,8 @@ export function AppearanceSettingsBoard() {
   const setSidebarAutoHide = useSettings((state) => state.setSidebarAutoHide)
   const reduceMotion = useSettings((state) => state.reduceMotion)
   const setReduceMotion = useSettings((state) => state.setReduceMotion)
+  const theme = useSettings((state) => state.theme)
+  const setTheme = useSettings((state) => state.setTheme)
 
   return (
     <SettingsBoard
@@ -83,10 +85,46 @@ export function AppearanceSettingsBoard() {
         </p>
       </div>
 
+      {/* FR-SET-10: AMOLED black is the one palette that exists beside dark. */}
+      <div className="rounded-card bg-surface-raised p-4" data-testid="settings-theme-section">
+        <span className="block text-sm font-medium">Theme</span>
+        <div className="mt-2 grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Theme">
+          {(
+            [
+              { value: 'dark', label: 'Dark' },
+              { value: 'amoled', label: 'AMOLED black' }
+            ] as const
+          ).map((choice) => {
+            const selected = (theme === 'amoled') === (choice.value === 'amoled')
+            return (
+              <button
+                key={choice.value}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                data-testid={`settings-theme-${choice.value}`}
+                onClick={() => void setTheme(choice.value)}
+                className={`cursor-pointer rounded-card border px-3 py-2 text-xs transition-colors ${
+                  selected
+                    ? 'border-accent bg-accent/10 text-text'
+                    : 'border-border text-text-muted hover:border-accent/40 hover:text-text'
+                }`}
+              >
+                {choice.label}
+              </button>
+            )
+          })}
+        </div>
+        <p className="mt-2 text-xs text-text-muted">
+          AMOLED paints the surfaces pure black for OLED screens. The light theme and a
+          system-following option are still to come.
+        </p>
+      </div>
+
       <p className="text-xs text-text-muted">
-        Theme, accent colour and text size for the whole app are listed in FR-SET-01 and arrive with
-        the theme work. They are not shown here yet because nothing on this board would change what
-        you see.
+        Accent colour and text size for the whole app are listed in FR-SET-01 and arrive with
+        the rest of the theme work. They are not shown here yet because nothing on this board
+        would change what you see.
       </p>
     </SettingsBoard>
   )

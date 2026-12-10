@@ -54,6 +54,21 @@
 }
 
 /*
+ * FR-SET-10: AMOLED black. Same token names as the dark palette, with the navy lifted out of
+ * the surfaces so an OLED screen can truly switch pixels off. Only colours change: radii, motion
+ * and the accent stay identical. `data-theme` is set by `lib/theme.ts`.
+ */
+[data-theme='amoled'] {
+  --color-bg: #000000;
+  --color-surface: #050505;
+  --color-surface-raised: #0a0a0a;
+  --color-border: #1a1a1a;
+  /* The tint fills were measured over the navy surface; re-derived over near-black. */
+  --color-active-tint: #0d1f38;
+  --color-hover-tint: #0a1830;
+}
+
+/*
  * The skeleton shimmer keyframes live here, in the real stylesheet, and NOT in a
  * `<style>` element inside Skeleton.tsx. An injected <style> is blocked by the
  * production CSP (`style-src 'self'`, D-38) and, more importantly, it re-runs for every
@@ -126,6 +141,30 @@
   100% {
     opacity: 1;
     transform: scale(1);
+  }
+}
+
+/*
+ * The side card fades in once, when it takes over from the welcome card. Its body rises on every
+ * step change, so new copy arrives with the glide instead of snapping mid-flight.
+ */
+@keyframes tour-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes tour-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 

@@ -201,6 +201,11 @@ describe('validateSettings — the queue preferences (FR-SET-04)', () => {
     expect(validateSettings({ downloads: { dataSaver: 'on' } }).downloads.dataSaver).toBe(false)
   })
 
+  it('accepts the AMOLED theme and falls back on an unknown one (FR-SET-10)', () => {
+    expect(validateSettings({ theme: 'amoled' }).theme).toBe('amoled')
+    expect(validateSettings({ theme: 'neon' }).theme).toBe('dark')
+  })
+
   it('keeps a concurrency the user chose inside 1..8', () => {
     expect(validateSettings({ downloads: { maxConcurrent: 5 } }).downloads.maxConcurrent).toBe(5)
     expect(validateSettings({ downloads: { maxConcurrent: 0 } }).downloads.maxConcurrent).toBe(1)
