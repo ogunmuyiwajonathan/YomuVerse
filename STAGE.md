@@ -1,6 +1,16 @@
 # Stages
 
 ## Active
+
+**Remaining stage plan (Session 2, 2026-12-11) — in order, not reordered:**
+1. Priority A leftovers (FR-DATA-*, FR-DL-08/09, FR-BRW-06/10, FR-DET-12): verify each built item, finish what is open (global-search duplicate detection, backup scheduler), no new FR-BAK series.
+2. Library polish (FR-LIB-16/08, unread badges, Continue reading row, private mode): verify and close.
+3. QoL (FR-SET-11 done, FR-DATA-16 done, FR-CMD-01/02/04 done, FR-SET-10 done): finish the accent picker (FR-SET-01).
+4. Tours/palette/update-UI session leftovers: only if unclaimed (currently uncommitted WIP in the tree, so left alone).
+5. Background engine and splash stage (FR-NAV-14 area).
+6. Tours finalization (FR-UI-09, FR-RDR-50) — app and reader tours end to end in a test profile.
+7. Pre-push hardening (security/history scan, content safety, repo readiness, NSIS installer install/run/uninstall test) → **GATE 1** (owner approves the pre-push report).
+8. Final Stage: GitHub release + auto-updater (electron-updater, GitHub provider, workflow on v* tags) → **GATE 2** (owner confirms version + release notes before the tag).
 - Stage: First-run tours — app tour shipped, reader tour deferred (FR-UI-09, FR-RDR-50) — done (2026-12-09)
 - Goal: A first-run app tour after the wizard that is interactive, skippable at every step, resumable after a quit, and replayable from About — over an overlay that can never render blank. The reader tour is built (its step list and `data-tour` anchors exist) but is switched off by owner decision (2026-12-09), so opening a chapter never interrupts reading.
 - Files in play: `src/renderer/src/features/tour/{steps,tourstore,actionBridge,touroverlay,AppTourHost,TourGhostCursor,TourReplayCard}.ts(x)` (+ tests), `src/renderer/src/store/settings.ts`, `src/shared/settings.ts` (+ test), `src/renderer/src/app/AppLayout.tsx`, `src/renderer/src/components/Sidebar.tsx` (`RAIL_TOUR_ANCHORS`), `src/renderer/src/index.css` (tour keyframes), `src/renderer/src/features/about/AboutScreen.tsx`, `src/renderer/src/features/{library,browse,extensions}/*Screen.tsx` (anchors), `src/renderer/src/features/reader/Reader.tsx` (slice 4), `info/STAGES.md` (copy pass, slice 4).
