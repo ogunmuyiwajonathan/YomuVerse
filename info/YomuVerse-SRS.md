@@ -375,7 +375,7 @@ The reader is the signature feature.
 | FR-STAT-03 | Top 5 manga by chapters read; recent activity feed; current and longest reading streak | P1 |
 | FR-STAT-04 | Data comes from `events` and `reading_time`; nothing is collected while Incognito is on | P1 |
 | FR-STAT-05 | Reading time counts only while the reader window is focused and the user is interacting or auto-scroll is running (idle after 2 minutes stops the clock) | P1 |
-| FR-STAT-06 | **Statistics with personality.** A reading streak, a 12-week heatmap, most-read genres and total time read, all computed from the Stage 4 `events` / `reading_time` rows (FR-STAT-04/05). Numbers must reconcile with those tables; an empty history shows the shared empty state (FR-UI-05), not zeros pretending to be data | P2 |
+| FR-STAT-06 | **Statistics with personality.** A reading streak, a 12-week heatmap, most-read genres and total time read, all computed from the Stage 4 `events` / `reading_time` rows (FR-STAT-04/05). Numbers must reconcile with those tables; an empty history shows the shared empty state (FR-UI-05), not zeros pretending to be data. **Partial 2026-12-11 (`e2a8c17`):** the 12-week heatmap ships (84 day cells, Sunday-first weeks, accent intensity). It counts chapter saves from the reading state the screen already uses, not `events`/`reading_time`; most-read genres and total time read are still unbuilt | P2 |
 
 ### 4.12 Command palette (FR-CMD)
 
