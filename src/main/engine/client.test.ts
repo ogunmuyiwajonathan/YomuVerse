@@ -66,6 +66,42 @@ function client(overrides: Partial<EngineClientOptions> = {}, entries: Parameter
   return { api, calls }
 }
 
+describe('in-flight coalescing (FR-ENGINE-PERF)', () => {
+  it('shares one request between identical concurrent reads', async () => {
+    let calls = 0
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const fetchImpl = (async () => {
+      calls += 1
+      await gate
+      return jsonResponse({ data: { sources: { nodes: [], totalCount: 0 } } })
+    }) as unknown as typeof fetch
+    const { api } = client({ fetchImpl })
+
+    const first = api.sources()
+    const second = api.sources()
+    expect(calls).toBe(1)
+
+    release()
+    await expect(Promise.all([first, second])).resolves.toEqual([[], []])
+    // A later call is a new request: nothing is cached after it settles.
+    await api.sources().catch(() => undefined)
+    expect(calls).toBe(2)
+  })
+
+  it('never coalesces a mutation', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({ data: { enqueueChapterDownload: { downloadStatus: { state: 'STARTED' } } } }),
+      jsonResponse({ data: { enqueueChapterDownload: { downloadStatus: { state: 'STARTED' } } } })
+    ])
+
+    await Promise.all([api.enqueueDownload(1), api.enqueueDownload(1)])
+    expect(calls).toHaveLength(2)
+  })
+})
+
 describe('transport', () => {
   it('posts to /api/graphql on the injected loopback port', async () => {
     const { api, calls } = client()

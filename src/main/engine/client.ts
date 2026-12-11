@@ -1148,6 +1148,13 @@ function isTransient(error: EngineError): boolean {
   return false
 }
 
+/**
+ * FR-ENGINE-PERF: identical in-flight reads share one request. Shared by every client instance,
+ * because the app builds one client per IPC call and a per-client map would never see the second
+ * caller. Entries are removed as soon as their request settles, so nothing is ever served stale.
+ */
+const inFlightReads = new Map<string, Promise<unknown>>()
+
 export function createEngineClient(options: EngineClientOptions): EngineClient {
   const {
     port,
@@ -1288,6 +1295,31 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
   }
 
   async function withRetry<T>(
+    operation: Operation,
+    variables: Record<string, unknown>,
+    runId: string,
+    form?: FormData
+  ): Promise<T> {
+    // FR-ENGINE-PERF: two callers asking the same read at the same moment share one request.
+    // Only reads (never mutations, never an upload) and only while it is in flight - no value
+    // outlives the request that produced it, so nothing can go stale.
+    const coalesceKey =
+      form === undefined && !operation.document.trimStart().startsWith('mutation')
+        ? `${origin}|${operation.name}|${JSON.stringify(variables)}`
+        : null
+    if (coalesceKey !== null) {
+      const existing = inFlightReads.get(coalesceKey)
+      if (existing !== undefined) return existing as Promise<T>
+      const tracked = retrying<T>(operation, variables, runId, form).finally(() => {
+        inFlightReads.delete(coalesceKey)
+      })
+      inFlightReads.set(coalesceKey, tracked)
+      return tracked
+    }
+    return retrying<T>(operation, variables, runId, form)
+  }
+
+  async function retrying<T>(
     operation: Operation,
     variables: Record<string, unknown>,
     runId: string,
