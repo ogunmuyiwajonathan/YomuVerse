@@ -47,6 +47,7 @@ import { failure, success, type BrowsePage, type BrowseRequest, type DiscoveryRe
 import { EXTENSION_ACTIONS, type ExtensionAction, type ExtensionsView } from '@shared/extensions'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
 import type {
+  BookmarkedChapter,
   CategoryAssignResult,
   CategoryCreateResult,
   CategoryDeleteResult,
@@ -949,6 +950,17 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
 
   ipcMain.handle('library:list', (): Promise<DiscoveryResult<readonly LibraryEntry[]>> =>
     discovery.library()
+  )
+
+  ipcMain.handle(
+    'library:bookmarked',
+    async (): Promise<DiscoveryResult<readonly BookmarkedChapter[]>> => {
+      try {
+        return success(await engine.withClient((client) => client.bookmarkedChapters()))
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
   )
 
   ipcMain.handle(

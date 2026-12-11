@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'ele
 import type { AppApi, BackupImportPreview, BackupRecord, MangaDownloadSize, PickedFolder, RestoreResult, SchedulerStatus } from '@shared/api'
 import type { EngineStatusView } from '@shared/engine'
 import type { ReadingTimeRequest, StatsEventRequest } from '@shared/stats'
+import type { BookmarkedChapter } from '@shared/library'
 import type { Settings } from '@shared/settings'
 import type { LocalArchiveResult } from '@shared/local'
 import type { LocalSourceStatus } from '@shared/localSource'
@@ -155,6 +156,8 @@ const api: AppApi = {
     ipcRenderer.invoke('discovery:details', mangaId) as Promise<DiscoveryResult<MangaDetails>>,
   libraryList: () =>
     ipcRenderer.invoke('library:list') as Promise<DiscoveryResult<readonly LibraryEntry[]>>,
+  libraryBookmarked: () =>
+    ipcRenderer.invoke('library:bookmarked') as Promise<DiscoveryResult<readonly BookmarkedChapter[]>>,
   librarySet: (request: LibraryToggleRequest) =>
     ipcRenderer.invoke('library:set', request) as Promise<DiscoveryResult<LibraryToggleResult>>,
   favouritesList: () =>

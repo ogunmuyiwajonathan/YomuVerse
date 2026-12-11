@@ -5,6 +5,7 @@ import type {
   SyntheticEvent
 } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { Bookmark, BookmarkCheck, BookOpen, Camera, ChevronLeft, ChevronRight, Download } from 'lucide-react'
 
 import chapterNotFoundArt from '@/assets/errors/chapter-not-found.webp'
@@ -220,6 +221,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
   const { id } = useParams()
   const [searchParams] = useSearchParams()
   const mangaId = Number(id)
+  const queryClient = useQueryClient()
 
   /**
    * The chapter name is carried in router state by Details, so it survives the navigation but not
@@ -690,11 +692,15 @@ export function Reader({ fixture }: ReaderProps = {}) {
       else {
         setBookmarked(next)
         toast.success(next ? 'Bookmark added' : 'Bookmark removed')
+        // The Library's Bookmarked row and this title's chapter chip read their own queries;
+        // without invalidating them the toggle only showed after a full reload.
+        queryClient.invalidateQueries({ queryKey: ['library', 'bookmarked'] })
+        queryClient.invalidateQueries({ queryKey: ['details', mangaId] })
       }
     } finally {
       setBusyAction(null)
     }
-  }, [bookmarked, busyAction, engineChapterId])
+  }, [bookmarked, busyAction, engineChapterId, mangaId, queryClient])
 
   /** A new chapter starts at the top with its bar visible, however the last one ended. */
   useEffect(() => {

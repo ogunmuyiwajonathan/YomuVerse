@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/Skeleton'
 import { WindowBar } from '@/components/WindowBar'
 import { LIBRARY_EMPTY_STATE } from '@/features/empty-states'
 import { ContinueRow } from '@/features/library/ContinueRow'
+import { BookmarksRow } from '@/features/library/BookmarksRow'
 import { CategoryTabs } from '@/features/library/CategoryTabs'
 import { LibraryControls } from '@/features/library/LibraryControls'
 import { ScreenshotGrid } from '@/features/library/ScreenshotShelf'
@@ -453,7 +454,12 @@ export function LibraryScreen() {
                   }
                 />
               ) : null}
-              {filter === 'all' && activeCategory === 'all' && !showScreenshots ? <ContinueRow shelf={entries} /> : null}
+              {filter === 'all' && activeCategory === 'all' && !showScreenshots ? (
+                <>
+                  <ContinueRow shelf={entries} />
+                  <BookmarksRow />
+                </>
+              ) : null}
               {showScreenshots ? (
                 <section className="mt-8" data-testid="library-section" data-category="screenshots">
                   <div className="flex items-center justify-between border-b border-white/5 pb-2">

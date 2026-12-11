@@ -54,6 +54,22 @@ export interface LibraryEntry {
   readonly latestChapterNumber: number | null
 }
 
+/**
+ * FR-LIB-17: one bookmarked chapter on the shelf, reduced to what its card prints. The bookmark
+ * itself is the engine's per-chapter flag (FR-RDR-56, toggled in the reader); this row is only
+ * the projection the Library renders to jump back into that chapter.
+ */
+export interface BookmarkedChapter {
+  readonly chapterId: number
+  readonly chapterName: string
+  readonly chapterNumber: number | null
+  readonly pageCount: number
+  readonly mangaId: number
+  readonly mangaTitle: string
+  readonly thumbnailUrl: string | null
+  readonly sourceId: string | null
+}
+
 /** What `librarySet` takes: the id and the state it should end in. */
 export interface LibraryToggleRequest {
   readonly mangaId: number

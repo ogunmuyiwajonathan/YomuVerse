@@ -17,6 +17,7 @@ import type { ExtensionAction, ExtensionsView } from '@shared/extensions'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
 import type { LocalSourceStatus } from '@shared/localSource'
 import type {
+  BookmarkedChapter,
   CategoryAssignRequest,
   CategoryAssignResult,
   CategoryCreateRequest,
@@ -303,6 +304,9 @@ export interface AppApi {
    * owns `inLibrary` and `unreadCount`; nothing is duplicated in the renderer.
    */
   libraryList(): Promise<DiscoveryResult<readonly LibraryEntry[]>>
+
+  /** FR-LIB-17: every bookmarked chapter on the shelf, for the Library's Bookmarked row. */
+  libraryBookmarked(): Promise<DiscoveryResult<readonly BookmarkedChapter[]>>
 
   /**
    * Put one title on the shelf (or take it off). Resolves with the state the engine confirmed,

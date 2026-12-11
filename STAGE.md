@@ -21,6 +21,14 @@
 - Blockers: none.
 - Last update: 2026-12-11
 
+- Stage: Library Bookmarked row (FR-LIB-17) — done (2026-12-11)
+- Goal: Bookmarked chapters (reader bookmark button) visible in the Library, one card per chapter, click jumps back into the reader at that chapter.
+- Files in play: `src/main/engine/client.ts` (bookmarkedChapters query), `src/main/ipc/index.ts`, `src/shared/{api,library}.ts`, `src/shared/libraryBookmarks.ts` (+ test), `src/preload/index.ts`, `src/renderer/src/features/library/{BookmarksRow,LibraryScreen}.tsx`, `src/renderer/src/features/reader/Reader.tsx` (query invalidation on toggle), `info/YomuVerse-SRS.md`, `info/STAGES.md`.
+- Evidence (2026-12-11, built app, profile tour-s11): no Bookmarked row before bookmarking; reader bookmark ON → row appears under Continue reading without reload (invalidation fix) listing Series Alpha · Chapter 1; card click reopened `#/read/97?chapter=737`; toggle-off cleanup verified via API. Two live bugs found and fixed: the query's `inLibrary` filter hid bookmarks on unshelved titles (filter dropped — a bookmark is an explicit save), and the row/details chip stayed stale after toggling in the reader (toggle now invalidates `['library','bookmarked']` + `['details', mangaId]`). One engine query returns all bookmarks (`chapters` filter `isBookmarked`), no per-title fan-out.
+- Next step: Reddit post refresh (info/Reddit post.md), then remaining plan item 3 (QoL accent picker FR-SET-01).
+- Blockers: none.
+- Last update: 2026-12-11
+
 - Stage: Priority A leftovers verified and finished (FR-DATA-08/13, FR-BRW-06, FR-DL-08) — done (2026-12-11)
 - Goal: Verify each built Priority-A item and finish what was open (global-search duplicate detection, backup scheduler), per remaining stage plan item 1. No new FR-BAK series.
 - Files in play: `src/main/data/backupScheduler.ts`, `src/main/index.ts`, `src/main/ipc/index.ts` (scheduler wiring/status), `src/renderer/src/features/storage/StorageScreen.tsx`, `src/renderer/src/features/browse/globalSearch.ts` (+ test), `info/STAGES.md`.

@@ -31,7 +31,7 @@
 
 import { ENGINE_READY_TIMEOUT_MS } from '@shared/config'
 import { isRemovedSourceMessage } from '@shared/discovery'
-import { LIBRARY_PAGE_SIZE, type LibraryToggleResult } from '@shared/library'
+import { LIBRARY_PAGE_SIZE, type BookmarkedChapter, type LibraryToggleResult } from '@shared/library'
 import type { DownloadStatus, DownloadedChapters } from '@shared/download'
 
 // ---------------------------------------------------------------------------
@@ -710,6 +710,22 @@ const LIST_DOWNLOADED_CHAPTERS: Operation = {
 const DOWNLOADED_PAGE_SIZE = 500
 
 /**
+ * FR-LIB-17: the shelf's bookmarked chapters in one filtered query — the engine owns the flag
+ * (FR-RDR-56), so the Library row never has to guess or fetch every title's chapter list.
+ */
+const LIST_BOOKMARKED_CHAPTERS: Operation = {
+  name: 'BookmarkedChapters',
+  document: `
+    query BookmarkedChapters($first: Int!, $offset: Int!) {
+      chapters(filter: { isBookmarked: { equalTo: true } }, first: $first, offset: $offset) {
+        totalCount
+        nodes { id name chapterNumber pageCount manga { id title thumbnailUrl sourceId } }
+      }
+    }
+  `
+}
+
+/**
  * FR-DL-09: one title's chapter rows, read from the engine's local table. `fetchMangaAndChapters`
  * is the wrong tool here: with nothing to fetch the engine answers with an error envelope (and can
  * fail outright), which the transport rightly treats as a failure.
@@ -1068,6 +1084,8 @@ export interface EngineClient {
   downloadStatus(): Promise<DownloadStatus>
   /** Every chapter the engine has on disk, independent of the queue. */
   downloadedChapters(): Promise<DownloadedChapters>
+  /** FR-LIB-17: every bookmarked chapter (shelved or not — a bookmark is an explicit save), for the Library row. */
+  bookmarkedChapters(): Promise<readonly BookmarkedChapter[]>
   /** FR-DL-02: queue one chapter by its engine id. */
   enqueueDownload(chapterId: number): Promise<void>
   /** Remove one queued chapter (does not delete an already downloaded file). */
@@ -1664,6 +1682,43 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
           manga: { id: chapter.manga.id, title: chapter.manga.title }
         }))
       }
+    },
+
+    async bookmarkedChapters(): Promise<readonly BookmarkedChapter[]> {
+      const rows: BookmarkedChapter[] = []
+      let offset = 0
+      for (;;) {
+        const data = await withRetry<{
+          chapters: {
+            totalCount: number | null
+            nodes: readonly {
+              id: number
+              name: string
+              chapterNumber: number | null
+              pageCount: number
+              manga: { id: number; title: string; thumbnailUrl: string | null; sourceId: string } | null
+            }[] | null
+          } | null
+        }>(LIST_BOOKMARKED_CHAPTERS, { first: CHAPTER_PAGE_SIZE, offset }, 'bookmarkedChapters')
+        const nodes = data.chapters?.nodes ?? []
+        for (const node of nodes) {
+          if (node.manga === null) continue
+          rows.push({
+            chapterId: node.id,
+            chapterName: node.name,
+            chapterNumber: node.chapterNumber ?? null,
+            pageCount: node.pageCount,
+            mangaId: node.manga.id,
+            mangaTitle: node.manga.title,
+            thumbnailUrl: node.manga.thumbnailUrl,
+            sourceId: node.manga.sourceId
+          })
+        }
+        const total = data.chapters?.totalCount ?? rows.length
+        if (nodes.length === 0 || rows.length >= total) break
+        offset += nodes.length
+      }
+      return rows
     },
 
     async enqueueDownload(chapterId: number): Promise<void> {
