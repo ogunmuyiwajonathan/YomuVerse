@@ -34,6 +34,7 @@ import {
   activitySeries,
   firstSaveAt,
   percentChange,
+  readingHeatmap,
   readingStreak,
   topTitles,
   windowStartMs,
@@ -60,6 +61,16 @@ function chapterName(chapterNumber: number | null): string {
   return chapterNumber !== null && Number.isFinite(chapterNumber)
     ? `Ch ${chapterNumber}`
     : 'Chapter'
+}
+
+/** FR-STAT-06: five steps from quiet to the busiest day, all from the accent token. */
+function heatTone(count: number, max: number): string {
+  if (count === 0) return 'bg-white/5'
+  const ratio = count / max
+  if (ratio > 0.75) return 'bg-accent'
+  if (ratio > 0.5) return 'bg-accent/70'
+  if (ratio > 0.25) return 'bg-accent/45'
+  return 'bg-accent/25'
 }
 
 /**
@@ -592,6 +603,7 @@ export function StatisticsScreen() {
   const streak = readingStreak(reading)
   const summary = windowSummary(reading, range)
   const series = activitySeries(reading, range)
+  const heatmap = readingHeatmap(reading)
   const top = topTitles(reading, range, new Date(), 5)
   const start = windowStartMs(range)
   const activity = activityFeed(reading, 40)
@@ -737,6 +749,43 @@ export function StatisticsScreen() {
 
             <section className="relative mt-4 rounded-card border border-border bg-surface-raised p-5">
               <ActivityChart series={series} range={range} />
+            </section>
+
+            {/* FR-STAT-06: the same saves as the chart, one square a day, twelve weeks. */}
+            <section
+              aria-labelledby="stats-heatmap-heading"
+              className="relative mt-4 rounded-card border border-border bg-surface-raised p-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <CalendarDays aria-hidden="true" className="size-4 text-accent" />
+                  <h2 id="stats-heatmap-heading" className="text-sm font-semibold">
+                    Last 12 weeks
+                  </h2>
+                </div>
+                <span className="text-xs text-text-subtle">
+                  {heatmap.total} chapter save{heatmap.total === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div className="mt-3" data-testid="stats-heatmap">
+                <div className="grid grid-flow-col grid-rows-[repeat(7,12px)] gap-1">
+                  {heatmap.weeks.map((week) =>
+                    week.map((cell) => (
+                      <span
+                        key={cell.key}
+                        title={`${cell.key} · ${cell.count} chapter save${cell.count === 1 ? '' : 's'}`}
+                        data-count={cell.count}
+                        className={`h-3 w-full rounded-[3px] ${
+                          cell.past ? heatTone(cell.count, heatmap.max) : 'border border-white/5'
+                        }`}
+                      />
+                    ))
+                  )}
+                </div>
+              </div>
+              <p className="mt-2 text-[11px] text-text-subtle">
+                One square a day, brighter means more chapters saved that day.
+              </p>
             </section>
 
             <div className="relative mt-4 grid gap-3 lg:grid-cols-2">

@@ -5,6 +5,7 @@ import {
   activitySeries,
   firstSaveAt,
   percentChange,
+  readingHeatmap,
   readingStreak,
   topTitles,
   windowSummary
@@ -42,6 +43,42 @@ function merge(...states: ReadingState[]): ReadingState {
     lastByManga: Object.assign({}, ...states.map((state) => state.lastByManga))
   }
 }
+
+describe('readingHeatmap (FR-STAT-06)', () => {
+  const now = new Date(2026, 10, 5, 18, 0, 0) // Thursday 5 November 2026, local time
+
+  it('lays out twelve whole weeks ending with this week, and counts saves per day', () => {
+    const state = merge(save(1, 1, at(5)), save(2, 2, at(5)), save(3, 3, at(4)))
+    const map = readingHeatmap(state, 12, now)
+    const cells = map.weeks.flat()
+
+    expect(map.weeks).toHaveLength(12)
+    expect(map.weeks.every((week) => week.length === 7)).toBe(true)
+    expect(cells.find((cell) => cell.key === '2026-11-05')?.count).toBe(2)
+    expect(cells.find((cell) => cell.key === '2026-11-04')?.count).toBe(1)
+    expect(map.max).toBe(2)
+    expect(map.total).toBe(3)
+    // Today is Thursday: Thursday has happened, Saturday of this week has not.
+    expect(cells.find((cell) => cell.key === '2026-11-05')?.past).toBe(true)
+    expect(cells.find((cell) => cell.key === '2026-11-07')?.past).toBe(false)
+  })
+
+  it('starts on a Sunday and leaves saves older than the window out', () => {
+    const state = merge(save(1, 1, at(5)), save(2, 2, new Date(2020, 0, 1).toISOString()))
+    const map = readingHeatmap(state, 12, now)
+
+    expect(new Date(`${map.weeks[0]?.[0]?.key}T12:00:00`).getDay()).toBe(0)
+    expect(map.total).toBe(1)
+  })
+
+  it('keeps a scale and a quiet grid on an empty library', () => {
+    const map = readingHeatmap(EMPTY_READING, 12, now)
+
+    expect(map.total).toBe(0)
+    expect(map.max).toBe(1)
+    expect(map.weeks.flat().every((cell) => cell.count === 0)).toBe(true)
+  })
+})
 
 describe('stats — window summary', () => {
   it('is all zeros on a fresh install', () => {

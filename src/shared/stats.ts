@@ -118,6 +118,24 @@ export interface ReadingStreak {
   readonly longest: number
 }
 
+export interface HeatmapCell {
+  /** ISO local date (`YYYY-MM-DD`); stable as a React key and a tooltip. */
+  readonly key: string
+  /** Chapter saves that day. */
+  readonly count: number
+  /** False for the trailing days of this week that have not happened yet. */
+  readonly past: boolean
+}
+
+export interface ReadingHeatmap {
+  /** Oldest week first; each week is Sunday..Saturday. */
+  readonly weeks: readonly (readonly HeatmapCell[])[]
+  /** Highest day, never below 1 so an empty map still has a scale. */
+  readonly max: number
+  /** Saves inside the window. */
+  readonly total: number
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /** All-time charts switch to weeks past this span, because 900 daily points is not a chart. */
@@ -285,6 +303,45 @@ export function activitySeries(
     unit,
     total,
     peak: Math.max(1, ...buckets.map((bucket) => bucket.count))
+  }
+}
+
+/**
+ * FR-STAT-06: the 12-week heatmap. Same rows as the activity chart, laid out as whole weeks
+ * (Sunday first) ending with this week, so a quiet day is a visible gap instead of being
+ * closed up. Only chapter saves exist in the data; nothing here claims reading time.
+ */
+export function readingHeatmap(
+  state: ReadingState,
+  weeks = 12,
+  now: Date = new Date()
+): ReadingHeatmap {
+  const counts = new Map<string, number>()
+  for (const [at] of datedEntries(state)) {
+    const key = dayKey(at)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+
+  const today = atStartOfDay(now.getTime())
+  const weekday = new Date(today).getDay()
+  const firstWeekStart = addDays(today, -weekday - (weeks - 1) * 7)
+
+  const grid: HeatmapCell[][] = []
+  for (let week = 0; week < weeks; week += 1) {
+    const column: HeatmapCell[] = []
+    for (let day = 0; day < 7; day += 1) {
+      const at = addDays(firstWeekStart, week * 7 + day)
+      const key = dayKey(at)
+      column.push({ key, count: counts.get(key) ?? 0, past: at <= today })
+    }
+    grid.push(column)
+  }
+
+  const cells = grid.flat()
+  return {
+    weeks: grid,
+    max: Math.max(1, ...cells.map((cell) => cell.count)),
+    total: cells.reduce((sum, cell) => sum + cell.count, 0)
   }
 }
 
