@@ -7,16 +7,20 @@ import { SetupGate } from '@/components/SetupGate'
 import { TestProfileBadge } from '@/components/TestProfileBadge'
 import { ToastHost } from '@/components/Toast'
 import { applyTheme } from '@/lib/theme'
+import { applyAccent } from '@/lib/accent'
 import { useSettings } from '@/store/settings'
 import type { AppApi } from '@shared/api'
 
 export default function App() {
   const [version, setVersion] = useState('0.0.0')
-  // FR-SET-10: the palette is an attribute on <html>; index.css keys its overrides on it.
+  // FR-SET-10 / FR-SET-01: the palette is an attribute on <html> and the accent one variable;
+  // index.css keys its overrides and derives every tint from them.
   const theme = useSettings((state) => state.theme)
+  const accent = useSettings((state) => state.accent)
   useEffect(() => {
     applyTheme(theme)
-  }, [theme])
+    applyAccent(accent)
+  }, [theme, accent])
 
   // FR-ABOUT-01 reads the version from Electron, not package.json.
   useEffect(() => {

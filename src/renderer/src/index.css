@@ -27,12 +27,11 @@
   --color-warning: #ffc65c;
 
   /*
-   * Active / hover fills (D-40). The solid #2EA8FF block was too loud, so the selected nav
-   * item now uses the accent at 18% over the surface plus a 3px accent edge. Both fills keep
-   * white text far above the 4.5:1 floor - measured 13.36:1 (active) and 15.40:1 (hover).
+   * Active / hover fills (D-40). Derived from the accent, so a picked accent repaints them
+   * too; both fills keep white text far above the 4.5:1 floor.
    */
-  --color-active-tint: #112f58; /* accent #2EA8FF at 18% over --color-surface */
-  --color-hover-tint: #0f2447; /* accent #2EA8FF at 10% over --color-surface */
+  --color-active-tint: color-mix(in srgb, var(--color-accent) 18%, var(--color-surface));
+  --color-hover-tint: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
 
   /*
    * Primary action fill: the logo's blue-to-violet ramp. White text measures 4.85:1 at the
@@ -63,9 +62,6 @@
   --color-surface: #050505;
   --color-surface-raised: #0a0a0a;
   --color-border: #1a1a1a;
-  /* The tint fills were measured over the navy surface; re-derived over near-black. */
-  --color-active-tint: #0d1f38;
-  --color-hover-tint: #0a1830;
 }
 
 /*

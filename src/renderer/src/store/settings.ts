@@ -54,6 +54,8 @@ interface SettingsState {
   reduceMotion: 'system' | 'on' | 'off'
   /** FR-SET-10: the stored palette choice; `lib/theme` decides what is painted. */
   theme: 'dark' | 'light' | 'system' | 'amoled'
+  /** FR-SET-01: the accent preset id; `lib/accent` paints it and falls back to blue. */
+  accent: string
   /** When the owner confirmed the 18+ notice, or null if they never did. */
   adultConfirmedAt: string | null
   /**
@@ -104,6 +106,8 @@ interface SettingsState {
   setReduceMotion: (value: 'system' | 'on' | 'off') => Promise<void>
   /** FR-SET-10: store the palette choice and paint it immediately. */
   setTheme: (value: 'dark' | 'light' | 'system' | 'amoled') => Promise<void>
+  /** FR-SET-01: store the accent preset and paint it immediately. */
+  setAccent: (value: string) => Promise<void>
   setAutoCollapsed: (auto: boolean) => void
   setViewPref: <K extends ViewPrefKey>(key: K, value: ViewPrefValues[K]) => Promise<void>
   /** FR-SET-03: set one shortcut's override, or pass null to reset that id to its default. */
@@ -168,6 +172,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
   sidebarAutoHide: false,
   reduceMotion: 'system',
   theme: 'dark',
+  accent: 'blue',
   adultConfirmedAt: null,
   autoCollapsed: false,
   viewPrefs: {},
@@ -201,6 +206,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
         sidebarAutoHide: stored.sidebarAutoHide === true,
         reduceMotion: stored.reduceMotion ?? 'system',
         theme: stored.theme ?? 'dark',
+        accent: stored.accent ?? 'blue',
         adultConfirmedAt: stored.adultConfirmedAt ?? null,
         viewPrefs: stored.ui?.viewPrefs ?? {},
         shortcuts: stored.shortcuts,
@@ -461,6 +467,15 @@ export const useSettings = create<SettingsState>((set, get) => ({
       await window.api.settingsSet({ theme: value })
     } catch (cause) {
       reportFailure('settings:theme', cause)
+    }
+  },
+
+  setAccent: async (value) => {
+    set({ accent: value })
+    try {
+      await window.api.settingsSet({ accent: value })
+    } catch (cause) {
+      reportFailure('settings:accent', cause)
     }
   }
 }))

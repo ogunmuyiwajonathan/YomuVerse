@@ -1,4 +1,5 @@
 import { useSettings } from '@/store/settings'
+import { ACCENT_PRESETS, resolveAccent } from '@/lib/accent'
 
 import { SettingsBoard } from './SettingsBoard'
 
@@ -20,6 +21,8 @@ export function AppearanceSettingsBoard() {
   const setReduceMotion = useSettings((state) => state.setReduceMotion)
   const theme = useSettings((state) => state.theme)
   const setTheme = useSettings((state) => state.setTheme)
+  const accent = useSettings((state) => state.accent)
+  const setAccent = useSettings((state) => state.setAccent)
 
   return (
     <SettingsBoard
@@ -121,10 +124,41 @@ export function AppearanceSettingsBoard() {
         </p>
       </div>
 
+      {/* FR-SET-01: one variable, every accent surface. Tints derive from it in index.css. */}
+      <div className="rounded-card bg-surface-raised p-4" data-testid="settings-accent-section">
+        <span className="block text-sm font-medium">Accent colour</span>
+        <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Accent colour">
+          {ACCENT_PRESETS.map((preset) => {
+            const selected = resolveAccent(accent).id === preset.id
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                aria-label={preset.label}
+                title={preset.label}
+                data-testid={`settings-accent-${preset.id}`}
+                onClick={() => void setAccent(preset.id)}
+                className={`size-8 cursor-pointer rounded-pill border-2 transition-transform ${
+                  selected
+                    ? 'scale-110 border-text'
+                    : 'border-transparent hover:scale-105'
+                }`}
+                style={{ backgroundColor: preset.hex }}
+              />
+            )
+          })}
+        </div>
+        <p className="mt-2 text-xs text-text-muted">
+          Repaints buttons, highlights and the selection fills across the app.
+        </p>
+      </div>
+
       <p className="text-xs text-text-muted">
-        Accent colour and text size for the whole app are listed in FR-SET-01 and arrive with
-        the rest of the theme work. They are not shown here yet because nothing on this board
-        would change what you see.
+        Text size for the whole app is listed in FR-SET-01 and arrives with the rest of the
+        theme work. It is not shown here yet because nothing on this board would change what
+        you see.
       </p>
     </SettingsBoard>
   )
