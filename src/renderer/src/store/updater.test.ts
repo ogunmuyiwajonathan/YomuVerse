@@ -149,7 +149,7 @@ describe('updater store: check', () => {
     const s = store()
     expect(s.phase).toBe('available')
     expect(s.release?.version).toBe('0.1.0')
-    expect(s.release?.currentVersion).toBe('0.0.1')
+    expect(s.release?.currentVersion).toBe('0.1.0')
     expect(s.release?.notes).toContain('##')
     expect(s.lastCheckedAt).not.toBeNull()
     expect(storage.readJson().lastCheckedAt).toBe(s.lastCheckedAt)

@@ -44,7 +44,7 @@ export const MOCK_TICK_MS = 120
 export const MOCK_STEP_PERCENT = 4
 
 /** Matches package.json; the final stage passes the real `app.getVersion()`. */
-const APP_VERSION = '0.0.1'
+const APP_VERSION = '0.1.0'
 const MOCK_VERSION = '0.1.0'
 
 /** A realistic GitHub body: a heading, bullets and a fenced block, so the notes renderer is exercised. */
