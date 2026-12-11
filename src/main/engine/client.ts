@@ -1003,6 +1003,10 @@ export interface EngineClientOptions {
   readonly sleepMs?: number
   /** Retries **after** the first attempt. Default 1. */
   readonly maxRetries?: number
+  /** FR-ENGINE-PERF: how long a cacheable read is served from memory. Default 3 s. */
+  readonly readCacheTtlMs?: number
+  /** Clock seam for the read cache; defaults to `Date.now`. */
+  readonly now?: () => number
 }
 
 export interface EngineClient {
@@ -1155,7 +1159,38 @@ function isTransient(error: EngineError): boolean {
  */
 const inFlightReads = new Map<string, Promise<unknown>>()
 
+/**
+ * FR-ENGINE-PERF: a small, bounded read cache in front of the engine.
+ *
+ * Only operations that are safe to repeat are listed: local table reads that change only through
+ * a mutation we make ourselves. Every mutation clears the whole cache, so nothing survives an
+ * action that could have changed it, and the TTL bounds what a background change (a download
+ * finishing, an extension updating) can keep hidden. Live reads (download status, restore
+ * status, source network calls, page lists) are never cached.
+ */
+const CACHEABLE_OPERATIONS = new Set([
+  'ListSources',
+  'LibraryMangas',
+  'MangaChapters',
+  'LibraryCategories',
+  'DownloadedChapters'
+])
+const READ_CACHE_MAX_ENTRIES = 100
+const READ_CACHE_DEFAULT_TTL_MS = 3_000
+interface ReadCacheEntry {
+  readonly value: unknown
+  readonly expiresAt: number
+}
+const readCache = new Map<string, ReadCacheEntry>()
+
+/** Test seam: the cache is process-wide, so a test can start from a known state. */
+export function resetEngineReadCache(): void {
+  readCache.clear()
+}
+
 export function createEngineClient(options: EngineClientOptions): EngineClient {
+  const readCacheTtlMs = options.readCacheTtlMs ?? READ_CACHE_DEFAULT_TTL_MS
+  const now = options.now ?? ((): number => Date.now())
   const {
     port,
     credentials = null,
@@ -1300,23 +1335,43 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
     runId: string,
     form?: FormData
   ): Promise<T> {
-    // FR-ENGINE-PERF: two callers asking the same read at the same moment share one request.
-    // Only reads (never mutations, never an upload) and only while it is in flight - no value
-    // outlives the request that produced it, so nothing can go stale.
-    const coalesceKey =
-      form === undefined && !operation.document.trimStart().startsWith('mutation')
-        ? `${origin}|${operation.name}|${JSON.stringify(variables)}`
-        : null
-    if (coalesceKey !== null) {
-      const existing = inFlightReads.get(coalesceKey)
-      if (existing !== undefined) return existing as Promise<T>
-      const tracked = retrying<T>(operation, variables, runId, form).finally(() => {
-        inFlightReads.delete(coalesceKey)
-      })
-      inFlightReads.set(coalesceKey, tracked)
-      return tracked
+    const isMutation =
+      form === undefined && operation.document.trimStart().startsWith('mutation')
+    // A mutation can change anything a read returned, so it drops the whole cache first.
+    if (isMutation) readCache.clear()
+
+    const identity = `${origin}|${operation.name}|${JSON.stringify(variables)}`
+    const cacheKey =
+      form === undefined && CACHEABLE_OPERATIONS.has(operation.name) ? identity : null
+    if (cacheKey !== null) {
+      const hit = readCache.get(cacheKey)
+      if (hit !== undefined) {
+        if (hit.expiresAt > now()) return hit.value as T
+        readCache.delete(cacheKey)
+      }
     }
-    return retrying<T>(operation, variables, runId, form)
+
+    const load = async (): Promise<T> => {
+      const value = await retrying<T>(operation, variables, runId, form)
+      if (cacheKey !== null) {
+        if (readCache.size >= READ_CACHE_MAX_ENTRIES) {
+          const oldest = readCache.keys().next().value
+          if (oldest !== undefined) readCache.delete(oldest)
+        }
+        readCache.set(cacheKey, { value, expiresAt: now() + readCacheTtlMs })
+      }
+      return value
+    }
+
+    // Two callers asking the same read at the same moment share one request.
+    if (form !== undefined || isMutation) return load()
+    const existing = inFlightReads.get(identity)
+    if (existing !== undefined) return existing as Promise<T>
+    const tracked = load().finally(() => {
+      inFlightReads.delete(identity)
+    })
+    inFlightReads.set(identity, tracked)
+    return tracked
   }
 
   async function retrying<T>(

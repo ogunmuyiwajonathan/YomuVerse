@@ -6,10 +6,11 @@
  * network. They do **not** prove the operation documents match the engine's schema: that needs
  * a live round-trip, deferred until the `.jar` bundle exists.
  */
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LIBRARY_PAGE_SIZE } from '@shared/library'
 import {
   createEngineClient,
+  resetEngineReadCache,
   EngineError,
   EngineGraphQLError,
   EngineHttpError,
@@ -20,6 +21,10 @@ import {
 } from './client.js'
 
 const PORT = 45123
+
+// The read cache and the in-flight map are process-wide (one engine per app), so each test
+// starts from a known empty state.
+beforeEach(() => resetEngineReadCache())
 
 interface Call {
   url: string
@@ -86,9 +91,9 @@ describe('in-flight coalescing (FR-ENGINE-PERF)', () => {
 
     release()
     await expect(Promise.all([first, second])).resolves.toEqual([[], []])
-    // A later call is a new request: nothing is cached after it settles.
-    await api.sources().catch(() => undefined)
-    expect(calls).toBe(2)
+    // The short read cache now serves the follow-up; a mutation is what clears it.
+    await api.sources()
+    expect(calls).toBe(1)
   })
 
   it('never coalesces a mutation', async () => {
@@ -98,6 +103,48 @@ describe('in-flight coalescing (FR-ENGINE-PERF)', () => {
     ])
 
     await Promise.all([api.enqueueDownload(1), api.enqueueDownload(1)])
+    expect(calls).toHaveLength(2)
+  })
+})
+
+describe('read cache (FR-ENGINE-PERF)', () => {
+  it('serves a repeated read from memory and drops it on a mutation', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({ data: { sources: { nodes: [], totalCount: 0 } } }),
+      jsonResponse({ data: { enqueueChapterDownload: { downloadStatus: { state: 'STARTED' } } } }),
+      jsonResponse({ data: { sources: { nodes: [], totalCount: 0 } } })
+    ])
+
+    await api.sources()
+    await api.sources()
+    expect(calls).toHaveLength(1)
+
+    await api.enqueueDownload(1)
+    await api.sources()
+    expect(calls).toHaveLength(3)
+  })
+
+  it('expires entries after the TTL', async () => {
+    let now = 0
+    const { api, calls } = client({ now: () => now }, [
+      jsonResponse({ data: { sources: { nodes: [], totalCount: 0 } } }),
+      jsonResponse({ data: { sources: { nodes: [], totalCount: 0 } } })
+    ])
+
+    await api.sources()
+    now = 10_000
+    await api.sources()
+    expect(calls).toHaveLength(2)
+  })
+
+  it('never caches live reads', async () => {
+    const { api, calls } = client({}, [
+      jsonResponse({ data: { downloadStatus: { state: 'STOPPED', queue: [] } } }),
+      jsonResponse({ data: { downloadStatus: { state: 'STOPPED', queue: [] } } })
+    ])
+
+    await api.downloadStatus()
+    await api.downloadStatus()
     expect(calls).toHaveLength(2)
   })
 })
@@ -167,6 +214,8 @@ describe('operations', () => {
     ])
     expect(await ok.api.sources()).toEqual([{ id: '1', name: 'MangaDex', lang: 'en' }])
 
+    // The read cache is process-wide, and this test deliberately asks the same operation twice.
+    resetEngineReadCache()
     const empty = client({}, [jsonResponse({ data: { sources: null } })])
     expect(await empty.api.sources()).toEqual([])
 
@@ -553,6 +602,8 @@ describe('library (FR-LIB-01, FR-DET-10)', () => {
     const body = JSON.parse(String(calls[0].init.body)) as { operationName: string }
     expect(body.operationName).toBe('LibraryCategories')
 
+    // The read cache is process-wide, and this test deliberately asks the same operation twice.
+    resetEngineReadCache()
     const empty = client({}, [jsonResponse({ data: { categories: null } })])
     await expect(empty.api.libraryCategories()).resolves.toEqual([])
   })
