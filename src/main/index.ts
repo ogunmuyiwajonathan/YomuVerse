@@ -26,6 +26,7 @@ import { checkFolder, resolveDownloadsDir } from '@main/data/folders'
 import { createEngineRuntime, type EngineRuntime } from '@main/engine/runtime'
 import { engineJarPath } from '@main/engine/spawn'
 import { createBackup, readSettingsBytes, swapAppFiles } from '@main/data/backup'
+import { cleanPartialDownloads } from '@main/data/storage'
 import { createBackupScheduler } from '@main/data/backupScheduler'
 import { createUpdatesScheduler } from '@main/updatesScheduler'
 import { createAppTray, type AppTray } from '@main/tray'
@@ -58,9 +59,9 @@ installConsoleGuard()
  * Owner 2026-12-07: a throwaway profile, for walking through the first-run wizard on a clean
  * slate and then deleting everything it wrote.
  *
- * Everything this launch persists — Electron's `userData` (Chromium cache, `localStorage`, window
+ * Everything this launch persists â€” Electron's `userData` (Chromium cache, `localStorage`, window
  * memory) and, because the Data-folder pointer falls back to `userData`, settings, SQLite,
- * downloads and the engine's rootDir — lands under one temp folder. Set before the
+ * downloads and the engine's rootDir â€” lands under one temp folder. Set before the
  * single-instance lock, because that lock is keyed on `userData`; a profile therefore never
  * collides with the real app and can run beside it.
  */
@@ -150,6 +151,13 @@ async function startEngine(dataDir: string): Promise<void> {
     // FR-DATA-01/02: the folder the user chose at setup (or the default under Data) is also the
     // engine's downloads root; a restart picks up a later change.
     const saved = await createSettingsStore(dataDir).load()
+    // Disk guard: a crash mid-write leaves partial files; drop them before the engine runs.
+    const leftovers = await cleanPartialDownloads(resolveDownloadsDir(dataDir, saved.downloadsDir))
+    if (leftovers.removed > 0) {
+      console.log(
+        `[main] cleaned ${leftovers.removed} partial download file(s), ${leftovers.freedBytes} bytes`
+      )
+    }
     const runtime = createEngineRuntime({
       jarPath: engineJarPath(resourcesDir, ENGINE_JAR),
       rootDir: engineDataDir,
@@ -265,7 +273,7 @@ async function startEngine(dataDir: string): Promise<void> {
 
 /**
  * SYS-11/SYS-12: `settings.json` owns the repo list, the engine's copy is a cache. Repair it once
- * the engine is ready — and never let this decide whether the engine is usable: a bad repo URL is
+ * the engine is ready â€” and never let this decide whether the engine is usable: a bad repo URL is
  * reported and skipped, and a failed settings read leaves the engine running.
  */
 async function reconcileStores(runtime: EngineRuntime, dataDir: string): Promise<void> {
@@ -446,8 +454,8 @@ function fitWindowToWorkArea(win: BrowserWindow): void {
  * A frameless window with `titleBarStyle: 'hidden'` hands the caption buttons to Windows
  * (`titleBarOverlay`), and Windows draws them in device pixels outside the web page. Page zoom
  * scales our own CSS header but not those buttons, so a plain scaled header detaches them and
- * leaves an unpainted band — exactly the broken title bar seen on 2026-10-19. `WindowBar`
- * counter-scales its height by `--ui-zoom`, so the shell can safely allow 80–150 % (D-71).
+ * leaves an unpainted band â€” exactly the broken title bar seen on 2026-10-19. `WindowBar`
+ * counter-scales its height by `--ui-zoom`, so the shell can safely allow 80â€“150 % (D-71).
  *
  * Chromium also *persists* zoom per origin, so a single Ctrl+- (or Ctrl+wheel) from an earlier
  * session is restored on the next launch: measured on the built app, it opened at
@@ -477,7 +485,7 @@ function lockShellZoom(win: BrowserWindow): void {
 }
 
 /**
- * Accelerators only — a frameless window never shows the menu bar (see `installMenu`).
+ * Accelerators only â€” a frameless window never shows the menu bar (see `installMenu`).
  *
  * The default menu's View > Zoom In/Out/Reset roles are the remaining way to rescale the shell,
  * and `CommandOrControl+Plus` is why Ctrl+= appeared dead: it is bound to a different chord.
@@ -661,7 +669,7 @@ function createWindow(): BrowserWindow {
  * One app, one engine (SYS-04/SYS-08).
  *
  * Windows happily launches a second copy, and without this lock that copy would open a second
- * window *and* start a second JVM against the same Data folder — the engine refuses with exit
+ * window *and* start a second JVM against the same Data folder â€” the engine refuses with exit
  * code 8 because its database is already open, so the second window would sit on a failure
  * screen while the first one is fine. The lock turns that into "raise the window that exists".
  *
@@ -838,7 +846,7 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
-  // FR-UPD-07: a window hidden to the tray still counts as "all closed" — only Quit ends the app.
+  // FR-UPD-07: a window hidden to the tray still counts as "all closed" â€” only Quit ends the app.
   if (appTray !== null) return
   if (process.platform !== 'darwin') app.quit()
 })

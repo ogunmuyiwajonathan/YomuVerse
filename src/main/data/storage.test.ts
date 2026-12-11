@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import type { StorageUsage } from '@shared/setup'
-import { createStorageMeter, clearCacheDirectory, directorySize, engineCacheRoots, mangaDownloadSizes, measureStorage } from './storage.js'
+import { createStorageMeter, cleanPartialDownloads, clearCacheDirectory, directorySize, engineCacheRoots, mangaDownloadSizes, measureStorage } from './storage.js'
 
 const dirs: string[] = []
 async function temp(): Promise<string> {
@@ -74,6 +74,30 @@ describe('mangaDownloadSizes (FR-DATA-16)', () => {
 
   it('answers an empty list for a missing downloads folder', async () => {
     expect(await mangaDownloadSizes(join(tmpdir(), 'yomu-missing-downloads-xyz'))).toEqual([])
+  })
+})
+
+describe('cleanPartialDownloads (disk guard)', () => {
+  it('removes only temporary files, keeps chapters and never deletes a directory', async () => {
+    const downloads = await temp()
+    await put(downloads, join('mangas', 'Src', 'Title', 'ch1', 'page.jpg'), 100)
+    await put(downloads, join('mangas', 'Src', 'Title', 'ch2', 'page.jpg.part'), 30)
+    await put(downloads, 'orphan.tmp', 20)
+    await put(downloads, join('nested', 'half.partial'), 10)
+    // A directory that merely ends in .tmp must survive: rm -r would lose real chapters.
+    await put(downloads, join('keep.tmp', 'chapter.cbz'), 40)
+
+    const result = await cleanPartialDownloads(downloads)
+    expect(result).toEqual({ removed: 3, freedBytes: 60 })
+    await expect(directorySize(join(downloads, 'mangas'))).resolves.toBe(100)
+    await expect(directorySize(join(downloads, 'keep.tmp'))).resolves.toBe(40)
+  })
+
+  it('answers zero for a missing folder', async () => {
+    expect(await cleanPartialDownloads(join(tmpdir(), 'yomu-missing-downloads-xyz'))).toEqual({
+      removed: 0,
+      freedBytes: 0
+    })
   })
 })
 

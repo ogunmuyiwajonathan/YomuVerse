@@ -200,6 +200,45 @@ export async function mangaDownloadSizes(
   return sizes.sort((a, b) => b.bytes - a.bytes)
 }
 
+/**
+ * Disk guard: remove the leftovers a crash mid-write leaves in the Downloads folder
+ * (`.tmp`, `.part`, `.partial`). Only clearly temporary **files** are touched - never a
+ * directory, whatever its name - and only this folder is walked, so the library, settings and
+ * stored chapters cannot be lost. Call it at startup, before the engine runs.
+ */
+export async function cleanPartialDownloads(
+  downloadsDir: string
+): Promise<{ removed: number; freedBytes: number }> {
+  let removed = 0
+  let freedBytes = 0
+  const walk = async (dir: string): Promise<void> => {
+    let entries
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        await walk(path)
+        continue
+      }
+      if (!entry.isFile() || !/\.(tmp|part|partial)$/iu.test(entry.name)) continue
+      try {
+        const info = await stat(path)
+        await rm(path, { force: true })
+        removed += 1
+        freedBytes += info.size
+      } catch {
+        // A locked file stays; the next launch tries again.
+      }
+    }
+  }
+  await walk(downloadsDir)
+  return { removed, freedBytes }
+}
+
 export interface StorageMeter {
   /** Cached for `ttlMs`; `force` re-measures immediately. Concurrent calls share one walk. */
   get(force?: boolean): Promise<StorageUsage>
