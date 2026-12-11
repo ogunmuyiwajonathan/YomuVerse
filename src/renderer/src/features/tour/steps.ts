@@ -24,7 +24,14 @@ export type TourStepKind = 'welcome' | 'info' | 'click' | 'finish'
 export type TourPlacement = 'auto' | 'top' | 'bottom' | 'left' | 'right'
 
 /** Real app events that complete an action step (see `actionBridge`). */
-export type TourActionId = 'repo-added' | 'library-added' | 'chapter-downloaded' | 'opened-discover'
+export type TourActionId =
+  | 'repo-added'
+  | 'extension-installed'
+  | 'source-opened'
+  | 'opened-title'
+  | 'library-added'
+  | 'chapter-downloaded'
+  | 'opened-discover'
 
 /** Where a closing card's next step takes the user. The host owns the actual navigation. */
 export type TourFinishAction = 'backup' | 'categories' | 'shortcuts'
@@ -63,6 +70,11 @@ export interface TourStep {
    * "click Discover" and carry the user across pages without wiring the nav to the tour.
    */
   completeOnRoute?: string
+  /**
+   * Action step that lives on a page the user opens themselves (a title page): the anchor deadline
+   * does not start, and the step is never skipped, until the path starts with this route.
+   */
+  waitUntilRoute?: string
   /** One-line instruction shown while an action step waits for the user. */
   hint?: string
   /** Icon tile in the card's top row. */
@@ -84,12 +96,15 @@ export interface TourStep {
 }
 
 /**
- * FR-UI-09: a welcome card, eleven anchored stops, then a closing card.
+ * FR-UI-09: a welcome card, seven anchored stops, then a closing card.
  *
- * The tour carries the user from screen to screen: each step names its `route`, the host opens it,
- * and the spotlight lands on the rail row or the control the step is about. Every anchor exists on
- * a fresh install — there is no manga yet, so the details-page anchors (`title-add-library`,
- * `chapter-download`) belong to the reader tour's story instead.
+ * The core path through the app, in the order a new user walks it: the rail, the repo pane that
+ * setup already filled, installing a first source, opening it in Discover, picking a title, adding
+ * it to the library and downloading a chapter. Each step names the `route` the host must open for
+ * it; the two title-page steps wait for the user to open a title (`waitUntilRoute`) instead of
+ * skipping while that page is closed. Every step can be advanced with Next — steps that ask for an
+ * action also complete early (with the success beat) when the user actually does it, so the tour
+ * guides by doing without ever trapping the user on a step that cannot complete.
  */
 export const APP_TOUR_STEPS: readonly TourStep[] = [
   {
@@ -108,7 +123,7 @@ export const APP_TOUR_STEPS: readonly TourStep[] = [
     anchor: 'sidebar',
     route: '/library',
     title: 'Everything is one click away',
-    body: 'Your library, discovery, downloads and settings live here. Press Ctrl+B to tuck it away.',
+    body: 'Library, discovery, downloads and settings live here. Ctrl+B tucks the rail away.',
     placement: 'right',
     kind: 'info',
     icon: 'rail',
@@ -116,144 +131,80 @@ export const APP_TOUR_STEPS: readonly TourStep[] = [
     demoAnchor: 'nav-library'
   },
   {
-    id: 'open-discover',
-    tour: 'app',
-    anchor: 'nav-discover',
-    route: '/library',
-    title: 'Try it yourself',
-    body: 'Click Discover in the sidebar. The tour carries on from the page you land on.',
-    placement: 'right',
-    kind: 'click',
-    completion: 'opened-discover',
-    completeOnRoute: '/browse',
-    hint: 'Click Discover in the sidebar.',
-    icon: 'compass',
-    demoAnchor: 'nav-discover'
-  },
-  {
-    id: 'add-repo',
+    id: 'repos-pane',
     tour: 'app',
     anchor: 'extensions-repos-tab',
     route: '/extensions',
-    title: 'Add your first source',
-    body: 'Sources bring manga into YomuVerse. Paste a repository link to get started.',
+    title: 'Your repos live here',
+    body: 'Repos from setup are listed here. Paste a link to add another.',
     placement: 'bottom',
-    kind: 'click',
-    completion: 'repo-added',
-    hint: 'Open Repos, then add a repository link.',
+    kind: 'info',
     icon: 'puzzle',
-    alsoAnchors: ['repos-add']
+    alsoAnchors: ['repos-add'],
+    demoAnchor: 'extensions-repos-tab'
   },
   {
-    id: 'global-search',
+    id: 'install-source',
     tour: 'app',
-    anchor: 'global-search',
-    route: '/browse',
-    title: 'Search every source at once',
-    body: 'One search box looks through everything you have installed and ranks the matches.',
-    placement: 'bottom',
+    anchor: 'extensions-list-tab',
+    route: '/extensions',
+    title: 'Install a source',
+    body: 'Open the Extensions tab, then click Install on any source.',
+    placement: 'auto',
     kind: 'info',
-    icon: 'search',
-    demoAnchor: 'global-search'
-  },
-  {
-    id: 'browse-kinds',
-    tour: 'app',
-    anchor: 'browse-kinds',
-    route: '/browse',
-    title: 'Find something to read',
-    body: 'Popular and latest lists refresh themselves, so there is always a new title waiting.',
-    placement: 'bottom',
-    kind: 'info',
-    icon: 'compass',
-    demoAnchor: 'browse-kinds'
-  },
-  {
-    id: 'library-start',
-    tour: 'app',
-    anchor: 'library-start',
-    route: '/library',
-    title: 'Keep what you love',
-    body: 'Add a title to your library to track progress and get new-chapter alerts.',
-    placement: 'bottom',
-    kind: 'info',
-    icon: 'library',
-    demoAnchor: 'library-start'
-  },
-  {
-    id: 'updates',
-    tour: 'app',
-    anchor: 'nav-updates',
-    route: '/updates',
-    title: 'Never miss a chapter',
-    body: 'New releases from the titles you follow collect here, newest first.',
-    placement: 'right',
-    kind: 'info',
-    icon: 'refresh',
-    shortcut: 'Ctrl+3',
-    demoAnchor: 'nav-updates'
-  },
-  {
-    id: 'categories',
-    tour: 'app',
-    anchor: 'nav-categories',
-    route: '/categories',
-    title: 'Keep it organized',
-    body: 'Group your library into shelves, so long series stay easy to find.',
-    placement: 'right',
-    kind: 'info',
-    icon: 'folder',
-    demoAnchor: 'nav-categories'
-  },
-  {
-    id: 'downloads',
-    tour: 'app',
-    anchor: 'nav-downloads',
-    route: '/downloads',
-    title: 'Read anywhere, even offline',
-    body: 'Download chapters and they stay on your computer, ready with no connection.',
-    placement: 'right',
-    kind: 'info',
+    completion: 'extension-installed',
     icon: 'download',
-    shortcut: 'Ctrl+5',
-    demoAnchor: 'nav-downloads'
+    alsoAnchors: ['extension-install'],
+    demoAnchor: 'extension-install'
   },
   {
-    id: 'statistics',
+    id: 'open-source',
     tour: 'app',
-    anchor: 'nav-statistics',
-    route: '/statistics',
-    title: 'See your reading habits',
-    body: 'Pages read, time spent and your streak are counted for you as you read.',
-    placement: 'right',
+    anchor: 'browse-sources-tab',
+    route: '/browse',
+    title: 'Meet your sources',
+    body: 'Your installed sources live under Sources. Click the tab, then the picker.',
+    placement: 'bottom',
     kind: 'info',
-    icon: 'chart',
-    demoAnchor: 'nav-statistics'
+    completion: 'source-opened',
+    icon: 'compass',
+    alsoAnchors: ['browse-source', 'browse-source-menu']
   },
   {
-    id: 'storage',
+    id: 'open-title',
     tour: 'app',
-    anchor: 'nav-storage',
-    route: '/storage',
-    title: 'Back up and move data',
-    body: 'Back up your library, clear the cache and choose where chapters are saved.',
-    placement: 'right',
+    anchor: 'discover-title',
+    title: 'Pick a title',
+    body: 'Click any cover to open that title.',
+    placement: 'auto',
     kind: 'info',
-    icon: 'storage',
-    demoAnchor: 'nav-storage'
+    completion: 'opened-title',
+    completeOnRoute: '/manga',
+    icon: 'compass'
   },
   {
-    id: 'settings',
+    id: 'add-library',
     tour: 'app',
-    anchor: 'nav-settings',
-    route: '/settings',
-    title: 'Make it yours',
-    body: 'Themes, reading defaults and downloads are all adjustable, and nothing is permanent.',
-    placement: 'right',
+    anchor: 'title-add-library',
+    title: 'Add it to your library',
+    body: 'Open any title from Discover, then click Add to library to track progress and new chapters.',
+    placement: 'bottom',
     kind: 'info',
-    icon: 'settings',
-    shortcut: 'Ctrl+,',
-    demoAnchor: 'nav-settings'
+    completion: 'library-added',
+    waitUntilRoute: '/manga',
+    icon: 'library'
+  },
+  {
+    id: 'download',
+    tour: 'app',
+    anchor: 'chapter-download',
+    title: 'Keep a chapter offline',
+    body: 'Download a chapter from the title page and it stays on your computer, ready offline.',
+    placement: 'left',
+    kind: 'info',
+    completion: 'chapter-downloaded',
+    waitUntilRoute: '/manga',
+    icon: 'download'
   },
   {
     id: 'finish',

@@ -36,7 +36,7 @@ export function BrowseTabs({
             role="tab"
             aria-selected={active}
             data-testid={`browse-tab-${tab}`}
-            data-tour={tab === 'discover' ? 'browse-discover-tab' : undefined}
+            data-tour={tab === 'discover' ? 'browse-discover-tab' : 'browse-sources-tab'}
             onClick={() => onChange(tab)}
             className={`hit-target -mb-px cursor-pointer rounded-t-card border-b-2 px-4 text-sm transition-colors ${
               active

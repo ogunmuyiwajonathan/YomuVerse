@@ -28,8 +28,9 @@ interface TourState {
   /** Skip the current step (always allowed). */
   skipStep: () => void
   /**
-   * Action steps: advance only if the current step declares this completion id.
-   * Screens call this from the real write (repo added, library add, download…).
+   * Steps with a completion: celebrate when the current step declares this id. Screens call this
+   * from the real write (extension installed, library add, download…). Next also advances these
+   * steps — completing early is a bonus, never a requirement.
    */
   completeAction: (action: TourActionId) => void
 }

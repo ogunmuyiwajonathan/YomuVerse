@@ -213,8 +213,10 @@ export function ExtensionsScreen() {
       // old answers is still trustworthy, so they are all marked stale here rather than in each
       // screen's own copy of this handler.
       void invalidateSourceQueries(queryClient)
-      if (action === 'install') toast.success('Extension installed', extension.name)
-      else if (action === 'update') toast.success('Extension updated', extension.name)
+      if (action === 'install') {
+        toast.success('Extension installed', extension.name)
+        notifyTourAction(TOUR_ACTION_STEPS.extensionInstalled)
+      } else if (action === 'update') toast.success('Extension updated', extension.name)
       else toast.info('Extension uninstalled', extension.name)
     } catch (cause) {
       reportFailure('extensions:act', cause)
@@ -245,6 +247,7 @@ export function ExtensionsScreen() {
       apply(next)
       void invalidateSourceQueries(queryClient)
       toast.success('Extension installed', extension.name)
+      notifyTourAction(TOUR_ACTION_STEPS.extensionInstalled)
     } catch (cause) {
       reportFailure('extensions:refreshAndRetry', cause)
       toast.error('Still could not install that extension', describeFailure(cause).message)
@@ -444,6 +447,7 @@ export function ExtensionsScreen() {
               aria-selected={tab === 'extensions'}
               aria-controls="extensions-panel"
               data-testid="extensions-tab-extensions"
+              data-tour="extensions-list-tab"
               onClick={() => setTab('extensions')}
               className={`hit-target -mb-px cursor-pointer rounded-t-card border-b-2 px-4 text-sm font-medium transition-colors ${
                 tab === 'extensions'
@@ -818,6 +822,7 @@ export function ExtensionsScreen() {
                             <button
                               type="button"
                               data-testid={`extensions-action-${extension.pkgName}`}
+                              data-tour="extension-install"
                               disabled={busy !== null}
                               onClick={() => void runAction(extension, 'install')}
                               className="btn-primary hit-target cursor-pointer rounded-pill px-4 text-sm font-semibold disabled:opacity-50"

@@ -10,6 +10,9 @@ import type { TourActionId } from './steps'
 /** The real events a step can wait for. Values are the ids used in `steps.ts`. */
 export const TOUR_ACTION_STEPS = {
   repoAdded: 'repo-added',
+  extensionInstalled: 'extension-installed',
+  sourceOpened: 'source-opened',
+  openedTitle: 'opened-title',
   libraryAdded: 'library-added',
   chapterDownloaded: 'chapter-downloaded'
 } as const satisfies Record<string, TourActionId>

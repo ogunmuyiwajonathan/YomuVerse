@@ -42,6 +42,7 @@ import { PageBanner } from '@/components/PageBanner'
 import { ScreenHeader } from '@/components/ScreenHeader'
 import { ToolbarButton } from '@/components/ToolbarButton'
 import { SelectMenu } from '@/components/SelectMenu'
+import { notifyTourAction, TOUR_ACTION_STEPS } from '@/features/tour/actionBridge'
 import { BackToTop } from '@/components/BackToTop'
 import { scrollToTop, useBackToTop } from '@/lib/backToTop'
 import { TimeoutBoundary } from '@/components/TimeoutBoundary'
@@ -900,6 +901,7 @@ export function BrowseScreen() {
               <SelectMenu
                 label="Source"
                 testId="browse-source"
+                tourAnchor="browse-source"
                 align="left"
                 value={source?.id ?? ''}
                 options={sourceList.map((s: DiscoverySource) => ({
@@ -907,6 +909,7 @@ export function BrowseScreen() {
                   label: `${s.name} — ${s.extension.name} (${s.lang})`
                 }))}
                 onChange={(next) => {
+                  notifyTourAction(TOUR_ACTION_STEPS.sourceOpened)
                   setStoredSourceId(next)
                   setNotice(null)
                   // Filters are positions in one source's declared list, so a set from another
@@ -1622,6 +1625,7 @@ function MangaTile({ manga }: { manga: BrowseManga }) {
     <button
       type="button"
       data-testid={`browse-open-${manga.id}`}
+      data-tour="discover-title"
       onClick={() => {
         rememberListScroll()
         navigate(`/manga/${manga.id}`, { state: { from } })
@@ -1662,6 +1666,7 @@ function MangaLine({ manga }: { manga: BrowseManga }) {
       <button
         type="button"
         data-testid={`browse-open-${manga.id}`}
+        data-tour="discover-title"
         onClick={() => {
         rememberListScroll()
         navigate(`/manga/${manga.id}`, { state: { from } })

@@ -92,8 +92,9 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
         timer = window.setTimeout(fire, ANCHOR_POLL_MS * 2)
         return
       }
-      const resumeAt = Math.min(settings.tourProgress.app, stepsFor('app').length - 1)
-      start('app', resumeAt)
+      // A saved index from an older, longer tour would land on the closing card: start over.
+      const saved = settings.tourProgress.app
+      start('app', saved >= stepsFor('app').length ? 0 : saved)
     }
     timer = window.setTimeout(fire, START_DELAY_MS)
     return () => window.clearTimeout(timer)
@@ -102,13 +103,19 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
   // Open the step's screen before measuring.
   useEffect(() => {
     if (step === null || step.route === undefined) return
-    if (location.pathname !== step.route) navigate(step.route)
-  }, [step, location.pathname, navigate])
+    if (location.pathname !== step.route) {
+      // Arriving on the completion route IS this step's action (click Discover): stay there
+      // through the success beat instead of bouncing back to the screen the step started on.
+      if (step.completeOnRoute !== undefined && location.pathname.startsWith(step.completeOnRoute)) return
+      if (celebrate) return
+      navigate(step.route)
+    }
+  }, [step, location.pathname, navigate, celebrate])
 
   // A step that is its own navigation (click Discover) completes when the user actually arrives.
   useEffect(() => {
     if (step === null || step.completion === undefined || step.completeOnRoute === undefined) return
-    if (location.pathname !== step.completeOnRoute) return
+    if (!location.pathname.startsWith(step.completeOnRoute)) return
     useTour.getState().completeAction(step.completion)
   }, [step, location.pathname])
 
@@ -117,6 +124,15 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
   useEffect(() => {
     if (step === null || step.anchor === '') return
     if (step.route !== undefined && location.pathname !== step.route) return
+    // A step on a page the user opens themselves (a title page) waits for that page instead of
+    // being skipped while it is closed; its card stays up with the hint and no spotlight.
+    if (step.waitUntilRoute !== undefined && !location.pathname.startsWith(step.waitUntilRoute)) {
+      return
+    }
+    // A step with a real-world completion (install, pick, open) never deadline-skips: it
+    // completes early when the user does the thing, its anchor appears whenever the screen is
+    // ready, and Next always works — so there is nothing to rescue by skipping.
+    if (step.completion !== undefined) return
     if (findAnchor(step.anchor) !== null) return
     let cancelled = false
     const deadline = Date.now() + ANCHOR_WAIT_MS

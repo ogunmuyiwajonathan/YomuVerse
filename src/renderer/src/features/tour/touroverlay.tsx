@@ -9,18 +9,21 @@
  * tour. The host skips the step after its anchor deadline.
  *
  * Layers, back to front:
- * 1. a light blur over the whole screen, so the app recedes without disappearing;
- * 2. four invisible blockers that keep everything outside the spotlight inert;
- * 3. a blurred dim ring — the feather that softens the cut-out edge;
- * 4. a sharp dim starting 12 px outside the cut-out, so the feather lands on solid dim;
- * 5. the accent ring and its glow — breathing only while an action step waits for the user;
- * 6. the ghost cursor demo, the card, its arrow and the segmented progress.
+ * 1. one scrim carrying the dim only — no blur anywhere — clipped by one path, so every hole (the
+ *    target, plus the element the card asks for) renders exactly as it does with no tour;
+ * 2. transparent blocker cells built from the empty space around the cut-outs — the only part that
+ *    takes a click, so everything outside the holes is inert and the targets stay clickable;
+ * 3. the accent ring and its glow, drawn inside the cut-out — breathing only while an action step
+ *    waits for the user;
+ * 4. the ghost cursor demo, the card, its arrow and the segmented progress.
  *
- * All of them carry the same geometry transition, so a step change morphs the spotlight instead
- * of cutting to it. Reduced motion removes the transition, the pulse and the demo.
+ * The card is moved with a transform, never with layout: a step change glides it to its new side
+ * (and a side switch animates instead of jumping), and the content cross-fades in as it arrives.
+ * All of it carries the same geometry transition, so the spotlight morphs rather than cuts.
+ * Reduced motion removes the transition, the pulse and the demo.
  */
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import {
   BarChart3,
@@ -113,7 +116,10 @@ export type CardSide = 'top' | 'bottom' | 'left' | 'right'
 
 export interface CardPlacement {
   side: CardSide
-  style: { top?: number; left?: number; right?: number; bottom?: number; width: number }
+  /** Absolute position of the card's top-left corner, applied as a transform (never layout). */
+  x: number
+  y: number
+  width: number
   /** Arrow offset from the card's left edge (top/bottom) or top edge (left/right). */
   arrow: number
   /** Narrow window: the card is a bottom sheet, so it gets no arrow. */
@@ -172,6 +178,19 @@ function useViewportWidth(): number {
   )
 }
 
+/** The viewport height, for the click blocker: it has to tile the whole window, not just its width. */
+function useViewportHeight(): number {
+  return useSyncExternalStore(
+    (onChange) => {
+      if (typeof window === 'undefined') return () => {}
+      window.addEventListener('resize', onChange)
+      return () => window.removeEventListener('resize', onChange)
+    },
+    () => (typeof window === 'undefined' ? 720 : window.innerHeight),
+    () => 720
+  )
+}
+
 /** The target's own corner radius plus the owner's 6–8 px, never more than half the cut-out. */
 export function radiusFor(el: Element | null, hole: { width: number; height: number }): number {
   const max = Math.min(hole.width, hole.height) / 2
@@ -207,7 +226,7 @@ export function holeFor(rect: DOMRect, radius: number): Hole {
  * Holes a step can punch at once: its anchor plus the "next action" element the card asks for.
  * The count is fixed so the mask keeps the same command list and the browser can interpolate it.
  */
-const HOLE_SLOTS = 2
+const HOLE_SLOTS = 3
 
 /** One hole as a counter-clockwise rounded rectangle, so nonzero winding cuts it out. */
 function holeSubpath(hole: Hole): string {
@@ -228,9 +247,9 @@ function holeSubpath(hole: Hole): string {
 /**
  * The scrim's clip path: the window rectangle with every hole cut out of it.
  *
- * One shape, applied to the layer that carries both the dim and the blur — the bug this fixes was a
- * full-screen blur layer with no hole, which blurred the very target the step was about. Empty slots
- * collapse into the first hole's centre, so the command list never changes and CSS can morph it.
+ * One shape, applied to the only layer that dims the app, so nothing is left over any hole. Empty
+ * slots collapse into the first hole's centre, so the command list never changes and CSS can morph
+ * it.
  *
  * The outer rectangle is deliberately far larger than any window: it must never take part in the
  * interpolation, or a resize would animate the window edge across the screen and leave uncovered
@@ -252,8 +271,16 @@ function scrimClip(holes: readonly Hole[]): string {
   return `${SCRIM_OUTER} ${slots.map(holeSubpath).join(' ')}`
 }
 
-/** The smallest rounded box that contains every hole: what the inert blockers tile around. */
-function unionHole(holes: readonly Hole[]): Hole | null {
+/** One transparent rectangle of the click blocker. */
+export interface ScrimCell {
+  top: number
+  left: number
+  width: number
+  height: number
+}
+
+/** The smallest rounded box that contains every hole: what the card must not cover. */
+export function unionHole(holes: readonly Hole[]): Hole | null {
   if (holes.length === 0) return null
   const first = holes[0]
   if (first === undefined) return null
@@ -268,6 +295,60 @@ function unionHole(holes: readonly Hole[]): Hole | null {
     radius = Math.max(radius, hole.radius)
   }
   return { top, left, width: right - left, height: bottom - top, radius }
+}
+
+/**
+ * The complement of the cut-outs, as rectangles: the only place the tour may take a click.
+ *
+ * A clip-path clips paint, not hit-testing — the scrim still owns every pixel of its box — so the
+ * blocker cannot be "the scrim with a hole in it". It has to be built from the empty space instead.
+ * Cutting on every hole edge keeps several holes live at once (the target plus `alsoAnchors`, e.g.
+ * the Repos tab and the add-repo form) without covering the space between them, and without
+ * covering the holes themselves: inside a hole there is no overlay element at all, so clicks, hover,
+ * focus and typing reach the real control exactly as they do with no tour.
+ */
+export function scrimCells(
+  holes: readonly Hole[],
+  width: number,
+  height: number
+): ScrimCell[] {
+  const inside = holes
+    .map((hole) => ({
+      left: clamp(hole.left, 0, width),
+      top: clamp(hole.top, 0, height),
+      right: clamp(hole.left + hole.width, 0, width),
+      bottom: clamp(hole.top + hole.height, 0, height)
+    }))
+    .filter((hole) => hole.right > hole.left && hole.bottom > hole.top)
+  const xs = new Set<number>([0, width])
+  const ys = new Set<number>([0, height])
+  for (const hole of inside) {
+    xs.add(hole.left)
+    xs.add(hole.right)
+    ys.add(hole.top)
+    ys.add(hole.bottom)
+  }
+  const cols = [...xs].sort((a, b) => a - b)
+  const rows = [...ys].sort((a, b) => a - b)
+  const cells: ScrimCell[] = []
+  for (let r = 0; r < rows.length - 1; r++) {
+    const top = rows[r] ?? 0
+    const bottom = rows[r + 1] ?? 0
+    if (bottom <= top) continue
+    for (let c = 0; c < cols.length - 1; c++) {
+      const left = cols[c] ?? 0
+      const right = cols[c + 1] ?? 0
+      if (right <= left) continue
+      const midX = (left + right) / 2
+      const midY = (top + bottom) / 2
+      const covered = inside.some(
+        (hole) => midX > hole.left && midX < hole.right && midY > hole.top && midY < hole.bottom
+      )
+      if (covered) continue
+      cells.push({ top, left, width: right - left, height: bottom - top })
+    }
+  }
+  return cells
 }
 
 function sameHoles(a: readonly Hole[], b: readonly Hole[]): boolean {
@@ -293,17 +374,28 @@ function largestRoom(room: Record<CardSide, number>): CardSide {
 
 /**
  * Pick the side with room for the card, preferring the step's own choice, then place it so it
- * never covers its target and never leaves the window. Above/below cards are anchored by the edge
- * that touches the spotlight, so the card's real height cannot push it over the target.
+ * never covers its target and never leaves the window. The card is positioned with a transform, so
+ * moving between steps is a composited slide instead of a layout thrash — and a step that changes
+ * side still animates there instead of jumping.
  */
-export function placeCard(hole: Hole, preferred: TourPlacement = 'auto'): CardPlacement {
+export function placeCard(
+  hole: Hole,
+  preferred: TourPlacement = 'auto',
+  cardHeight: number = CARD_EST_HEIGHT
+): CardPlacement {
   const { vw, vh } = viewport()
+  // 0 means "not measured yet": fall back to the estimate so the first frame is stable, then the
+  // observer's real height refines it.
+  const height = cardHeight > 0 ? cardHeight : CARD_EST_HEIGHT
 
   // A narrow window cannot hold a 380 px side card plus the target: dock it to the bottom.
   if (vw < SHEET_BREAKPOINT) {
+    const width = vw - EDGE * 2
     return {
       side: 'bottom',
-      style: { left: EDGE, right: EDGE, bottom: EDGE, width: vw - EDGE * 2 },
+      x: EDGE,
+      y: Math.max(TOP_RESERVE, vh - height - EDGE),
+      width,
       arrow: 0,
       sheet: true
     }
@@ -316,8 +408,8 @@ export function placeCard(hole: Hole, preferred: TourPlacement = 'auto'): CardPl
     left: hole.left - GAP - EDGE
   }
   const fits: Record<CardSide, boolean> = {
-    bottom: room.bottom >= CARD_EST_HEIGHT * 0.7,
-    top: room.top >= CARD_EST_HEIGHT * 0.7,
+    bottom: room.bottom >= height,
+    top: room.top >= height,
     right: room.right >= CARD_WIDTH,
     left: room.left >= CARD_WIDTH
   }
@@ -326,59 +418,37 @@ export function placeCard(hole: Hole, preferred: TourPlacement = 'auto'): CardPl
     preferred === 'auto' ? all : [preferred, ...all.filter((side) => side !== preferred)]
   const side = order.find((candidate) => fits[candidate]) ?? largestRoom(room)
 
-  const centredLeft = clamp(
-    hole.left + hole.width / 2 - CARD_WIDTH / 2,
-    EDGE,
-    vw - CARD_WIDTH - EDGE
-  )
-  const centredTop = clamp(
-    hole.top + hole.height / 2 - CARD_EST_HEIGHT / 2,
-    TOP_RESERVE,
-    vh - CARD_EST_HEIGHT - EDGE
-  )
-  const arrowAlong = (cardLeft: number): number =>
-    clamp(hole.left + hole.width / 2 - cardLeft, 24, CARD_WIDTH - 24)
+  const clampX = (left: number): number => clamp(left, EDGE, vw - CARD_WIDTH - EDGE)
+  const clampY = (top: number): number => clamp(top, TOP_RESERVE, vh - height - EDGE)
+  const centreX = hole.left + hole.width / 2
+  const centreY = hole.top + hole.height / 2
+  const x = clampX(centreX - CARD_WIDTH / 2)
+  const y = clampY(centreY - height / 2)
+  const arrowX = (cardLeft: number): number =>
+    clamp(centreX - cardLeft, 24, CARD_WIDTH - 24)
+  const arrowY = (cardTop: number): number => clamp(centreY - cardTop, 24, height - 24)
 
   if (side === 'top') {
-    const left = centredLeft
-    return {
-      side,
-      style: { bottom: vh - (hole.top - GAP), left, width: CARD_WIDTH },
-      arrow: arrowAlong(left),
-      sheet: false
-    }
+    const top = clampY(hole.top - GAP - height)
+    return { side, x, y: top, width: CARD_WIDTH, arrow: arrowX(x), sheet: false }
   }
   if (side === 'right') {
-    const left = hole.left + hole.width + GAP
-    return {
-      side,
-      style: { top: centredTop, left, width: CARD_WIDTH },
-      // Point at the target's centre, not at a guessed card height.
-      arrow: clamp(hole.top + hole.height / 2 - centredTop, 24, CARD_EST_HEIGHT - 24),
-      sheet: false
-    }
+    const left = clampX(hole.left + hole.width + GAP)
+    return { side, x: left, y, width: CARD_WIDTH, arrow: arrowY(y), sheet: false }
   }
   if (side === 'left') {
-    const right = vw - (hole.left - GAP)
-    return {
-      side,
-      style: { top: centredTop, right, width: CARD_WIDTH },
-      arrow: clamp(hole.top + hole.height / 2 - centredTop, 24, CARD_EST_HEIGHT - 24),
-      sheet: false
-    }
+    const left = clampX(hole.left - GAP - CARD_WIDTH)
+    return { side, x: left, y, width: CARD_WIDTH, arrow: arrowY(y), sheet: false }
   }
-  const left = centredLeft
-  return {
-    side,
-    style: { top: hole.top + hole.height + GAP, left, width: CARD_WIDTH },
-    arrow: arrowAlong(left),
-    sheet: false
-  }
+  const top = clampY(hole.top + hole.height + GAP)
+  return { side, x, y: top, width: CARD_WIDTH, arrow: arrowX(x), sheet: false }
 }
 
 interface Geometry {
   rect: DOMRect
   radius: number
+  /** The anchor this measurement belongs to. A measurement never renders for another step. */
+  anchor: string
 }
 
 function measure(target: string): Geometry | null {
@@ -387,28 +457,29 @@ function measure(target: string): Geometry | null {
   if (el === null) return null
   const rect = el.getBoundingClientRect()
   if (rect.width === 0 && rect.height === 0) return null
-  return { rect, radius: radiusFor(el, rect) }
+  return { rect, radius: radiusFor(el, rect), anchor: target }
 }
 
 /** The card's resting place while the anchor is not measured yet: docked low and centred, so a
  *  card that has not found its target yet cannot sit on top of it. */
-function fallbackPlacement(): CardPlacement {
+function fallbackPlacement(cardHeight: number): CardPlacement {
   const { vw, vh } = viewport()
+  const height = cardHeight > 0 ? cardHeight : CARD_EST_HEIGHT
   if (vw < SHEET_BREAKPOINT) {
     return {
       side: 'bottom',
-      style: { left: EDGE, right: EDGE, bottom: EDGE, width: vw - EDGE * 2 },
+      x: EDGE,
+      y: Math.max(TOP_RESERVE, vh - height - EDGE),
+      width: vw - EDGE * 2,
       arrow: 0,
       sheet: true
     }
   }
   return {
     side: 'bottom',
-    style: {
-      bottom: Math.max(EDGE, Math.round(vh * 0.06)),
-      left: Math.max(EDGE, Math.round((vw - CARD_WIDTH) / 2)),
-      width: CARD_WIDTH
-    },
+    x: Math.max(EDGE, Math.round((vw - CARD_WIDTH) / 2)),
+    y: Math.max(TOP_RESERVE, vh - height - Math.round(vh * 0.06)),
+    width: CARD_WIDTH,
     arrow: CARD_WIDTH / 2,
     sheet: false
   }
@@ -435,7 +506,7 @@ function CardFrame({
           aria-label={label}
           data-testid={testId}
           data-side="center"
-          className="pointer-events-auto relative w-full max-w-[420px] overflow-hidden rounded-[16px] border border-border/80 bg-surface-raised/90 p-6 text-center shadow-[0_32px_80px_-24px_rgba(0,0,0,0.85)] ring-1 ring-white/5 backdrop-blur-xl motion-safe:animate-[tour-rise_360ms_cubic-bezier(0.22,1,0.36,1)] motion-safe:[animation-fill-mode:both] motion-reduce:animate-none"
+          className="pointer-events-auto relative w-full max-w-[420px] overflow-hidden rounded-[16px] border border-border/80 bg-surface-raised/95 p-6 text-center shadow-[0_32px_80px_-24px_rgba(0,0,0,0.85)] ring-1 ring-white/5 motion-safe:animate-[tour-rise_360ms_cubic-bezier(0.22,1,0.36,1)] motion-safe:[animation-fill-mode:both] motion-reduce:animate-none"
         >
           {children}
         </div>
@@ -462,7 +533,7 @@ export function TourOverlay({
   const isCard = step.kind === 'welcome' || step.kind === 'finish'
   const [geo, setGeo] = useState<Geometry | null>(() => {
     if (rectProp !== undefined)
-      return rectProp === null ? null : { rect: rectProp, radius: DEFAULT_RADIUS }
+      return rectProp === null ? null : { rect: rectProp, radius: DEFAULT_RADIUS, anchor: step.anchor }
     return measure(step.anchor)
   })
   // Re-measure when the step (or the injected rect) changes. Adjusting during render keeps the
@@ -475,7 +546,7 @@ export function TourOverlay({
       rectProp !== undefined
         ? rectProp === null
           ? null
-          : { rect: rectProp, radius: DEFAULT_RADIUS }
+          : { rect: rectProp, radius: DEFAULT_RADIUS, anchor: step.anchor }
         : measure(step.anchor)
     )
   }
@@ -483,8 +554,11 @@ export function TourOverlay({
   const cardRef = useRef<HTMLDivElement>(null)
   const primaryRef = useRef<HTMLButtonElement>(null)
   const keepGoingRef = useRef<HTMLButtonElement>(null)
+  /** The card's real height, so a side card can be placed without covering its target. */
+  const [cardHeight, setCardHeight] = useState(0)
   const reduced = useReducedMotion()
   const vw = useViewportWidth()
+  const vh = useViewportHeight()
   const isLast = index >= total - 1
   const isAction = step.kind === 'click'
   const progress = progressOf(step.tour, index)
@@ -499,47 +573,95 @@ export function TourOverlay({
   const [alsoHoles, setAlsoHoles] = useState<Hole[]>([])
   const alsoKey = (step.alsoAnchors ?? []).join('|')
 
-  const remeasure = useCallback(() => {
-    if (rectProp !== undefined) {
-      setGeo(rectProp === null ? null : { rect: rectProp, radius: DEFAULT_RADIUS })
-      return
-    }
-    setGeo(measure(step.anchor))
-  }, [step.anchor, rectProp])
-
-  // Keep the spotlight on the element while the page scrolls, resizes or reflows.
+  /**
+   * An app dialog (the repo-add confirmation, an uninstall confirm) lives at z-50, under this
+   * overlay's z-[120]: with the scrim and blockers up, its buttons can never be clicked and the
+   * action step that opened it could never complete. While one is open the tour yields — no dim,
+   * no blockers, no keyboard handling; the card just waits.
+   */
+  const [appDialogOpen, setAppDialogOpen] = useState(false)
   useEffect(() => {
-    if (rectProp !== undefined || typeof window === 'undefined') return
-    const onScrollOrResize = (): void => remeasure()
+    if (typeof document === 'undefined') return
+    const sync = (): void => {
+      const overlay = document.querySelector('[data-testid="tour-overlay"]')
+      const open = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].some(
+        (el) => overlay === null || !overlay.contains(el)
+      )
+      setAppDialogOpen((prev) => (prev === open ? prev : open))
+    }
+    sync()
+    const mo = new MutationObserver(sync)
+    mo.observe(document.body, { childList: true, subtree: true })
+    return () => mo.disconnect()
+  }, [])
+
+  // Follow the target, without ever dropping the step. It can mount late (the route just changed),
+  // move, or be replaced outright by a re-render (opening the Repos tab swaps the panel), so the
+  // spotlight is re-measured on scroll, resize, any DOM mutation and the element's own resize. A
+  // momentarily missing anchor keeps the last measured hole instead of blanking the tour.
+  useEffect(() => {
+    if (rectProp !== undefined || typeof window === 'undefined' || isCard) return
+    const refresh = (): void => {
+      const next = measure(step.anchor)
+      if (next === null) return
+      setGeo((prev) => {
+        if (prev === null) return next
+        const a = prev.rect
+        const b = next.rect
+        const same =
+          prev.anchor === next.anchor &&
+          Math.abs(a.left - b.left) < 0.5 &&
+          Math.abs(a.top - b.top) < 0.5 &&
+          Math.abs(a.width - b.width) < 0.5 &&
+          Math.abs(a.height - b.height) < 0.5 &&
+          Math.abs(prev.radius - next.radius) < 0.5
+        return same ? prev : next
+      })
+    }
+    const onScrollOrResize = (): void => refresh()
     window.addEventListener('scroll', onScrollOrResize, true)
     window.addEventListener('resize', onScrollOrResize)
-    const ro = new ResizeObserver(onScrollOrResize)
-    const el = document.querySelector(`[data-tour="${step.anchor}"]`)
-    if (el) ro.observe(el)
+
+    let ro: ResizeObserver | null = null
+    let watched: Element | null = null
+    const watch = (): void => {
+      const el = document.querySelector(`[data-tour="${step.anchor}"]`)
+      if (el !== watched) {
+        watched = el
+        ro?.disconnect()
+        ro = new ResizeObserver(onScrollOrResize)
+        if (el !== null) ro.observe(el)
+      }
+      // Same element, new place: a sibling mounting (the Repos panel) can shift it without
+      // replacing it, so a mutation always re-measures, not only a replacement.
+      refresh()
+    }
+    watch()
+    const mo = new MutationObserver((records) => {
+      // The overlay mutates itself (card moves, confirm opens); reacting to its own subtree
+      // would loop. Only changes to the app underneath re-measure the target.
+      const overlay = document.querySelector('[data-testid="tour-overlay"]')
+      const relevant = records.some(
+        (record) =>
+          overlay === null ||
+          !(record.target instanceof Node) ||
+          !overlay.contains(record.target)
+      )
+      if (relevant) watch()
+    })
+    mo.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'data-tour', 'hidden']
+    })
     return () => {
       window.removeEventListener('scroll', onScrollOrResize, true)
       window.removeEventListener('resize', onScrollOrResize)
-      ro.disconnect()
+      mo.disconnect()
+      ro?.disconnect()
     }
-  }, [step.anchor, remeasure, rectProp])
-
-  // The anchor may mount after the step starts (route just changed). Poll for it, so the
-  // spotlight appears without the host owning geometry. The host skips the step at the same
-  // ~2 s deadline, so this loop never outlives its step.
-  useEffect(() => {
-    if (rectProp !== undefined || geo !== null || typeof window === 'undefined' || isCard) return
-    const deadline = Date.now() + 2000
-    const id = window.setInterval(() => {
-      const next = measure(step.anchor)
-      if (next !== null) {
-        window.clearInterval(id)
-        setGeo(next)
-        return
-      }
-      if (Date.now() >= deadline) window.clearInterval(id)
-    }, 100)
-    return () => window.clearInterval(id)
-  }, [step.anchor, geo, rectProp, isCard])
+  }, [step.anchor, rectProp, isCard])
 
   // The secondary holes can appear after the step starts (the Repos tab opens its form), so they are
   // sampled on a slow timer instead of being measured once.
@@ -560,19 +682,77 @@ export function TourOverlay({
     }
   }, [alsoKey, isCard, rectProp])
 
-  // Focus: the primary action for info steps, the always-present escape for action steps.
+  // The card's own height decides which side has room and where it centres. It is read on an
+  // observer callback (initial fire included) so render never touches layout; until then the
+  // estimate stands in for one frame.
   useEffect(() => {
+    if (isCard || typeof ResizeObserver === 'undefined') return
+    const el = cardRef.current
+    if (el === null) return
+    const ro = new ResizeObserver(() => setCardHeight(el.offsetHeight))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [isCard])
+
+  // Focus: the primary action for info steps, the always-present escape for action steps.
+  // While an app dialog is open it owns focus (ConfirmDialog focuses its confirm button); the
+  // tour must not steal it back, and when the dialog closes the card takes focus again.
+  const wasDialogOpen = useRef(false)
+  useEffect(() => {
+    if (appDialogOpen) {
+      wasDialogOpen.current = true
+      return
+    }
+    if (wasDialogOpen.current) {
+      wasDialogOpen.current = false
+      if (!confirming) primaryRef.current?.focus()
+    }
+  }, [appDialogOpen, confirming])
+  useEffect(() => {
+    if (appDialogOpen) return
     if (confirming) {
       keepGoingRef.current?.focus()
       return
     }
     primaryRef.current?.focus()
-  }, [confirming, step.id, isAction])
+  }, [confirming, step.id, isAction, appDialogOpen])
 
   // Keyboard + focus trap, same pattern as AppShortcutOverlay.
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
+    // The stops inside the holes, in the order the card points at them: the target itself when it
+    // is a control, otherwise the controls it contains (the add-repo form). Containers with no
+    // control inside still get a stop so the cycle can land on them.
+    const liveTargetStops = (): HTMLElement[] => {
+      if (!isAction) return []
+      const anchors = [step.anchor, ...(step.alsoAnchors ?? [])].filter((a) => a !== '')
+      const stops: HTMLElement[] = []
+      const innerSelector =
+        'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      for (const anchor of anchors) {
+        const el = document.querySelector(`[data-tour="${anchor}"]`)
+        if (!(el instanceof HTMLElement) || stops.includes(el)) continue
+        if (el.matches(innerSelector)) {
+          stops.push(el)
+          continue
+        }
+        const inner = [...el.querySelectorAll<HTMLElement>(innerSelector)]
+        if (inner.length > 0) stops.push(...inner)
+        else stops.push(el)
+      }
+      return stops
+    }
+    const focusStop = (el: HTMLElement): void => {
+      el.focus()
+      if (document.activeElement !== el) {
+        // A container target is not natively focusable; give it this one stop for the tour.
+        el.tabIndex = -1
+        el.focus()
+      }
+    }
     const onKey = (event: KeyboardEvent): void => {
+      // An open app dialog owns the keyboard (its Esc cancels the dialog, not the tour).
+      if (appDialogOpen) return
       if (event.key === 'Escape') {
         event.preventDefault()
         setConfirmStep((open) => (open === step.id ? null : step.id))
@@ -614,6 +794,37 @@ export function TourOverlay({
       if (focusables === undefined || focusables.length === 0) return
       const first = focusables[0]
       const last = focusables[focusables.length - 1]
+      if (first === undefined || last === undefined) return
+
+      // Action steps put the live targets in the tab order, after the card: card buttons, then
+      // the holes the user is meant to touch, then back to the card. The dimmed page behind the
+      // scrim is never a stop. Info steps keep the card-only trap.
+      const stops = liveTargetStops()
+      if (stops.length > 0) {
+        const seq: HTMLElement[] = [...focusables, ...stops]
+        const active = document.activeElement as HTMLElement | null
+        const at = active === null ? -1 : seq.indexOf(active)
+        if (at < 0) return
+        const nextAt = event.shiftKey ? (at - 1 + seq.length) % seq.length : (at + 1) % seq.length
+        const next = seq[nextAt]
+        if (next === undefined) return
+        event.preventDefault()
+        focusStop(next)
+        return
+      }
+
+      // Waiting for the target to mount: no stops exist yet, so Tab stays natural or a keyboard
+      // user could never reach the titles either. Once the hole is up the card trap applies.
+      if (
+        (isAction ||
+          step.completion !== undefined ||
+          step.waitUntilRoute !== undefined ||
+          step.completeOnRoute !== undefined) &&
+        document.querySelector('[data-testid="tour-spotlight"]') === null
+      ) {
+        return
+      }
+
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault()
         last.focus()
@@ -627,11 +838,32 @@ export function TourOverlay({
       document.removeEventListener('keydown', onKey)
       previous?.focus()
     }
-  }, [confirming, step.id, isAction, isLast, onBack, onFinish, onNext])
+  }, [confirming, step.id, step.anchor, step.alsoAnchors, step.completion, step.waitUntilRoute, step.completeOnRoute, isAction, isLast, onBack, onFinish, onNext, appDialogOpen])
 
-  const hole = geo === null ? null : holeFor(geo.rect, geo.radius)
+  const hole =
+    geo === null || geo.anchor !== step.anchor ? null : holeFor(geo.rect, geo.radius)
   const holes = hole === null ? [] : [hole, ...alsoHoles]
-  const placement = hole === null ? fallbackPlacement() : placeCard(hole, step.placement)
+  /**
+   * A step whose target has not mounted yet: it waits for the user to open a title page, pick a
+   * source, or for a slow screen to load. With no hole there is nothing to aim at, and a
+   * full-window blocker would eat the very clicks that get there. The dim and the blockers step
+   * aside until the anchor appears; the card (and its Next) stays. Pure info/card steps without a
+   * completion keep the full blocker — the host skips them at the anchor deadline instead.
+   */
+  const awaitingAnchor =
+    !isCard &&
+    holes.length === 0 &&
+    (isAction ||
+      step.completion !== undefined ||
+      step.waitUntilRoute !== undefined ||
+      step.completeOnRoute !== undefined)
+  // Place against every hole, not just the anchor: with also-holes live (tab + picker + panel),
+  // a card placed from the anchor alone can sit right on top of the next control to touch.
+  const placementHole = hole === null ? null : unionHole(holes)
+  const placement =
+    placementHole === null
+      ? fallbackPlacement(cardHeight)
+      : placeCard(placementHole, step.placement, cardHeight)
   const sheet = placement.sheet || vw < SHEET_BREAKPOINT
   const Icon = ICONS[step.icon ?? 'sparkles']
   const shortcutKeys = step.shortcut?.split('+') ?? []
@@ -640,32 +872,8 @@ export function TourOverlay({
     ? undefined
     : `top ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1), left ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1), right ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1), bottom ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1), width ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1), height ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1), border-radius ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1)`
 
-  /** The four rectangles that keep every pixel outside the cut-out inert. */
-  const inertBox = unionHole(holes)
-  const blockers =
-    inertBox === null
-      ? [{ top: 0, left: 0, width: '100%', height: '100%' }]
-      : [
-          { top: 0, left: 0, width: '100%', height: `${Math.max(0, inertBox.top)}px` },
-          {
-            top: `${inertBox.top + inertBox.height}px`,
-            left: 0,
-            width: '100%',
-            height: `calc(100% - ${inertBox.top + inertBox.height}px)`
-          },
-          {
-            top: `${inertBox.top}px`,
-            left: 0,
-            width: `${Math.max(0, inertBox.left)}px`,
-            height: `${inertBox.height}px`
-          },
-          {
-            top: `${inertBox.top}px`,
-            left: `${inertBox.left + inertBox.width}px`,
-            width: `calc(100% - ${inertBox.left + inertBox.width}px)`,
-            height: `${inertBox.height}px`
-          }
-        ]
+  /** The empty space around the cut-outs: transparent, and the only part that takes a click. */
+  const blockers = scrimCells(holes, vw, vh)
 
   const progressBar =
     progress === null ? null : (
@@ -698,22 +906,30 @@ export function TourOverlay({
   const primaryLabel = isCard && step.kind === 'welcome' ? 'Take the 1-minute tour' : isLast ? 'Finish' : 'Next'
 
   return (
-    <div className="fixed inset-0 z-[120]" data-testid="tour-overlay" aria-live="polite">
-      {/* 1. One scrim carries the dim AND the blur, clipped by one shape with the target cut out.
-             Everything inside the cut-out is untouched: no dim, no blur, no opacity. */}
-      <Spotlight
-        holes={holes}
-        pulse={isAction && !celebrate}
-        celebrate={celebrate}
-        reduced={reduced}
-      />
+    <div
+      className="pointer-events-none fixed inset-0 z-[120]"
+      data-testid="tour-overlay"
+      aria-live="polite"
+    >
+      {/* 1. One scrim carries the dim, clipped by one shape with the target cut out. No blur
+             anywhere: everything inside the cut-out renders exactly as it does with no tour.
+             While an app dialog is open (repo-add confirmation) the tour yields entirely. */}
+      {appDialogOpen || awaitingAnchor ? null : (
+        <Spotlight
+          holes={holes}
+          pulse={isAction && !celebrate}
+          celebrate={celebrate}
+          reduced={reduced}
+        />
+      )}
 
-      {/* 2. Everything outside the cut-out is inert; the targets themselves stay clickable. */}
-      {blockers.map((style, i) => (
+      {/* 2. Everything outside the cut-outs is inert. These cells ARE the empty space: the holes
+             contain no overlay element at all, so a click inside one reaches the real control. */}
+      {appDialogOpen || awaitingAnchor ? null : blockers.map((cell, i) => (
         <div
           key={i}
-          className="absolute"
-          style={{ ...style, transition: morph }}
+          className="pointer-events-auto absolute"
+          style={{ ...cell, transition: morph }}
           data-testid="tour-blocker"
           aria-hidden="true"
         />
@@ -724,7 +940,7 @@ export function TourOverlay({
         <TourGhostCursor
           key={step.id}
           anchor={step.demoAnchor ?? step.anchor}
-          play={holes.length > 0 && !celebrate}
+          play={holes.length > 0 && !celebrate && !appDialogOpen}
           reducedMotion={reduced}
         />
       )}
@@ -737,7 +953,7 @@ export function TourOverlay({
                 className="relative mx-auto mb-5 grid size-16 place-items-center rounded-[20px] bg-accent/10 ring-1 ring-accent/25 motion-safe:animate-[tour-rise_460ms_cubic-bezier(0.22,1,0.36,1)] motion-safe:[animation-delay:60ms] motion-safe:[animation-fill-mode:both] motion-reduce:animate-none"
                 aria-hidden="true"
               >
-                <span className="absolute inset-0 rounded-[20px] bg-[radial-gradient(circle,rgba(46,168,255,0.35),transparent_70%)] blur-lg" />
+                <span className="absolute inset-0 rounded-[20px] bg-[radial-gradient(circle,rgba(46,168,255,0.35),transparent_70%)]" />
                 <img src={logoMark} alt="" className="relative size-10 rounded-lg" />
               </span>
               <h2 className="text-[22px] font-semibold leading-tight text-text">{step.title}</h2>
@@ -816,17 +1032,22 @@ export function TourOverlay({
           aria-label={step.title}
           data-testid="tour-card"
           data-side={sheet ? 'sheet' : placement.side}
-          className="absolute rounded-[14px] border border-border/80 bg-surface-raised/92 p-4 shadow-[0_28px_70px_-20px_rgba(0,0,0,0.9)] ring-1 ring-white/5 backdrop-blur-xl"
+          className={`pointer-events-auto absolute left-0 top-0 rounded-[14px] border border-border/80 bg-surface-raised/95 p-4 shadow-[0_28px_70px_-20px_rgba(0,0,0,0.9)] ring-1 ring-white/5 ${
+            reduced ? '' : 'animate-[tour-fade_200ms_ease-out]'
+          }`}
           style={{
-            ...placement.style,
+            width: placement.width,
+            transform: `translate3d(${Math.round(placement.x)}px, ${Math.round(placement.y)}px, 0)`,
+            willChange: reduced ? undefined : 'transform',
             transition: reduced
               ? undefined
-              : `top ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1), left ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1), right ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1), bottom ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1)`
+              : `transform ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1)`
           }}
         >
           {sheet ? null : (
             <span
-              className="absolute size-3 rotate-45 border-border/80 bg-surface-raised"
+              // Same tint as the card, so the pointer reads as part of it instead of a lighter patch.
+              className="pointer-events-none absolute size-3 rotate-45 border-border/80 bg-surface-raised/92"
               data-testid="tour-arrow"
               aria-hidden="true"
               style={arrowStyle(placement)}
@@ -870,7 +1091,13 @@ export function TourOverlay({
               </div>
             </div>
           ) : (
-            <>
+            <div
+              key={step.id}
+              data-testid="tour-body"
+              className={
+                reduced ? undefined : 'animate-[tour-step-in_260ms_cubic-bezier(0.22,1,0.36,1)]'
+              }
+            >
               {/* Top row: the step's own icon, its place in the tour, and the segmented bar. */}
               <div className="flex items-center gap-2.5">
                 <span
@@ -998,7 +1225,7 @@ export function TourOverlay({
                   </>
                 )}
               </div>
-            </>
+            </div>
           )}
         </div>
       )}
@@ -1014,20 +1241,22 @@ interface SpotlightProps {
 }
 
 /**
- * The dim, the blur and the cut-out — one shape for all three.
+ * The dim and the cut-out — one shape for both, and no blur at all.
  *
- * A single scrim carries the dim AND the backdrop blur, and one clip path cuts every hole out of
- * both, so the target (and the element the card asks for) stays the sharpest, brightest thing on
- * screen. The old split into a full-screen blur layer plus a separate dim ring blurred the target
- * too. The path always has the same command list, so CSS interpolates it between steps.
+ * A single scrim carries the dim, and one clip path cuts every hole out of it, so the target (and
+ * the element the card asks for) renders exactly as it does with no tour: full brightness, sharp
+ * text, sharp edges. `clip-path` does not reliably clip `backdrop-filter` in Chromium, which is
+ * why a light scrim blur still softened the target inside its own hole — so there is no blur.
+ * The path always has the same command list, so CSS interpolates it between steps.
  */
 function Spotlight({ holes, pulse, celebrate, reduced }: SpotlightProps): React.JSX.Element {
   const ease = reduced ? undefined : `cubic-bezier(0.22,1,0.36,1)`
   return (
     <>
       <div
-        className="pointer-events-none absolute inset-0 bg-black/60 backdrop-blur-[3px]"
+        className="pointer-events-none absolute inset-0"
         style={{
+          backgroundColor: 'rgba(8, 11, 22, 0.68)',
           clipPath: `path("${scrimClip(holes)}")`,
           transition: ease === undefined ? undefined : `clip-path ${MORPH_MS}ms ${ease}`
         }}

@@ -24,38 +24,37 @@ describe('tour store', () => {
     expect(useTour.getState().stepIndex).toBe(stepsFor('app').length - 1)
   })
 
-  it('next advances the welcome card and info steps, never an action step', () => {
+  it('next advances every step to the last anchored step', () => {
     useTour.getState().start('app') // 0 welcome
-    useTour.getState().next()
-    expect(useTour.getState().stepIndex).toBe(1) // sidebar = info
-    useTour.getState().next()
-    expect(useTour.getState().stepIndex).toBe(2) // open-discover = click
-    useTour.getState().next()
-    expect(useTour.getState().stepIndex).toBe(2)
-    expect(useTour.getState().activeTour).toBe('app')
+    // Every anchored step is Next-able (hybrid: doing the action completes early, never required).
+    for (let i = 1; i < APP_TOUR_STEPS.length - 1; i += 1) {
+      useTour.getState().next()
+      expect(useTour.getState().stepIndex).toBe(i)
+      expect(useTour.getState().activeTour).toBe('app')
+    }
   })
 
   it('next on the finish card never ends the tour by accident', () => {
-    useTour.getState().start('app', 7)
+    useTour.getState().start('app', APP_TOUR_STEPS.length - 1)
     useTour.getState().next()
     expect(useTour.getState().activeTour).toBe('app')
     expect(useTour.getState().completed).toBe(false)
   })
 
   it('a real action holds the step on its success beat instead of advancing', () => {
-    const repoAt = APP_TOUR_STEPS.findIndex((s) => s.id === 'add-repo')
-    useTour.getState().start('app', repoAt) // add-repo, completion repo-added
+    const repoAt = APP_TOUR_STEPS.findIndex((s) => s.id === 'install-source')
+    useTour.getState().start('app', repoAt) // install-source, completion extension-installed
     useTour.getState().completeAction('library-added') // wrong event
     expect(useTour.getState().stepIndex).toBe(repoAt)
     expect(useTour.getState().celebrate).toBe(false)
 
-    useTour.getState().completeAction('repo-added')
+    useTour.getState().completeAction('extension-installed')
     expect(useTour.getState().stepIndex).toBe(repoAt)
     expect(useTour.getState().celebrate).toBe(true)
     expect(useTour.getState().activeTour).toBe('app')
 
     // A second identical event must not double-fire the beat.
-    useTour.getState().completeAction('repo-added')
+    useTour.getState().completeAction('extension-installed')
     expect(useTour.getState().celebrate).toBe(true)
 
     // The host advances after the beat; celebrate clears with the step.

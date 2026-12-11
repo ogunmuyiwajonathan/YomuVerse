@@ -23,6 +23,8 @@ interface SelectMenuProps<T extends string> {
   align?: 'left' | 'right'
   /** Extra trigger classes: width caps and truncation for long values. */
   triggerClassName?: string
+  /** Tour anchor (FR-UI-09): stamped as `data-tour` on the trigger; the open panel takes `<tourAnchor>-menu`. */
+  tourAnchor?: string
 }
 
 /**
@@ -47,7 +49,8 @@ export function SelectMenu<T extends string>({
   label,
   testId,
   align = 'right',
-  triggerClassName = ''
+  triggerClassName = '',
+  tourAnchor
 }: SelectMenuProps<T>) {
   const [open, setOpen] = useState(false)
   const selectedIndex = Math.max(
@@ -135,6 +138,7 @@ export function SelectMenu<T extends string>({
         aria-labelledby={labelId}
         aria-activedescendant={open ? `${listId}-${options[active].value}` : undefined}
         data-testid={testId}
+        data-tour={tourAnchor}
         data-value={value}
         onClick={() => (open ? setOpen(false) : openMenu())}
         className={`hit-target inline-flex max-w-[22rem] cursor-pointer items-center gap-1.5 rounded-pill border border-border bg-surface py-2 pl-3 pr-2.5 text-sm text-text transition-colors hover:border-accent focus:border-accent focus:outline-none ${triggerClassName}`}
@@ -154,6 +158,7 @@ export function SelectMenu<T extends string>({
           role="listbox"
           aria-labelledby={labelId}
           data-testid={`${testId}-menu`}
+          data-tour={tourAnchor === undefined ? undefined : `${tourAnchor}-menu`}
           className={`absolute top-full z-20 mt-1.5 max-h-[min(18rem,50vh)] w-max min-w-full max-w-[min(34rem,calc(100vw-4rem))] animate-[menu-in_120ms_ease-out] overflow-y-auto overscroll-contain rounded-card border border-border bg-surface-raised p-1 shadow-xl ${
             align === 'left' ? 'left-0' : 'right-0'
           }`}
