@@ -92,10 +92,10 @@
 - Stage: Engine performance baseline (mission: own the engine)
 - Goal: Measure first, then optimize only what the numbers justify.
 - Files in play: `scripts/bench-engine.mjs`, `src/main/engine/orphans.ts`, `src/main/engine/runtime.ts` (+ test), local-only `docs/engine-perf.md`.
-- Evidence: baseline in `docs/engine-perf.md` (cold start 28-34 s, idle 489 MB flat, `chapterList` p95 166-310 ms, `sources`/`library` p95 ~50-95 ms, cached cover 16.5 ms, 0 real restarts, java leak 0). Orphan-JVM cleanup `5d4783e` (runtime 5/5); bench metric fixed to count distinct engine ports.
-- Next step: app-side request coalescing + a bounded TTL cache for idempotent reads, measured through the app's IPC; then re-measure chapterList.
+- Evidence: baseline in `docs/engine-perf.md` (cold start 28-34 s, idle 489 MB flat, `chapterList` p95 166-310 ms, `sources`/`library` p95 ~50-95 ms, cached cover 16.5 ms, 0 real restarts, java leak 0). Orphan-JVM cleanup `5d4783e`, read coalescing `21b7de7`, TTL read cache `e0947d4`, heartbeat watchdog `9033315`, partial-file cleanup `ee936e4` (runtime 5/5, client 60/60, watchdog 3/3, storage 10/10); bench metric fixed to count distinct engine ports.
+- Next step: remaining guards from the mission (memory load-shedding, auto-tune) or the next stage.
 - Blockers: the engine's internals are a pinned third-party JVM jar (SYS-14/D-26) we do not build.
-- Last update: 2026-12-10
+- Last update: 2026-12-11
 
 ## History
 
