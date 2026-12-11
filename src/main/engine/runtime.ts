@@ -15,6 +15,7 @@ import { reconcileRepos as reconcileStoreList, type ReconcileReposResult } from 
 import { spawnEngine, verifyJar } from './spawn'
 import { probeJava, type JavaProbe } from './java'
 import { listOrphanEngineJvms } from './orphans'
+import { createEngineWatchdog } from './watchdog'
 import { listWindowsListeners, runSelfTest, type Listener, type SelfTestResult } from './self-test'
 
 /**
@@ -54,6 +55,8 @@ export interface EngineRuntimeOptions {
   readonly javaProbe?: () => Promise<JavaProbe>
   /** JVMs already running for this root (orphans of a crashed instance); default reads Windows. */
   readonly listOrphanEngines?: (rootDir: string) => Promise<readonly number[]>
+  /** SYS-09 heartbeat tuning; the defaults probe every 15 s and restart after 3 misses. */
+  readonly watchdog?: { readonly intervalMs?: number; readonly failures?: number }
 }
 
 export interface EngineRuntime {
@@ -240,6 +243,22 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
     }
   })
 
+  /**
+   * SYS-09: after readiness the engine is probed on a timer. A hang is killed and the
+   * sidecar's restart policy brings a fresh one up; the reason goes to the engine log.
+   */
+  const watchdog = createEngineWatchdog({
+    probe: probeAuthenticated,
+    onHung: (target) => {
+      options.onLog?.(
+        `[engine] watchdog: no answer on port ${target.port} after repeated checks; restarting`
+      )
+      if (target.pid !== null) void killTreeImpl(target.pid)
+    },
+    ...(options.watchdog?.intervalMs !== undefined ? { intervalMs: options.watchdog.intervalMs } : {}),
+    ...(options.watchdog?.failures !== undefined ? { failures: options.watchdog.failures } : {})
+  })
+
   const fail = (reason: string): false => {
     publish(
       {
@@ -319,6 +338,12 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
         const about = await readAbout(port)
         view = { ...view, engineVersion: about.version }
         publish(sidecar.status())
+        watchdog.start(() => {
+          const current = sidecar.status()
+          return view.status === 'ready' && current.port !== null
+            ? { port: current.port, pid: current.pid }
+            : null
+        })
         return true
       } catch (error) {
         await sidecar.stop()
@@ -329,6 +354,7 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
     },
 
     async stop(): Promise<void> {
+      watchdog.stop()
       await sidecar.stop()
     },
 
