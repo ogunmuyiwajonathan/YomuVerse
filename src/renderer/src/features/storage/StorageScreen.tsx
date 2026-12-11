@@ -13,7 +13,7 @@ import {
   CheckCircle
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 
 import type { StorageUsage } from '@shared/setup'
 import type { BackupImportPreview, BackupRecord, MangaDownloadSize, SchedulerStatus } from '@shared/api'
@@ -103,6 +103,15 @@ export function StorageScreen() {
       setLoadingScheduler(false)
     }
   }
+
+  // History and scheduler status load with the screen (FR-DATA-09/13) — without this the list
+  // always looked empty and the next-due line never appeared until settings were saved once.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- mount load; the loaders own the loading flags
+    void loadBackups()
+    void loadSchedulerStatus()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   async function changeDownloads(): Promise<void> {
     setChanging(true)

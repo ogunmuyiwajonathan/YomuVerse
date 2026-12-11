@@ -4,6 +4,7 @@ import type { BrowseManga, BrowsePage, DiscoveryResult } from '@shared/discovery
 
 import {
   GLOBAL_SEARCH_CONCURRENCY,
+  dedupeMangas,
   initialGroups,
   loadingGroup,
   runGlobalSearch,
@@ -55,6 +56,29 @@ describe('initialGroups', () => {
     expect(Object.values(groups).every((group) => group.status === 'loading')).toBe(true)
     expect(Object.values(groups).every((group) => group.error === null)).toBe(true)
     expect(loadingGroup('s9')).toEqual({ sourceId: 's9', status: 'loading', mangas: [], error: null })
+  })
+})
+
+describe('dedupeMangas', () => {
+  it('drops rows a source repeats, keeping the first occurrence in place', () => {
+    const first = { ...manga(1), title: 'First copy' }
+    const repeated = { ...manga(1), title: 'Repeated copy' }
+    expect(dedupeMangas([first, manga(2), repeated, manga(1), manga(3)])).toEqual([
+      first,
+      manga(2),
+      manga(3)
+    ])
+    expect(dedupeMangas([])).toEqual([])
+  })
+
+  it('a group answer carries each id once even when the source repeats it', async () => {
+    const answered: GlobalSearchGroup[] = []
+    await runGlobalSearch(
+      targets(1),
+      () => Promise.resolve(page([manga(7), manga(7), manga(8)])),
+      (group) => answered.push(group)
+    )
+    expect(answered[0]?.mangas.map((m) => m.id)).toEqual([7, 8])
   })
 })
 

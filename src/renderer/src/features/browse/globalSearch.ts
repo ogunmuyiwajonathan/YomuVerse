@@ -66,6 +66,22 @@ function messageOf(cause: unknown): string {
 }
 
 /**
+ * First row wins: a source that repeats a title inside one answer (paging overlap, a flaky
+ * listing) shows it once, in its first place — never as a duplicate row with a colliding key.
+ * The same title from *different* sources stays: groups are per-source by design (FR-BRW-06).
+ */
+export function dedupeMangas(mangas: readonly BrowseManga[]): readonly BrowseManga[] {
+  const seen = new Set<number>()
+  const out: BrowseManga[] = []
+  for (const manga of mangas) {
+    if (seen.has(manga.id)) continue
+    seen.add(manga.id)
+    out.push(manga)
+  }
+  return out
+}
+
+/**
  * Ask `targets` the same question, at most `concurrency` at a time, and report each answer as its
  * own group. Always resolves: a source that rejects or answers `{ok: false}` produces an `error`
  * group while every other group keeps settling on its own schedule.
@@ -87,7 +103,7 @@ export async function runGlobalSearch(
         try {
           const answer = await call(target)
           group = answer.ok
-            ? { sourceId: target.id, status: 'ok', mangas: answer.data.mangas, error: null }
+            ? { sourceId: target.id, status: 'ok', mangas: dedupeMangas(answer.data.mangas), error: null }
             : { sourceId: target.id, status: 'error', mangas: [], error: answer.error.message }
         } catch (cause) {
           group = { sourceId: target.id, status: 'error', mangas: [], error: messageOf(cause) }

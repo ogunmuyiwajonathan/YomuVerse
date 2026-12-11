@@ -827,16 +827,29 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     return engine.withClient((client) => client.backupRestoreStatus(id))
   })
 
-  ipcMain.handle('backup:schedulerStatus', (): {
+  ipcMain.handle('backup:schedulerStatus', async (): Promise<{
     readonly enabled: boolean
     readonly intervalMs: number | null
     readonly nextDue: Date | null
     readonly lastAutomatic: BackupRecord | null
-  } => {
+  }> => {
     if (backupScheduler === null) {
       return { enabled: false, intervalMs: null, nextDue: null, lastAutomatic: null }
     }
-    return backupScheduler.status(null)
+    // FR-DATA-13: the newest automatic copy's date is part of the status the UI shows.
+    let lastAutomatic: BackupRecord | null = null
+    try {
+      const records = await listBackups(await backupDirectory())
+      for (const record of records) {
+        if (record.kind !== 'auto') continue
+        if (lastAutomatic === null || record.createdAt.getTime() > lastAutomatic.createdAt.getTime()) {
+          lastAutomatic = record
+        }
+      }
+    } catch {
+      lastAutomatic = null
+    }
+    return backupScheduler.status(lastAutomatic)
   })
 
   ipcMain.handle('backup:schedulerReconfigure', async (): Promise<void> => {
