@@ -11,7 +11,6 @@ import {
   type LandingTransform,
   type Rect
 } from '@/lib/splash'
-import { SURFACE_HEX } from '@shared/config'
 
 /**
  * FR-NAV-14 (D-69/D-100): the engine-status-driven opening overlay.
@@ -134,19 +133,20 @@ export function StartupSplash({
       role="status"
       aria-label="Starting YomuVerse"
       className="fixed inset-0 z-[200] flex items-center justify-center overflow-hidden"
-      style={{ background: SURFACE_HEX }}
+      style={{ background: 'var(--color-bg)' }}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0, transition: { duration: t(reducedMotion ? 0.12 : 0.35) } }}
       transition={{ duration: t(0.3) }}
     >
-      {/* Three soft gradients, drifting slowly in opposite directions — no blur filter (D-38). */}
+      {/* Three soft gradients, drifting slowly in opposite directions — no blur filter (D-38).
+          Every colour is derived from the accent token, so a picked accent repaints the splash. */}
       <motion.div
         aria-hidden="true"
         className="pointer-events-none absolute -inset-[20%]"
         style={{
           background:
-            'radial-gradient(45% 42% at 42% 42%, rgba(59,110,246,0.22), rgba(11,21,51,0) 70%)'
+            'radial-gradient(45% 42% at 42% 42%, color-mix(in srgb, var(--color-accent) 22%, transparent), transparent 70%)'
         }}
         animate={alive ? { x: ['-2%', '3%', '-2%'], y: ['1%', '-2%', '1%'] } : { x: 0, y: 0 }}
         transition={alive ? { duration: t(42), repeat: Infinity, ease: 'easeInOut' } : { duration: 0 }}
@@ -156,7 +156,7 @@ export function StartupSplash({
         className="pointer-events-none absolute -inset-[20%]"
         style={{
           background:
-            'radial-gradient(38% 44% at 64% 58%, rgba(124,74,246,0.18), rgba(11,21,51,0) 72%)'
+            'radial-gradient(38% 44% at 64% 58%, color-mix(in srgb, var(--color-accent) 18%, transparent), transparent 72%)'
         }}
         animate={alive ? { x: ['2%', '-3%', '2%'], y: ['-1%', '2%', '-1%'] } : { x: 0, y: 0 }}
         transition={alive ? { duration: t(56), repeat: Infinity, ease: 'easeInOut' } : { duration: 0 }}
@@ -166,7 +166,7 @@ export function StartupSplash({
         className="pointer-events-none absolute -inset-[10%]"
         style={{
           background:
-            'radial-gradient(16% 22% at 80% 12%, rgba(196,214,255,0.18), rgba(11,21,51,0) 70%)'
+            'radial-gradient(16% 22% at 80% 12%, color-mix(in srgb, var(--color-accent) 26%, transparent), transparent 70%)'
         }}
         animate={alive ? { opacity: [0.7, 1, 0.7] } : { opacity: 0.8 }}
         transition={alive ? { duration: t(30), repeat: Infinity, ease: 'easeInOut' } : { duration: 0 }}
@@ -204,7 +204,8 @@ export function StartupSplash({
             aria-hidden="true"
             className="absolute -inset-3 rounded-full"
             style={{
-              background: 'radial-gradient(circle, rgba(79,139,255,0.32), rgba(11,21,51,0) 70%)'
+              background:
+                'radial-gradient(circle, color-mix(in srgb, var(--color-accent) 32%, transparent), transparent 70%)'
             }}
             initial={{ opacity: 0, scale: 0.85 }}
             animate={alive ? { opacity: [0.55, 0.9, 0.55], scale: [1, 1.05, 1] } : { opacity: 0.45, scale: 1 }}
@@ -293,13 +294,7 @@ export function StartupSplash({
           </span>
           <span className="inline-block overflow-hidden">
             <motion.span
-              className="inline-block"
-              style={{
-                background: 'linear-gradient(90deg, #4F8BFF, #8B5CF6)',
-                WebkitBackgroundClip: 'text',
-                backgroundClip: 'text',
-                color: 'transparent'
-              }}
+              className="inline-block text-accent"
               initial={{ y: '100%' }}
               animate={{ y: 0 }}
               transition={{ duration: t(0.5), delay: t(0.5), ease: 'easeOut' }}
@@ -329,7 +324,8 @@ export function StartupSplash({
           <motion.div
             className="h-full w-1/2"
             style={{
-              background: 'linear-gradient(90deg, transparent, rgba(99,140,255,0.95), transparent)'
+              background:
+                'linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-accent) 95%, transparent), transparent)'
             }}
             animate={
               leaving
