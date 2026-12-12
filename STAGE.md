@@ -13,6 +13,14 @@
 8. Final Stage: GitHub release + auto-updater (electron-updater, GitHub provider, workflow on v* tags) → **GATE 2** (owner confirms version + release notes before the tag).
 
 **Progress (2026-12-11):** items 1–3 verified complete for the built scope (Priority A, library polish, QoL incl. the accent picker `85207f2`); item 4 left to the sessions that own the uncommitted tour/update WIP; item 5 checked (tray close-to-hide already exists in `tray.ts`, the rest is installer-bound); item 6 needs the tour session's work first. Item 7: version 0.1.0 + CHANGELOG (`27167cf`), secrets scan clean at HEAD and in history file names (deep blob scan unverified), NSIS installer built and tested end to end: silent per-user install (exit 0, no elevation), installed app ran from `%LOCALAPPDATA%\\Programs\\YomuVerse` on an isolated profile, silent uninstall (exit 0), and `Documents\\yomuverse` (settings timestamp, db size, data-location pointer) was byte-for-byte untouched. Installer builds need `--config.npmRebuild=false` (or Visual Studio Build Tools) because `better-sqlite3` is already compiled for Electron. Still open before GATE 1: README/LICENSE/CONTRIBUTING are another session's uncommitted files, 141 MB of tracked screenshots and reference boards with real covers, and the pre-push report itself.
+- Stage: Details latest-chapter "New" marker (FR-DET-11) — done (2026-12-12)
+- Goal: Mangazone-style red New pill on the latest unread chapter in the manga details list (owner, 2026-12-12, alongside the Updates latest-per-title fix).
+- Files in play: `src/renderer/src/features/details/DetailsScreen.tsx`, `src/shared/updatesFeed.ts` (+ test), `info/YomuVerse-SRS.md`, `info/STAGES.md`.
+- Evidence (2026-12-12): shared `latestChapterOf` (chapter number first, then upload date, then id) now drives both `unreadUpdates` and the details pill, so the two surfaces can never disagree about which chapter is latest; the pill renders only while that chapter is unread. Live read-only on the normal app: Murim Login details shows the pill on Ch 257 and none on Ch 256 (`murim-257.png`). Gates: tsc web clean, eslint clean, updatesFeed + details vitest green, build green.
+- Next step: stage plan item 5 (background engine/splash) unless item 4 leftovers get claimed; tour showcase-vs-hybrid decision still pending owner.
+- Blockers: none.
+- Last update: 2026-12-12
+
 - Stage: Library polish verified (FR-LIB-08/16, unread badges, Continue reading, private mode) + reader bookmark checked — done (2026-12-11)
 - Goal: Verify and close remaining stage plan item 2; confirm the bookmark icon works and record what it does.
 - Files in play: verification only, no code changes. `src/renderer/src/features/library/*`, `src/renderer/src/features/reader/Reader.tsx` (bookmark), `src/shared/library*.ts`, `src/shared/readButton.ts`.
