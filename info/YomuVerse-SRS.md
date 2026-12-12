@@ -345,7 +345,7 @@ The reader is the signature feature.
 |---|---|---|
 | FR-UPD-01 | Scheduled library refresh via Suwayomi: every 6 h, 12 h, 24 h, or manual only (default 12 h). Runs only while the app (or its tray instance) is running | P1 |
 | FR-UPD-02 | Completed manga are skipped in scheduled checks (setting) | P1 |
-| FR-UPD-03 | **Updates** screen: new chapters grouped by date with cover, manga, chapter, read/download actions; "Check now" button with progress | P1 |
+| FR-UPD-03 | **Updates** screen: new chapters grouped by date with cover, manga, chapter, read/download actions; "Check now" button with progress. One row per title headed by its **highest chapter number** (owner, 2026-12-12): reading it clears the title from the feed even when older chapters remain unread — upload dates only break ties, so a re-uploaded past chapter never resurfaces as the update; the row shows a "+N more unread" hint | P1 |
 | FR-UPD-04 | Windows notification when new chapters arrive ("3 new chapters: Title"); clicking opens the chapter. Setting to disable | P1 |
 | FR-UPD-05 | Unread badge on library covers, a count on the Updates sidebar item, and a dot on the tray icon | P1 |
 | FR-UPD-06 | Per-manga toggle: auto-download new chapters | P1 |

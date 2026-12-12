@@ -17,6 +17,8 @@ export interface UpdateRow {
   readonly chapterName: string
   readonly chapterNumber: number | null
   readonly uploadDate: number | null
+  /** Every unread chapter of this title, this row included — shown as a "+N more unread" hint. */
+  readonly unreadTotal: number
 }
 
 export interface UpdateGroup {
@@ -70,6 +72,10 @@ const DAY_MS = 24 * 60 * 60 * 1000
  * Owner 2026-11-29: Updates is an inbox of *new* chapters, not a backlog. A title appears only
  * while its newest chapter is unread and not downloaded; once that chapter is read the title
  * leaves the feed until a newer one arrives. Older unread chapters never resurface on their own.
+ *
+ * Owner 2026-12-12: "newest" means the highest chapter number first. Upload dates are source
+ * noise — a re-uploaded old chapter (or a missing date) must not crown a past chapter as the
+ * update and resurrect it after the real latest is read. Date, then id, only break ties.
  */
 export function unreadUpdates(
   titles: ReadonlyArray<{ id: number; title: string; thumbnailUrl: string | null }>,
@@ -79,12 +85,15 @@ export function unreadUpdates(
   for (const title of titles) {
     const chapters = chaptersByTitle.get(title.id) ?? []
     if (chapters.length === 0) continue
-    const latest = chapters.reduce((best, entry) =>
-      (entry.uploadDate ?? 0) > (best.uploadDate ?? 0) ||
-      ((entry.uploadDate ?? 0) === (best.uploadDate ?? 0) && entry.id > best.id)
-        ? entry
-        : best
-    )
+    const latest = chapters.reduce((best, entry) => {
+      const entryNumber = entry.chapterNumber ?? Number.NEGATIVE_INFINITY
+      const bestNumber = best.chapterNumber ?? Number.NEGATIVE_INFINITY
+      if (entryNumber !== bestNumber) return entryNumber > bestNumber ? entry : best
+      const entryDate = entry.uploadDate ?? 0
+      const bestDate = best.uploadDate ?? 0
+      if (entryDate !== bestDate) return entryDate > bestDate ? entry : best
+      return entry.id > best.id ? entry : best
+    })
     if (latest.isRead || latest.isDownloaded) continue
     rows.push({
       mangaId: title.id,
@@ -93,7 +102,8 @@ export function unreadUpdates(
       chapterId: latest.id,
       chapterName: latest.name,
       chapterNumber: latest.chapterNumber,
-      uploadDate: latest.uploadDate
+      uploadDate: latest.uploadDate,
+      unreadTotal: chapters.filter((c) => !c.isRead).length
     })
   }
   return rows.sort((a, b) => (b.uploadDate ?? 0) - (a.uploadDate ?? 0))

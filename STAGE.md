@@ -45,6 +45,13 @@
 - Blockers: none.
 - Last update: 2026-12-12
 
+- Stage: Updates latest-per-title fix (FR-UPD-03/09) + seed repo trim — done (2026-12-12)
+- Goal: Reading a title's latest new chapter clears it from Updates (no older chapter resurfaces), and first-run setup seeds only recommended repos that actually load.
+- Evidence (2026-12-12): `unreadUpdates` now crowns by chapter number first (upload date, then id, only break ties) so a re-uploaded or undated past chapter cannot head the feed; the row carries `unreadTotal` rendered as a "+N more unread" hint. Tests cover the re-upload crown, read-latest-clears-title, and unreadTotal; gates green (tsc, eslint, updatesFeed suites, build). Seed list trimmed 6→3 after HEAD checks (copymanga-copy20 and Kareadita returned 404; cursed-manga-repo dropped per keep-only-3): Keiyoushi, Yuzono manga-repo, Suwayomi tachiyomi-extension — all 200.
+- Next step: QoL accent picker (remaining plan item 3) unless owner redirects. Tour showcase-only simplification still pending owner decision.
+- Blockers: none.
+- Last update: 2026-12-12
+
 - Stage: First-run tours — app tour shipped, reader tour deferred (FR-UI-09, FR-RDR-50) — done (2026-12-09)
 - Goal: A first-run app tour after the wizard that is interactive, skippable at every step, resumable after a quit, and replayable from About — over an overlay that can never render blank. The reader tour is built (its step list and `data-tour` anchors exist) but is switched off by owner decision (2026-12-09), so opening a chapter never interrupts reading.
 - Files in play: `src/renderer/src/features/tour/{steps,tourstore,actionBridge,touroverlay,AppTourHost,TourGhostCursor,TourReplayCard}.ts(x)` (+ tests), `src/renderer/src/store/settings.ts`, `src/shared/settings.ts` (+ test), `src/renderer/src/app/AppLayout.tsx`, `src/renderer/src/components/Sidebar.tsx` (`RAIL_TOUR_ANCHORS`), `src/renderer/src/index.css` (tour keyframes), `src/renderer/src/features/about/AboutScreen.tsx`, `src/renderer/src/features/{library,browse,extensions}/*Screen.tsx` (anchors), `src/renderer/src/features/reader/Reader.tsx` (slice 4), `info/STAGES.md` (copy pass, slice 4).

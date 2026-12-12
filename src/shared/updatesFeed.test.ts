@@ -27,11 +27,11 @@ function chapter(id: number, overrides: Partial<DiscoveryChapter> = {}): Discove
 const titles = [{ id: 1, title: 'Title', thumbnailUrl: null }]
 
 describe('unreadUpdates', () => {
-  it('keeps only the newest chapter, newest first', () => {
+  it('keeps only the highest chapter number, even when an older chapter was uploaded later', () => {
     const chapters = new Map<number, readonly DiscoveryChapter[]>([
       [1, [chapter(1, { uploadDate: today.getTime() }), chapter(2, { uploadDate: yesterday })]]
     ])
-    expect(unreadUpdates(titles, chapters).map((r) => r.chapterId)).toEqual([1])
+    expect(unreadUpdates(titles, chapters).map((r) => r.chapterId)).toEqual([2])
   })
 
   it('drops the whole title once its newest chapter is read', () => {
@@ -58,6 +58,35 @@ describe('unreadUpdates', () => {
       ]
     ])
     expect(unreadUpdates(titles, chapters).map((r) => r.chapterId)).toEqual([2])
+  })
+
+  it('reading the highest chapter clears the title even when older chapters stay unread', () => {
+    const chapters = new Map<number, readonly DiscoveryChapter[]>([
+      [
+        1,
+        [
+          chapter(1, { uploadDate: today.getTime() }),
+          chapter(2, { uploadDate: yesterday, isRead: true })
+        ]
+      ]
+    ])
+    expect(unreadUpdates(titles, chapters)).toEqual([])
+  })
+
+  it('counts every unread chapter on the row', () => {
+    const chapters = new Map<number, readonly DiscoveryChapter[]>([
+      [
+        1,
+        [
+          chapter(1),
+          chapter(2, { isRead: true }),
+          chapter(3)
+        ]
+      ]
+    ])
+    const rows = unreadUpdates(titles, chapters)
+    expect(rows.map((r) => r.chapterId)).toEqual([3])
+    expect(rows[0]?.unreadTotal).toBe(2)
   })
 
   it('drops a title whose newest chapter is downloaded', () => {
@@ -94,7 +123,8 @@ describe('groupUpdatesByManga — one card per title', () => {
     chapterId,
     chapterName: `Chapter ${chapterId}`,
     chapterNumber: chapterId,
-    uploadDate: when
+    uploadDate: when,
+    unreadTotal: 1
   })
 
   it('keeps one title with several chapters as a single card headed by the newest', () => {
@@ -124,9 +154,9 @@ describe('groupUpdatesByManga — one card per title', () => {
 
 describe('groupUpdatesByDay', () => {
   const rows: UpdateRow[] = [
-    { mangaId: 1, mangaTitle: 'T', thumbnailUrl: null, chapterId: 1, chapterName: 'Ch 1', chapterNumber: 1, uploadDate: today.getTime() },
-    { mangaId: 1, mangaTitle: 'T', thumbnailUrl: null, chapterId: 2, chapterName: 'Ch 2', chapterNumber: 2, uploadDate: yesterday },
-    { mangaId: 1, mangaTitle: 'T', thumbnailUrl: null, chapterId: 3, chapterName: 'Ch 3', chapterNumber: 3, uploadDate: yesterday - 2 * 24 * 60 * 60 * 1000 }
+    { mangaId: 1, mangaTitle: 'T', thumbnailUrl: null, chapterId: 1, chapterName: 'Ch 1', chapterNumber: 1, uploadDate: today.getTime(), unreadTotal: 1 },
+    { mangaId: 1, mangaTitle: 'T', thumbnailUrl: null, chapterId: 2, chapterName: 'Ch 2', chapterNumber: 2, uploadDate: yesterday, unreadTotal: 1 },
+    { mangaId: 1, mangaTitle: 'T', thumbnailUrl: null, chapterId: 3, chapterName: 'Ch 3', chapterNumber: 3, uploadDate: yesterday - 2 * 24 * 60 * 60 * 1000, unreadTotal: 1 }
   ]
 
   it('buckets by Today / Yesterday / Earlier, omitting empty groups', () => {

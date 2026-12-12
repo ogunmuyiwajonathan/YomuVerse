@@ -680,7 +680,7 @@ With discovery on, the **search/browse terms and the user's IP address reach Ani
 
 ### Planned additions (docs-only, 2026-10-26 — nothing built)
 
-- [x] **Updates grouped by day (FR-UPD-09).** Today / Yesterday / Earlier groups, each with a "Mark all as read" action; the reversible-action Undo-toast rule (FR-UI-06) applies instead of a confirmation dialog.
+- [x] **Updates grouped by day (FR-UPD-09).** Today / Yesterday / Earlier groups, each with a "Mark all as read" action; the reversible-action Undo-toast rule (FR-UI-06) applies instead of a confirmation dialog. **Latest-per-title semantics (2026-12-12, owner):** the row is headed by the highest chapter number (upload date/id only break ties), reading it clears the whole title from the feed even when older chapters stay unread, and the row shows "+N more unread" — `unreadUpdates` reworked with tests (re-uploaded old chapter cannot crown; read-latest clears title; unreadTotal).
 
 ### Done when
 - [ ] With the interval set to a short test value, a new chapter appears in Updates and triggers one notification

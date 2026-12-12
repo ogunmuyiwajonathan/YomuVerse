@@ -416,9 +416,9 @@ export function UpdatesScreen() {
                                     })}
                                   </span>
                                 ) : null}
-                                {card.more.length > 0 ? (
+                                {row.unreadTotal > 1 ? (
                                   <span className="mt-0.5 block text-[11px] text-text-subtle">
-                                    ＋{card.more.length} more · {card.more.slice(0, 3).map((extra) => extra.chapterNumber ?? extra.chapterName).join(', ')}
+                                    ＋{row.unreadTotal - 1} more unread
                                   </span>
                                 ) : null}
                               </span>
