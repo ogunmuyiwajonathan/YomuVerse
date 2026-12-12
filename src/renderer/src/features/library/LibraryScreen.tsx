@@ -403,6 +403,8 @@ export function LibraryScreen() {
             </div>
           ) : entries.length === 0 ? (
             <div className="mt-6">
+              {/* Bookmarks are explicit saves, shelf or not — they stay visible above the empty state. */}
+              <BookmarksRow />
               <EmptyState
                 title={LIBRARY_EMPTY_STATE.title}
                 description={LIBRARY_EMPTY_STATE.description}

@@ -68,6 +68,8 @@ export interface BookmarkedChapter {
   readonly mangaTitle: string
   readonly thumbnailUrl: string | null
   readonly sourceId: string | null
+  /** When the chapter was last opened (engine `lastReadAt`), or null when never opened. */
+  readonly lastReadAt: string | null
 }
 
 /** What `librarySet` takes: the id and the state it should end in. */

@@ -37,6 +37,14 @@
 - Blockers: none.
 - Last update: 2026-12-11
 
+- Stage: Bookmarked row polish — right-click remove + latest-first (FR-LIB-17) — done (2026-12-12)
+- Goal: Right-click a Bookmarked card in the Library to remove its bookmark from a pane, and order the row newest-bookmarked first (owner, 2026-12-11).
+- Files in play: `src/renderer/src/features/library/BookmarksRow.tsx` (ItemContextMenu pane, keyboard ContextMenu/Shift+F10), `src/shared/libraryBookmarks.ts` (recency order), `src/shared/library.ts` (`lastReadAt`), `src/main/engine/client.ts` (epoch field through), `src/renderer/src/features/library/LibraryScreen.tsx` (row also above the empty state), `src/renderer/src/features/reader/Reader.tsx` + `src/shared/reader/chapterNav.ts` (download-check button from the same session), `info/{STAGES.md,YomuVerse-SRS.md}`.
+- Evidence (2026-12-12, built app, profile tour-bm2): recency order live — Beta (read later) led the row; right-click opened the shared pane ("Remove bookmark", screenshot bookmarks-menu-live6.png), clicking it removed Alpha’s card and the engine flag (api-final lists only Beta); row also verified above the empty-library state after the branch fix. Two bugs found live and fixed: engine `lastReadAt` is an epoch-seconds LongString (`"0"` = never read), so Date.parse sent every real stamp to -Infinity — numeric-epoch parsing added with tests; and the empty-library branch hid the row entirely. Gates: tsc web clean, eslint 0 errors, vitest libraryBookmarks + related suites green, build green. Test profiles and local-source fixture deleted after verification (storage, per owner).
+- Next step: nothing open here. Tour showcase-only simplification is proposed and awaiting the owner's go-ahead (no code change until then).
+- Blockers: none.
+- Last update: 2026-12-12
+
 - Stage: First-run tours — app tour shipped, reader tour deferred (FR-UI-09, FR-RDR-50) — done (2026-12-09)
 - Goal: A first-run app tour after the wizard that is interactive, skippable at every step, resumable after a quit, and replayable from About — over an overlay that can never render blank. The reader tour is built (its step list and `data-tour` anchors exist) but is switched off by owner decision (2026-12-09), so opening a chapter never interrupts reading.
 - Files in play: `src/renderer/src/features/tour/{steps,tourstore,actionBridge,touroverlay,AppTourHost,TourGhostCursor,TourReplayCard}.ts(x)` (+ tests), `src/renderer/src/store/settings.ts`, `src/shared/settings.ts` (+ test), `src/renderer/src/app/AppLayout.tsx`, `src/renderer/src/components/Sidebar.tsx` (`RAIL_TOUR_ANCHORS`), `src/renderer/src/index.css` (tour keyframes), `src/renderer/src/features/about/AboutScreen.tsx`, `src/renderer/src/features/{library,browse,extensions}/*Screen.tsx` (anchors), `src/renderer/src/features/reader/Reader.tsx` (slice 4), `info/STAGES.md` (copy pass, slice 4).

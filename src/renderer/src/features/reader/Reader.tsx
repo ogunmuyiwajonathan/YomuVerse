@@ -6,7 +6,7 @@ import type {
 } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Bookmark, BookmarkCheck, BookOpen, Camera, ChevronLeft, ChevronRight, Download } from 'lucide-react'
+import { Bookmark, BookmarkCheck, BookOpen, Camera, Check, ChevronLeft, ChevronRight, Download } from 'lucide-react'
 
 import chapterNotFoundArt from '@/assets/errors/chapter-not-found.webp'
 import { ErrorState } from '@/components/ErrorState'
@@ -655,6 +655,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
   }, [chapter, engineChapterId, incognito, mangaId, pageLabel, scrub.page])
 
   const [bookmarked, setBookmarked] = useState(false)
+  /** The chapter this reader session queued for download, so its button can show the check. */
+  const [queuedFor, setQueuedFor] = useState<number | null>(null)
   const [busyAction, setBusyAction] = useState<'download' | 'bookmark' | null>(null)
   useEffect(() => {
     let active = true
@@ -669,18 +671,6 @@ export function Reader({ fixture }: ReaderProps = {}) {
       active = false
     }
   }, [engineChapterId])
-
-  const downloadChapter = useCallback(async (): Promise<void> => {
-    if (engineChapterId === null || busyAction !== null) return
-    setBusyAction('download')
-    try {
-      const result = await window.api.downloadsEnqueue(engineChapterId)
-      if (!result.ok) toast.error('Could not queue that chapter', result.error.message)
-      else toast.success('Queued for download', chapter?.chapterLabel ?? 'Chapter')
-    } finally {
-      setBusyAction(null)
-    }
-  }, [busyAction, chapter, engineChapterId])
 
   const toggleBookmark = useCallback(async (): Promise<void> => {
     if (engineChapterId === null || busyAction !== null) return
@@ -742,7 +732,8 @@ export function Reader({ fixture }: ReaderProps = {}) {
             result.data.chapters.map((entry) => ({
               id: entry.id,
               number: entry.chapterNumber,
-              name: entry.name
+              name: entry.name,
+              isDownloaded: entry.isDownloaded
             }))
           )
         } else if (needChapters) {
@@ -765,6 +756,28 @@ export function Reader({ fixture }: ReaderProps = {}) {
     () => chapterTargets(chapterList, engineChapterId),
     [chapterList, engineChapterId]
   )
+  const chapterStored = chapterList.find((c) => c.id === engineChapterId)?.isDownloaded === true
+  const chapterQueuedHere = queuedFor !== null && queuedFor === engineChapterId && !chapterStored
+  const chapterDownloaded = chapterStored || chapterQueuedHere
+
+  const downloadChapter = useCallback(async (): Promise<void> => {
+    if (engineChapterId === null || busyAction !== null) return
+    if (chapterDownloaded) {
+      toast.info(chapterStored ? 'Already downloaded' : 'Already queued for download')
+      return
+    }
+    setBusyAction('download')
+    try {
+      const result = await window.api.downloadsEnqueue(engineChapterId)
+      if (!result.ok) toast.error('Could not queue that chapter', result.error.message)
+      else {
+        setQueuedFor(engineChapterId)
+        toast.success('Queued for download', chapter?.chapterLabel ?? 'Chapter')
+      }
+    } finally {
+      setBusyAction(null)
+    }
+  }, [busyAction, chapter, chapterDownloaded, chapterStored, engineChapterId])
   /**
    * Open the picker at the chapter being read, not at Chapter 1. A 430-chapter title otherwise
    * opens a list of the first fifteen entries with its "Reading" row hundreds below the fold, so
@@ -2391,16 +2404,20 @@ export function Reader({ fixture }: ReaderProps = {}) {
           </div>
 
           {/* Reader toolbar: queued download and an engine-owned bookmark on the open chapter. */}
-          <ThemedTooltip label="Download chapter" align="end">
+          <ThemedTooltip label={chapterDownloaded ? (chapterStored ? 'Downloaded' : 'Queued for download') : 'Download chapter'} align="end">
             <button
               type="button"
-              aria-label="Download chapter"
+              aria-label={chapterDownloaded ? (chapterStored ? 'Downloaded' : 'Queued for download') : 'Download chapter'}
               data-testid="reader-download"
 
               onClick={() => void downloadChapter()}
               className={`app-no-drag ${TOOL_ICON_BUTTON}`}
             >
-              <Download className="size-[18px]" aria-hidden="true" />
+              {chapterDownloaded ? (
+                <Check className="size-[18px] text-accent" aria-hidden="true" />
+              ) : (
+                <Download className="size-[18px]" aria-hidden="true" />
+              )}
             </button>
           </ThemedTooltip>
             <ThemedTooltip label={bookmarked ? 'Remove bookmark' : 'Bookmark page'} align="end">

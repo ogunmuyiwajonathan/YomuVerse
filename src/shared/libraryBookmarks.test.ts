@@ -13,6 +13,7 @@ function chapter(overrides: Partial<BookmarkedChapter>): BookmarkedChapter {
     mangaTitle: 'Series A',
     thumbnailUrl: null,
     sourceId: 's1',
+    lastReadAt: null,
     ...overrides
   }
 }
@@ -48,12 +49,41 @@ describe('groupBookmarked', () => {
     expect(groups[0]?.chapters[0]?.chapterName).toBe('First')
   })
 
-  it('flattenBookmarks follows group order', () => {
+  it('flattenBookmarks puts the most recently read chapter first', () => {
     const flat = flattenBookmarks([
-      chapter({ chapterId: 3, mangaId: 20, mangaTitle: 'Series B' }),
-      chapter({ chapterId: 1 })
+      chapter({ chapterId: 1, lastReadAt: '2026-12-10T10:00:00.000Z' }),
+      chapter({ chapterId: 3, mangaId: 20, mangaTitle: 'Series B', lastReadAt: '2026-12-11T09:00:00.000Z' }),
+      chapter({ chapterId: 2, lastReadAt: '2026-12-11T12:00:00.000Z' })
     ])
-    expect(flat.map((c) => c.mangaTitle)).toEqual(['Series A', 'Series B'])
+    expect(flat.map((c) => c.chapterId)).toEqual([2, 3, 1])
+  })
+
+  it('flattenBookmarks sorts never-opened chapters last, ties by id descending', () => {
+    const flat = flattenBookmarks([
+      chapter({ chapterId: 4, lastReadAt: null }),
+      chapter({ chapterId: 9, lastReadAt: 'not-a-date' }),
+      chapter({ chapterId: 7, lastReadAt: '2026-12-11T12:00:00.000Z' }),
+      chapter({ chapterId: 5, lastReadAt: null })
+    ])
+    expect(flat.map((c) => c.chapterId)).toEqual([7, 9, 5, 4])
+  })
+
+  it('flattenBookmarks parses epoch-second lastReadAt values as newest-first', () => {
+    const flat = flattenBookmarks([
+      chapter({ chapterId: 1, lastReadAt: '1765276800' }),
+      chapter({ chapterId: 2, lastReadAt: '1765449600' }),
+      chapter({ chapterId: 3, lastReadAt: '0' })
+    ])
+    expect(flat.map((c) => c.chapterId)).toEqual([2, 1, 3])
+  })
+
+  it('flattenBookmarks drops a repeated chapter row, keeping the first', () => {
+    const flat = flattenBookmarks([
+      chapter({ chapterId: 5, chapterName: 'First' }),
+      chapter({ chapterId: 5, chapterName: 'Repeat' })
+    ])
+    expect(flat).toHaveLength(1)
+    expect(flat[0]?.chapterName).toBe('First')
   })
 })
 

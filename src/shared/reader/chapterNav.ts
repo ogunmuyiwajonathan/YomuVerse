@@ -10,6 +10,8 @@ export interface ChapterRef {
   readonly id: number
   readonly number: number | null
   readonly name: string
+  /** Stored offline; absent on refs built before the reader needed it (older route state). */
+  readonly isDownloaded?: boolean
 }
 
 export interface ChapterTargets {

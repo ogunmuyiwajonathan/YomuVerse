@@ -719,7 +719,7 @@ const LIST_BOOKMARKED_CHAPTERS: Operation = {
     query BookmarkedChapters($first: Int!, $offset: Int!) {
       chapters(filter: { isBookmarked: { equalTo: true } }, first: $first, offset: $offset) {
         totalCount
-        nodes { id name chapterNumber pageCount manga { id title thumbnailUrl sourceId } }
+        nodes { id name chapterNumber pageCount lastReadAt manga { id title thumbnailUrl sourceId } }
       }
     }
   `
@@ -1696,6 +1696,7 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
               name: string
               chapterNumber: number | null
               pageCount: number
+              lastReadAt: string
               manga: { id: number; title: string; thumbnailUrl: string | null; sourceId: string } | null
             }[] | null
           } | null
@@ -1708,6 +1709,7 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
             chapterName: node.name,
             chapterNumber: node.chapterNumber ?? null,
             pageCount: node.pageCount,
+            lastReadAt: node.lastReadAt,
             mangaId: node.manga.id,
             mangaTitle: node.manga.title,
             thumbnailUrl: node.manga.thumbnailUrl,
