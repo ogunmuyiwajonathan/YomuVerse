@@ -59,9 +59,11 @@ desktop.ini
 # is staged or committed from now on.
 docs/
 
-# ---- Local scratch (owner 2026-12-12: keep these out of the push) ----
-# Handoff notes between sessions, engine build output, and a Reddit draft are working files,
-# not app source. Nothing here is needed by a clone.
-.handoff/
-.target/
-info/
+# ---- Local scratch (owner 2026-12-12/13: keep these out of the push) ----
+# Handoff notes between sessions, engine build output, the Reddit draft and the design
+# reference boards are working files, not app source. Nothing here is needed by a clone;
+# info/ itself stays tracked (SRS, STAGES, ROADMAP, PRD).
+handoff/
+target/
+info/Reddit post.md
+info/References/
