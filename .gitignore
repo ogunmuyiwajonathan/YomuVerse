@@ -67,3 +67,11 @@ handoff/
 target/
 info/Reddit post.md
 info/References/
+# ---- Capture and scratch folders (Gate A, 2026-12-13) ----
+screenshots/
+test-captures/
+recordings/
+scratch/
+drafts/
+profile-data/
+bench-output/
