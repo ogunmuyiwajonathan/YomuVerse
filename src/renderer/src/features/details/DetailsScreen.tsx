@@ -37,6 +37,7 @@ import {
 import { MAX_CHAPTERS, isChapterFinished, restoreProgress } from '@shared/reading'
 import { readButtonState } from '@shared/readButton'
 import { favouriteKey } from '@shared/libraryView'
+import { latestChapterOf } from '@shared/updatesFeed'
 import { useFavourites } from '@/lib/useFavourites'
 import { ErrorState } from '@/components/ErrorState'
 import { BackToTop } from '@/components/BackToTop'
@@ -573,6 +574,7 @@ export function DetailsScreen() {
   const visibleRows = filterChapterRows(chapterRows, chapterFilter)
   const unreadCount = filterCount(chapterRows, 'unread')
   const downloadedCount = filterCount(chapterRows, 'downloaded')
+  const latestChapterId = latestChapterOf(chapters)?.id ?? null
   /**
    * How many chapters precede each row in reading order — computed once for the whole list.
    * Asking `previousChapters` inside the map would re-sort 1,500 chapters per row.
@@ -1100,7 +1102,7 @@ export function DetailsScreen() {
               ) : null}
 
               <ul ref={listRef} className="mt-1 space-y-1">
-                {visibleRows.map(({ chapter, download, downloadProgress }) => {
+                {visibleRows.map(({ chapter, download, downloadProgress, read }) => {
                   const progress = restoreProgress(reading, sourceId, mangaId, chapter.id)
                   const previousCount = previousCountById.get(chapter.id) ?? 0
                   return (
@@ -1147,6 +1149,14 @@ export function DetailsScreen() {
                         </p>
                         {chapter.isBookmarked ? (
                           <span className="chip px-2 py-0.5 text-[11px] text-text-muted">Bookmark</span>
+                        ) : null}
+                        {latestChapterId === chapter.id && !read ? (
+                          <span
+                            data-testid={`details-chapter-new-${chapter.id}`}
+                            className="chip bg-danger px-2 py-0.5 text-[11px] font-semibold text-white"
+                          >
+                            New
+                          </span>
                         ) : null}
                       </div>
                       <p className="mt-0.5 text-xs text-text-muted">

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { DiscoveryChapter } from './discovery'
-import { chunkIds, groupUpdatesByDay, groupUpdatesByManga, unreadUpdates, type UpdateRow } from './updatesFeed'
+import { chunkIds, groupUpdatesByDay, groupUpdatesByManga, latestChapterOf, unreadUpdates, type UpdateRow } from './updatesFeed'
 
 const NOW = new Date('2026-11-24T15:00:00').getTime()
 const today = new Date(NOW)
@@ -87,6 +87,25 @@ describe('unreadUpdates', () => {
     const rows = unreadUpdates(titles, chapters)
     expect(rows.map((r) => r.chapterId)).toEqual([3])
     expect(rows[0]?.unreadTotal).toBe(2)
+  })
+
+  it('latestChapterOf picks the highest number even when an older chapter was uploaded later', () => {
+    const chapters = [
+      chapter(1, { uploadDate: today.getTime() }),
+      chapter(2, { uploadDate: yesterday })
+    ]
+    expect(latestChapterOf(chapters)?.id).toBe(2)
+  })
+
+  it('latestChapterOf breaks number ties by upload date, then id', () => {
+    const same = Date.parse('2026-12-11T00:00:00.000Z')
+    const chapters = [
+      chapter(5, { chapterNumber: 7, uploadDate: same }),
+      chapter(6, { chapterNumber: 7, uploadDate: same }),
+      chapter(4, { chapterNumber: null, uploadDate: Date.parse('2026-12-12T00:00:00.000Z') })
+    ]
+    expect(latestChapterOf(chapters)?.id).toBe(6)
+    expect(latestChapterOf([])).toBeNull()
   })
 
   it('drops a title whose newest chapter is downloaded', () => {

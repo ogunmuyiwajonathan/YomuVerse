@@ -77,6 +77,25 @@ const DAY_MS = 24 * 60 * 60 * 1000
  * noise — a re-uploaded old chapter (or a missing date) must not crown a past chapter as the
  * update and resurrect it after the real latest is read. Date, then id, only break ties.
  */
+/**
+ * The one "latest" (owner, 2026-12-12): highest chapter number first, then upload date, then
+ * id. Shared by Updates and the details New marker so the two surfaces can never disagree.
+ */
+export function latestChapterOf(
+  chapters: readonly DiscoveryChapter[]
+): DiscoveryChapter | null {
+  return chapters.reduce<DiscoveryChapter | null>((best, entry) => {
+    if (best === null) return entry
+    const entryNumber = entry.chapterNumber ?? Number.NEGATIVE_INFINITY
+    const bestNumber = best.chapterNumber ?? Number.NEGATIVE_INFINITY
+    if (entryNumber !== bestNumber) return entryNumber > bestNumber ? entry : best
+    const entryDate = entry.uploadDate ?? 0
+    const bestDate = best.uploadDate ?? 0
+    if (entryDate !== bestDate) return entryDate > bestDate ? entry : best
+    return entry.id > best.id ? entry : best
+  }, null)
+}
+
 export function unreadUpdates(
   titles: ReadonlyArray<{ id: number; title: string; thumbnailUrl: string | null }>,
   chaptersByTitle: ReadonlyMap<number, readonly DiscoveryChapter[]>
@@ -85,15 +104,8 @@ export function unreadUpdates(
   for (const title of titles) {
     const chapters = chaptersByTitle.get(title.id) ?? []
     if (chapters.length === 0) continue
-    const latest = chapters.reduce((best, entry) => {
-      const entryNumber = entry.chapterNumber ?? Number.NEGATIVE_INFINITY
-      const bestNumber = best.chapterNumber ?? Number.NEGATIVE_INFINITY
-      if (entryNumber !== bestNumber) return entryNumber > bestNumber ? entry : best
-      const entryDate = entry.uploadDate ?? 0
-      const bestDate = best.uploadDate ?? 0
-      if (entryDate !== bestDate) return entryDate > bestDate ? entry : best
-      return entry.id > best.id ? entry : best
-    })
+    const latest = latestChapterOf(chapters)
+    if (latest === null) continue
     if (latest.isRead || latest.isDownloaded) continue
     rows.push({
       mangaId: title.id,
