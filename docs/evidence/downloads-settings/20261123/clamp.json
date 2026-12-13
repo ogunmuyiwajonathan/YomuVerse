@@ -1,5 +1,0 @@
-{
-  "write": { "downloads": { "maxConcurrent": 40 } },
-  "readBack": { "maxConcurrent": 8 },
-  "unitRule": "Math.min(8, Math.max(1, Math.trunc(value)))"
-}

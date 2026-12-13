@@ -1,5 +1,0 @@
-[engine] ready port=58064 pid=6308 selfTest=pending version=- exit=-
-[engine] ready port=58064 pid=6308 selfTest=passed version=v2.4.2366 exit=-
-[engine] repos: 0 configured, 0 added, 0 present, 0 failed
-[engine] repos (setup): 5 configured, 5 added, 0 present, 0 failed
-[engine] stopped port=- pid=- selfTest=passed version=v2.4.2366 exit=-

@@ -1,4 +1,0 @@
-﻿electron=4 main=1 mainPids=13272
-java=2 javaPids=20900,1692
-engineReadyLines=2
-listenerOnEnginePort=1

@@ -1,3 +1,0 @@
-
-DevTools listening on ws://127.0.0.1:9334/devtools/browser/c1705a9f-5c5b-45b7-870a-6f1aac156e5c
-[engine] repo skipped: http://insecure.test/repo/index.json (must use https)
