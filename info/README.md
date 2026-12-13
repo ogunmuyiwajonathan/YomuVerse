@@ -75,9 +75,13 @@ Not YomuVerse design. Never copy layout or features from these without an SRS re
 
 | File | Use |
 |---|---|
-| `icon.ico` | Window icon, installer icon (electron-builder `icon`) |
-| `icon.png` | Source for generating the `.ico`, About page, docs |
-| `logo-mark.png` | The open-book / graduation-cap mark. Icon only, no text |
+| `logo-full.png` | **Does not exist yet - must be created.** Full lockup for About and splash only |
+
+The executable branding lives with the build inputs: `resources/icon.ico` (window + installer icon),
+`resources/icon.png` (source for the `.ico` and the About page), `resources/logo-mark.png` (the mark
+the README and the sidebar wordmark use), and `src/renderer/src/assets/startup.png` (the setup
+backdrop art). The copies that used to sit in this folder were byte-identical duplicates and were
+moved out of the repo on 2026-12-13.
 | `logo-full.png` | **Does not exist yet — must be created.** Full lockup for About and splash only |
 
 ### Wordmark decision (D-08)
