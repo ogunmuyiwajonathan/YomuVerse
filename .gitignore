@@ -62,6 +62,6 @@ docs/
 # ---- Local scratch (owner 2026-12-12: keep these out of the push) ----
 # Handoff notes between sessions, engine build output, and a Reddit draft are working files,
 # not app source. Nothing here is needed by a clone.
-handoff/
-target/
-info/Reddit post.md
+.handoff/
+.target/
+info/
