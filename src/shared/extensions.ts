@@ -38,3 +38,21 @@ export interface ExtensionsView {
 export type ExtensionAction = 'install' | 'update' | 'uninstall'
 
 export const EXTENSION_ACTIONS: readonly ExtensionAction[] = ['install', 'update', 'uninstall']
+
+/**
+ * FR-DSC-19: extensions that could add a source the user has not installed, offered as plain
+ * suggestions. They are never installed from here — the panel only links to Extensions, because
+ * installing runs untrusted extension code and must stay an explicit, separate decision.
+ *
+ * NSFW entries stay hidden unless the 18+ switch is on, and obsolete entries are never offered.
+ */
+export function suggestExtensions(
+  extensions: readonly ExtensionSummary[],
+  options: { readonly adult: boolean; readonly limit?: number }
+): readonly ExtensionSummary[] {
+  const { adult, limit = 4 } = options
+  return extensions
+    .filter((ext) => !ext.isInstalled && !ext.isObsolete && (adult || !ext.isNsfw))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, limit)
+}
