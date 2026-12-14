@@ -12,7 +12,7 @@ import {
 } from '@shared/config'
 import { IDLE_ENGINE_STATUS, type EngineStatusView } from '@shared/engine'
 import { buildCsp } from '@main/csp'
-import { registerIpc, setBackupScheduler, setTestProfile } from '@main/ipc'
+import { registerIpc, setBackupScheduler, setCaptureMode, setTestProfile } from '@main/ipc'
 import { openDatabase, listTables, DB_FILE } from '@main/db'
 import { currentVersion } from '@main/db/migrations'
 import {
@@ -82,6 +82,17 @@ if (testProfile !== null) {
 // The Data-folder pointer may not leave the profile (or, outside one, nowhere at all).
 setDataDirBoundary(testProfile?.root ?? null)
 setTestProfile(testProfile?.name ?? null)
+
+/**
+ * Advert capture mode (owner-directed): `YOMUVERSE_CAPTURE=1` or `--capture`.
+ * Inert in a normal launch. When on, the renderer hides the test-profile badge and skips
+ * the startup splash so captured footage is clean. Never touches window z-order,
+ * always-on-top or fullscreen behaviour.
+ */
+const captureMode =
+  process.env['YOMUVERSE_CAPTURE'] === '1' || process.argv.includes('--capture')
+setCaptureMode(captureMode)
+if (captureMode) console.log('[main] capture mode on (clean footage: badge and splash hidden)')
 
 // NOTE: do NOT declare __dirname here. electron-vite injects a CommonJS shim that already
 // defines it for the ESM main bundle, and redeclaring it is a fatal SyntaxError at startup

@@ -268,6 +268,17 @@ export function setTestProfile(name: string | null): void {
 }
 
 /**
+ * Advert capture mode for this launch (`YOMUVERSE_CAPTURE=1` / `--capture`), set once by
+ * the main entry point. The renderer reads it to hide the test-profile badge and skip
+ * the splash. Inert in a normal launch; never alters window z-order.
+ */
+let captureMode = false
+
+export function setCaptureMode(on: boolean): void {
+  captureMode = on
+}
+
+/**
  * The test-profile-only "Simulate offline" switch (owner 2026-12-07). Kept in main because the
  * block is a session request filter, not a renderer flag: images, discovery and the updater all go
  * through the same session, so one filter covers them. Loopback is never blocked — the engine lives
@@ -341,6 +352,8 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
   ipcMain.handle('app:isE2E', () => process.env['YOMUVERSE_E2E'] === '1')
   // The name of the throwaway profile this launch writes to, or null. The badge reads only this.
   ipcMain.handle('app:profile', () => testProfileName)
+  // Advert capture mode for this launch; the badge and splash read only this.
+  ipcMain.handle('app:isCapture', () => captureMode)
 
   /**
    * Owner 2026-12-07: walk the first-run wizard again without destroying the real installation.

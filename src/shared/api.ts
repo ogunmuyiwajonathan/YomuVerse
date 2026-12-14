@@ -121,6 +121,8 @@ export interface AppApi {
   getVersion(): Promise<string>
   /** FR-NAV-14: true when the app was launched by the E2E harness (the splash is skipped). */
   appIsE2E(): Promise<boolean>
+  /** Advert capture mode (`YOMUVERSE_CAPTURE=1` / `--capture`): clean-footage switches, inert otherwise. */
+  appCapture(): Promise<boolean>
   /**
    * The throwaway test profile this launch runs in, or null for the real app. Every folder the app
    * writes lives under `%TEMP%\\yomuverse-profiles\\<name>\\`; the shell shows a badge and the

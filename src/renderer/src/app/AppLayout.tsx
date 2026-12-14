@@ -103,6 +103,8 @@ export function AppLayout({ version }: { version: string }) {
   const hasBridge = typeof window !== 'undefined' && window.api?.engineStatus !== undefined
   const [e2e, setE2E] = useState(false)
   const [knownE2E, setKnownE2E] = useState(() => !window.api?.appIsE2E)
+  const [capture, setCapture] = useState(false)
+  const [knownCapture, setKnownCapture] = useState(() => !window.api?.appCapture)
   const [splashPhase, setSplashPhase] = useState<'idle' | 'visible' | 'leaving' | 'hidden'>('idle')
   const [splashElapsedMs, setSplashElapsedMs] = useState(0)
   const [startedAt] = useState(() => Date.now())
@@ -121,18 +123,30 @@ export function AppLayout({ version }: { version: string }) {
       .finally(() => {
         if (active) setKnownE2E(true)
       })
+    if (api.appCapture) {
+      void api
+        .appCapture()
+        .then((flag) => {
+          if (active) setCapture(flag)
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (active) setKnownCapture(true)
+        })
+    }
     return () => {
       active = false
     }
   }, [])
 
   useEffect(() => {
-    if (splashPhase !== 'idle' || status === null || !knownE2E) return
+    if (splashPhase !== 'idle' || status === null || !knownE2E || !knownCapture) return
     if (firstStatus.current === null) firstStatus.current = status
     if (
       shouldShowSplash({
         hasBridge,
         e2e,
+        capture,
         readyOnFirstObservation: firstStatus.current === 'ready',
         seenThisSession: splashSeenThisSession(),
         status,
@@ -143,7 +157,7 @@ export function AppLayout({ version }: { version: string }) {
     } else {
       setSplashPhase('hidden')
     }
-  }, [splashPhase, status, knownE2E, hasBridge, e2e, splashElapsedMs])
+  }, [splashPhase, status, knownE2E, hasBridge, e2e, capture, knownCapture, splashElapsedMs])
 
   const motionSetting = useSettings((s) => s.reduceMotion)
   const osReducedMotion = useReducedMotion() === true

@@ -69,6 +69,7 @@ import type {
 const api: AppApi = {
   getVersion: () => ipcRenderer.invoke('app:getVersion') as Promise<string>,
   appIsE2E: () => ipcRenderer.invoke('app:isE2E') as Promise<boolean>,
+  appCapture: () => ipcRenderer.invoke('app:isCapture') as Promise<boolean>,
   appProfile: () => ipcRenderer.invoke('app:profile') as Promise<string | null>,
   profileResetFirstRun: () => ipcRenderer.invoke('profile:resetFirstRun') as Promise<void>,
   profileSetOffline: (on: boolean) =>

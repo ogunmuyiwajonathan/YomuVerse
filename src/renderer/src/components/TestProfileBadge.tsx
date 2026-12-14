@@ -27,6 +27,10 @@ export function ProfileBadge({ name }: { name: string | null }) {
 
 export function TestProfileBadge() {
   const [name, setName] = useState<string | null>(null)
+  const [capture, setCapture] = useState(false)
+  const [captureKnown, setCaptureKnown] = useState(
+    () => typeof window === 'undefined' || !window.api?.appCapture
+  )
 
   useEffect(() => {
     const api = typeof window === 'undefined' ? undefined : window.api
@@ -38,10 +42,23 @@ export function TestProfileBadge() {
         if (active) setName(profile)
       })
       .catch(() => undefined)
+    // Advert capture mode: footage must be clean, so the badge never renders.
+    if (api.appCapture) {
+      void api
+        .appCapture()
+        .then((flag) => {
+          if (active) setCapture(flag)
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (active) setCaptureKnown(true)
+        })
+    }
     return () => {
       active = false
     }
   }, [])
 
+  if (capture || !captureKnown) return null
   return <ProfileBadge name={name} />
 }

@@ -35,8 +35,9 @@ describe('shouldShowSplash (FR-NAV-14)', () => {
     expect(shouldShowSplash({ ...base, status: 'ready', readyOnFirstObservation: true })).toBe(false)
   })
 
-  it('never shows in E2E, plain-browser preview or a replay', () => {
+  it('never shows in E2E, capture mode, plain-browser preview or a replay', () => {
     expect(shouldShowSplash({ ...base, e2e: true })).toBe(false)
+    expect(shouldShowSplash({ ...base, capture: true })).toBe(false)
     expect(shouldShowSplash({ ...base, hasBridge: false })).toBe(false)
     expect(shouldShowSplash({ ...base, seenThisSession: true })).toBe(false)
   })

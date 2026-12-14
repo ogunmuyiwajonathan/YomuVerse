@@ -32,6 +32,8 @@ export const SPLASH_TIPS: readonly string[] = [
 export interface SplashInput {
   readonly hasBridge: boolean
   readonly e2e: boolean
+  /** Advert capture mode: never show the splash, footage stays clean. */
+  readonly capture?: boolean
   /** Engine was already ready the first time the shell looked: no splash, ever. */
   readonly readyOnFirstObservation: boolean
   /** A previous mount already ran it in this renderer session. */
@@ -41,7 +43,7 @@ export interface SplashInput {
 }
 
 export function shouldShowSplash(input: SplashInput): boolean {
-  if (!input.hasBridge || input.e2e || input.seenThisSession || input.readyOnFirstObservation) {
+  if (!input.hasBridge || input.e2e || input.capture || input.seenThisSession || input.readyOnFirstObservation) {
     return false
   }
   // No answer yet: stay invisible rather than flash a splash we may have to cancel.
