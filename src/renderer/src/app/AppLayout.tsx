@@ -19,6 +19,7 @@ import { useTour } from '@/features/tour/tourstore'
 import { UpdaterHost } from '@/features/updater/UpdaterHost'
 import { useSettings } from '@/store/settings'
 import { matchesShortcut, resolveShortcuts } from '@/lib/shortcuts'
+import { useViewportWidth } from '@/lib/useViewportWidth'
 import { SURFACE_HEX } from '@shared/config'
 
 const SHORTCUT_PATHS: Record<string, string> = {
@@ -87,13 +88,14 @@ export function AppLayout({ version }: { version: string }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [collapsed, setCollapsed, shortcuts])
 
-  // D-42: a narrow window collapses the rail for the current session only.
+  // D-42: a narrow window collapses the rail for the current session only. The width comes
+  // from useViewportWidth, which re-measures on maximize/restore/zoom as well — a plain
+  // 'resize' listener can be skipped by Electron on those paths, leaving the rail collapsed
+  // after the window comes back full size (owner, 2026-12-14).
+  const viewportWidth = useViewportWidth()
   useEffect(() => {
-    const apply = () => setAutoCollapsed(window.innerWidth < NARROW_WIDTH_PX)
-    apply()
-    window.addEventListener('resize', apply)
-    return () => window.removeEventListener('resize', apply)
-  }, [setAutoCollapsed])
+    setAutoCollapsed(viewportWidth < NARROW_WIDTH_PX)
+  }, [viewportWidth, setAutoCollapsed])
 
   // FR-NAV-14: the opening splash is engine-status driven, never a "first launch" flag.
   const engineStatus = useEngineStatus()

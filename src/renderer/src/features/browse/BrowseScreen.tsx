@@ -55,6 +55,7 @@ import { useEngineStatus } from '@/lib/useEngineStatus'
 import { describeFailure, reportFailure } from '@/lib/errors'
 import { sourceStillInstalled } from '@/lib/sourceStillInstalled'
 import { useViewPref } from '@/lib/useViewPref'
+import { useViewportWidth } from '@/lib/useViewportWidth'
 import { takeDiscoverSearch } from '@shared/discover/handoff'
 import { useSettings } from '@/store/settings'
 import { readBrowseMemory, writeBrowseMemory } from './browseMemory'
@@ -225,7 +226,13 @@ export function BrowseScreen() {
    * from a zero origin, so without this it would draw them underneath the toolbar.
    */
   const [listOffset, setListOffset] = useState(0)
-  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
+  /**
+   * The grid's column count follows the app window (2 / 3 / 4), so the virtualizer needs the same
+   * number the CSS is using, plus the width of a column to estimate a row's height.
+   * useViewportWidth re-measures on maximize/restore/zoom too — a plain resize listener can be
+   * skipped there, leaving the columns stuck at the small-window count (owner, 2026-12-14).
+   */
+  const viewportWidth = useViewportWidth()
   /**
    * FR-BRW-06: the fan-out's answer, one row per source, keyed by source id. The keying is what
    * makes the states independent — a slow or failed source writes into its own slot and cannot
@@ -296,16 +303,6 @@ export function BrowseScreen() {
   useEffect(() => {
     writeBrowseMemory({ page, query, filterValues, filtersOpen })
   }, [page, query, filterValues, filtersOpen])
-
-  /**
-   * The grid's column count follows the app window (2 / 3 / 4), so the virtualizer needs the same
-   * number the CSS is using, plus the width of a column to estimate a row's height.
-   */
-  useEffect(() => {
-    const onResize = (): void => setViewportWidth(window.innerWidth)
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
 
   const sources = useQuery<DiscoveryResult<readonly DiscoverySource[]>>({
     queryKey: ['browse', 'sources'],
@@ -1015,6 +1012,7 @@ export function BrowseScreen() {
                   </label>
                   <input
                     id="browse-search"
+                    data-tour="browse-search-input"
                     ref={searchInputRef}
                     value={queryDraft}
                     onChange={(e) => setQueryDraft(e.target.value)}
@@ -1024,6 +1022,7 @@ export function BrowseScreen() {
                   <button
                     type="submit"
                     data-testid="browse-search-submit"
+                    data-tour="browse-search-submit"
                     className="btn-primary hit-target shrink-0 cursor-pointer rounded-pill px-4 text-sm font-semibold"
                   >
                     Search
