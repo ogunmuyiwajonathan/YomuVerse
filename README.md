@@ -1,36 +1,85 @@
-<p align="center"><img src="resources/logo-mark.png" width="120" alt="YomuVerse logo mark — an open book with a sparkling page"></p>
+<p align="center"><img src="./resources/logo-mark.png" alt="YomuVerse" width="128"></p>
 
 <h1 align="center">YomuVerse</h1>
 
+<p align="center">
+  <img src="https://img.shields.io/badge/Windows-x64-e85a3c" alt="Windows x64">
+  <a href="https://github.com/Suwayomi/Suwayomi-Server"><img src="https://img.shields.io/badge/Engine-Suwayomi-e85a3c" alt="Suwayomi engine"></a>
+  <img src="https://img.shields.io/badge/Electron%20·%20React%20·%20TypeScript-desktop-e85a3c" alt="Electron · React · TypeScript">
+  <img src="https://img.shields.io/badge/Local--first-no%20account-e85a3c" alt="Local-first">
+</p>
+
 <p align="center">Desktop manga reader for Windows</p>
 
-<p align="center"><img src="docs/evidence/setup-repos-grouped.png" width="800" alt="YomuVerse first-launch setup wizard on the Repos step, listing selectable extension repos"></p>
-
-YomuVerse is a local-first desktop reader. It runs a pinned [Suwayomi-Server](https://github.com/Suwayomi/Suwayomi-Server) engine as a sidecar on your own machine, so the sources you read from, your library, and your reading data stay on your disk — no account, no cloud.
+YomuVerse is a free and open source desktop reader. It runs a pinned [Suwayomi-Server](https://github.com/Suwayomi/Suwayomi-Server) engine as a sidecar on your own machine, so the sources you read from, your library, and your reading data stay on your disk — no account, no cloud. It reuses the Mihon-style extension ecosystem, so the sources you use on your phone work on your computer too.
 
 YomuVerse is an independent project, not affiliated with Mihon, Tachiyomi or Suwayomi. It hosts no content: everything you read comes from the extensions you install and the servers those extensions connect to.
 
+![Library](./resources/readme-images/library.png)
+
+| Discover / Catalogue | Discover sources |
+|-----------------------|------------------|
+| ![Discover / Catalogue](./resources/readme-images/discover-catalogue.png) | ![Discover sources](./resources/readme-images/discover-sources.png) |
+| **Recent** | **Extensions** |
+| ![Recent](./resources/readme-images/recent.png) | ![Extensions](./resources/readme-images/extensions.png) |
+
 ## Features
 
-- **First-launch setup wizard** — five resumable steps (welcome, engine, repos, 18+ choice, ready) that check your data folder, report engine progress, and let you pick extension repos before the app opens.
-- **Extension catalogue** — install and uninstall sources from extension repos, filter by name, language, or store, switch between grid and list, and sort the results. Refresh brings extension updates.
-- **Adult-content gate** — 18+ extensions stay hidden until you turn on "Show adult content" in Setup or Settings; the Extensions screen tells you how many are hidden.
-- **Engine bundled and pinned** — Suwayomi-Server `v2.4.2366` is downloaded once, hash-verified against the pin in [package.json](package.json), and started locally on a loopback port with basic auth.
-- **Local storage** — SQLite for reading data, `settings.json` for preferences, and a data-folder pointer so the library lives where you chose, not inside the app bundle.
-- **Flat, collapsible sidebar navigation** — Library, Browse, Extensions, Settings and the rest sit one click away, with shortcuts for the main screens (`Ctrl+1`–`Ctrl+6`, `Ctrl+,`) and the engine's version always on show.
-- **Verified against the real engine** — all 27 SRS VERIFY items were answered against a live engine and recorded in [docs/engine-api-notes.md](docs/engine-api-notes.md), not assumed.
+Features of YomuVerse include:
 
-## Tech stack
+### Library
 
-| Layer | Choice |
-|---|---|
-| Shell | Electron 44, electron-vite 6, electron-builder 26 (NSIS) |
-| UI | React 19, TypeScript (strict), Tailwind CSS 4, Framer Motion, lucide-react |
-| State & data | Zustand, TanStack React Query, better-sqlite3, typed GraphQL client |
-| Engine | Suwayomi-Server v2.4.2366 (bundled JVM sidecar) |
-| Tooling | Vitest, ESLint, `tsc` typecheck |
+Your shelf lives in the engine and the app reads it directly — there is no second list kept in the renderer, so nothing drifts.
 
-## Getting started
+- **Shelf** — every saved title appears with its cover, unread-count badge, source name and status (the engine's own reading state, never inferred from how far you've read).
+- **Categories** — titles are filed under the engine's own groupings (FR-LIB-14). The tab strip only appears once you've filed something, and filing uses add/remove set operations so a diff bug can't empty every grouping a title belongs to.
+- **Date added** — the shelf can sort by when a title was added (`inLibraryAt`), newest first.
+- **Add / remove** — toggle a title in or out of the library from Details or the shelf; reading progress carries over by chapter number even after an extension is removed.
+
+### Discover / Catalogue
+
+Discovery is the engine's catalogue offered through the app UI, browsed a page at a time.
+
+- **Catalogue** — install and uninstall sources from extension repos, filter by name, language, or store, switch between grid and list, and sort the results. Refresh brings extension updates.
+- **Genre rows** — titles surface in genre/category rows with lazy-loaded covers.
+- **Carousel** — a horizontal carousel of featured titles.
+- **All titles** — a full browse list with search, filters and sorting.
+- **Source bookmark** — jump to where a title is available.
+
+### Discover sources
+
+Not every source carries every title, so the app shows you where to read.
+
+- **Where to read** — for any title, Discover lists the sources that offer it, so you can pick the one you want.
+- **Find in sources** — search across sources to locate a title.
+- **Source bookmark** — jump straight to a source's page for a title.
+
+### Recent
+
+A continue list so you can pick up where you left off.
+
+- **One row per title** — the most recently opened chapter per source + manga, newest first, capped at 200 rows with "Show more" in steps of 40.
+- **Continue / Read again** — "Continue Ch N" at the saved page for in-progress chapters; "Continue <next label>" or "Read again" at page 1 for finished ones.
+- **Progress bar** — how far through the chapter you are (0–100), with a page counter ("3 / 31").
+- **Day grouping** — rows are grouped by Today, Yesterday, This week, month names and Earlier.
+- **Filter** — client-side title filter narrows the list.
+
+### Extensions
+
+Extensions run through the pinned Suwayomi-Server engine, and you choose which repos to trust.
+
+- **Extension catalogue** — install, update and uninstall sources from extension repos (FR-EXT-01..08). Installing runs untrusted extension code, so it stays an explicit, separate decision — the catalogue only links to Extensions.
+- **Repos** — first-launch setup lets you pick extension repos before the app opens; the 18+ gate keeps adult extensions hidden until you turn on "Show adult content" in Setup or Settings.
+- **Suggestions** — extensions that could add a source you haven't installed are offered as plain suggestions, filtered by NSFW and obsolete status.
+- **Visit source** — open a source's page directly from Extensions.
+
+### Novel
+
+YomuVerse also carries novels through the same pinned Suwayomi-Server engine. Novels sit alongside manga in Library and Discover, with their own reading progress, categories and source tracking. The reader renders novel text pages and persists your position so you can continue where you left off.
+
+> A novel page screenshot can be added to `resources/readme-images/` and referenced above once available.
+
+## Download / Getting started
 
 ### Prerequisites
 
@@ -62,6 +111,7 @@ npm run test        # vitest run
 npm run test:watch  # vitest in watch mode
 npm run lint        # eslint .
 npm run typecheck   # tsc for both the node and web configs
+npm run readme:check  # verify README sections and images are present
 ```
 
 Other scripts:
@@ -71,6 +121,17 @@ Other scripts:
 | `npm run engine:codegen` | Regenerate the typed engine client from a running engine |
 | `npm run engine:fetch -- --from` | Seed the engine jar from a local file instead of downloading |
 | `npm run spike` | Run the in-app scroll-performance spike harness |
+| `npm run readme:check` | Verify the README contains the feature sections and that every referenced image exists |
+
+## Tech stack
+
+| Layer | Choice |
+|---|---|
+| Shell | Electron 44, electron-vite 6, electron-builder 26 (NSIS) |
+| UI | React 19, TypeScript (strict), Tailwind CSS 4, Framer Motion, lucide-react |
+| State & data | Zustand, TanStack React Query, better-sqlite3, typed GraphQL client |
+| Engine | Suwayomi-Server v2.4.2366 (bundled JVM sidecar) |
+| Tooling | Vitest, ESLint, `tsc` typecheck |
 
 ## Project structure
 
@@ -78,8 +139,8 @@ Other scripts:
 - [src/renderer/](src/renderer/) — React UI: app shell, components, feature folders, stores.
 - [src/preload/](src/preload/) — the bridge the renderer is allowed to call.
 - [src/shared/](src/shared/) — types, config, and settings shared by both processes.
-- [resources/](resources/) — app icons and the (git-ignored) `engine/` folder the jar lands in.
-- [scripts/](scripts/) — `fetch-engine.mjs`, engine codegen, and evidence-capture helpers.
+- [resources/](resources/) — app icons, a single `readme-images/` folder with every README screenshot, and the (git-ignored) `engine/` folder the jar lands in.
+- [scripts/](scripts/) — `fetch-engine.mjs`, engine codegen, `readme-check.mjs`, and evidence-capture helpers.
 - [docs/](docs/) — `engine-api-notes.md`, known gotchas, handoffs, and `docs/evidence/`.
 - [info/](info/) — the spec set: [SRS](info/YomuVerse-SRS.md), [PRD](info/PRD.md), [ROADMAP](info/ROADMAP.md), [STAGES](info/STAGES.md).
 - [package.json](package.json) — scripts, dependency pins, the engine pin, and the electron-builder config.
@@ -124,8 +185,16 @@ A gallery will be added after the first public build. The setup screen at the to
 ## Contributing
 
 Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the commands to run
-before a PR (`npm run lint`, `npm run typecheck`, `npm run test`), commit conventions, and the
+before a PR (`npm run lint`, `npm run typecheck`, `npm run test`, `npm run readme:check`), commit conventions, and the
 pull request checklist.
+
+## Issues, Feature Requests and Contributing
+
+Questions and quick bug reports are welcome on [Discord](https://discord.gg/BhgUAXHKzr). Anything that needs tracking belongs in a GitHub issue. Before filing, check the open issues — one issue per problem. For bugs, include your OS, the extension and series involved, and the steps that reproduce it. For feature requests, describe what you want to do and why; source requests belong in the extension repo that hosts the source.
+
+## Disclaimer
+
+YomuVerse isn't affiliated with Mihon, Tachiyomi, Suwayomi or any extension repo. It doesn't host any content; extensions fetch it from third-party sites.
 
 ## Acknowledgements
 
