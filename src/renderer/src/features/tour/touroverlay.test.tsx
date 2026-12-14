@@ -83,18 +83,17 @@ describe('TourOverlay', () => {
     expect(html).not.toContain('data-testid="tour-spotlight"')
   })
 
-  it('steps aside while a waiting step waits for its page, so the user can open it', () => {
-    const html = renderOverlay({ step: APP_TOUR_STEPS[6], index: 6, rect: null })
+  it('shields the whole page even while its anchor is missing, so page clicks do nothing', () => {
+    const html = renderOverlay({ step: APP_TOUR_STEPS[4], index: 4, rect: null })
     expect(html).toContain('data-testid="tour-card"')
-    // Hybrid: Next is always there — doing the action is a bonus, never required.
+    // Automatic tour: Next is always there, and the full-window shield (not cut-out blockers)
+    // covers the page even before the anchor mounts.
     expect(html).toContain('data-testid="tour-next"')
-    // No hole to aim at yet: no dim and no blockers, so the page underneath stays fully
-    // clickable — the user has to be able to open the title page the step is waiting for.
+    expect(html).toContain('data-testid="tour-shield"')
     expect(html).not.toContain('data-testid="tour-blocker"')
-    expect(html).not.toContain('data-testid="tour-scrim"')
-    // An info step with a missing anchor keeps the full blocker (the host skips it instead).
     const info = renderOverlay({ rect: null })
-    expect(info).toContain('data-testid="tour-blocker"')
+    expect(info).toContain('data-testid="tour-shield"')
+    expect(info).not.toContain('data-testid="tour-blocker"')
   })
 
   it('offers Back from the second anchored step', () => {
@@ -103,14 +102,15 @@ describe('TourOverlay', () => {
     expect(html).toContain(`Step 3 of ${ANCHORED}`)
   })
 
-  it('hides Next on an action step and shows the "Your turn" hint with Skip step', () => {
+  it('shows Next on every step kind and never a Your-turn hint or Skip step', () => {
     const action = { ...APP_TOUR_STEPS[3], kind: 'click' as const }
     const html = renderOverlay({ step: action, index: 3 })
     expect(action.kind).toBe('click')
-    expect(html).not.toContain('data-testid="tour-next"')
-    expect(html).toContain('data-testid="tour-action-hint"')
-    expect(html).toContain('Your turn')
-    expect(html).toContain('data-testid="tour-skip-step"')
+    // Automatic tour: even a click-kind step is presented, not waited on.
+    expect(html).toContain('data-testid="tour-next"')
+    expect(html).not.toContain('data-testid="tour-action-hint"')
+    expect(html).not.toContain('Your turn')
+    expect(html).not.toContain('data-testid="tour-skip-step"')
   })
 
   it('marks the success beat on the card and the spotlight', () => {
@@ -120,7 +120,7 @@ describe('TourOverlay', () => {
       celebrate: true
     })
     expect(html).toContain('data-celebrate="true"')
-    expect(html).toContain('Done')
+    expect(html).not.toContain('data-testid="tour-action-hint"')
     // A completed action step stops pulsing the ring.
     expect(html).not.toContain('motion-safe:animate-pulse')
   })
@@ -175,37 +175,18 @@ describe('TourOverlay', () => {
     )
   })
 
-  it('lets clicks fall through the hole and blocks them everywhere else', () => {
+  it('shields the whole page: only the card takes real clicks, the hole is visual only', () => {
     const html = renderOverlay()
-    // The root and every decorative layer pass clicks through; only the blocker cells and the
-    // card itself take them.
+    // The root and every decorative layer pass clicks through; the full-window shield and the
+    // card itself take them. There are no cut-out blocker cells in the automatic tour.
     expect(tagOf(html, 'data-testid="tour-overlay"')).toContain('pointer-events-none')
     expect(tagOf(html, 'data-testid="tour-scrim"')).toContain('pointer-events-none')
     expect(tagOf(html, 'data-testid="tour-spotlight"')).toContain('pointer-events-none')
     expect(tagOf(html, 'data-testid="tour-card"')).toContain('pointer-events-auto')
-    const blockerTags = html.match(/<div[^>]*data-testid="tour-blocker"[^>]*>/g) ?? []
-    expect(blockerTags.length).toBeGreaterThan(0)
-    for (const tag of blockerTags) expect(tag).toContain('pointer-events-auto')
-
-    // The same geometry the click test uses live: no blocker cell may contain the hole centre
-    // (the fake rect plus its 8 px padding is centred on 150,120), and every outside point must
-    // be covered by exactly the empty space.
-    const rects = blockerTags.map((tag) => {
-      const pick = (name: string): number => {
-        const value = Number(new RegExp(`${name}:([\\d.]+)`).exec(tag)?.[1])
-        if (Number.isNaN(value)) throw new Error(`blocker cell is missing ${name}`)
-        return value
-      }
-      return { top: pick('top'), left: pick('left'), width: pick('width'), height: pick('height') }
-    })
-    const covered = (x: number, y: number): boolean =>
-      rects.some(
-        (r) => x >= r.left && x < r.left + r.width && y >= r.top && y < r.top + r.height
-      )
-    expect(covered(150, 120)).toBe(false)
-    expect(covered(10, 10)).toBe(true)
-    expect(covered(700, 500)).toBe(true)
-    expect(covered(50, 120)).toBe(true)
+    const shield = tagOf(html, 'data-testid="tour-shield"')
+    expect(shield).toContain('pointer-events-auto')
+    expect(shield).toContain('inset-0')
+    expect(html).not.toContain('data-testid="tour-blocker"')
   })
 
   it('builds the blocker from the empty space, so several holes stay live at once', () => {

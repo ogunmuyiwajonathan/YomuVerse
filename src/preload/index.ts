@@ -158,6 +158,12 @@ const api: AppApi = {
     ipcRenderer.invoke('library:list') as Promise<DiscoveryResult<readonly LibraryEntry[]>>,
   libraryBookmarked: () =>
     ipcRenderer.invoke('library:bookmarked') as Promise<DiscoveryResult<readonly BookmarkedChapter[]>>,
+  demoEnter: () => ipcRenderer.invoke('demo:enter') as Promise<DiscoveryResult<boolean>>,
+  demoExit: () => ipcRenderer.invoke('demo:exit') as Promise<DiscoveryResult<void>>,
+  demoSnapshot: () => ipcRenderer.invoke('demo:snapshot') as Promise<DiscoveryResult<string>>,
+  demoRestore: (snapshot: string) =>
+    ipcRenderer.invoke('demo:restore', snapshot) as Promise<DiscoveryResult<void>>,
+  demoStatus: () => ipcRenderer.invoke('demo:status') as Promise<DiscoveryResult<boolean>>,
   librarySet: (request: LibraryToggleRequest) =>
     ipcRenderer.invoke('library:set', request) as Promise<DiscoveryResult<LibraryToggleResult>>,
   favouritesList: () =>

@@ -42,9 +42,9 @@ export function AppRoutes({ version }: { version: string }) {
         the D-53 window-policy run. Nothing links here; no navigation entry, no query hook.
         Outside AppLayout so the reader owns the full window as it does on /read.
       */}
-      <Route path="/dev/reader-fixture" element={<ReaderFixture />} />
+      {import.meta.env.DEV ? <Route path="/dev/reader-fixture" element={<ReaderFixture />} /> : null}
 
-      <Route path="/dev/updater-fixture" element={<DevUpdater />} />
+      {import.meta.env.DEV ? <Route path="/dev/updater-fixture" element={<DevUpdater />} /> : null}
 
       {/* FR-DL-05: a dropped .cbz/.zip reads outside the layout, like the readers. */}
       <Route path="/local/read/:id" element={<LocalReader />} />
@@ -98,16 +98,16 @@ export function AppRoutes({ version }: { version: string }) {
         <Route path="/about" element={<AboutScreen version={version} />} />
 
         {/* Hidden developer route: every shared component on one page (FR-UI-01). */}
-        <Route path="/dev/components" element={<DevComponents />} />
+        {import.meta.env.DEV ? <Route path="/dev/components" element={<DevComponents />} /> : null}
 
         {/* Hidden developer route: the Discover demo on fixture data (FR-DSC-12, D-68). */}
-        <Route path="/dev/discover-fixture" element={<DevDiscover />} />
+        {import.meta.env.DEV ? <Route path="/dev/discover-fixture" element={<DevDiscover />} /> : null}
 
         {/* Hidden developer route: the startup splash in every state, without a cold start. */}
         {import.meta.env.DEV ? <Route path="/dev/splash" element={<DevSplash />} /> : null}
 
         {/* Hidden developer route: Stage 0 scroll-performance spike (NFR-02, D-10). */}
-        <Route path="/dev/scroll-spike" element={<ScrollSpike />} />
+        {import.meta.env.DEV ? <Route path="/dev/scroll-spike" element={<ScrollSpike />} /> : null}
       </Route>
     </Routes>
   )

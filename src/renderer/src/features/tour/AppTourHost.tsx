@@ -1,48 +1,38 @@
 /**
- * App tour host (FR-UI-09): mounts the overlay for the app tour and auto-starts it once setup
- * is complete and `tours.app` is still false.
+ * App tour host (FR-UI-09, automatic tours): mounts the overlay, enters demo mode, and lets the
+ * Tour Director perform each step on the real UI while the user only presses Next/Back/Skip.
  *
- * The host owns everything that used to make the tour vanish:
- * - it navigates to the step's `route` before measuring;
- * - it waits up to ~2 s for the step's `data-tour` anchor, then skips the step (never a blank,
- *   blocking overlay) and ends with a toast if that was the last step;
- * - a watchdog skips a step if no card has been visible for 3 s;
- * - it persists the step index, so quitting mid-tour resumes instead of restarting;
- * - it starts from a single rescheduled timer once the shell is idle (no splash, no popup), and
- *   never restarts a tour the user just paused this session.
- *
- * Finish (last step or End tour) writes `tours.app = true`; Pause only keeps the resume point.
+ * Demo lifecycle: entering a tour (fresh, replay or resume) calls `demoEnter` and fast-forwards
+ * silently through earlier steps' scripts so demo state matches the resumed step. A snapshot of
+ * demo state is taken at every step start, so Back restores that step's world exactly. Any exit
+ * (finish, Skip tour, Esc-leave via the overlay's confirm → End, or Pause) tears demo mode down
+ * and returns to the route the tour started from; demo state lives only in the main process
+ * memory, so a crash mid-tour leaves nothing behind to clean up.
  */
 
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toasts'
 
 import { currentTourStep, useTour } from './tourstore'
-import { stepsFor } from './steps'
-import type { TourFinishAction } from './steps'
+import { isCardStep, stepsFor, type TourFinishAction } from './steps'
 import { TourOverlay } from './touroverlay'
+import { usePrefersReducedMotion, useTourDirector } from './useTourDirector'
 
 const START_DELAY_MS = 600
-/** How long an anchor may take to mount before its step is skipped. */
-const ANCHOR_WAIT_MS = 2000
+const ANCHOR_POLL_MS = 200
 /** Backstop: if no card has been visible for this long, skip the step. */
 const WATCHDOG_MS = 3000
 const WATCHDOG_TICK_MS = 500
-const ANCHOR_POLL_MS = 100
-/** How long the card holds an action step's success beat before the tour moves on. */
-const CELEBRATE_MS = 520
+/** Auto-play: pause after a step's script finished before moving on. */
+const AUTOPLAY_PAUSE_MS = 2600
 
-function findAnchor(anchor: string): DOMRect | null {
-  if (typeof document === 'undefined') return null
-  const el = document.querySelector(`[data-tour="${anchor}"]`)
-  if (el === null) return null
-  const rect = el.getBoundingClientRect()
-  // A mounted-but-hidden element (display:none, zero-size) is not a usable anchor.
-  if (rect.width === 0 && rect.height === 0) return null
-  return rect
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms)
+  })
 }
 
 export interface AppTourHostProps {
@@ -63,7 +53,6 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
   const activeTour = useTour((s) => s.activeTour)
   const stepIndex = useTour((s) => s.stepIndex)
   const completed = useTour((s) => s.completed)
-  const celebrate = useTour((s) => s.celebrate)
   const start = useTour((s) => s.start)
   const finish = useTour((s) => s.finish)
   const pause = useTour((s) => s.pause)
@@ -73,9 +62,91 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
   const location = useLocation()
   const navigate = useNavigate()
   const pausedThisSession = useRef(false)
+  const wasAppTourRef = useRef(false)
+  const reducedMotion = usePrefersReducedMotion()
+
+  const [highlightAnchor, setHighlightAnchor] = useState<string | null>(null)
+  const [autoplay, setAutoplay] = useState(false)
+  const [paused, setPaused] = useState(false)
+  const autoplayRef = useRef(false)
+  const pausedRef = useRef(false)
+  const demoEnteredRef = useRef(false)
+  const snapshotsRef = useRef(new Map<number, string>())
+  const startRouteRef = useRef<string | null>(null)
+  const prevIndexRef = useRef(0)
+  const autoplayTimerRef = useRef<number | null>(null)
 
   const step = activeTour === 'app' ? currentTourStep('app', stepIndex) : null
   const total = stepsFor('app').length
+
+  const director = useTourDirector({
+    reducedMotion,
+    navigate,
+    onHighlight: setHighlightAnchor
+  })
+  const directorRef = useRef(director)
+  useEffect(() => {
+    directorRef.current = director
+  })
+
+  const clearAutoplayTimer = useCallback((): void => {
+    if (autoplayTimerRef.current !== null) {
+      window.clearTimeout(autoplayTimerRef.current)
+      autoplayTimerRef.current = null
+    }
+  }, [])
+
+  const snapshotNow = useCallback(async (): Promise<string> => {
+    const result = await window.api.demoSnapshot()
+    return result.ok ? result.data : ''
+  }, [])
+
+  /** Enter demo mode and silently rebuild demo state up to `fromIndex`. */
+  const enterDemo = useCallback(
+    async (fromIndex: number): Promise<void> => {
+      const entered = await window.api.demoEnter()
+      if (!entered.ok || entered.data !== true) {
+        console.warn('[tour] demo mode did not enter; the tour will show the real (possibly empty) screens')
+      }
+      demoEnteredRef.current = true
+      snapshotsRef.current.clear()
+      const steps = stepsFor('app')
+      for (let k = 1; k < fromIndex; k++) {
+        snapshotsRef.current.set(k, await snapshotNow())
+        const prior = steps[k]
+        if (prior !== undefined) await directorRef.current.runStep(prior, true)
+      }
+      snapshotsRef.current.set(fromIndex, await snapshotNow())
+    },
+    [snapshotNow]
+  )
+
+  /** Leave demo mode completely and return to the route the tour started from. */
+  const teardown = useCallback((): void => {
+    directorRef.current.cancel()
+    clearAutoplayTimer()
+    if (demoEnteredRef.current) {
+      demoEnteredRef.current = false
+      void window.api.demoExit()
+    }
+    snapshotsRef.current.clear()
+    const startRoute = startRouteRef.current
+    if (startRoute !== null && `${location.pathname}${location.search}` !== startRoute) {
+      navigate(startRoute)
+    }
+    startRouteRef.current = null
+  }, [clearAutoplayTimer, location.pathname, location.search, navigate])
+
+  const finishTour = useCallback((): void => {
+    teardown()
+    finish()
+  }, [finish, teardown])
+
+  const pauseTour = useCallback((): void => {
+    pausedThisSession.current = true
+    teardown()
+    pause()
+  }, [pause, teardown])
 
   // Auto-start: one timer, rescheduled whenever a dependency changes. No one-shot ref, so a
   // dependency change during the delay cannot cancel the start for good (the old race).
@@ -92,76 +163,66 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
         timer = window.setTimeout(fire, ANCHOR_POLL_MS * 2)
         return
       }
+      // The update card is on screen; the tour may not stack on it. Wait for it to close.
+      startRouteRef.current = `${location.pathname}${location.search}`
       // A saved index from an older, longer tour would land on the closing card: start over.
       const saved = settings.tourProgress.app
       start('app', saved >= stepsFor('app').length ? 0 : saved)
     }
     timer = window.setTimeout(fire, START_DELAY_MS)
     return () => window.clearTimeout(timer)
-  }, [loaded, toursApp, activeTour, completed, idle, start, location.pathname])
+  }, [loaded, toursApp, activeTour, completed, idle, start, location.pathname, location.search])
 
-  // Open the step's screen before measuring.
+  // Per-step driver: enter/restore demo state, navigate, then perform the step's script.
   useEffect(() => {
-    if (step === null || step.route === undefined) return
-    if (location.pathname !== step.route) {
-      // Arriving on the completion route IS this step's action (click Discover): stay there
-      // through the success beat instead of bouncing back to the screen the step started on.
-      if (step.completeOnRoute !== undefined && location.pathname.startsWith(step.completeOnRoute)) return
-      if (celebrate) return
-      navigate(step.route)
-    }
-  }, [step, location.pathname, navigate, celebrate])
-
-  // A step that is its own navigation (click Discover) completes when the user actually arrives.
-  useEffect(() => {
-    if (step === null || step.completion === undefined || step.completeOnRoute === undefined) return
-    if (!location.pathname.startsWith(step.completeOnRoute)) return
-    useTour.getState().completeAction(step.completion)
-  }, [step, location.pathname])
-
-  // Wait for the anchor so the overlay can measure it. Still missing at the deadline → skip,
-  // never block: the overlay renders a card without a spotlight in the meantime.
-  useEffect(() => {
-    if (step === null || step.anchor === '') return
-    if (step.route !== undefined && location.pathname !== step.route) return
-    // A step on a page the user opens themselves (a title page) waits for that page instead of
-    // being skipped while it is closed; its card stays up with the hint and no spotlight.
-    if (step.waitUntilRoute !== undefined && !location.pathname.startsWith(step.waitUntilRoute)) {
-      return
-    }
-    // A step with a real-world completion (install, pick, open) never deadline-skips: it
-    // completes early when the user does the thing, its anchor appears whenever the screen is
-    // ready, and Next always works — so there is nothing to rescue by skipping.
-    if (step.completion !== undefined) return
-    if (findAnchor(step.anchor) !== null) return
+    if (activeTour !== 'app' || step === null) return
     let cancelled = false
-    const deadline = Date.now() + ANCHOR_WAIT_MS
-    const poll = window.setInterval(() => {
+    clearAutoplayTimer()
+
+    void (async (): Promise<void> => {
+      if (!demoEnteredRef.current) {
+        await enterDemo(stepIndex)
+      } else if (stepIndex < prevIndexRef.current) {
+        const snapshot = snapshotsRef.current.get(stepIndex)
+        if (snapshot !== undefined && snapshot !== '') {
+          await window.api.demoRestore(snapshot)
+        }
+      } else if (stepIndex > prevIndexRef.current) {
+        snapshotsRef.current.set(stepIndex, await snapshotNow())
+      }
+      prevIndexRef.current = stepIndex
       if (cancelled) return
-      if (findAnchor(step.anchor) !== null) {
-        window.clearInterval(poll)
+
+      if (isCardStep(step)) {
+        director.hideCursor()
         return
       }
-      if (Date.now() < deadline) return
-      window.clearInterval(poll)
-      const state = useTour.getState()
-      const wasLast = state.stepIndex >= stepsFor('app').length - 1
-      console.warn(
-        `[tour] anchor "${step.anchor}" did not mount within ${ANCHOR_WAIT_MS}ms — skipping step ${state.stepIndex + 1}`
-      )
-      state.skipStep()
-      if (wasLast) {
-        toast.info(
-          'Tour finished early',
-          'A screen was not ready. You can replay the tour from Settings > About.'
-        )
+      if (step.route !== undefined && location.pathname !== step.route) {
+        navigate(step.route)
+        await sleep(reducedMotion ? 120 : 450)
+        if (cancelled) return
       }
-    }, ANCHOR_POLL_MS)
+      const finished = await director.runStep(step, false)
+      if (!finished || cancelled) return
+      if (autoplayRef.current && !pausedRef.current && stepIndex < stepsFor('app').length - 1) {
+        autoplayTimerRef.current = window.setTimeout(() => {
+          useTour.getState().next()
+        }, AUTOPLAY_PAUSE_MS)
+      }
+    })()
+
     return () => {
       cancelled = true
-      window.clearInterval(poll)
+      director.cancel()
+      clearAutoplayTimer()
     }
-  }, [step, stepIndex, location.pathname])
+    // step.route / location.pathname are read once per step entry on purpose.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTour, stepIndex])
+
+  useEffect(() => {
+    if (activeTour === 'app') wasAppTourRef.current = true
+  }, [activeTour])
 
   // Resume point: written on every step change while the tour is running.
   useEffect(() => {
@@ -169,19 +230,13 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
     void setTourProgress('app', stepIndex)
   }, [activeTour, stepIndex, setTourProgress])
 
-  // Only a finished tour is marked seen; a pause keeps `tours.app` false.
+  // Only a finished APP tour is marked seen here; a pause keeps `tours.app` false. The reader
+  // host marks its own flag, so a completed reader tour must not finish the app tour for it.
   useEffect(() => {
-    if (!completed) return
+    if (!completed || !wasAppTourRef.current) return
+    wasAppTourRef.current = false
     void setTourSeen('app')
   }, [completed, setTourSeen])
-
-  // An action step's real event fired (never a button): hold the card on its success beat for a
-  // moment so the user sees that it registered, then move on automatically.
-  useEffect(() => {
-    if (!celebrate) return
-    const id = window.setTimeout(() => useTour.getState().skipStep(), CELEBRATE_MS)
-    return () => window.clearTimeout(id)
-  }, [celebrate])
 
   // Watchdog: an overlay with no visible card is a dead end. Skip and log.
   useEffect(() => {
@@ -205,25 +260,53 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
     return () => window.clearInterval(id)
   }, [activeTour])
 
-  const endTour = useCallback(() => finish(), [finish])
-  const pauseTour = useCallback(() => {
-    pausedThisSession.current = true
-    pause()
-  }, [pause])
+  const goNext = useCallback((): void => {
+    clearAutoplayTimer()
+    next()
+  }, [clearAutoplayTimer, next])
+
+  const goBack = useCallback((): void => {
+    clearAutoplayTimer()
+    back()
+  }, [back, clearAutoplayTimer])
+
+  const toggleAutoplay = useCallback((): void => {
+    const on = !autoplayRef.current
+    autoplayRef.current = on
+    pausedRef.current = false
+    setAutoplay(on)
+    setPaused(false)
+    clearAutoplayTimer()
+  }, [clearAutoplayTimer])
+
+  const togglePaused = useCallback((): void => {
+    const nextPaused = !pausedRef.current
+    pausedRef.current = nextPaused
+    setPaused(nextPaused)
+    if (nextPaused) {
+      clearAutoplayTimer()
+    } else if (autoplayRef.current) {
+      clearAutoplayTimer()
+      autoplayTimerRef.current = window.setTimeout(() => {
+        useTour.getState().next()
+      }, AUTOPLAY_PAUSE_MS)
+    }
+  }, [clearAutoplayTimer])
 
   // The closing card's next steps are real destinations: close the tour, then go there.
   const finishStep = useCallback(
     (action: TourFinishAction) => {
+      teardown()
       finish()
       if (action === 'shortcuts') {
-        // The same chord the shell listens for (FR-UI-07); dispatched on the body so the
+        // The same chord the shell listens for (FR-UI-09); dispatched on the body so the
         // handler's input guard sees a real element target.
         document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true }))
         return
       }
       navigate(action === 'backup' ? '/storage' : '/categories')
     },
-    [finish, navigate]
+    [finish, navigate, teardown]
   )
 
   if (activeTour !== 'app' || step === null) return null
@@ -233,14 +316,23 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
       step={step}
       index={stepIndex}
       total={total}
-      celebrate={celebrate}
-      onNext={next}
-      onBack={back}
+      cursor={director.cursor}
+      highlightAnchor={highlightAnchor}
+      autoplay={autoplay}
+      paused={paused}
+      onToggleAutoplay={toggleAutoplay}
+      onTogglePause={togglePaused}
+      onNext={goNext}
+      onBack={goBack}
       onSkipStep={skipStep}
-      onFinish={finish}
-      onEndTour={endTour}
+      onFinish={finishTour}
+      onEndTour={finishTour}
       onPause={pauseTour}
       onFinishStep={finishStep}
     />
   )
 }
+
+// Re-exported for the tour's own toast on a skipped final step (kept for parity with the
+// previous host behaviour; the director logs per-action skips itself).
+export { toast as _tourHostToast }

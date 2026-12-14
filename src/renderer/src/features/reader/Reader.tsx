@@ -7,6 +7,7 @@ import type {
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Bookmark, BookmarkCheck, BookOpen, Camera, Check, ChevronLeft, ChevronRight, Download } from 'lucide-react'
+import { ReaderTourHost } from '@/features/tour/ReaderTourHost'
 
 import chapterNotFoundArt from '@/assets/errors/chapter-not-found.webp'
 import { ErrorState } from '@/components/ErrorState'
@@ -2025,6 +2026,7 @@ export function Reader({ fixture }: ReaderProps = {}) {
       data-zoom={zoom}
       data-background={background}
     >
+      <ReaderTourHost ready={loadState === 'ready'} />
       <div
         ref={scrollerRef}
         onScroll={handleScroll}

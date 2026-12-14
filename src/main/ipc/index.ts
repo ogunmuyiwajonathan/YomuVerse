@@ -36,8 +36,13 @@ import { SETTINGS_FILE } from '@main/data/settings'
 import { openArchiveBytes, readArchiveInfo } from '@main/local/archives'
 import { afterChaptersRead, idsFromKeys, queueNextUnread } from '@main/downloads/smart'
 import { applyLocalSource, scanLocalSource } from '@main/local/source'
+import { demoMode } from '@main/demo/demoMode'
 import type { LocalArchiveResult } from '@shared/local'
-import type { LocalSourceStatus } from '@shared/localSource'
+import {
+  withoutLocalExtension,
+  withoutLocalSource,
+  type LocalSourceStatus
+} from '@shared/localSource'
 import { createRotatingLogger, type RotatingLogger } from '@main/services/logger'
 import { offlineFetch, setOfflineSimulation } from '@main/offline'
 import { RELAUNCH_FLAG } from '@main/profile'
@@ -414,6 +419,17 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     if (!isPlainObject(patch)) {
       throw new Error('settings:set expects a plain object')
     }
+    // Demo mode (FR-UI-09): the tour must never write real settings. Only the tour's own
+    // progress keys pass through; everything else (picker prefs, storage, library) is dropped
+    // and the current settings come back unchanged.
+    if (demoMode.isActive()) {
+      const filtered: Record<string, unknown> = {}
+      for (const key of ['tours', 'tourProgress']) {
+        if (key in patch) filtered[key] = patch[key]
+      }
+      if (Object.keys(filtered).length === 0) return settingsService().get()
+      return settingsService().set(filtered as Partial<Settings>)
+    }
     const saved = await settingsService().set(patch as Partial<Settings>)
     // A new Downloads folder invalidates the cached usage numbers.
     if ('downloadsDir' in patch) storageMeter = null
@@ -629,9 +645,19 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     log: (message) => console.error(message)
   })
 
-  ipcMain.handle('extensions:list', (): Promise<ExtensionsView> => extensions.list())
+  ipcMain.handle('extensions:list', async (): Promise<ExtensionsView> => {
+    if (demoMode.isActive()) return demoMode.extensionsView()
+    const view = await extensions.list()
+    const hasLocalDir = (await settingsService().get()).localSourceDir !== null
+    return { ...view, extensions: withoutLocalExtension(view.extensions, hasLocalDir) }
+  })
 
-  ipcMain.handle('extensions:sync', (): Promise<ExtensionsView> => extensions.sync())
+  ipcMain.handle('extensions:sync', async (): Promise<ExtensionsView> => {
+    if (demoMode.isActive()) return demoMode.extensionsView()
+    const view = await extensions.sync()
+    const hasLocalDir = (await settingsService().get()).localSourceDir !== null
+    return { ...view, extensions: withoutLocalExtension(view.extensions, hasLocalDir) }
+  })
 
   ipcMain.handle('extensions:act', (_event, pkgName: unknown, action: unknown): Promise<ExtensionsView> => {
     if (typeof pkgName !== 'string' || pkgName.trim() === '') {
@@ -640,6 +666,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     if (typeof action !== 'string' || !EXTENSION_ACTIONS.includes(action as ExtensionAction)) {
       throw new Error('extensions:act expects install, update or uninstall')
     }
+    if (demoMode.isActive()) return Promise.resolve(demoMode.act(pkgName, action as ExtensionAction))
     return extensions.act(pkgName, action as ExtensionAction)
   })
 
@@ -647,6 +674,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     if (typeof url !== 'string' || url.trim() === '') {
       throw new Error('extensions:addRepo expects a repo URL')
     }
+    if (demoMode.isActive()) return Promise.resolve(demoMode.addRepo(url))
     return extensions.addRepo(url)
   })
 
@@ -654,6 +682,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     if (typeof indexUrl !== 'string' || indexUrl.trim() === '') {
       throw new Error('extensions:removeRepo expects a repo URL')
     }
+    if (demoMode.isActive()) return Promise.resolve(demoMode.removeRepo(indexUrl))
     return extensions.removeRepo(indexUrl)
   })
 
@@ -663,6 +692,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     if (typeof pkgName !== 'string' || pkgName.trim() === '') {
       throw new Error('extensions:icon expects a package name')
     }
+    if (demoMode.isActive()) return Promise.resolve(null)
     return extensions.icon(pkgName)
   })
 
@@ -928,13 +958,19 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     }
   }
 
-  ipcMain.handle('discovery:sources', (): Promise<DiscoveryResult<readonly DiscoverySource[]>> =>
-    discovery.sources()
-  )
+  ipcMain.handle('discovery:sources', async (): Promise<DiscoveryResult<readonly DiscoverySource[]>> => {
+    if (demoMode.isActive()) return success(demoMode.sources())
+    const result = await discovery.sources()
+    if (!result.ok) return result
+    const hasLocalDir = (await settingsService().get()).localSourceDir !== null
+    return { ok: true, data: withoutLocalSource(result.data, hasLocalDir) }
+  })
 
-  ipcMain.handle('discovery:browse', (_event, request: unknown): Promise<DiscoveryResult<BrowsePage>> =>
-    discovery.browse(browseRequest(request))
-  )
+  ipcMain.handle('discovery:browse', (_event, request: unknown): Promise<DiscoveryResult<BrowsePage>> => {
+    const parsed = browseRequest(request)
+    if (demoMode.isActive()) return Promise.resolve(success(demoMode.browse(parsed)))
+    return discovery.browse(parsed)
+  })
 
   ipcMain.handle(
     'discovery:details',
@@ -942,19 +978,25 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       if (typeof mangaId !== 'number' || !Number.isInteger(mangaId) || mangaId <= 0) {
         throw new Error('discovery:details expects a manga id')
       }
+      if (demoMode.isActive()) {
+        const demo = demoMode.details(mangaId)
+        return Promise.resolve(demo === null ? failure('failed', 'Demo title not found') : success(demo))
+      }
       return discovery.details(mangaId)
     }
   )
 
   // --- Library (Stage 4, FR-LIB-01 / FR-DET-10) -------------------------------------------
 
-  ipcMain.handle('library:list', (): Promise<DiscoveryResult<readonly LibraryEntry[]>> =>
-    discovery.library()
-  )
+  ipcMain.handle('library:list', async (): Promise<DiscoveryResult<readonly LibraryEntry[]>> => {
+    if (demoMode.isActive()) return success(demoMode.libraryList())
+    return discovery.library()
+  })
 
   ipcMain.handle(
     'library:bookmarked',
     async (): Promise<DiscoveryResult<readonly BookmarkedChapter[]>> => {
+      if (demoMode.isActive()) return success([])
       try {
         return success(await engine.withClient((client) => client.bookmarkedChapters()))
       } catch (error) {
@@ -973,6 +1015,9 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       }
       if (typeof value.inLibrary !== 'boolean') {
         throw new Error('library:set expects inLibrary true or false')
+      }
+      if (demoMode.isActive()) {
+        return Promise.resolve(success(demoMode.librarySet(value.mangaId, value.inLibrary)))
       }
       return discovery.setLibrary({ mangaId: value.mangaId, inLibrary: value.inLibrary })
     }
@@ -1188,6 +1233,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
 
   ipcMain.handle('downloads:status', async (): Promise<DiscoveryResult<DownloadStatus>> => {
     try {
+      if (demoMode.isActive()) return success(demoMode.status())
       return success(await engine.withClient((client) => client.downloadStatus()))
     } catch (error) {
       return failure('failed', error instanceof Error ? error.message : String(error))
@@ -1242,6 +1288,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     'downloads:downloaded',
     async (): Promise<DiscoveryResult<DownloadedChapters>> => {
       try {
+        if (demoMode.isActive()) return success(demoMode.downloaded())
         return success(await engine.withClient((client) => client.downloadedChapters()))
       } catch (error) {
         return failure('failed', error instanceof Error ? error.message : String(error))
@@ -1258,6 +1305,10 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       } catch (error) {
         return failure('failed', error instanceof Error ? error.message : String(error))
       }
+      if (demoMode.isActive()) {
+        demoMode.enqueue(id)
+        return success(undefined)
+      }
       return downloadWrite(async (client) => {
         await assertFreeSpace(1)
         await assertStorageCap()
@@ -1266,14 +1317,30 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     }
   )
 
-  ipcMain.handle('downloads:dequeue', (_event, request: unknown): Promise<DiscoveryResult<void>> =>
-    downloadWrite((client) => client.dequeueDownload(chapterId(request)))
-  )
+  ipcMain.handle('downloads:dequeue', async (_event, request: unknown): Promise<DiscoveryResult<void>> => {
+    if (demoMode.isActive()) {
+      try {
+        demoMode.dequeue(chapterId(request))
+        return success(undefined)
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+    return downloadWrite((client) => client.dequeueDownload(chapterId(request)))
+  })
 
   // Deleting stored chapter files is permanent and deliberately a different IPC from dequeue.
-  ipcMain.handle('downloads:delete-file', (_event, request: unknown): Promise<DiscoveryResult<void>> =>
-    downloadWrite((client) => client.deleteDownloadedChapter(chapterId(request)))
-  )
+  ipcMain.handle('downloads:delete-file', async (_event, request: unknown): Promise<DiscoveryResult<void>> => {
+    if (demoMode.isActive()) {
+      try {
+        demoMode.deleteFile(chapterId(request))
+        return success(undefined)
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+    return downloadWrite((client) => client.deleteDownloadedChapter(chapterId(request)))
+  })
 
   ipcMain.handle(
     'downloads:delete-files',
@@ -1287,6 +1354,10 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       } catch (error) {
         return failure('failed', error instanceof Error ? error.message : String(error))
       }
+      if (demoMode.isActive()) {
+        for (const id of ids) demoMode.deleteFile(id)
+        return success(undefined)
+      }
       return downloadWrite(async (client) => {
         // The engine takes a bounded batch per write, like enqueue-many.
         for (let i = 0; i < ids.length; i += DOWNLOAD_BATCH_LIMIT) {
@@ -1299,6 +1370,10 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
   ipcMain.handle('downloads:set', (_event, request: unknown): Promise<DiscoveryResult<void>> => {
     if (typeof request !== 'boolean') {
       return Promise.resolve(failure('failed', 'downloads:set expects started true or false'))
+    }
+    if (demoMode.isActive()) {
+      demoMode.setStarted(request)
+      return Promise.resolve(success(undefined))
     }
     return downloadWrite((client) => client.setDownloader(request))
   })
@@ -1328,6 +1403,10 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       } catch (error) {
         return failure('failed', error instanceof Error ? error.message : String(error))
       }
+      if (demoMode.isActive()) {
+        for (const id of ids) demoMode.enqueue(id)
+        return success({ queued: ids.length })
+      }
       try {
         await assertFreeSpace(ids.length)
         await assertStorageCap()
@@ -1355,11 +1434,52 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     } catch (error) {
       return Promise.resolve(failure('failed', error instanceof Error ? error.message : String(error)))
     }
+    if (demoMode.isActive()) {
+      demoMode.reorder(chapter, to)
+      return Promise.resolve(success(undefined))
+    }
     return downloadWrite((client) => client.reorderDownload(chapter, to))
   })
 
-  ipcMain.handle('downloads:clear', (): Promise<DiscoveryResult<void>> =>
-    downloadWrite((client) => client.clearDownloader())
+  ipcMain.handle('downloads:clear', async (): Promise<DiscoveryResult<void>> => {
+    if (demoMode.isActive()) {
+      demoMode.clear()
+      return success(undefined)
+    }
+    return downloadWrite((client) => client.clearDownloader())
+  })
+
+  // --- Demo mode (FR-UI-09): in-memory only, torn down on exit; never touches real data. ----
+
+  ipcMain.handle('demo:enter', async (): Promise<DiscoveryResult<boolean>> => {
+    demoMode.enter()
+    return success(true)
+  })
+
+  ipcMain.handle('demo:exit', async (): Promise<DiscoveryResult<void>> => {
+    demoMode.exit()
+    return success(undefined)
+  })
+
+  ipcMain.handle('demo:snapshot', async (): Promise<DiscoveryResult<string>> =>
+    success(demoMode.snapshot())
+  )
+
+  ipcMain.handle(
+    'demo:restore',
+    async (_event, json: unknown): Promise<DiscoveryResult<void>> => {
+      if (typeof json !== 'string') return failure('failed', 'demo:restore expects a snapshot string')
+      try {
+        demoMode.restore(json)
+        return success(undefined)
+      } catch (error) {
+        return failure('failed', error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
+
+  ipcMain.handle('demo:status', async (): Promise<DiscoveryResult<boolean>> =>
+    success(demoMode.isActive())
   )
 
   // --- Categories (Stage 4, FR-LIB-14) -----------------------------------------------------

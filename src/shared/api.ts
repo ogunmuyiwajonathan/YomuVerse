@@ -309,6 +309,16 @@ export interface AppApi {
   libraryBookmarked(): Promise<DiscoveryResult<readonly BookmarkedChapter[]>>
 
   /**
+   * FR-UI-09 automatic tour: the isolated in-memory demo data mode. Enter/exit switch the main
+   * process between the real engine and demo data; snapshot/restore let Back rebuild a step.
+   */
+  demoEnter(): Promise<DiscoveryResult<boolean>>
+  demoExit(): Promise<DiscoveryResult<void>>
+  demoSnapshot(): Promise<DiscoveryResult<string>>
+  demoRestore(snapshot: string): Promise<DiscoveryResult<void>>
+  demoStatus(): Promise<DiscoveryResult<boolean>>
+
+  /**
    * Put one title on the shelf (or take it off). Resolves with the state the engine confirmed,
    * so the button never guesses which way a toggle landed. Reversible, so the caller answers
    * with an Undo toast rather than a dialog (FR-UI-06).

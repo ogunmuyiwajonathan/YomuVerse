@@ -52,6 +52,15 @@ export type TourIcon =
   | 'sparkles'
   | 'check'
 
+/** One scripted move of the automatic tour (FR-UI-09): the Tour Director performs it on the real UI. */
+export type TourAction =
+  | { readonly type: 'moveTo'; readonly anchor: string }
+  | { readonly type: 'highlight'; readonly anchor: string }
+  | { readonly type: 'click'; readonly anchor: string; readonly nth?: number }
+  | { readonly type: 'type'; readonly anchor: string; readonly text: string }
+  | { readonly type: 'navigate'; readonly route: string }
+  | { readonly type: 'wait'; readonly ms: number }
+
 export interface TourStep {
   id: string
   tour: TourId
@@ -93,18 +102,17 @@ export interface TourStep {
   shortcut?: string
   /** Finish card only: the three tappable next steps. */
   nextSteps?: readonly { readonly label: string; readonly action: TourFinishAction }[]
+  /** The automatic presentation for this step: actions the Tour Director performs on the real UI. */
+  script?: readonly TourAction[]
 }
 
 /**
- * FR-UI-09: a welcome card, seven anchored stops, then a closing card.
+ * FR-UI-09: a welcome card, five anchored stops, then a closing card.
  *
- * The core path through the app, in the order a new user walks it: the rail, the repo pane that
- * setup already filled, installing a first source, opening it in Discover, picking a title, adding
- * it to the library and downloading a chapter. Each step names the `route` the host must open for
- * it; the two title-page steps wait for the user to open a title (`waitUntilRoute`) instead of
- * skipping while that page is closed. Every step can be advanced with Next — steps that ask for an
- * action also complete early (with the success beat) when the user actually does it, so the tour
- * guides by doing without ever trapping the user on a step that cannot complete.
+ * Fully automatic (owner, 2026-12-12): the user only presses Next/Back/Skip — the Tour Director
+ * glides a virtual cursor and performs every `script` action on the real UI inside an isolated
+ * in-memory demo mode, so a brand-new install has something to show and nothing real is touched.
+ * Each step names the `route` the host opens before its script runs.
  */
 export const APP_TOUR_STEPS: readonly TourStep[] = [
   {
@@ -112,7 +120,7 @@ export const APP_TOUR_STEPS: readonly TourStep[] = [
     tour: 'app',
     anchor: '',
     title: 'Welcome to YomuVerse',
-    body: 'Read, collect and download manga, all on your computer.',
+    body: 'Read, collect and download manga, all on your computer. Here’s a 1-minute tour — just watch.',
     placement: 'auto',
     kind: 'welcome',
     icon: 'sparkles'
@@ -128,90 +136,116 @@ export const APP_TOUR_STEPS: readonly TourStep[] = [
     kind: 'info',
     icon: 'rail',
     shortcut: 'Ctrl+B',
-    demoAnchor: 'nav-library'
+    script: [
+      { type: 'moveTo', anchor: 'nav-library' },
+      { type: 'wait', ms: 500 },
+      { type: 'moveTo', anchor: 'nav-discover' },
+      { type: 'wait', ms: 500 },
+      { type: 'moveTo', anchor: 'nav-updates' },
+      { type: 'wait', ms: 500 },
+      { type: 'moveTo', anchor: 'nav-downloads' },
+      { type: 'wait', ms: 500 },
+      { type: 'moveTo', anchor: 'nav-categories' },
+      { type: 'wait', ms: 500 },
+      { type: 'moveTo', anchor: 'nav-statistics' },
+      { type: 'wait', ms: 500 },
+      { type: 'moveTo', anchor: 'nav-storage' },
+      { type: 'wait', ms: 500 },
+      { type: 'moveTo', anchor: 'nav-settings' },
+      { type: 'wait', ms: 700 }
+    ]
   },
   {
-    id: 'repos-pane',
+    id: 'extensions',
     tour: 'app',
     anchor: 'extensions-repos-tab',
     route: '/extensions',
-    title: 'Your repos live here',
-    body: 'Repos from setup are listed here. Paste a link to add another.',
+    title: 'Add sources in seconds',
+    body: 'Watch a repo link go in, a source install, and Discover fill up with titles to read.',
     placement: 'bottom',
     kind: 'info',
     icon: 'puzzle',
     alsoAnchors: ['repos-add'],
-    demoAnchor: 'extensions-repos-tab'
+    script: [
+      { type: 'click', anchor: 'extensions-repos-tab' },
+      { type: 'wait', ms: 700 },
+      { type: 'type', anchor: 'repos-add', text: 'https://demo.example/repo.json' },
+      { type: 'wait', ms: 300 },
+      { type: 'click', anchor: 'repos-add' },
+      { type: 'wait', ms: 800 },
+      { type: 'click', anchor: 'confirm-dialog-confirm' },
+      { type: 'wait', ms: 900 },
+      { type: 'click', anchor: 'extensions-list-tab' },
+      { type: 'wait', ms: 800 },
+      { type: 'click', anchor: 'extension-install' },
+      { type: 'wait', ms: 1800 }
+    ]
   },
   {
-    id: 'install-source',
-    tour: 'app',
-    anchor: 'extensions-list-tab',
-    route: '/extensions',
-    title: 'Install a source',
-    body: 'Open the Extensions tab, then click Install on any source.',
-    placement: 'auto',
-    kind: 'info',
-    completion: 'extension-installed',
-    icon: 'download',
-    alsoAnchors: ['extension-install'],
-    demoAnchor: 'extension-install'
-  },
-  {
-    id: 'open-source',
+    id: 'discover',
     tour: 'app',
     anchor: 'browse-sources-tab',
     route: '/browse',
-    title: 'Meet your sources',
-    body: 'Your installed sources live under Sources. Click the tab, then the picker.',
+    title: 'Find something to read',
+    body: 'Open Sources, pick the new one, search — demo titles fill the grid.',
     placement: 'bottom',
     kind: 'info',
-    completion: 'source-opened',
     icon: 'compass',
-    alsoAnchors: ['browse-source', 'browse-source-menu']
+    alsoAnchors: ['browse-source', 'browse-source-menu'],
+    script: [
+      { type: 'click', anchor: 'browse-sources-tab' },
+      { type: 'wait', ms: 900 },
+      { type: 'click', anchor: 'browse-source' },
+      { type: 'wait', ms: 700 },
+      { type: 'click', anchor: 'browse-source-option' },
+      { type: 'wait', ms: 1000 },
+      { type: 'type', anchor: 'browse-search-input', text: 'Harbor' },
+      { type: 'click', anchor: 'browse-search-submit' },
+      { type: 'wait', ms: 1400 },
+      { type: 'moveTo', anchor: 'discover-title' },
+      { type: 'wait', ms: 900 }
+    ]
   },
   {
-    id: 'open-title',
-    tour: 'app',
-    anchor: 'discover-title',
-    title: 'Pick a title',
-    body: 'Click any cover to open that title.',
-    placement: 'auto',
-    kind: 'info',
-    completion: 'opened-title',
-    completeOnRoute: '/manga',
-    icon: 'compass'
-  },
-  {
-    id: 'add-library',
+    id: 'details',
     tour: 'app',
     anchor: 'title-add-library',
-    title: 'Add it to your library',
-    body: 'Open any title from Discover, then click Add to library to track progress and new chapters.',
+    title: 'Keep what you love',
+    body: 'Open a title and add it to the library to track progress and new chapters.',
     placement: 'bottom',
     kind: 'info',
-    completion: 'library-added',
-    waitUntilRoute: '/manga',
-    icon: 'library'
+    icon: 'library',
+    script: [
+      { type: 'click', anchor: 'discover-title' },
+      { type: 'wait', ms: 1500 },
+      { type: 'click', anchor: 'title-add-library' },
+      { type: 'wait', ms: 1000 }
+    ]
   },
   {
     id: 'download',
     tour: 'app',
     anchor: 'chapter-download',
-    title: 'Keep a chapter offline',
-    body: 'Download a chapter from the title page and it stays on your computer, ready offline.',
+    title: 'Read offline, anywhere',
+    body: 'Download chapters from the title page and they stay on your computer, ready offline.',
     placement: 'left',
     kind: 'info',
-    completion: 'chapter-downloaded',
-    waitUntilRoute: '/manga',
-    icon: 'download'
+    icon: 'download',
+    script: [
+      { type: 'click', anchor: 'chapter-download', nth: 0 },
+      { type: 'wait', ms: 600 },
+      { type: 'click', anchor: 'chapter-download', nth: 1 },
+      { type: 'wait', ms: 600 },
+      { type: 'navigate', route: '/downloads' },
+      { type: 'wait', ms: 2200 }
+    ]
   },
   {
     id: 'finish',
     tour: 'app',
     anchor: '',
     title: 'You’re set',
-    body: 'A few things worth knowing as you go.',
+    body: 'A few things worth knowing as you go. Replay anytime in Settings > About.',
     placement: 'auto',
     kind: 'finish',
     icon: 'check',
@@ -223,7 +257,7 @@ export const APP_TOUR_STEPS: readonly TourStep[] = [
   }
 ] as const
 
-/** FR-RDR-50: at most five steps; no middle-click claim (FR-RDR-37 unbuilt). */
+/** FR-UI-09: at most four steps; no middle-click claim (FR-RDR-37 unbuilt). */
 export const READER_TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'back-title',
@@ -233,17 +267,27 @@ export const READER_TOUR_STEPS: readonly TourStep[] = [
     body: 'Leave the reader and return to the manga’s details page.',
     placement: 'bottom',
     kind: 'info',
-    icon: 'library'
+    icon: 'library',
+    script: [
+      { type: 'highlight', anchor: 'reader-back-title' },
+      { type: 'wait', ms: 1300 }
+    ]
   },
   {
     id: 'fit-zoom',
     tour: 'reader',
     anchor: 'reader-fit-zoom',
     title: 'Fit and zoom',
-    body: 'Switch page fit and zoom; your choice is remembered the next time you open a chapter.',
+    body: 'Watch the fit menu open — your choice is remembered the next time you open a chapter.',
     placement: 'bottom',
     kind: 'info',
-    icon: 'sparkles'
+    icon: 'sparkles',
+    script: [
+      { type: 'moveTo', anchor: 'reader-fit-zoom' },
+      { type: 'wait', ms: 600 },
+      { type: 'click', anchor: 'reader-fit-zoom' },
+      { type: 'wait', ms: 1000 }
+    ]
   },
   {
     id: 'counter-scrubber',
@@ -253,28 +297,29 @@ export const READER_TOUR_STEPS: readonly TourStep[] = [
     body: 'The counter shows page progress; the scrubber jumps anywhere in the chapter.',
     placement: 'top',
     kind: 'info',
-    icon: 'compass'
+    icon: 'compass',
+    script: [
+      { type: 'moveTo', anchor: 'reader-scrubber-host' },
+      { type: 'wait', ms: 1300 }
+    ]
   },
   {
     id: 'gear',
     tour: 'reader',
     anchor: 'reader-gear',
     title: 'Reader settings',
-    body: 'Mode, direction, chrome and more live under the gear — Settings for this reader only.',
+    body: 'Watch the settings drawer open and the reading mode change — your own settings are restored after.',
     placement: 'bottom',
     kind: 'info',
-    icon: 'rail'
-  },
-  {
-    id: 'auto-scroll',
-    tour: 'reader',
-    anchor: 'reader-bar',
-    title: 'Hands-free reading',
-    body: 'Space starts and pauses auto-scroll so you can read without the wheel.',
-    placement: 'bottom',
-    kind: 'info',
-    icon: 'download',
-    shortcut: 'Space'
+    icon: 'rail',
+    script: [
+      { type: 'click', anchor: 'reader-gear' },
+      { type: 'wait', ms: 900 },
+      { type: 'click', anchor: 'reader-settings-fit' },
+      { type: 'wait', ms: 900 },
+      { type: 'click', anchor: 'reader-settings-close' },
+      { type: 'wait', ms: 500 }
+    ]
   }
 ] as const
 

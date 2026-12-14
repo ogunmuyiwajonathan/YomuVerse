@@ -41,25 +41,13 @@ describe('tour store', () => {
     expect(useTour.getState().completed).toBe(false)
   })
 
-  it('a real action holds the step on its success beat instead of advancing', () => {
-    const repoAt = APP_TOUR_STEPS.findIndex((s) => s.id === 'install-source')
-    useTour.getState().start('app', repoAt) // install-source, completion extension-installed
-    useTour.getState().completeAction('library-added') // wrong event
-    expect(useTour.getState().stepIndex).toBe(repoAt)
-    expect(useTour.getState().celebrate).toBe(false)
-
+  it('completion events no longer drive the tour (automatic steps ignore them)', () => {
+    const at = APP_TOUR_STEPS.findIndex((s) => s.id === 'extensions')
+    useTour.getState().start('app', at)
+    // The automatic steps carry no completion ids, so a stray event from a screen's old notify
+    // call site changes nothing — the director, not the event, moves the tour.
     useTour.getState().completeAction('extension-installed')
-    expect(useTour.getState().stepIndex).toBe(repoAt)
-    expect(useTour.getState().celebrate).toBe(true)
-    expect(useTour.getState().activeTour).toBe('app')
-
-    // A second identical event must not double-fire the beat.
-    useTour.getState().completeAction('extension-installed')
-    expect(useTour.getState().celebrate).toBe(true)
-
-    // The host advances after the beat; celebrate clears with the step.
-    useTour.getState().skipStep()
-    expect(useTour.getState().stepIndex).toBe(repoAt + 1)
+    expect(useTour.getState().stepIndex).toBe(at)
     expect(useTour.getState().celebrate).toBe(false)
   })
 
@@ -94,7 +82,7 @@ describe('tour store', () => {
 
   it('next on the last info step finishes the tour', () => {
     useTour.getState().start('reader')
-    useTour.setState({ stepIndex: 4 })
+    useTour.setState({ stepIndex: 3 })
     useTour.getState().next()
     expect(useTour.getState().activeTour).toBeNull()
     expect(useTour.getState().completed).toBe(true)

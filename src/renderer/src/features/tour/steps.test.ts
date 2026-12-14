@@ -5,81 +5,66 @@ import {
   READER_TOUR_STEPS,
   isCardStep,
   progressOf,
-  stepsFor
+  stepsFor,
+  type TourAction
 } from './steps'
 
+const byId = (id: string): (typeof APP_TOUR_STEPS)[number] | undefined =>
+  APP_TOUR_STEPS.find((s) => s.id === id)
+
 describe('tour steps', () => {
-  it('app tour is a welcome card, seven anchored stops and a closing card', () => {
+  it('app tour is a welcome card, five anchored stops and a closing card', () => {
     const anchored = APP_TOUR_STEPS.filter((s) => !isCardStep(s))
-    expect(anchored).toHaveLength(7)
-    expect(APP_TOUR_STEPS).toHaveLength(9)
+    expect(anchored).toHaveLength(5)
+    expect(APP_TOUR_STEPS).toHaveLength(7)
     expect(APP_TOUR_STEPS.map((s) => s.id)).toEqual([
       'welcome',
       'sidebar',
-      'repos-pane',
-      'install-source',
-      'open-source',
-      'open-title',
-      'add-library',
+      'extensions',
+      'discover',
+      'details',
       'download',
       'finish'
     ])
     expect(APP_TOUR_STEPS.every((s) => s.tour === 'app')).toBe(true)
-    // The two cards are not anchored; every stop either names the screen it lives on, so the host
-    // can open it, waits for a page the user opens themselves, or completes on arrival somewhere.
-    expect(
-      anchored.every(
-        (s) =>
-          (typeof s.route === 'string' && s.route.startsWith('/')) ||
-          (typeof s.waitUntilRoute === 'string' && s.waitUntilRoute.startsWith('/')) ||
-          (typeof s.completeOnRoute === 'string' && s.completeOnRoute.startsWith('/'))
-      )
-    ).toBe(true)
-    // The stops that walk the cursor (rail, repos pane, install) name the element it lands on.
-    for (const id of ['sidebar', 'repos-pane', 'install-source']) {
-      expect(typeof anchored.find((s) => s.id === id)?.demoAnchor).toBe('string')
-    }
-    // The tour carries the user across the app: rail, Extensions, Discover, then title pages.
-    const screens = new Set(
-      anchored.map((s) => s.route ?? s.waitUntilRoute ?? '').filter((route) => route !== '')
-    )
-    expect(screens).toEqual(new Set(['/library', '/extensions', '/browse', '/manga']))
+    // The tour carries the user across the app: rail, Extensions, then Discover. The last two
+    // stops live on the title page the discover script opens, so they name no route of their own.
+    const screens = new Set(anchored.map((s) => s.route ?? '').filter((route) => route !== ''))
+    expect(screens).toEqual(new Set(['/library', '/extensions', '/browse']))
   })
 
-  it('completes early when the user does the thing, and Next always works', () => {
+  it('every anchored step is performed by the director, never gated on the user', () => {
     // No step is click-gated: every anchored step is info kind, so Next/Esc/Back always work.
     expect(APP_TOUR_STEPS.filter((s) => s.kind === 'click')).toHaveLength(0)
-    const byId = (id: string): (typeof APP_TOUR_STEPS)[number] | undefined =>
-      APP_TOUR_STEPS.find((s) => s.id === id)
-    // Each completion is the real event, fired by the screen that performed it.
-    expect(byId('install-source')?.completion).toBe('extension-installed')
-    // The list tab is the anchor and the first Install button is the second hole, so the step
-    // works whichever tab was left selected: click Extensions, then Install.
-    expect(byId('install-source')?.anchor).toBe('extensions-list-tab')
-    expect(byId('install-source')?.alsoAnchors).toEqual(['extension-install'])
-    expect(byId('open-source')?.completion).toBe('source-opened')
-    // Discover opens on the Catalogue tab: the tour anchors the Sources tab, and the picker (plus
-    // its open panel) become extra holes once the sources view is up.
-    expect(byId('open-source')?.anchor).toBe('browse-sources-tab')
-    expect(byId('open-source')?.alsoAnchors).toEqual(['browse-source', 'browse-source-menu'])
-    // Navigating counts: arriving on the details page completes the pick-a-title step early.
-    expect(byId('open-title')?.completeOnRoute).toBe('/manga')
-    expect(byId('open-title')?.completion).toBe('opened-title')
-    // The title-page steps wait for the details page instead of skipping while it is closed.
-    expect(byId('add-library')?.waitUntilRoute).toBe('/manga')
-    expect(byId('download')?.waitUntilRoute).toBe('/manga')
-    expect(byId('add-library')?.completion).toBe('library-added')
-    expect(byId('download')?.completion).toBe('chapter-downloaded')
-    // The repo pane is a look-don't-touch stop (setup already added repos): the add form stays
-    // sharp beside the tab, and Next is enough to move on.
-    expect(byId('repos-pane')?.alsoAnchors).toEqual(['repos-add'])
+    const anchored = APP_TOUR_STEPS.filter((s) => !isCardStep(s))
+    for (const step of anchored) {
+      expect(step.script?.length ?? 0).toBeGreaterThan(0)
+    }
+    const actionsOf = (id: string): readonly TourAction[] => byId(id)?.script ?? []
+    // Extensions: type the demo repo link, confirm the dialog, install the first demo source.
+    const ext = actionsOf('extensions')
+    expect(ext.some((a) => a.type === 'type' && a.anchor === 'repos-add')).toBe(true)
+    expect(ext.some((a) => a.type === 'click' && a.anchor === 'confirm-dialog-confirm')).toBe(true)
+    expect(ext.some((a) => a.type === 'click' && a.anchor === 'extension-install')).toBe(true)
+    // Discover: Sources tab, picker, first option, typed search, submit.
+    const disc = actionsOf('discover')
+    expect(disc.some((a) => a.type === 'click' && a.anchor === 'browse-sources-tab')).toBe(true)
+    expect(disc.some((a) => a.type === 'click' && a.anchor === 'browse-source-option')).toBe(true)
+    expect(disc.some((a) => a.type === 'type' && a.anchor === 'browse-search-input')).toBe(true)
+    // Details + download: open the title, add it, download two chapters, show the queue.
+    expect(
+      actionsOf('details').some((a) => a.type === 'click' && a.anchor === 'title-add-library')
+    ).toBe(true)
+    const dl = actionsOf('download')
+    expect(dl.filter((a) => a.type === 'click' && a.anchor === 'chapter-download')).toHaveLength(2)
+    expect(dl.some((a) => a.type === 'navigate' && a.route === '/downloads')).toBe(true)
   })
 
-  it('counts the anchored steps only, so the cards do not dilute "Step 2 of 7"', () => {
+  it('counts the anchored steps only, so the cards do not dilute "Step 2 of 5"', () => {
     expect(progressOf('app', 0)).toBeNull() // welcome
-    expect(progressOf('app', 1)).toEqual({ index: 0, total: 7 })
-    expect(progressOf('app', 7)).toEqual({ index: 6, total: 7 })
-    expect(progressOf('app', 8)).toBeNull() // finish
+    expect(progressOf('app', 1)).toEqual({ index: 0, total: 5 })
+    expect(progressOf('app', 5)).toEqual({ index: 4, total: 5 })
+    expect(progressOf('app', 6)).toBeNull() // finish
     expect(progressOf('app', 99)).toBeNull()
   })
 
@@ -91,12 +76,26 @@ describe('tour steps', () => {
     }
   })
 
-  it('reader tour is at most five info steps and never claims middle-click', () => {
-    expect(READER_TOUR_STEPS.length).toBeLessThanOrEqual(5)
+  it('reader tour is four scripted info steps and never claims middle-click', () => {
+    expect(READER_TOUR_STEPS.map((s) => s.id)).toEqual([
+      'back-title',
+      'fit-zoom',
+      'counter-scrubber',
+      'gear'
+    ])
     expect(READER_TOUR_STEPS.every((s) => s.kind === 'info')).toBe(true)
     for (const step of READER_TOUR_STEPS) {
       expect(step.body.toLowerCase()).not.toContain('middle')
+      expect(step.script?.length ?? 0).toBeGreaterThan(0)
     }
+    // The gear step opens the settings drawer, toggles the fit section, and closes it again.
+    const gear = READER_TOUR_STEPS.find((s) => s.id === 'gear')
+    const gearActions = (gear?.script ?? []).filter((a) => a.type === 'click')
+    expect(gearActions.map((a) => (a.type === 'click' ? a.anchor : ''))).toEqual([
+      'reader-gear',
+      'reader-settings-fit',
+      'reader-settings-close'
+    ])
   })
 
   it('every step has non-empty id, title and body; only the cards have no anchor', () => {

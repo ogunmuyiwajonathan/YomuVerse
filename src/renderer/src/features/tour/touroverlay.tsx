@@ -44,9 +44,9 @@ import {
 import type { LucideIcon } from 'lucide-react'
 
 import logoMark from '@/assets/logo-mark.png'
-import { TourGhostCursor } from './TourGhostCursor'
 import { progressOf } from './steps'
 import type { TourFinishAction, TourIcon, TourPlacement, TourStep } from './steps'
+import type { TourCursorState } from './useTourDirector'
 
 export interface TourOverlayProps {
   step: TourStep
@@ -54,6 +54,15 @@ export interface TourOverlayProps {
   total: number
   /** An action step's real event just fired: show the success beat, then the host advances. */
   celebrate?: boolean
+  /** The director's virtual cursor (automatic tour); hidden when omitted or not visible. */
+  cursor?: TourCursorState | null
+  /** Spotlight follows this anchor instead of the step's own (director moveTo targets). */
+  highlightAnchor?: string | null
+  /** Auto-play toggle state (automatic tour card). */
+  autoplay?: boolean
+  paused?: boolean
+  onToggleAutoplay?: () => void
+  onTogglePause?: () => void
   onNext: () => void
   onBack: () => void
   onSkipStep: () => void
@@ -175,19 +184,6 @@ function useViewportWidth(): number {
     },
     () => (typeof window === 'undefined' ? 1280 : window.innerWidth),
     () => 1280
-  )
-}
-
-/** The viewport height, for the click blocker: it has to tile the whole window, not just its width. */
-function useViewportHeight(): number {
-  return useSyncExternalStore(
-    (onChange) => {
-      if (typeof window === 'undefined') return () => {}
-      window.addEventListener('resize', onChange)
-      return () => window.removeEventListener('resize', onChange)
-    },
-    () => (typeof window === 'undefined' ? 720 : window.innerHeight),
-    () => 720
   )
 }
 
@@ -521,9 +517,15 @@ export function TourOverlay({
   index,
   total,
   celebrate = false,
+  cursor,
+  highlightAnchor,
+  autoplay,
+  paused,
+  onToggleAutoplay,
+  onTogglePause,
   onNext,
   onBack,
-  onSkipStep,
+  onSkipStep: _onSkipStep,
   onFinish,
   onEndTour,
   onPause,
@@ -531,14 +533,15 @@ export function TourOverlay({
   rect: rectProp
 }: TourOverlayProps): React.JSX.Element {
   const isCard = step.kind === 'welcome' || step.kind === 'finish'
+  const focusAnchor = highlightAnchor ?? step.anchor
   const [geo, setGeo] = useState<Geometry | null>(() => {
     if (rectProp !== undefined)
       return rectProp === null ? null : { rect: rectProp, radius: DEFAULT_RADIUS, anchor: step.anchor }
-    return measure(step.anchor)
+    return measure(focusAnchor)
   })
   // Re-measure when the step (or the injected rect) changes. Adjusting during render keeps the
   // spotlight from painting one frame of the previous step's geometry.
-  const measureKey = rectProp !== undefined ? 'prop' : `t:${step.anchor}`
+  const measureKey = rectProp !== undefined ? 'prop' : `t:${focusAnchor}`
   const [lastKey, setLastKey] = useState(measureKey)
   if (lastKey !== measureKey) {
     setLastKey(measureKey)
@@ -546,8 +549,8 @@ export function TourOverlay({
       rectProp !== undefined
         ? rectProp === null
           ? null
-          : { rect: rectProp, radius: DEFAULT_RADIUS, anchor: step.anchor }
-        : measure(step.anchor)
+          : { rect: rectProp, radius: DEFAULT_RADIUS, anchor: focusAnchor }
+        : measure(focusAnchor)
     )
   }
 
@@ -558,7 +561,6 @@ export function TourOverlay({
   const [cardHeight, setCardHeight] = useState(0)
   const reduced = useReducedMotion()
   const vw = useViewportWidth()
-  const vh = useViewportHeight()
   const isLast = index >= total - 1
   const isAction = step.kind === 'click'
   const progress = progressOf(step.tour, index)
@@ -602,7 +604,7 @@ export function TourOverlay({
   useEffect(() => {
     if (rectProp !== undefined || typeof window === 'undefined' || isCard) return
     const refresh = (): void => {
-      const next = measure(step.anchor)
+      const next = measure(focusAnchor)
       if (next === null) return
       setGeo((prev) => {
         if (prev === null) return next
@@ -625,7 +627,7 @@ export function TourOverlay({
     let ro: ResizeObserver | null = null
     let watched: Element | null = null
     const watch = (): void => {
-      const el = document.querySelector(`[data-tour="${step.anchor}"]`)
+      const el = document.querySelector(`[data-tour="${focusAnchor}"]`)
       if (el !== watched) {
         watched = el
         ro?.disconnect()
@@ -661,7 +663,7 @@ export function TourOverlay({
       mo.disconnect()
       ro?.disconnect()
     }
-  }, [step.anchor, rectProp, isCard])
+  }, [focusAnchor, rectProp, isCard])
 
   // The secondary holes can appear after the step starts (the Repos tab opens its form), so they are
   // sampled on a slow timer instead of being measured once.
@@ -777,13 +779,12 @@ export function TourOverlay({
         }
         return
       }
-      if (event.key === 'ArrowLeft' && !isAction) {
+      if (event.key === 'ArrowLeft') {
         event.preventDefault()
         onBack()
         return
       }
       if ((event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowRight') && !onButton) {
-        if (isAction) return
         event.preventDefault()
         if (isLast) onFinish()
         else onNext()
@@ -813,18 +814,6 @@ export function TourOverlay({
         return
       }
 
-      // Waiting for the target to mount: no stops exist yet, so Tab stays natural or a keyboard
-      // user could never reach the titles either. Once the hole is up the card trap applies.
-      if (
-        (isAction ||
-          step.completion !== undefined ||
-          step.waitUntilRoute !== undefined ||
-          step.completeOnRoute !== undefined) &&
-        document.querySelector('[data-testid="tour-spotlight"]') === null
-      ) {
-        return
-      }
-
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault()
         last.focus()
@@ -841,22 +830,8 @@ export function TourOverlay({
   }, [confirming, step.id, step.anchor, step.alsoAnchors, step.completion, step.waitUntilRoute, step.completeOnRoute, isAction, isLast, onBack, onFinish, onNext, appDialogOpen])
 
   const hole =
-    geo === null || geo.anchor !== step.anchor ? null : holeFor(geo.rect, geo.radius)
+    geo === null || geo.anchor !== focusAnchor ? null : holeFor(geo.rect, geo.radius)
   const holes = hole === null ? [] : [hole, ...alsoHoles]
-  /**
-   * A step whose target has not mounted yet: it waits for the user to open a title page, pick a
-   * source, or for a slow screen to load. With no hole there is nothing to aim at, and a
-   * full-window blocker would eat the very clicks that get there. The dim and the blockers step
-   * aside until the anchor appears; the card (and its Next) stays. Pure info/card steps without a
-   * completion keep the full blocker — the host skips them at the anchor deadline instead.
-   */
-  const awaitingAnchor =
-    !isCard &&
-    holes.length === 0 &&
-    (isAction ||
-      step.completion !== undefined ||
-      step.waitUntilRoute !== undefined ||
-      step.completeOnRoute !== undefined)
   // Place against every hole, not just the anchor: with also-holes live (tab + picker + panel),
   // a card placed from the anchor alone can sit right on top of the next control to touch.
   const placementHole = hole === null ? null : unionHole(holes)
@@ -867,13 +842,6 @@ export function TourOverlay({
   const sheet = placement.sheet || vw < SHEET_BREAKPOINT
   const Icon = ICONS[step.icon ?? 'sparkles']
   const shortcutKeys = step.shortcut?.split('+') ?? []
-
-  const morph = reduced
-    ? undefined
-    : `top ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1), left ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1), right ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1), bottom ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1), width ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1), height ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1), border-radius ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1)`
-
-  /** The empty space around the cut-outs: transparent, and the only part that takes a click. */
-  const blockers = scrimCells(holes, vw, vh)
 
   const progressBar =
     progress === null ? null : (
@@ -914,7 +882,7 @@ export function TourOverlay({
       {/* 1. One scrim carries the dim, clipped by one shape with the target cut out. No blur
              anywhere: everything inside the cut-out renders exactly as it does with no tour.
              While an app dialog is open (repo-add confirmation) the tour yields entirely. */}
-      {appDialogOpen || awaitingAnchor ? null : (
+      {appDialogOpen ? null : (
         <Spotlight
           holes={holes}
           pulse={isAction && !celebrate}
@@ -923,31 +891,76 @@ export function TourOverlay({
         />
       )}
 
-      {/* 2. Everything outside the cut-outs is inert. These cells ARE the empty space: the holes
-             contain no overlay element at all, so a click inside one reaches the real control. */}
-      {appDialogOpen || awaitingAnchor ? null : blockers.map((cell, i) => (
+      {/* 2. Full-window click shield (automatic tour): the page behind the dim is inert, so a
+             real click anywhere does nothing. The director acts by dispatching events on the
+             targets themselves, which hit-testing arrives at regardless of the shield. */}
+      {appDialogOpen ? null : (
         <div
-          key={i}
-          className="pointer-events-auto absolute"
-          style={{ ...cell, transition: morph }}
-          data-testid="tour-blocker"
+          className="pointer-events-auto absolute inset-0"
+          data-testid="tour-shield"
           aria-hidden="true"
-        />
-      ))}
-
-      {/* 6. Show, don't tell: a ghost cursor on info steps, once per step. */}
-      {isCard ? null : (
-        <TourGhostCursor
-          key={step.id}
-          anchor={step.demoAnchor ?? step.anchor}
-          play={holes.length > 0 && !celebrate && !appDialogOpen}
-          reducedMotion={reduced}
         />
       )}
 
+      {step.tour === 'app' ? (
+        <div className="pointer-events-none absolute inset-x-0 top-14 z-[125] flex justify-center">
+          <div
+            data-testid="tour-demo-chip"
+            aria-hidden="true"
+            className="flex items-center gap-1.5 rounded-pill border border-white/10 bg-surface-raised/85 px-3 py-1 text-[11px] font-medium tracking-wide text-text-muted shadow-[0_10px_30px_rgba(0,0,0,0.45)] motion-safe:animate-[tour-rise_380ms_cubic-bezier(0.22,1,0.36,1)] motion-safe:[animation-fill-mode:both] motion-reduce:animate-none"
+          >
+            <span className="size-1.5 rounded-full bg-emerald-300/80" aria-hidden="true" />
+            Demo — sample content
+          </div>
+        </div>
+      ) : null}
+
+      {/* 3. The director's virtual cursor, gliding between targets (transform only). */}
+      {cursor !== undefined && cursor !== null && cursor.visible ? (
+        <TourCursor x={cursor.x} y={cursor.y} pressing={cursor.pressing} reduced={reduced} />
+      ) : null}
+
       {isCard ? (
         <CardFrame centered label={step.title}>
-          {step.kind === 'welcome' ? (
+          {confirming ? (
+            <div data-testid="tour-pause-confirm">
+              <h2 className="flex items-center justify-center gap-2 text-[17px] font-semibold text-text">
+                <span className="inline-block size-2 rounded-full bg-accent" aria-hidden="true" />
+                Leave the tour?
+              </h2>
+              <p className="mx-auto mt-2 max-w-[320px] text-center text-[13.5px] leading-[1.55] text-text-muted">
+                Resume later picks up at this step. Ending marks the tour done — you can replay it
+                from Settings &gt; About.
+              </p>
+              <div className="mt-5 flex gap-2">
+                <button
+                  ref={keepGoingRef}
+                  type="button"
+                  onClick={() => setConfirmStep(null)}
+                  data-testid="tour-keep-going"
+                  className="hit-target btn-primary flex-1 cursor-pointer rounded-[10px] px-4 py-2.5 text-[13px] font-semibold"
+                >
+                  Keep going
+                </button>
+                <button
+                  type="button"
+                  onClick={onPause}
+                  data-testid="tour-pause"
+                  className="hit-target cursor-pointer rounded-[10px] border border-border px-4 py-2.5 text-[13px] font-semibold text-text-muted transition-colors hover:border-accent hover:text-text"
+                >
+                  Resume later
+                </button>
+                <button
+                  type="button"
+                  onClick={onEndTour}
+                  data-testid="tour-end"
+                  className="hit-target cursor-pointer rounded-[10px] border border-border px-4 py-2.5 text-[13px] font-semibold text-danger transition-colors hover:border-danger hover:text-danger"
+                >
+                  End tour
+                </button>
+              </div>
+            </div>
+          ) : step.kind === 'welcome' ? (
             <div data-testid="tour-welcome">
               <span
                 className="relative mx-auto mb-5 grid size-16 place-items-center rounded-[20px] bg-accent/10 ring-1 ring-accent/25 motion-safe:animate-[tour-rise_460ms_cubic-bezier(0.22,1,0.36,1)] motion-safe:[animation-delay:60ms] motion-safe:[animation-fill-mode:both] motion-reduce:animate-none"
@@ -1145,25 +1158,6 @@ export function TourOverlay({
                 </div>
               ) : null}
 
-              {isAction ? (
-                <div className="mt-3 rounded-[10px] bg-accent/[0.08] px-3 py-2" data-testid="tour-action-hint">
-                  <span className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-accent">
-                    {celebrate ? (
-                      <>
-                        <Check size={11} strokeWidth={3} /> Done
-                      </>
-                    ) : (
-                      'Your turn'
-                    )}
-                  </span>
-                  <p className="mt-1 text-[12px] leading-[1.5] text-text-muted">
-                    {celebrate
-                      ? 'Nice — moving on.'
-                      : (step.hint ?? 'Do the highlighted action, or skip this step.')}
-                  </p>
-                </div>
-              ) : null}
-
               <div className="mt-4 flex items-center gap-2">
                 {progress !== null && progress.index > 0 ? (
                   <button
@@ -1175,17 +1169,6 @@ export function TourOverlay({
                     Back
                   </button>
                 ) : null}
-                {isAction ? (
-                  <button
-                    type="button"
-                    ref={primaryRef}
-                    onClick={onSkipStep}
-                    data-testid="tour-skip-step"
-                    className="hit-target cursor-pointer rounded-[9px] border border-border px-2.5 py-1.5 text-[12px] text-text-muted transition-colors hover:border-accent hover:text-text"
-                  >
-                    Skip step
-                  </button>
-                ) : null}
                 <button
                   type="button"
                   onClick={onEndTour}
@@ -1194,18 +1177,40 @@ export function TourOverlay({
                 >
                   Skip tour
                 </button>
-                <div className="ml-auto">
-                  {isAction ? null : (
+                {autoplay !== undefined && onToggleAutoplay !== undefined ? (
+                  <>
                     <button
                       type="button"
-                      ref={isAction ? undefined : primaryRef}
-                      onClick={() => (isLast ? onFinish() : onNext())}
-                      data-testid="tour-next"
-                      className="hit-target btn-primary cursor-pointer rounded-[9px] px-3.5 py-1.5 text-[12px] font-semibold"
+                      data-testid="tour-autoplay"
+                      aria-pressed={autoplay}
+                      onClick={onToggleAutoplay}
+                      className="hit-target cursor-pointer rounded-[9px] border border-border px-2.5 py-1.5 text-[12px] text-text-muted transition-colors hover:border-accent hover:text-text"
                     >
-                      {isLast ? 'Finish' : 'Next'}
+                      Auto-play
                     </button>
-                  )}
+                    {autoplay && onTogglePause !== undefined ? (
+                      <button
+                        type="button"
+                        data-testid="tour-autoplay-pause"
+                        aria-pressed={paused ?? false}
+                        onClick={onTogglePause}
+                        className="hit-target cursor-pointer rounded-[9px] px-2.5 py-1.5 text-[12px] text-text-muted transition-colors hover:bg-white/5 hover:text-text"
+                      >
+                        {paused ? 'Resume' : 'Pause'}
+                      </button>
+                    ) : null}
+                  </>
+                ) : null}
+                <div className="ml-auto">
+                  <button
+                    type="button"
+                    ref={primaryRef}
+                    onClick={() => (isLast ? onFinish() : onNext())}
+                    data-testid="tour-next"
+                    className="hit-target btn-primary cursor-pointer rounded-[9px] px-3.5 py-1.5 text-[12px] font-semibold"
+                  >
+                    {isLast ? 'Finish' : 'Next'}
+                  </button>
                 </div>
               </div>
 
@@ -1213,22 +1218,62 @@ export function TourOverlay({
                 className="mt-3 flex items-center gap-1.5 text-[10.5px] text-text-subtle/80"
                 data-testid="tour-keys"
               >
-                {isAction ? (
-                  <span>Esc leaves · Skip step moves on</span>
-                ) : (
-                  <>
-                    <Keycap>←</Keycap>
-                    <Keycap>→</Keycap>
-                    <span className="ml-0.5">move</span>
-                    <Keycap>Esc</Keycap>
-                    <span>leave</span>
-                  </>
-                )}
+                <Keycap>←</Keycap>
+                  <Keycap>→</Keycap>
+                  <span className="ml-0.5">move</span>
+                  <Keycap>Esc</Keycap>
+                  <span>leave</span>
               </div>
             </div>
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+/** The director's virtual cursor: a clear arrow that glides (transform only) and presses. */
+function TourCursor({
+  x,
+  y,
+  pressing,
+  reduced
+}: {
+  x: number
+  y: number
+  pressing: boolean
+  reduced: boolean
+}): React.JSX.Element {
+  return (
+    <div
+      aria-hidden="true"
+      data-testid="tour-cursor"
+      className="pointer-events-none absolute left-0 top-0 z-[130]"
+      style={{
+        transform: `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`,
+        transition: reduced ? undefined : 'transform 750ms cubic-bezier(0.22,1,0.36,1)'
+      }}
+    >
+      <svg
+        width="26"
+        height="26"
+        viewBox="0 0 24 24"
+        style={{
+          transform: `scale(${pressing ? 0.82 : 1})`,
+          transition: reduced ? undefined : 'transform 150ms ease-out'
+        }}
+      >
+        <path
+          d="M4 2 L20 12 L11 13.5 L15 21 L12.5 22.2 L8.8 14.5 L4 19 Z"
+          fill="white"
+          stroke="black"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+      </svg>
+      {pressing ? (
+        <span className="absolute -left-2 -top-2 size-9 rounded-full border-2 border-accent" />
+      ) : null}
     </div>
   )
 }

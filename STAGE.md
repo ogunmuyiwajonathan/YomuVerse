@@ -2,6 +2,14 @@
 
 ## Active
 
+- Stage: Automatic showcase tours + in-memory demo mode + fake-fixture removal (FR-UI-09/FR-RDR-50) — done (2026-12-14)
+- Goal: Tours are hands-off presentations (Next/Back/Skip tour, virtual cursor, full click shield, optional autoplay+pause) running on demo data at the IPC boundary; no fake Local source/Series Alpha/Beta in normal runs.
+- Files in play: `src/main/demo/`, `src/main/ipc/index.ts`, `src/shared/{api,localSource}.ts`, `src/preload/index.ts`, `src/renderer/src/features/tour/*`, `src/renderer/src/app/AppRoutes.tsx`, `src/renderer/src/features/reader/{Reader,ReaderSettingsPanel}.tsx`.
+- Evidence (2026-12-14): tsc web+node clean, eslint 0 errors, vitest tour/demo/local 58/58, build green. Live on clean profile `tour-auto` (deleted after): welcome→sidebar→extensions (demo install)→discover (demo search)→details (demo library)→download (finished) hands-off; shield click no-op; Back restores demo snapshots; autoplay to finish; settings byte-identical excl. tours keys; quit mid-tour resumes at same step; reader tour leaves saved reading settings unchanged; 125% — welcome in-window, Esc confirm, End tour exits demo. Demo chip restyled to quiet dark glass at owner's request.
+- Next step: tick FR-UI-09/FR-RDR-50 acceptance boxes in info docs; then stage plan item 5.
+- Blockers: none.
+- Last update: 2026-12-14
+
 **Remaining stage plan (Session 2, 2026-12-11) — in order, not reordered:**
 1. Priority A leftovers (FR-DATA-*, FR-DL-08/09, FR-BRW-06/10, FR-DET-12): verify each built item, finish what is open (global-search duplicate detection, backup scheduler), no new FR-BAK series.
 2. Library polish (FR-LIB-16/08, unread badges, Continue reading row, private mode): verify and close.

@@ -33,3 +33,29 @@ export function localSourceFolderName(dir: string): string {
   const parts = dir.split(/[\\/]+/).filter(Boolean)
   return parts.at(-1) ?? dir
 }
+
+/** True for the engine's built-in Local source — the entry the engine itself names "fake extension". */
+export function isLocalSourcePackage(pkgName: string | null | undefined): boolean {
+  return pkgName === LOCAL_SOURCE_PACKAGE
+}
+
+/**
+ * Drop the built-in Local source from a source list while no local folder is chosen
+ * (FR-DL-08): with nothing indexed it is only an empty fake-looking entry in the picker.
+ */
+export function withoutLocalSource<T extends { extension: { pkgName: string } }>(
+  entries: readonly T[],
+  hasLocalDir: boolean
+): readonly T[] {
+  if (hasLocalDir) return entries
+  return entries.filter((entry) => !isLocalSourcePackage(entry.extension.pkgName))
+}
+
+/** Same rule for the Extensions list, whose rows carry the package name directly. */
+export function withoutLocalExtension<T extends { pkgName: string }>(
+  entries: readonly T[],
+  hasLocalDir: boolean
+): readonly T[] {
+  if (hasLocalDir) return entries
+  return entries.filter((entry) => !isLocalSourcePackage(entry.pkgName))
+}

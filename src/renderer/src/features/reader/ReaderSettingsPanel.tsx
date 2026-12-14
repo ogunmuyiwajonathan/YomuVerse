@@ -256,6 +256,7 @@ export function ReaderSettingsPanel({
             onClick={onClose}
             aria-label="Close reader settings"
             data-testid="reader-settings-close"
+            data-tour="reader-settings-close"
             className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-hover-tint hover:text-text"
           >
             <X className="size-4" />
@@ -268,7 +269,7 @@ export function ReaderSettingsPanel({
           top, with the same values, range and reset. The section is here at every width so the
           tour and the reader's memory of the panel do not depend on how wide the window is.
         */}
-        <section className="space-y-1" data-testid="reader-settings-zoom-fit">
+        <section className="space-y-1" data-testid="reader-settings-zoom-fit" data-tour="reader-settings-fit">
           <h3 className={`${HEADING} px-2 pt-1`}>
             <ZoomIn className={ICON} />
             {FIT_ZOOM_SECTION_TITLE}
