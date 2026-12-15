@@ -155,16 +155,63 @@ function escapeXml(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
 
-/** A neutral generated cover: two-stop gradient varied by seed, title text centred. */
+/**
+ * Generated cover (owner, 2026-12-15 polish): gradient sky, burst star, speed
+ * lines and screentone — the resources/ look without copying any real art.
+ * Vector SVG, so it stays crisp at 4K screenshot scale.
+ */
 function coverFor(title: DemoTitle): string {
+  let state = (title.seed * 997 + 13) >>> 0
+  const rand = (): number => {
+    state = (state * 1664525 + 1013904223) >>> 0
+    return state / 0xffffffff
+  }
   const hue = (title.seed * 47 + 200) % 360
+  const hue2 = (hue + 55) % 360
+  const cx = 300
+  const cy = 330
+  let burst = ''
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2
+    const r = i % 2 === 0 ? 235 : 150 + rand() * 40
+    burst += `${i === 0 ? 'M' : 'L'}${(cx + Math.cos(a) * r).toFixed(1)} ${(cy + Math.sin(a) * r).toFixed(1)}`
+  }
+  burst += 'Z'
+  let speed = ''
+  for (let i = 0; i < 16; i++) {
+    const a = rand() * Math.PI * 2
+    const r1 = 250 + rand() * 80
+    const r2 = r1 + 120 + rand() * 160
+    speed += `<line x1="${(cx + Math.cos(a) * r1).toFixed(0)}" y1="${(cy + Math.sin(a) * r1).toFixed(0)}" x2="${(cx + Math.cos(a) * r2).toFixed(0)}" y2="${(cy + Math.sin(a) * r2).toFixed(0)}" stroke="rgba(255,255,255,0.16)" stroke-width="3"/>`
+  }
+  const words = title.title.split(/\s+/)
+  const lines: string[] = []
+  for (const w of words) {
+    const last = lines[lines.length - 1]
+    if (last !== undefined && last.length + w.length < 14) lines[lines.length - 1] = `${last} ${w}`
+    else lines.push(w)
+  }
+  const titleText = lines
+    .map(
+      (line, i) =>
+        `<text x="303" y="${302 + i * 62}" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="52" fill="rgba(0,0,0,0.35)">${escapeXml(line)}</text>` +
+        `<text x="300" y="${300 + i * 62}" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="52" fill="#ffffff">${escapeXml(line)}</text>`
+    )
+    .join('')
   const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="420" viewBox="0 0 300 420">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="840" viewBox="0 0 600 840">` +
     `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">` +
-    `<stop offset="0" stop-color="hsl(${hue} 45% 32%)"/><stop offset="1" stop-color="hsl(${(hue + 50) % 360} 50% 55%)"/>` +
-    `</linearGradient></defs><rect width="300" height="420" fill="url(#g)"/>` +
-    `<circle cx="230" cy="80" r="90" fill="rgba(255,255,255,0.12)"/>` +
-    `<text x="150" y="215" text-anchor="middle" font-family="sans-serif" font-size="24" fill="rgba(255,255,255,0.92)">${escapeXml(title.title)}</text>` +
+    `<stop offset="0" stop-color="hsl(${hue} 55% 30%)"/><stop offset="0.55" stop-color="hsl(${hue2} 60% 45%)"/><stop offset="1" stop-color="hsl(${(hue2 + 40) % 360} 55% 62%)"/>` +
+    `</linearGradient>` +
+    `<pattern id="tone" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2" fill="rgba(255,255,255,0.20)"/></pattern></defs>` +
+    `<rect width="600" height="840" fill="url(#g)"/>` +
+    `<path d="${burst}" fill="rgba(255,255,255,0.10)"/>${speed}` +
+    `<rect y="560" width="600" height="280" fill="url(#tone)"/>` +
+    `<circle cx="478" cy="128" r="64" fill="rgba(255,255,255,0.18)"/>` +
+    `<circle cx="478" cy="128" r="40" fill="rgba(255,255,255,0.22)"/>` +
+    titleText +
+    `<rect y="756" width="600" height="84" fill="rgba(0,0,0,0.28)"/>` +
+    `<text x="300" y="796" text-anchor="middle" font-family="sans-serif" font-size="21" letter-spacing="6" fill="rgba(255,255,255,0.92)">DEMO EDITION</text>` +
     `</svg>`
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
 }
@@ -351,27 +398,70 @@ function demoPageFor(chapterId: number, pageIndex: number): string {
     state = (state * 1664525 + 1013904223) >>> 0
     return state / 0xffffffff
   }
-  const shades = ['#2b3245', '#46506b', '#6b7894', '#98a2b8', '#c3c9d9']
-  const rect = (x: number, y: number, w: number, h: number, fill: string): string =>
-    `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}"/>`
+  const hue = Math.floor(rand() * 360)
+  const grads: string[] = []
+  let gradCount = 0
+  const panel = (x: number, y: number, w: number, h: number): string => {
+    const variant = Math.floor(rand() * 4)
+    const h1 = (hue + Math.floor(rand() * 120)) % 360
+    const gid = `pg${gradCount++}`
+    grads.push(
+      `<linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${h1} 45% ${62 + Math.floor(rand() * 14)}%)"/><stop offset="1" stop-color="hsl(${(h1 + 45) % 360} 50% ${38 + Math.floor(rand() * 12)}%)"/></linearGradient>`
+    )
+    let inner = ''
+    if (variant === 0) {
+      const sx = x + 40 + rand() * Math.max(w - 80, 10)
+      const sy = y + 34 + rand() * 40
+      inner += `<circle cx="${sx.toFixed(0)}" cy="${sy.toFixed(0)}" r="${(26 + rand() * 14).toFixed(0)}" fill="rgba(255,255,255,0.85)"/>`
+      for (let i = 0; i < 5; i++) {
+        const ly = y + 18 + rand() * Math.max(h - 36, 10)
+        inner += `<line x1="${x + 14}" y1="${ly.toFixed(0)}" x2="${x + w - 14}" y2="${(ly + (rand() - 0.5) * 26).toFixed(0)}" stroke="rgba(255,255,255,0.35)" stroke-width="3"/>`
+      }
+    } else if (variant === 1) {
+      const base = y + h - 16
+      inner += `<path d="M${x} ${base} Q${(x + w * 0.3).toFixed(0)} ${(y + h * 0.45).toFixed(0)} ${(x + w * 0.55).toFixed(0)} ${base - 18} T${x + w} ${base - 30} V${y + h} H${x} Z" fill="rgba(10,14,24,0.55)"/>`
+      inner += `<circle cx="${(x + w * 0.72).toFixed(0)}" cy="${(y + h * 0.3).toFixed(0)}" r="20" fill="rgba(255,255,255,0.8)"/>`
+    } else if (variant === 2) {
+      inner += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#tone)"/>`
+      inner += `<circle cx="${(x + w / 2).toFixed(0)}" cy="${(y + h / 2).toFixed(0)}" r="${(Math.min(w, h) * 0.22).toFixed(0)}" fill="rgba(255,255,255,0.5)"/>`
+    } else {
+      inner += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(8,10,18,0.35)"/>`
+      for (let i = 0; i < 7; i++) {
+        inner += `<rect x="${(x + 18 + rand() * Math.max(w - 36, 10)).toFixed(0)}" y="${(y + 16 + rand() * Math.max(h - 32, 10)).toFixed(0)}" width="7" height="7" fill="rgba(255,214,120,0.9)"/>`
+      }
+    }
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${gid})" stroke="#1c2333" stroke-width="5"/>${inner}`
+  }
+  const bubble = (x: number, y: number, w: number): string => {
+    const lines = 2 + Math.floor(rand() * 2)
+    let text = ''
+    for (let i = 0; i < lines; i++) {
+      text += `<rect x="${(x - w / 2 + 18).toFixed(0)}" y="${y - 16 + i * 15}" width="${(w - 36 - rand() * 30).toFixed(0)}" height="7" rx="3" fill="#9aa3b5"/>`
+    }
+    return (
+      `<polygon points="${x - 18},${y + 22} ${x + 6},${y + 22} ${x - 26},${y + 52}" fill="#ffffff" stroke="#1c2333" stroke-width="3"/>` +
+      `<ellipse cx="${x}" cy="${y}" rx="${w / 2}" ry="${26 + lines * 7}" fill="#ffffff" stroke="#1c2333" stroke-width="3"/>${text}`
+    )
+  }
   let panels = ''
   let y = 36
-  while (y < 1040) {
-    const h = 150 + Math.floor(rand() * 170)
-    const wide = rand() > 0.45
-    panels += rect(36, y, 728, h, shades[Math.floor(rand() * shades.length)]!)
-    if (!wide) {
-      panels += rect(376, y + h + 12, 388, Math.min(190, 1080 - y - h), shades[Math.floor(rand() * shades.length)]!)
+  while (y < 1000) {
+    const h = 170 + Math.floor(rand() * 150)
+    panels += panel(36, y, 728, h)
+    if (rand() > 0.5) {
+      panels += bubble(220 + rand() * 360, y + 44, 200 + rand() * 120)
     }
-    y += h + 22
+    y += h + 20
   }
   const found = findChapter(chapterId)
   const label = found === null ? 'Demo chapter' : `${found.title.title} - Chapter ${found.chapter.chapterNumber}`
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1140" viewBox="0 0 800 1140">` +
-    `<rect width="800" height="1140" fill="#f5f2ea"/>${panels}` +
-    `<ellipse cx="400" cy="1058" rx="230" ry="34" fill="#ffffff" stroke="#2b3245" stroke-width="3"/>` +
-    `<text x="400" y="1066" text-anchor="middle" font-family="sans-serif" font-size="21" fill="#2b3245">Demo page ${pageIndex + 1}</text>` +
+    `<defs>${grads.join('')}` +
+    `<pattern id="tone" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1.8" fill="rgba(20,26,40,0.28)"/></pattern></defs>` +
+    `<rect width="800" height="1140" fill="#fdfcf8"/>${panels}` +
+    `<ellipse cx="400" cy="1066" rx="230" ry="34" fill="#ffffff" stroke="#1c2333" stroke-width="3"/>` +
+    `<text x="400" y="1074" text-anchor="middle" font-family="sans-serif" font-size="21" fill="#1c2333">Demo page ${pageIndex + 1}</text>` +
     `<text x="400" y="1122" text-anchor="middle" font-family="sans-serif" font-size="19" fill="#6b7280">${escapeXml(label)}</text>` +
     `</svg>`
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
