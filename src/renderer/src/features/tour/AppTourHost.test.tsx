@@ -4,6 +4,7 @@
  * guarantees setup is done before this host mounts).
  */
 import { renderToStaticMarkup } from 'react-dom/server'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
 
@@ -13,9 +14,11 @@ import { useTour } from './tourstore'
 
 function renderHost(): string {
   return renderToStaticMarkup(
-    <MemoryRouter initialEntries={['/library']}>
-      <AppTourHost />
-    </MemoryRouter>
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/library']}>
+        <AppTourHost />
+      </MemoryRouter>
+    </QueryClientProvider>
   )
 }
 

@@ -11,6 +11,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { useSettings } from '@/store/settings'
@@ -61,6 +62,7 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
   const skipStep = useTour((s) => s.skipStep)
   const location = useLocation()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const pausedThisSession = useRef(false)
   const wasAppTourRef = useRef(false)
   const reducedMotion = usePrefersReducedMotion()
@@ -110,6 +112,9 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
       }
       demoEnteredRef.current = true
       snapshotsRef.current.clear()
+      // Drop every cached real response so demo screens can never show a mix
+      // of real and demo cards (owner, 2026-12-15 demo-leak fix).
+      queryClient.clear()
       const steps = stepsFor('app')
       for (let k = 1; k < fromIndex; k++) {
         snapshotsRef.current.set(k, await snapshotNow())
@@ -118,7 +123,7 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
       }
       snapshotsRef.current.set(fromIndex, await snapshotNow())
     },
-    [snapshotNow]
+    [queryClient, snapshotNow]
   )
 
   /** Leave demo mode completely and return to the route the tour started from. */
@@ -127,15 +132,28 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
     clearAutoplayTimer()
     if (demoEnteredRef.current) {
       demoEnteredRef.current = false
-      void window.api.demoExit()
+      void window.api
+        .demoExit()
+        .finally(() => {
+          // Purge again once the main side has actually left demo mode, so a
+          // refetch can never race back into demo data.
+          queryClient.clear()
+          void queryClient.invalidateQueries()
+        })
     }
     snapshotsRef.current.clear()
+    // Purge ALL demo responses from the renderer cache right away, so no demo
+    // card, cover or download can show in the real app after the tour ends
+    // (owner, 2026-12-15). clear() drops the data; invalidate refetches
+    // anything currently mounted with real data.
+    queryClient.clear()
+    void queryClient.invalidateQueries()
     const startRoute = startRouteRef.current
     if (startRoute !== null && `${location.pathname}${location.search}` !== startRoute) {
       navigate(startRoute)
     }
     startRouteRef.current = null
-  }, [clearAutoplayTimer, location.pathname, location.search, navigate])
+  }, [clearAutoplayTimer, location.pathname, location.search, navigate, queryClient])
 
   const finishTour = useCallback((): void => {
     teardown()
