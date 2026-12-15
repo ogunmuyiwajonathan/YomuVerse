@@ -28,17 +28,25 @@
     "engine:fetch": "node scripts/fetch-engine.mjs",
     "engine:codegen": "node scripts/generate-engine-client.mjs",
     "bench:engine": "node scripts/bench-engine.mjs",
-    "readme:check": "node scripts/readme-check.mjs"
+    "readme:check": "node scripts/readme-check.mjs",
+    "build:exe": "electron-vite build && python scripts/make-installer-assets.py && electron-builder --win nsis --config.npmRebuild=false"
   },
   "build": {
     "appId": "com.ogunmuyiwajonathan.yomuverse",
+    "electronDist": "node_modules/electron/dist",
     "productName": "YomuVerse",
+    "compression": "normal",
+    "electronLanguages": [
+      "en-US"
+    ],
     "directories": {
-      "buildResources": "resources"
+      "buildResources": "resources",
+      "output": "release"
     },
     "files": [
       "out/**/*",
-      "resources/icon.ico"
+      "resources/icon.ico",
+      "!**/LICENSES.chromium.html"
     ],
     "asarUnpack": [
       "**/node_modules/better-sqlite3/**"
@@ -67,11 +75,17 @@
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": "always",
+      "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "YomuVerse",
       "deleteAppDataOnUninstall": false,
-      "differentialPackage": true
+      "differentialPackage": true,
+      "installerHeader": "build/installer/header.bmp",
+      "installerSidebar": "build/installer/sidebar.bmp",
+      "installerIcon": "resources/icon.ico",
+      "uninstallerIcon": "resources/icon.ico",
+      "include": "build/installer.nsh",
+      "runAfterFinish": true
     }
   },
   "yomuverse": {
