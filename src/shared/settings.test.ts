@@ -135,7 +135,7 @@ describe('validateSettings — reader mode', () => {
     expect(clampMaxPageWidth(Number.NaN)).toBe(MAX_PAGE_WIDTH_MAX)
   })
 
-  it('keeps the shell zoom inside 80..150 % and rounds to whole percent (D-71)', () => {
+  it('keeps the shell zoom inside 80..125 % and rounds to whole percent (D-71)', () => {
     expect(validateSettings(null).uiZoom).toBe(1)
     expect(validateSettings({ uiZoom: 1.25 }).uiZoom).toBe(1.25)
     expect(validateSettings({ uiZoom: 0.9 }).uiZoom).toBe(0.9)

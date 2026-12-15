@@ -105,7 +105,7 @@ export interface Settings {
   accent: string
   fontScale: number
   /**
-   * Shell zoom, 1 = 100 %, 0.8–1.5. The window is frameless: `WindowBar` counter-scales its own
+   * Shell zoom, 1 = 100 %, 0.8–1.25. The window is frameless: `WindowBar` counter-scales its own
    * height so the Windows caption buttons stay on it at every factor. See D-54 and D-71.
    */
   uiZoom: number
@@ -254,8 +254,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * stops being comfortable at 100 % display scaling.
  */
 export const UI_ZOOM_MIN = 0.8
-/** 150 % is the ceiling: past it the frameless header stops looking like a title bar. */
-export const UI_ZOOM_MAX = 1.5
+/** 125 % is the ceiling: past it the setup wizard and content pages overflow (owner, 2026-12-15). */
+export const UI_ZOOM_MAX = 1.25
 /** Ctrl + and Ctrl − move in tenths, so every step lands on a readable percentage. */
 export const UI_ZOOM_STEP = 0.1
 /** Ctrl 0 returns to the layout everything is designed at. */

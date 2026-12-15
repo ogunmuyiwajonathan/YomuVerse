@@ -5,7 +5,7 @@ import { clampUiZoom } from '@shared/settings'
  * Shell zoom (D-71).
  *
  * The frameless window's caption buttons are drawn by Windows in device pixels, so the page
- * may grow to 150 % and shrink to 80 %. `WindowBar` counter-scales its height by the same
+ * may grow to 125 % and shrink to 80 %. `WindowBar` counter-scales its height by the same
  * factor, which keeps the buttons on a 64 px strip at every setting. `clampUiZoom` owns that
  * range; this module owns the live factor.
  *

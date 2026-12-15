@@ -22,7 +22,7 @@ function paintZoom(value: number): void {
 }
 
 /**
- * Shell zoom (D-71): Ctrl +/=, Ctrl −, Ctrl 0 and Ctrl+wheel, 80–150 %, remembered across
+ * Shell zoom (D-71): Ctrl +/=, Ctrl −, Ctrl 0 and Ctrl+wheel, 80–125 %, remembered across
  * launches. Two separate factors are tracked:
  *
  * - `saved` is the user's choice from the shortcuts, persisted in `settings.uiZoom`.
