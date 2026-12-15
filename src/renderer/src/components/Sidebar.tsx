@@ -16,6 +16,7 @@ import {
 import { chooseSidebarDensity, sidebarScrolls } from '@/lib/sidebarDensity'
 import { resolveShortcuts, shortcutLabelFor } from '@/lib/shortcuts'
 import { useSettings } from '@/store/settings'
+import { useDemoStore } from '@/store/demo'
 import { useUpdaterStore } from '@/store/updater'
 import { hasUpdate } from '@shared/updater/policy'
 
@@ -107,7 +108,10 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
   // FR-ABOUT-05g: a waiting update puts an accent dot on Settings — where the reader would go to
   // turn updates off — and rewrites the version line. Both read the one updater store
   // (FR-ABOUT-05j), so the sidebar and the panel cannot disagree about whether it exists.
-  const updateAvailable = useUpdaterStore((store) => hasUpdate(store))
+  const updateAvailableRaw = useUpdaterStore((store) => hasUpdate(store))
+  // Demo mode stays free of update noise (tour/capture frames): no dot, no suffix.
+  const demoActive = useDemoStore((store) => store.active)
+  const updateAvailable = updateAvailableRaw && !demoActive
   const railBadges = useMemo<Partial<Record<string, SidebarBadge>>>(() => {
     if (!updateAvailable) return badges
     return {
@@ -228,7 +232,14 @@ export function Sidebar({ collapsed, onToggle, version, badges = {} }: SidebarPr
               railCollapsed ? 'invisible' : ''
             }`}
           >
-            <EngineStatusBadge />
+            {demoActive ? (
+              <div className="flex min-w-0 items-center gap-2" data-testid="engine-status-demo">
+                <span className="size-2 shrink-0 rounded-pill bg-success" aria-hidden="true" />
+                <span className="truncate">Engine ready</span>
+              </div>
+            ) : (
+              <EngineStatusBadge />
+            )}
             <div data-testid="sidebar-version">
               v{version}
               {updateAvailable ? ' · Update available' : ''}

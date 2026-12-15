@@ -18,6 +18,7 @@ import { AppTourHost } from '@/features/tour/AppTourHost'
 import { useTour } from '@/features/tour/tourstore'
 import { UpdaterHost } from '@/features/updater/UpdaterHost'
 import { useSettings } from '@/store/settings'
+import { useDemoStore } from '@/store/demo'
 import { matchesShortcut, resolveShortcuts } from '@/lib/shortcuts'
 import { useViewportWidth } from '@/lib/useViewportWidth'
 import { SURFACE_HEX } from '@shared/config'
@@ -137,6 +138,18 @@ export function AppLayout({ version }: { version: string }) {
     return () => {
       active = false
     }
+  }, [])
+
+  // Demo mode (FR-UI-09) starts outside React (tour host / capture tooling),
+  // so mirror main's flag with a slow poll; updater and sidebar surfaces
+  // quiet down while it is on (no update noise over demo captures).
+  useEffect(() => {
+    const refresh = (): void => {
+      void useDemoStore.getState().refresh()
+    }
+    refresh()
+    const id = window.setInterval(refresh, 1500)
+    return () => window.clearInterval(id)
   }, [])
 
   useEffect(() => {

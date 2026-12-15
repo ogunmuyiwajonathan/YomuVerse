@@ -1498,7 +1498,9 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
   // --- Categories (Stage 4, FR-LIB-14) -----------------------------------------------------
 
   ipcMain.handle('categories:list', (): Promise<DiscoveryResult<readonly LibraryCategory[]>> =>
-    discovery.categories()
+    demoMode.isActive()
+      ? Promise.resolve(success(demoMode.categories()))
+      : discovery.categories()
   )
 
   ipcMain.handle(

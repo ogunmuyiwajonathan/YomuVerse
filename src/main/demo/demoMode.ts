@@ -20,7 +20,7 @@ import type {
 } from '@shared/discovery'
 import type { DownloadQueueItem, DownloadStatus, DownloadedChapters } from '@shared/download'
 import type { ExtensionSummary, ExtensionsView, RepoSummary } from '@shared/extensions'
-import type { LibraryEntry } from '@shared/library'
+import type { LibraryCategory, LibraryEntry } from '@shared/library'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -47,7 +47,38 @@ const EXT_BETA: DemoExtension = {
   lang: 'en',
   sourceIds: ['demo-source-three']
 }
-const ALL_EXTENSIONS: readonly DemoExtension[] = [EXT_ALPHA, EXT_BETA]
+const EXT_GAMMA: DemoExtension = {
+  pkgName: 'demo.extension.gamma',
+  name: 'Demo Extension Gamma',
+  lang: 'en',
+  sourceIds: ['demo-source-four', 'demo-source-five']
+}
+const EXT_DELTA: DemoExtension = {
+  pkgName: 'demo.extension.delta',
+  name: 'Demo Extension Delta',
+  lang: 'en',
+  sourceIds: ['demo-source-six']
+}
+const EXT_EPSILON: DemoExtension = {
+  pkgName: 'demo.extension.epsilon',
+  name: 'Demo Extension Epsilon',
+  lang: 'en',
+  sourceIds: ['demo-source-seven']
+}
+const EXT_ZETA: DemoExtension = {
+  pkgName: 'demo.extension.zeta',
+  name: 'Demo Extension Zeta',
+  lang: 'en',
+  sourceIds: ['demo-source-eight']
+}
+const ALL_EXTENSIONS: readonly DemoExtension[] = [
+  EXT_ALPHA,
+  EXT_BETA,
+  EXT_GAMMA,
+  EXT_DELTA,
+  EXT_EPSILON,
+  EXT_ZETA
+]
 
 function demoSource(id: string, name: string, displayName: string, extension: DemoExtension): DiscoverySource {
   return {
@@ -67,7 +98,12 @@ function demoSource(id: string, name: string, displayName: string, extension: De
 const SOURCES: readonly DiscoverySource[] = [
   demoSource('demo-source-one', 'Demo Source One', 'Demo Source One', EXT_ALPHA),
   demoSource('demo-source-two', 'Demo Source Two', 'Demo Source Two', EXT_ALPHA),
-  demoSource('demo-source-three', 'Demo Source Three', 'Demo Source Three', EXT_BETA)
+  demoSource('demo-source-three', 'Demo Source Three', 'Demo Source Three', EXT_BETA),
+  demoSource('demo-source-four', 'Demo Source Four', 'Demo Source Four', EXT_GAMMA),
+  demoSource('demo-source-five', 'Demo Source Five', 'Demo Source Five', EXT_GAMMA),
+  demoSource('demo-source-six', 'Demo Source Six', 'Demo Source Six', EXT_DELTA),
+  demoSource('demo-source-seven', 'Demo Source Seven', 'Demo Source Seven', EXT_EPSILON),
+  demoSource('demo-source-eight', 'Demo Source Eight', 'Demo Source Eight', EXT_ZETA)
 ]
 
 interface DemoTitle {
@@ -89,6 +125,18 @@ const TITLE_NAMES: ReadonlyArray<readonly [string, string[]]> = [
   [
     'demo-source-three',
     ['Cinder Archive', 'Moon Market', 'The Salt Meridian', 'Paper Lanterns', 'Hollow Creek', 'Star Chart']
+  ],
+  [
+    'demo-source-four',
+    ['Amber Meridian', 'Clockwork Harbor', 'The Ivory Post', 'Northlight', 'Sable and Smoke', 'The Vermilion Room']
+  ],
+  [
+    'demo-source-five',
+    ['Lowland Tales', 'The Copper Garden', 'Fable of Ashes', 'Wren Hollow', 'The Long Winter', 'Marigold']
+  ],
+  [
+    'demo-source-six',
+    ['Iron Petal', 'The Ninth Lighthouse', 'Cobalt Fields', 'Ashes of the Harbor', 'The Paper Kingdom', 'Slow Rivers']
   ]
 ]
 
@@ -133,7 +181,19 @@ interface DemoState {
   queue: Map<number, DemoDownload>
   downloaded: Set<number>
   started: boolean
+  /** Highest chapter number marked read per title (demo progress for Updates/Library). */
+  readThrough: Map<number, number>
+  /** Category ids per title in the library. */
+  titleCategories: Map<number, readonly number[]>
 }
+
+/** Demo shelves (FR-LIB-14 shape); ids are stable within a demo session. */
+const DEMO_CATEGORIES: readonly LibraryCategory[] = [
+  { id: 1, name: 'Favourites' },
+  { id: 2, name: 'Currently reading' },
+  { id: 3, name: 'Completed' },
+  { id: 4, name: 'Weekend reads' }
+]
 
 function freshState(): DemoState {
   return {
@@ -142,7 +202,27 @@ function freshState(): DemoState {
     library: new Set(),
     queue: new Map(),
     downloaded: new Set(),
-    started: true
+    started: true,
+    readThrough: new Map<number, number>([
+      [900201, 5],
+      [900301, 12],
+      [900401, 2],
+      [1800301, 8],
+      [2700401, 4],
+      [3600501, 7],
+      [4500601, 1],
+      [5400701, 10]
+    ]),
+    titleCategories: new Map<number, readonly number[]>([
+      [900201, [1]],
+      [900301, [1, 3]],
+      [900401, [2]],
+      [1800301, [3]],
+      [2700401, [2, 4]],
+      [3600501, [1]],
+      [4500601, [4]],
+      [5400701, [2]]
+    ])
   }
 }
 
@@ -166,7 +246,7 @@ function chaptersFor(mangaId: number): DiscoveryChapter[] {
       id: chapterId,
       name: `Chapter ${n}`,
       chapterNumber: n,
-      isRead: false,
+      isRead: n <= (state.readThrough.get(mangaId) ?? 0),
       isDownloaded: state.downloaded.has(chapterId),
       isBookmarked: false,
       uploadDate: DEMO_EPOCH - (CHAPTERS_PER_TITLE - n) * 3 * DAY_MS,
@@ -325,6 +405,8 @@ export const demoMode = {
         state: entry.state
       })),
       downloadedIds: [...state.downloaded],
+      readThrough: [...state.readThrough.entries()],
+      titleCategories: [...state.titleCategories.entries()],
       started: state.started
     })
   },
@@ -336,6 +418,8 @@ export const demoMode = {
       libraryIds?: number[]
       downloads?: Array<{ chapterId: number; progress: number; state: string }>
       downloadedIds?: number[]
+      readThrough?: Array<[number, number]>
+      titleCategories?: Array<[number, number[]]>
       started?: boolean
     }
     state = {
@@ -346,6 +430,8 @@ export const demoMode = {
         (parsed.downloads ?? []).map((d) => [d.chapterId, { progress: d.progress, state: d.state }])
       ),
       downloaded: new Set(parsed.downloadedIds ?? []),
+      readThrough: new Map(parsed.readThrough ?? []),
+      titleCategories: new Map(parsed.titleCategories ?? []),
       started: parsed.started ?? true
     }
     if (active) startTicker()
@@ -391,18 +477,28 @@ export const demoMode = {
   },
 
   libraryList(): readonly LibraryEntry[] {
-    return TITLES.filter((t) => state.library.has(t.id)).map((title) => ({
-      id: title.id,
-      title: title.title,
-      thumbnailUrl: coverFor(title),
-      unreadCount: CHAPTERS_PER_TITLE,
-      sourceId: title.sourceId,
-      sourceName: sourceById(title.sourceId)?.name ?? null,
-      status: 'ONGOING',
-      inLibraryAt: DEMO_EPOCH,
-      categories: [],
-      latestChapterNumber: CHAPTERS_PER_TITLE
-    }))
+    return TITLES.filter((t) => state.library.has(t.id)).map((title) => {
+      const read = state.readThrough.get(title.id) ?? 0
+      return {
+        id: title.id,
+        title: title.title,
+        thumbnailUrl: coverFor(title),
+        unreadCount: CHAPTERS_PER_TITLE - read,
+        sourceId: title.sourceId,
+        sourceName: sourceById(title.sourceId)?.name ?? null,
+        status: read >= CHAPTERS_PER_TITLE ? ('COMPLETED' as const) : ('ONGOING' as const),
+        inLibraryAt: DEMO_EPOCH,
+        categories: (state.titleCategories.get(title.id) ?? [])
+          .map((id) => DEMO_CATEGORIES.find((c) => c.id === id))
+          .filter((c): c is LibraryCategory => c !== undefined),
+        latestChapterNumber: CHAPTERS_PER_TITLE
+      }
+    })
+  },
+
+  /** Demo shelves for the Categories screen and Library tabs. */
+  categories(): readonly LibraryCategory[] {
+    return DEMO_CATEGORIES
   },
 
   librarySet(mangaId: number, inLibrary: boolean): { mangaId: number; inLibrary: boolean } {

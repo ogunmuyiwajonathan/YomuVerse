@@ -18,6 +18,7 @@ import { useQuery } from '@tanstack/react-query'
 import { downloadsPollInterval, summarizeQueue } from '@shared/download'
 import { LAUNCH_CARD_DELAY_MS, type LaunchContext } from '@shared/updater/policy'
 import { useUpdaterStore } from '@/store/updater'
+import { useDemoStore } from '@/store/demo'
 import { LaunchCard } from './LaunchCard'
 import { UpdateButton } from './UpdateButton'
 import { UpdatePanel } from './UpdatePanel'
@@ -49,7 +50,7 @@ export function UpdaterHost({
 }: {
   version: string
   context: UpdaterHostContext
-}): ReactElement {
+}): ReactElement | null {
   const hydrate = useUpdaterStore((store) => store.hydrate)
   const syncRunningVersion = useUpdaterStore((store) => store.syncRunningVersion)
   const setOnline = useUpdaterStore((store) => store.setOnline)
@@ -59,6 +60,9 @@ export function UpdaterHost({
   const online = useUpdaterStore((store) => store.online)
   const phase = useUpdaterStore((store) => store.phase)
   const hasRelease = useUpdaterStore((store) => store.release !== null)
+  // Demo mode (FR-UI-09): no update UI at all - no floating button, card or
+  // panel over tour/capture frames.
+  const demoActive = useDemoStore((store) => store.active)
 
   const { tourActive, inReader, splashVisible, otherPopupOpen, onMainPage } = context
 
@@ -85,14 +89,14 @@ export function UpdaterHost({
   // FR-ABOUT-05l: one check after the shell settles, then a quiet beat. `checkAuto` is what
   // enforces the interval, the auto-check switch and the online gate, so this can fire blindly.
   useEffect(() => {
-    if (splashVisible) return
+    if (splashVisible || demoActive) return
     const first = setTimeout(() => void checkAuto(), LAUNCH_CHECK_DELAY_MS)
     const beat = setInterval(() => void checkAuto(), CHECK_BEAT_MS)
     return () => {
       clearTimeout(first)
       clearInterval(beat)
     }
-  }, [splashVisible, checkAuto])
+  }, [splashVisible, checkAuto, demoActive])
 
   // FR-ABOUT-05h/05l: the restart warning and the auto-download gate both need the chapter
   // queue's depth. It is polled only while an update is actually in play, so the updater adds no
@@ -142,6 +146,8 @@ export function UpdaterHost({
     }, LAUNCH_CARD_DELAY_MS)
     return () => clearTimeout(timer)
   }, [hasRelease, inReader, launchContext, openCard, splashVisible, tourActive])
+
+  if (demoActive) return null
 
   return (
     <>

@@ -7,6 +7,7 @@ import { ScreenHeader } from '@/components/ScreenHeader'
 import { WindowBar } from '@/components/WindowBar'
 import { hasUpdate } from '@shared/updater/policy'
 import { useUpdaterStore } from '@/store/updater'
+import { useDemoStore } from '@/store/demo'
 
 import { AdvancedSettingsBoard } from './AdvancedSettingsBoard'
 import { AppearanceSettingsBoard } from './AppearanceSettingsBoard'
@@ -55,7 +56,9 @@ export function SettingsScreen() {
   const active = sectionFromPath(pathname)
   // FR-ABOUT-05g: the tab that holds the update controls carries the same accent dot as the
   // sidebar, read from the one updater store (FR-ABOUT-05j).
-  const updateAvailable = useUpdaterStore((store) => hasUpdate(store))
+  const updateAvailableRaw = useUpdaterStore((store) => hasUpdate(store))
+  const demoActive = useDemoStore((store) => store.active)
+  const updateAvailable = updateAvailableRaw && !demoActive
 
   return (
     <div className="relative h-full">
