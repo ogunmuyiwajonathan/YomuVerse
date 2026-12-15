@@ -402,8 +402,9 @@ export function validateSettings(parsed: unknown): Settings {
     fontScale: pickNumber(parsed['fontScale'], d.fontScale),
     uiZoom: clampUiZoom(pickNumber(parsed['uiZoom'], d.uiZoom)),
     discoveryEnabled: pickBoolean(parsed['discoveryEnabled'], d.discoveryEnabled),
-    // Forced off until the desktop release + auto-updater ships (owner 2026-12-03).
-    novelsEnabled: false,
+    // FR-NOV-01: respects the saved choice (default off). Forcing it back to false here made
+    // the Settings toggle dead; the lazy routes keep startup cost at zero while it is off.
+    novelsEnabled: pickBoolean(parsed['novelsEnabled'], d.novelsEnabled),
     novelPluginLanguages: pickLanguages(parsed['novelPluginLanguages']),
     showAdultContent: pickBoolean(parsed['showAdultContent'], d.showAdultContent),
     adultConfirmedAt: typeof adultAt === 'string' || adultAt === null ? adultAt : d.adultConfirmedAt,

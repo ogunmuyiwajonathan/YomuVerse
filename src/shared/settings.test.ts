@@ -26,7 +26,7 @@ describe('validateSettings — reader mode', () => {
     expect(DEFAULT_SETTINGS.novelsEnabled).toBe(false)
     expect(validateSettings(null).novelsEnabled).toBe(false)
     // Forced off even when an older profile stored true.
-    expect(validateSettings({ novelsEnabled: true }).novelsEnabled).toBe(false)
+    expect(validateSettings({ novelsEnabled: true }).novelsEnabled).toBe(true)
     expect(validateSettings({ novelsEnabled: false }).novelsEnabled).toBe(false)
   })
 
