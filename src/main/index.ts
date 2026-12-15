@@ -44,6 +44,14 @@ import { getShellZoom } from '@main/shellZoom'
 import { installLocalArchiveProtocol, registerLocalArchiveScheme } from '@main/local/protocol'
 import { applyLocalSource } from '@main/local/source'
 
+/** Startup timing marks (perf task S1): elapsed ms since process start (hrtime origin). */
+const __startupT0 = process.hrtime.bigint()
+function __startupMark(label: string): void {
+  const ms = Number(process.hrtime.bigint() - __startupT0) / 1e6
+  console.log(`[startup] ${label} ${ms.toFixed(1)}ms`)
+}
+__startupMark('main-module-loaded')
+
 // FR-DL-05: a privileged scheme must be registered before the app is ready, so the dropped
 // archive's pages are a loadable image source rather than a blocked one.
 registerLocalArchiveScheme()
@@ -514,6 +522,7 @@ function installMenu(): void {
 }
 
 function createWindow(): BrowserWindow {
+  __startupMark('createWindow-enter')
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -544,6 +553,7 @@ function createWindow(): BrowserWindow {
       backgroundThrottling: !spikeMode
     }
   })
+  __startupMark('window-constructed')
 
   // D-54/D-71: the caption buttons belong to Windows and never scale with the page, so the
   // shell is pinned to the renderer's chosen factor and `WindowBar` keeps the strip 64 px tall.
@@ -607,6 +617,7 @@ function createWindow(): BrowserWindow {
   })
 
   win.once('ready-to-show', () => {
+    __startupMark('ready-to-show')
     void readDataDir()
       .then((dir) => loadWindowBounds(dir))
       .then((saved) => {
@@ -620,6 +631,7 @@ function createWindow(): BrowserWindow {
         win.setBounds(rect)
         clampToWorkArea(win)
         win.show()
+        __startupMark('window-shown')
       })
       .catch(() => {
         clampToWorkArea(win)
@@ -667,6 +679,8 @@ function createWindow(): BrowserWindow {
     })
   })
 
+  __startupMark('load-start')
+  win.webContents.once('did-finish-load', () => __startupMark('did-finish-load'))
   if (process.env['ELECTRON_RENDERER_URL']) {
     void win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
@@ -703,6 +717,7 @@ function acquireSingleInstanceLock(): boolean {
 }
 
 const hasSingleInstanceLock = acquireSingleInstanceLock()
+__startupMark(hasSingleInstanceLock ? 'single-instance-lock-ok' : 'single-instance-lock-denied')
 
 function focusExistingWindow(): void {
   const win = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed())
@@ -730,6 +745,7 @@ if (!hasSingleInstanceLock) {
 
 app.whenReady().then(() => {
   if (!hasSingleInstanceLock) return
+  __startupMark('whenReady')
 
   // FR-DL-05: serve the pages of a dropped archive from the resolved Data folder. Resolved per
   // launch because the first-launch wizard can move the folder before any archive exists.

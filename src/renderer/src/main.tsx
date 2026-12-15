@@ -8,6 +8,12 @@ import { MotionRoot } from './lib/reduceMotion'
 import { startRouteMemory } from './lib/routeMemory'
 import './index.css'
 
+// Startup timing marks (perf task S1): performance.now() is ms since navigation start.
+function __rendererMark(label: string): void {
+  console.log(`[startup-renderer] ${label} ${performance.now().toFixed(1)}ms`)
+}
+__rendererMark('renderer-script-start')
+
 // FR-NAV Back (owner, 2026-11-17): remember the last screen Back may return to, so a title opened
 // from Library goes back to Library instead of falling through to Discover.
 startRouteMemory()
@@ -37,3 +43,6 @@ createRoot(container).render(
     </HashRouter>
   </StrictMode>
 )
+__rendererMark('renderer-render-scheduled')
+requestAnimationFrame(() => __rendererMark('renderer-first-frame'))
+window.addEventListener('load', () => __rendererMark('renderer-load-event'))
