@@ -632,13 +632,20 @@ export function Reader({ fixture }: ReaderProps = {}) {
    */
   const capturePage = useCallback(async (): Promise<void> => {
     if (incognito) return
-    const page = Math.max(1, scrub.page)
-    const url = chapter?.pages[page - 1]?.url
-    if (!url || !chapter) return
-    try {
-      const response = await fetch(url)
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const bytes = new Uint8Array(await response.arrayBuffer())
+    if (!chapter) {
+      toast.error('Could not save that screenshot', 'The chapter is still loading.')
+      return
+    }
+    const page = Math.min(
+      Math.max(1, Math.round(scrub.page) || 1),
+      Math.max(1, chapter.pages.length)
+    )
+    const url = chapter.pages[page - 1]?.url
+    if (!url) {
+      toast.error('Could not save that screenshot', 'This page image is not available yet.')
+      return
+    }
+    const save = async (bytes: Uint8Array): Promise<boolean> => {
       const result = await window.api.screenshotsSave({
         mangaId,
         mangaTitle: chapter.mangaTitle || 'Untitled',
@@ -648,8 +655,39 @@ export function Reader({ fixture }: ReaderProps = {}) {
         sourceUrl: null,
         bytes
       })
-      if (!result.ok) toast.error('Could not save that screenshot', result.error.message)
-      else toast.success('Screenshot saved', `Page ${page} is on your Library shelf.`)
+      if (!result.ok) {
+        toast.error('Could not save that screenshot', result.error.message)
+        return false
+      }
+      toast.success('Screenshot saved', `Page ${page} is on your Library shelf.`)
+      return true
+    }
+    try {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      await save(new Uint8Array(await response.arrayBuffer()))
+      return
+    } catch {
+      // The renderer fetch can be refused (engine auth/CORS) even though the same URL
+      // painted fine as an <img>. Fall through to the rendered image below.
+    }
+    try {
+      const suffix = url.split('/').pop() ?? ''
+      const imgs = [...document.querySelectorAll('img')].filter(
+        (el) => el.complete && el.naturalWidth > 0
+      )
+      const img =
+        imgs.find((el) => el.src === url || (suffix !== '' && el.src.endsWith(suffix))) ?? imgs[0]
+      if (!img) throw new Error('No rendered page image found')
+      const canvas = document.createElement('canvas')
+      canvas.width = img.naturalWidth
+      canvas.height = img.naturalHeight
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('Canvas unavailable')
+      ctx.drawImage(img, 0, 0)
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+      if (!blob) throw new Error('Could not render the page image')
+      await save(new Uint8Array(await blob.arrayBuffer()))
     } catch (error) {
       toast.error('Could not save that screenshot', error instanceof Error ? error.message : String(error))
     }
