@@ -4,6 +4,8 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import type { NovelPluginInstallProgress } from '@shared/novel'
+
 import { createPluginRegistry, type PluginRegistry } from './registry'
 import { BUILTIN_NOVEL_REPO_URL } from './store'
 
@@ -221,5 +223,108 @@ describe('uninstall', () => {
     expect(removed).toEqual(['demo'])
     const code = await readFile(join(dir, 'plugins', 'code', 'demo.js'), 'utf8').catch(() => null)
     expect(code).toBeNull()
+  })
+})
+
+describe('installBatch', () => {
+  /** A second registry on the same folder proves what reached disk, not just memory. */
+  function reopen(): PluginRegistry {
+    return createPluginRegistry({
+      novelsDir: dir,
+      sources: { add: () => {}, remove: () => {}, ids: () => [] },
+      fetchImpl: fakeFetch as unknown as typeof fetch
+    })
+  }
+
+  it('skips plugins that are already installed unless the run reinstalls them', async () => {
+    await registry.addRepo(REPO)
+    await registry.install(REPO, 'demo')
+
+    const skipped = await registry.installBatch(['demo'], { batchId: 'b1' })
+    expect(skipped).toEqual({ batchId: 'b1', outcomes: [], cancelled: false })
+    expect(added).toEqual(['demo:Demo'])
+
+    const reinstalled = await registry.installBatch(['demo'], { batchId: 'b2', reinstall: true })
+    expect(reinstalled.outcomes).toEqual([{ pluginId: 'demo', name: 'Demo', ok: true }])
+    expect(added).toEqual(['demo:Demo', 'demo:Demo'])
+  })
+
+  it('reports one failure without stopping the rest of the run', async () => {
+    await registry.addRepo(REPO)
+    const result = await registry.installBatch(['bad', 'demo'], { batchId: 'b' })
+    expect(result.cancelled).toBe(false)
+    const byId = new Map(result.outcomes.map((outcome) => [outcome.pluginId, outcome]))
+    expect(byId.get('demo')).toEqual({ pluginId: 'demo', name: 'Demo', ok: true })
+    expect(byId.get('bad')).toMatchObject({ pluginId: 'bad', name: 'Bad', ok: false })
+    expect(byId.get('bad')?.error).toMatch(/did not load/)
+    // The failed bundle must not have become a source.
+    expect(added).toEqual(['demo:Demo'])
+  })
+
+  it('fails an id that no enabled repo offers any more', async () => {
+    await registry.addRepo(REPO)
+    await registry.setRepoEnabled(REPO, false)
+    const result = await registry.installBatch(['demo'], { batchId: 'b' })
+    expect(result.outcomes).toEqual([
+      {
+        pluginId: 'demo',
+        name: 'demo',
+        ok: false,
+        error: 'That plugin is not in an enabled repo any more.'
+      }
+    ])
+    expect(added).toEqual([])
+  })
+
+  it('stops the queue on cancel and keeps the items already finished', async () => {
+    await registry.addRepo(REPO)
+    let seen = 0
+    const result = await registry.installBatch(['demo', 'bad', 'demo', 'bad', 'demo', 'bad'], {
+      batchId: 'b',
+      shouldCancel: () => seen > 0,
+      onProgress: (progress) => {
+        if (progress.state === 'progress') seen += 1
+      }
+    })
+    expect(result.cancelled).toBe(true)
+    // The workers already in flight finish; the tail of the queue never starts.
+    expect(result.outcomes.length).toBeGreaterThan(0)
+    expect(result.outcomes.length).toBeLessThan(6)
+    expect(added).toHaveLength(result.outcomes.filter((outcome) => outcome.ok).length)
+  })
+
+  it('reports started, one event per item and a terminal done event', async () => {
+    await registry.addRepo(REPO)
+    const events: NovelPluginInstallProgress[] = []
+    await registry.installBatch(['demo', 'bad'], {
+      batchId: 'b',
+      onProgress: (progress) => events.push(progress)
+    })
+    expect(events[0]).toMatchObject({
+      batchId: 'b',
+      state: 'started',
+      completed: 0,
+      total: 2,
+      installed: 0,
+      failed: 0
+    })
+    expect(events.filter((event) => event.state === 'progress')).toHaveLength(2)
+    expect(events.at(-1)).toMatchObject({
+      state: 'done',
+      completed: 2,
+      installed: 1,
+      failed: 1
+    })
+  })
+
+  it('records installed versions on disk and forgets them on uninstall', async () => {
+    await registry.addRepo(REPO)
+    await registry.installBatch(['demo'], { batchId: 'b' })
+    expect((await registry.catalogue()).installedVersions).toEqual({ demo: '1.0.0' })
+    expect((await reopen().catalogue()).installedVersions).toEqual({ demo: '1.0.0' })
+
+    await registry.uninstall('demo')
+    expect((await registry.catalogue()).installedVersions).toEqual({})
+    expect((await reopen().catalogue()).installedVersions).toEqual({})
   })
 })

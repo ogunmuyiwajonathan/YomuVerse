@@ -26,6 +26,7 @@ import {
 } from '@main/engine/client'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
 import { MAX_CATEGORY_NAME } from '@shared/categories'
+import type { CategoryUpdateRequest, CategoryUpdateResult } from '@shared/categories'
 import {
   MAX_CATEGORY_FLIP,
   type CategoryAssignRequest,
@@ -57,6 +58,7 @@ export interface DiscoveryService {
   createCategory(request: CategoryCreateRequest): Promise<DiscoveryResult<CategoryCreateResult>>
   setCategories(request: CategoryAssignRequest): Promise<DiscoveryResult<CategoryAssignResult>>
   deleteCategory(request: CategoryDeleteRequest): Promise<DiscoveryResult<CategoryDeleteResult>>
+  updateCategory(request: CategoryUpdateRequest): Promise<DiscoveryResult<CategoryUpdateResult>>
 }
 
 const CONTENT_WARNINGS: readonly ContentWarning[] = ['SAFE', 'MIXED', 'NSFW']
@@ -227,7 +229,14 @@ export function toLibraryEntry(manga: EngineManga): LibraryEntry {
  * because the engine stores whatever the source typed.
  */
 function libraryCategories(
-  nodes: ReadonlyArray<{ readonly id?: number; readonly name?: string }> | undefined
+  nodes:
+    | ReadonlyArray<{
+        readonly id?: number
+        readonly name?: string
+        readonly default?: boolean
+        readonly isDefaultCategory?: boolean
+      }>
+    | undefined
 ): LibraryCategory[] {
   const out: LibraryCategory[] = []
   const seen = new Set<number>()
@@ -236,7 +245,11 @@ function libraryCategories(
     const name = node.name?.trim() ?? ''
     if (name === '') continue
     seen.add(node.id)
-    out.push({ id: node.id, name })
+    out.push({
+      id: node.id,
+      name,
+      ...(node.default === true || node.isDefaultCategory === true ? { default: true } : {})
+    })
   }
   return out
 }
@@ -484,6 +497,55 @@ export function createDiscoveryService(options: DiscoveryServiceOptions): Discov
         )
         if (!deleted) return failure('not_found', 'That category is no longer there.')
         return success({ categoryId: request.categoryId })
+      } catch (error) {
+        return errorOf(error, false)
+      }
+    },
+
+    /**
+     * FR-LIB-06: rename and/or set the default grouping. A rename is refused when the trimmed name
+     * is empty, over the limit, or already used by another grouping — two identical chips on the
+     * strip are indistinguishable. The engine's returned category is what the screen adopts.
+     */
+    async updateCategory(
+      request: CategoryUpdateRequest
+    ): Promise<DiscoveryResult<CategoryUpdateResult>> {
+      if (!Number.isSafeInteger(request.categoryId) || request.categoryId < 0) {
+        return failure('failed', 'That is not a category.')
+      }
+      const hasName = request.name !== undefined
+      const hasDefault = request.default !== undefined
+      if (!hasName && !hasDefault) return failure('failed', 'Nothing to change.')
+      if (hasDefault && typeof request.default !== 'boolean') {
+        return failure('failed', 'Default must be true or false.')
+      }
+      const patch: { name?: string; default?: boolean } = {}
+      if (hasName) {
+        const name = (request.name ?? '').trim()
+        if (name === '') return failure('failed', 'Give the category a name.')
+        if (name.length > MAX_CATEGORY_NAME) {
+          return failure('failed', `Keep it under ${MAX_CATEGORY_NAME} characters.`)
+        }
+        patch.name = name
+      }
+      if (hasDefault) patch.default = request.default
+      try {
+        if (patch.name !== undefined) {
+          const existing = await options.withClient((client) => client.libraryCategories())
+          const clash = existing.some(
+            (category) =>
+              category.id !== request.categoryId &&
+              (category.name ?? '').trim().toLowerCase() === patch.name?.toLowerCase()
+          )
+          if (clash) return failure('failed', 'That name is already in use.')
+        }
+        const updated = await options.withClient((client) =>
+          client.updateLibraryCategory(request.categoryId, patch)
+        )
+        if (!updated) return failure('not_found', 'That category is no longer there.')
+        const [category] = libraryCategories([updated])
+        if (!category) return failure('failed', 'The engine did not return that category.')
+        return success({ category })
       } catch (error) {
         return errorOf(error, false)
       }

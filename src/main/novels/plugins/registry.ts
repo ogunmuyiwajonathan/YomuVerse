@@ -16,6 +16,10 @@ import {
   type NovelPluginCatalogue,
   type NovelPluginCatalogueEntry,
   type NovelPluginDetail,
+  type NovelPluginInstallBatchResult,
+  type NovelPluginInstallBatchState,
+  type NovelPluginInstallOutcome,
+  type NovelPluginInstallProgress,
   type NovelPluginManifestEntry,
   type NovelPluginRepo,
   type NovelSearchResult,
@@ -33,6 +37,8 @@ import { createPluginStore, BUILTIN_NOVEL_REPO_URL, type PluginStore } from './s
 const RUN_TIMEOUT_MS = 25_000
 /** A bundle is a few KB of code; anything past this is not a plugin. */
 const MAX_BUNDLE_BYTES = 2 * 1024 * 1024
+/** Batch installs download this many bundles at once: live enough, gentle on the repo host. */
+const INSTALL_CONCURRENCY = 4
 const FETCH_TIMEOUT_MS = 20_000
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -51,6 +57,16 @@ export interface PluginRegistryDeps {
   readonly log?: (message: string) => void
 }
 
+/** How one batch install behaves. */
+export interface InstallBatchOptions {
+  readonly batchId: string
+  /** Update all: re-download installed plugins instead of skipping them. */
+  readonly reinstall?: boolean
+  /** Checked between items; a true return stops the queue (items already running finish). */
+  readonly shouldCancel?: () => boolean
+  readonly onProgress?: (progress: NovelPluginInstallProgress) => void
+}
+
 export interface PluginRegistry {
   catalogue(): Promise<NovelPluginCatalogue>
   addRepo(url: string): Promise<NovelPluginCatalogue>
@@ -58,6 +74,14 @@ export interface PluginRegistry {
   /** Disable stays local: installed sources keep working, the repo just stops showing plugins. */
   setRepoEnabled(url: string, enabled: boolean): Promise<NovelPluginCatalogue>
   install(repoUrl: string, pluginId: string): Promise<NovelPluginManifestEntry>
+  /**
+   * Install many plugins with a small worker pool. Already-installed ids are skipped unless
+   * `reinstall` is set. One failure never aborts the run: it is reported in the outcomes.
+   */
+  installBatch(
+    pluginIds: readonly string[],
+    options: InstallBatchOptions
+  ): Promise<NovelPluginInstallBatchResult>
   uninstall(pluginId: string): Promise<void>
   /**
    * Drop the cached chapter HTML of a novel being deleted. A cache miss is not an error — the
@@ -149,6 +173,24 @@ export function createPluginRegistry({
 }: PluginRegistryDeps): PluginRegistry {
   const store: PluginStore = createPluginStore(novelsDir)
   const loaded = new Map<string, PluginModule>()
+
+  // Installed versions, read once and written through one serialised queue: a batch install runs
+  // several workers at a time, and each must not overwrite the others' entries.
+  let installedVersions: Record<string, string> | null = null
+  let versionsWrite: Promise<void> = Promise.resolve()
+
+  async function ensureVersions(): Promise<Record<string, string>> {
+    installedVersions ??= await store.readVersions()
+    return installedVersions
+  }
+
+  function queueVersionsWrite(): Promise<void> {
+    const snapshot = { ...(installedVersions ?? {}) }
+    versionsWrite = versionsWrite
+      .then(() => store.writeVersions(snapshot))
+      .catch((error) => log(`[plugins] could not save versions: ${describeError(error)}`))
+    return versionsWrite
+  }
 
   /** The only network a plugin gets: bounded, with a browser-shaped UA most sites expect. */
   const fetchApi = async (url: string, init?: RequestInit): Promise<Response> => {
@@ -248,7 +290,12 @@ export function createPluginRegistry({
     }
     plugins.sort((a, b) => a.name.localeCompare(b.name))
 
-    return { repos, plugins, installed: sources.ids() }
+    return {
+      repos,
+      plugins,
+      installed: sources.ids(),
+      installedVersions: { ...(await ensureVersions()) }
+    }
   }
 
   async function addRepo(url: string): Promise<NovelPluginCatalogue> {
@@ -292,6 +339,25 @@ export function createPluginRegistry({
     return catalogue()
   }
 
+  /** Download, compile, save and register one entry. Shared by single and batch installs. */
+  async function installEntry(entry: NovelPluginManifestEntry): Promise<void> {
+    const code = await downloadBundle(entry.url)
+    // Compile before saving: a bundle that cannot load must not become a source that always fails.
+    const storage = createPluginStorage({}, () => {})
+    try {
+      loadPluginModule(code, { fetchApi, storage, log })
+    } catch (error) {
+      throw new Error(`That plugin did not load: ${describeError(error)}`, { cause: error })
+    }
+    await store.writeCode(entry.id, code)
+    loaded.delete(entry.id)
+    sources.add(entry.id, entry.name)
+    const versions = await ensureVersions()
+    versions[entry.id] = entry.version
+    await queueVersionsWrite()
+    log(`[plugins] installed ${entry.id} (${entry.version})`)
+  }
+
   async function install(repoUrl: string, pluginId: string): Promise<NovelPluginManifestEntry> {
     if (pluginIdProblem(pluginId) !== null) throw new Error('That plugin id is not usable.')
     const manifest =
@@ -299,23 +365,88 @@ export function createPluginRegistry({
       ({ url: repoUrl, fetchedAt: Date.now(), entries: await fetchManifest(repoUrl, fetchImpl) } as const)
     const entry = manifest.entries.find((plugin) => plugin.id === pluginId)
     if (entry === undefined) throw new Error('That plugin is not in this repo any more.')
-
-    const code = await downloadBundle(entry.url)
-    // Compile before saving: a bundle that cannot load must not become a source that always fails.
-    const storage = createPluginStorage({}, () => {})
-    try {
-      loadPluginModule(code, { fetchApi, storage, log })
-    } catch (error) {
-      throw new Error(
-        `That plugin did not load: ${describeError(error)}`,
-        { cause: error }
-      )
-    }
-    await store.writeCode(pluginId, code)
-    loaded.delete(pluginId)
-    sources.add(pluginId, entry.name)
-    log(`[plugins] installed ${pluginId} (${entry.version})`)
+    await installEntry(entry)
     return entry
+  }
+
+  /**
+   * Install many plugins at once. The renderer sends ids; the registry owns the repo lookup, the
+   * worker pool and the per-item errors — so one dead site or 404 bundle costs an outcome, not
+   * the run. A cancel stops the queue and lets the items already in flight finish.
+   */
+  async function installBatch(
+    pluginIds: readonly string[],
+    options: InstallBatchOptions
+  ): Promise<NovelPluginInstallBatchResult> {
+    const { batchId, reinstall = false, shouldCancel = () => false, onProgress } = options
+    const outcomes: NovelPluginInstallOutcome[] = []
+
+    function emit(
+      state: NovelPluginInstallBatchState,
+      extra: Pick<NovelPluginInstallProgress, 'pluginId' | 'pluginName' | 'ok' | 'error'> | object = {}
+    ): void {
+      onProgress?.({
+        batchId,
+        state,
+        completed: outcomes.length,
+        total: queue.length,
+        installed: outcomes.filter((outcome) => outcome.ok).length,
+        failed: outcomes.filter((outcome) => !outcome.ok).length,
+        ...extra
+      })
+    }
+
+    function record(pluginId: string, name: string, ok: boolean, error?: string): void {
+      outcomes.push({ pluginId, name, ok, ...(error === undefined ? {} : { error }) })
+      emit('progress', { pluginId, pluginName: name, ok, ...(error === undefined ? {} : { error }) })
+    }
+
+    const installedNow = new Set(sources.ids())
+    const queue = reinstall
+      ? [...pluginIds]
+      : pluginIds.filter((pluginId) => !installedNow.has(pluginId))
+
+    // Resolve ids against enabled repos only: a disabled repo's plugins are hidden in the UI, so
+    // installing one from a stale list would add a source the screen cannot explain.
+    const entries = new Map<string, NovelPluginManifestEntry>()
+    const byUrl = new Map((await store.listManifests()).map((manifest) => [manifest.url, manifest]))
+    for (const repo of await store.readRepos()) {
+      if ((repo.enabled ?? true) === false) continue
+      for (const entry of byUrl.get(repo.url)?.entries ?? []) {
+        if (!entries.has(entry.id)) entries.set(entry.id, entry)
+      }
+    }
+
+    emit('started')
+    let cursor = 0
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        if (shouldCancel()) return
+        const position = cursor
+        cursor += 1
+        if (position >= queue.length) return
+        const pluginId = queue[position]
+        const entry = entries.get(pluginId)
+        if (entry === undefined) {
+          record(pluginId, pluginId, false, 'That plugin is not in an enabled repo any more.')
+          continue
+        }
+        try {
+          await installEntry(entry)
+          record(pluginId, entry.name, true)
+        } catch (error) {
+          record(pluginId, entry.name, false, describeError(error))
+        }
+      }
+    }
+    const workers = Array.from({ length: Math.min(INSTALL_CONCURRENCY, queue.length) }, () =>
+      worker()
+    )
+    await Promise.all(workers)
+
+    const cancelled = shouldCancel()
+    emit(cancelled ? 'cancelled' : 'done')
+    return { batchId, outcomes, cancelled }
   }
 
   async function uninstall(pluginId: string): Promise<void> {
@@ -323,6 +454,11 @@ export function createPluginRegistry({
     await store.removeCode(pluginId)
     await store.removeStorage(pluginId)
     sources.remove(pluginId)
+    const versions = await ensureVersions()
+    if (pluginId in versions) {
+      delete versions[pluginId]
+      await queueVersionsWrite()
+    }
   }
 
   /**
@@ -451,6 +587,7 @@ export function createPluginRegistry({
     removeRepo,
     setRepoEnabled,
     install,
+    installBatch,
     uninstall,
     forgetChapters,
     popular,
