@@ -107,7 +107,7 @@ export interface TourStep {
 }
 
 /**
- * FR-UI-09: a welcome card, five anchored stops, then a closing card.
+ * FR-UI-09: a welcome card, seven anchored stops, then a closing card.
  *
  * Fully automatic (owner, 2026-12-12): the user only presses Next/Back/Skip — the Tour Director
  * glides a virtual cursor and performs every `script` action on the real UI inside an isolated
@@ -156,16 +156,33 @@ export const APP_TOUR_STEPS: readonly TourStep[] = [
     ]
   },
   {
+    id: 'library',
+    tour: 'app',
+    anchor: 'library-start',
+    route: '/library',
+    title: 'Your library, your shelf',
+    body: 'Finished titles, reading progress and new chapters live here, kept tidy with categories.',
+    placement: 'bottom',
+    kind: 'info',
+    icon: 'library',
+    script: [
+      { type: 'moveTo', anchor: 'nav-library' },
+      { type: 'wait', ms: 600 },
+      { type: 'moveTo', anchor: 'library-start' },
+      { type: 'wait', ms: 1200 }
+    ]
+  },
+  {
     id: 'extensions',
     tour: 'app',
     anchor: 'extensions-repos-tab',
     route: '/extensions',
     title: 'Add sources in seconds',
-    body: 'Watch a repo link go in, a source install, and Discover fill up with titles to read.',
+    body: 'Add a repo link, read the trust warning, confirm, then install a source — code from strangers runs with the app’s permissions, so here we only add the demo repository.',
     placement: 'bottom',
     kind: 'info',
     icon: 'puzzle',
-    alsoAnchors: ['repos-add'],
+    alsoAnchors: ['repos-add', 'confirm-dialog-confirm'],
     script: [
       { type: 'click', anchor: 'extensions-repos-tab' },
       { type: 'wait', ms: 700 },
@@ -173,12 +190,16 @@ export const APP_TOUR_STEPS: readonly TourStep[] = [
       { type: 'wait', ms: 300 },
       { type: 'click', anchor: 'repos-add' },
       { type: 'wait', ms: 800 },
+      { type: 'moveTo', anchor: 'confirm-dialog-confirm' },
+      { type: 'wait', ms: 2600 },
       { type: 'click', anchor: 'confirm-dialog-confirm' },
       { type: 'wait', ms: 900 },
       { type: 'click', anchor: 'extensions-list-tab' },
       { type: 'wait', ms: 800 },
+      { type: 'moveTo', anchor: 'extension-install' },
+      { type: 'wait', ms: 700 },
       { type: 'click', anchor: 'extension-install' },
-      { type: 'wait', ms: 1800 }
+      { type: 'wait', ms: 2200 }
     ]
   },
   {
@@ -186,8 +207,8 @@ export const APP_TOUR_STEPS: readonly TourStep[] = [
     tour: 'app',
     anchor: 'browse-sources-tab',
     route: '/browse',
-    title: 'Find something to read',
-    body: 'Open Sources, pick the new one, search — demo titles fill the grid.',
+    title: 'Browse the catalogue',
+    body: 'Pick the source you just installed and its demo titles fill the grid.',
     placement: 'bottom',
     kind: 'info',
     icon: 'compass',
@@ -198,8 +219,24 @@ export const APP_TOUR_STEPS: readonly TourStep[] = [
       { type: 'click', anchor: 'browse-source' },
       { type: 'wait', ms: 700 },
       { type: 'click', anchor: 'browse-source-option' },
-      { type: 'wait', ms: 1000 },
+      { type: 'wait', ms: 1400 },
+      { type: 'moveTo', anchor: 'discover-title' },
+      { type: 'wait', ms: 900 }
+    ]
+  },
+  {
+    id: 'search',
+    tour: 'app',
+    anchor: 'browse-search-input',
+    route: '/browse',
+    title: 'Search for a title',
+    body: 'Type a name and jump straight to matching demo titles.',
+    placement: 'bottom',
+    kind: 'info',
+    icon: 'search',
+    script: [
       { type: 'type', anchor: 'browse-search-input', text: 'Harbor' },
+      { type: 'wait', ms: 400 },
       { type: 'click', anchor: 'browse-search-submit' },
       { type: 'wait', ms: 1400 },
       { type: 'moveTo', anchor: 'discover-title' },

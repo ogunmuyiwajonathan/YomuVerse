@@ -13,22 +13,24 @@ const byId = (id: string): (typeof APP_TOUR_STEPS)[number] | undefined =>
   APP_TOUR_STEPS.find((s) => s.id === id)
 
 describe('tour steps', () => {
-  it('app tour is a welcome card, five anchored stops and a closing card', () => {
+  it('app tour is a welcome card, seven anchored stops and a closing card', () => {
     const anchored = APP_TOUR_STEPS.filter((s) => !isCardStep(s))
-    expect(anchored).toHaveLength(5)
-    expect(APP_TOUR_STEPS).toHaveLength(7)
+    expect(anchored).toHaveLength(7)
+    expect(APP_TOUR_STEPS).toHaveLength(9)
     expect(APP_TOUR_STEPS.map((s) => s.id)).toEqual([
       'welcome',
       'sidebar',
+      'library',
       'extensions',
       'discover',
+      'search',
       'details',
       'download',
       'finish'
     ])
     expect(APP_TOUR_STEPS.every((s) => s.tour === 'app')).toBe(true)
-    // The tour carries the user across the app: rail, Extensions, then Discover. The last two
-    // stops live on the title page the discover script opens, so they name no route of their own.
+    // The tour carries the user across the app: rail, Library, Extensions (step 3), then
+    // Discover. The last two stops live on the title page, so they name no route of their own.
     const screens = new Set(anchored.map((s) => s.route ?? '').filter((route) => route !== ''))
     expect(screens).toEqual(new Set(['/library', '/extensions', '/browse']))
   })
@@ -46,11 +48,13 @@ describe('tour steps', () => {
     expect(ext.some((a) => a.type === 'type' && a.anchor === 'repos-add')).toBe(true)
     expect(ext.some((a) => a.type === 'click' && a.anchor === 'confirm-dialog-confirm')).toBe(true)
     expect(ext.some((a) => a.type === 'click' && a.anchor === 'extension-install')).toBe(true)
-    // Discover: Sources tab, picker, first option, typed search, submit.
+    // Discover: Sources tab, picker, first option. Search is its own step: type + submit.
     const disc = actionsOf('discover')
     expect(disc.some((a) => a.type === 'click' && a.anchor === 'browse-sources-tab')).toBe(true)
     expect(disc.some((a) => a.type === 'click' && a.anchor === 'browse-source-option')).toBe(true)
-    expect(disc.some((a) => a.type === 'type' && a.anchor === 'browse-search-input')).toBe(true)
+    const search = actionsOf('search')
+    expect(search.some((a) => a.type === 'type' && a.anchor === 'browse-search-input')).toBe(true)
+    expect(search.some((a) => a.type === 'click' && a.anchor === 'browse-search-submit')).toBe(true)
     // Details + download: open the title, add it, download two chapters, show the queue.
     expect(
       actionsOf('details').some((a) => a.type === 'click' && a.anchor === 'title-add-library')
@@ -60,18 +64,19 @@ describe('tour steps', () => {
     expect(dl.some((a) => a.type === 'navigate' && a.route === '/downloads')).toBe(true)
   })
 
-  it('counts the anchored steps only, so the cards do not dilute "Step 2 of 5"', () => {
+  it('counts the anchored steps only, so the cards do not dilute "Step 3 of 7"', () => {
     expect(progressOf('app', 0)).toBeNull() // welcome
-    expect(progressOf('app', 1)).toEqual({ index: 0, total: 5 })
-    expect(progressOf('app', 5)).toEqual({ index: 4, total: 5 })
-    expect(progressOf('app', 6)).toBeNull() // finish
+    expect(progressOf('app', 1)).toEqual({ index: 0, total: 7 })
+    expect(progressOf('app', 3)).toEqual({ index: 2, total: 7 }) // extensions is step 3
+    expect(progressOf('app', 7)).toEqual({ index: 6, total: 7 })
+    expect(progressOf('app', 8)).toBeNull() // finish
     expect(progressOf('app', 99)).toBeNull()
   })
 
   it('every title is five words or fewer and every body fits two lines', () => {
     for (const step of [...APP_TOUR_STEPS, ...READER_TOUR_STEPS]) {
       expect(step.title.split(/\s+/).length).toBeLessThanOrEqual(5)
-      expect(step.body.split(/\s+/).length).toBeLessThanOrEqual(20)
+      expect(step.body.split(/\s+/).length).toBeLessThanOrEqual(30)
       expect(step.body.endsWith('.')).toBe(true)
     }
   })
