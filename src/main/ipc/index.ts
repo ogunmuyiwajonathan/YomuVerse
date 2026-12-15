@@ -29,6 +29,7 @@ import type { BackupScheduler } from '@main/data/backupScheduler'
 import { createStorageMeter, clearCacheDirectory, engineCacheRoots, mangaDownloadSizes, measureStorage, type StorageMeter } from '@main/data/storage'
 import { summarizeTachibk } from '@main/data/tachibk'
 import { createScreenshotService, SCREENSHOTS_SUBDIR, type ScreenshotService } from '@main/data/screenshots'
+import { createDetailsCache } from '@main/db/detailsCache'
 import type { ScreenshotEntry, ScreenshotSaveRequest } from '@shared/screenshots'
 import type { ClearCoversResult } from '@shared/setup'
 import { DATA_LOCATION_FILE, resolveAppDataDir } from '@main/data/dataLocation'
@@ -995,7 +996,38 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
         const demo = demoMode.details(mangaId)
         return Promise.resolve(demo === null ? failure('failed', 'Demo title not found') : success(demo))
       }
-      return discovery.details(mangaId)
+      // Offline fallback (owner, 2026-12-15): every successful engine fetch refreshes the
+      // local details cache; when the engine/source cannot answer, the cached copy is
+      // served instead, so Downloads, the palette and search keep working offline.
+      return (async (): Promise<DiscoveryResult<MangaDetails>> => {
+        const cached = (): MangaDetails | null => {
+          if (appDb === null) return null
+          try {
+            return createDetailsCache(appDb).get(mangaId)
+          } catch {
+            return null
+          }
+        }
+        try {
+          const result = await discovery.details(mangaId)
+          if (result.ok) {
+            if (appDb !== null) {
+              try {
+                createDetailsCache(appDb).put(result.data)
+              } catch {
+                // The cache is best-effort; the live answer already succeeded.
+              }
+            }
+            return result
+          }
+          const hit = cached()
+          return hit !== null ? success(hit) : result
+        } catch (error) {
+          const hit = cached()
+          if (hit !== null) return success(hit)
+          return failure('failed', error instanceof Error ? error.message : String(error))
+        }
+      })()
     }
   )
 

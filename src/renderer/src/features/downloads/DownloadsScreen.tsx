@@ -809,13 +809,13 @@ export function DownloadsScreen() {
           </div>
         </div>
 
-        {details.isPending ? (
+        {details.isPending && rows.length === 0 ? (
           <p role="status" className="mt-6 flex items-center gap-2 text-sm text-text-muted">
             <Loader2 className="size-4 animate-spin text-accent" aria-hidden="true" />
             Loading chapters…
           </p>
         ) : null}
-        {details.isError ? (
+        {details.isError && rows.length === 0 ? (
           <p className="mt-6 text-sm text-warning">The chapter list could not be loaded. Use Refresh to try again.</p>
         ) : null}
 

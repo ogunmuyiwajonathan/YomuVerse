@@ -161,6 +161,17 @@ export const SCHEMA_V7: readonly string[] = [
   'CREATE INDEX IF NOT EXISTS idx_novels_sort_order ON novels(sortOrder)'
 ]
 
+/** v8: offline manga-details cache — the last engine details per title, so downloaded
+ *  titles (Downloads page, palette, search) render fully with no network (owner, 2026-12-15). */
+export const SCHEMA_V8: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS manga_details_cache (
+    mangaId     INTEGER PRIMARY KEY,
+    sourceId    TEXT,
+    detailsJson TEXT NOT NULL,
+    updatedAt   INTEGER NOT NULL
+  )`
+]
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', statements: SCHEMA_V1 },
   { version: 2, name: 'novels section', statements: SCHEMA_V2 },
@@ -168,10 +179,11 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 4, name: 'novel reader position', statements: SCHEMA_V4 },
   { version: 5, name: 'novel library flag', statements: SCHEMA_V5 },
   { version: 6, name: 'reader screenshots', statements: SCHEMA_V6 },
-  { version: 7, name: 'novel favourites and shelf order', statements: SCHEMA_V7 }
+  { version: 7, name: 'novel favourites and shelf order', statements: SCHEMA_V7 },
+  { version: 8, name: 'manga details cache', statements: SCHEMA_V8 }
 ]
 
-export const CURRENT_SCHEMA_VERSION = 7
+export const CURRENT_SCHEMA_VERSION = 8
 
 /** Every table the app expects to exist once migrations have run. */
 export const EXPECTED_TABLES: readonly string[] = [
@@ -186,7 +198,8 @@ export const EXPECTED_TABLES: readonly string[] = [
   'novel_history',
   'novel_categories',
   'novel_sources',
-  'screenshots'
+  'screenshots',
+  'manga_details_cache'
 ]
 
 export interface RunMigrationsOptions {
