@@ -21,8 +21,12 @@ import type {
 import type { DownloadQueueItem, DownloadStatus, DownloadedChapters } from '@shared/download'
 import type { ExtensionSummary, ExtensionsView, RepoSummary } from '@shared/extensions'
 import type { LibraryEntry } from '@shared/library'
+import type { ChapterPageUrls } from '@shared/reader/chapter'
 
 const DAY_MS = 24 * 60 * 60 * 1000
+
+/** R1 (ad-kit): pinned demo epoch so captures are deterministic, never "today". */
+const DEMO_EPOCH = Date.UTC(2026, 0, 5, 12, 0, 0)
 
 interface DemoExtension {
   readonly pkgName: string
@@ -155,7 +159,6 @@ function sourceById(sourceId: string): DiscoverySource | undefined {
 }
 
 function chaptersFor(mangaId: number): DiscoveryChapter[] {
-  const now = Date.now()
   return Array.from({ length: CHAPTERS_PER_TITLE }, (_, index) => {
     const n = index + 1
     const chapterId = mangaId * 100 + n
@@ -166,7 +169,7 @@ function chaptersFor(mangaId: number): DiscoveryChapter[] {
       isRead: false,
       isDownloaded: state.downloaded.has(chapterId),
       isBookmarked: false,
-      uploadDate: now - (CHAPTERS_PER_TITLE - n) * 3 * DAY_MS,
+      uploadDate: DEMO_EPOCH - (CHAPTERS_PER_TITLE - n) * 3 * DAY_MS,
       scanlator: null,
       pageCount: 18,
       lastPageRead: 0
@@ -255,6 +258,45 @@ function stopTicker(): void {
   }
 }
 
+/**
+ * R2 (ad-kit): synthetic demo reader pages. Deterministic abstract panels,
+ * no real manga art, generated in memory as SVG data URIs so the reader can
+ * be captured in demo mode without touching the engine or the network.
+ */
+const DEMO_PAGE_COUNT = 12
+
+function demoPageFor(chapterId: number, pageIndex: number): string {
+  let state = (chapterId * 31 + pageIndex * 17 + 7) >>> 0
+  const rand = (): number => {
+    state = (state * 1664525 + 1013904223) >>> 0
+    return state / 0xffffffff
+  }
+  const shades = ['#2b3245', '#46506b', '#6b7894', '#98a2b8', '#c3c9d9']
+  const rect = (x: number, y: number, w: number, h: number, fill: string): string =>
+    `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}"/>`
+  let panels = ''
+  let y = 36
+  while (y < 1040) {
+    const h = 150 + Math.floor(rand() * 170)
+    const wide = rand() > 0.45
+    panels += rect(36, y, 728, h, shades[Math.floor(rand() * shades.length)]!)
+    if (!wide) {
+      panels += rect(376, y + h + 12, 388, Math.min(190, 1080 - y - h), shades[Math.floor(rand() * shades.length)]!)
+    }
+    y += h + 22
+  }
+  const found = findChapter(chapterId)
+  const label = found === null ? 'Demo chapter' : `${found.title.title} - Chapter ${found.chapter.chapterNumber}`
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1140" viewBox="0 0 800 1140">` +
+    `<rect width="800" height="1140" fill="#f5f2ea"/>${panels}` +
+    `<ellipse cx="400" cy="1058" rx="230" ry="34" fill="#ffffff" stroke="#2b3245" stroke-width="3"/>` +
+    `<text x="400" y="1066" text-anchor="middle" font-family="sans-serif" font-size="21" fill="#2b3245">Demo page ${pageIndex + 1}</text>` +
+    `<text x="400" y="1122" text-anchor="middle" font-family="sans-serif" font-size="19" fill="#6b7280">${escapeXml(label)}</text>` +
+    `</svg>`
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+}
+
 export const demoMode = {
   isActive(): boolean {
     return active
@@ -339,6 +381,15 @@ export const demoMode = {
     return { manga: toDiscoveryManga(title), chapters: chaptersFor(mangaId) }
   },
 
+  /** R2: synthetic pages for the reader while demo mode is active. */
+  chapterPages(chapterId: number): ChapterPageUrls {
+    if (findChapter(chapterId) === null) return { chapterId, pages: [] }
+    return {
+      chapterId,
+      pages: Array.from({ length: DEMO_PAGE_COUNT }, (_, index) => demoPageFor(chapterId, index))
+    }
+  },
+
   libraryList(): readonly LibraryEntry[] {
     return TITLES.filter((t) => state.library.has(t.id)).map((title) => ({
       id: title.id,
@@ -348,7 +399,7 @@ export const demoMode = {
       sourceId: title.sourceId,
       sourceName: sourceById(title.sourceId)?.name ?? null,
       status: 'ONGOING',
-      inLibraryAt: Date.now(),
+      inLibraryAt: DEMO_EPOCH,
       categories: [],
       latestChapterNumber: CHAPTERS_PER_TITLE
     }))

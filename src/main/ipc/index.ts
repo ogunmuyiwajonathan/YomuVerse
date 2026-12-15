@@ -2421,6 +2421,8 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       if (typeof chapterId !== 'number' || !Number.isInteger(chapterId) || chapterId <= 0) {
         throw new Error('reader:chapterPages expects a chapter id')
       }
+      // R2 (ad-kit): demo mode serves synthetic pages, never the network.
+      if (demoMode.isActive()) return Promise.resolve(success(demoMode.chapterPages(chapterId)))
       return discovery.chapterPages(chapterId)
     }
   )
