@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
+import { lazy, Suspense } from 'react'
 import { AppLayout } from './AppLayout'
 import { AboutScreen } from '@/features/about/AboutScreen'
 import { DevComponents } from '@/features/dev/DevComponents'
@@ -20,14 +21,37 @@ import { SettingsScreen } from '@/features/settings/SettingsScreen'
 import { StatisticsScreen } from '@/features/statistics/StatisticsScreen'
 import { StorageScreen } from '@/features/storage/StorageScreen'
 import { UpdatesScreen } from '@/features/updates/UpdatesScreen'
-import { NovelsLibraryScreen } from '@/features/novels/NovelsLibraryScreen'
-import { NovelBrowseScreen } from '@/features/novels/NovelBrowseScreen'
-import { NovelDetailsScreen } from '@/features/novels/NovelDetailsScreen'
-import { NovelReader } from '@/features/novels/NovelReader'
-import { NovelsUpdatesScreen } from '@/features/novels/NovelsUpdatesScreen'
-import { NovelsHistoryScreen } from '@/features/novels/NovelsHistoryScreen'
-import { NovelsSourcesScreen } from '@/features/novels/NovelsSourcesScreen'
-import { NovelsLayout } from '@/features/novels/NovelsLayout'
+// FR-NOV-01: Novels is forced off until the desktop release (owner, 2026-12-15: disabled so
+// it cannot slow the app). Lazy routes keep every novel screen out of the startup bundle;
+// the chunk loads only if the section is ever switched on in Settings.
+const NovelsLayout = lazy(() =>
+  import('@/features/novels/NovelsLayout').then((m) => ({ default: m.NovelsLayout }))
+)
+const NovelsLibraryScreen = lazy(() =>
+  import('@/features/novels/NovelsLibraryScreen').then((m) => ({ default: m.NovelsLibraryScreen }))
+)
+const NovelBrowseScreen = lazy(() =>
+  import('@/features/novels/NovelBrowseScreen').then((m) => ({ default: m.NovelBrowseScreen }))
+)
+const NovelDetailsScreen = lazy(() =>
+  import('@/features/novels/NovelDetailsScreen').then((m) => ({ default: m.NovelDetailsScreen }))
+)
+const NovelReader = lazy(() =>
+  import('@/features/novels/NovelReader').then((m) => ({ default: m.NovelReader }))
+)
+const NovelsUpdatesScreen = lazy(() =>
+  import('@/features/novels/NovelsUpdatesScreen').then((m) => ({ default: m.NovelsUpdatesScreen }))
+)
+const NovelsHistoryScreen = lazy(() =>
+  import('@/features/novels/NovelsHistoryScreen').then((m) => ({ default: m.NovelsHistoryScreen }))
+)
+const NovelsSourcesScreen = lazy(() =>
+  import('@/features/novels/NovelsSourcesScreen').then((m) => ({ default: m.NovelsSourcesScreen }))
+)
+
+function NovelsFallback() {
+  return <div className="grid h-full place-items-center text-sm text-text-muted">Loading…</div>
+}
 import { LocalReader } from '@/features/local/LocalReader'
 
 /**
@@ -73,11 +97,25 @@ export function AppRoutes({ version }: { version: string }) {
 
         {/* FR-NOV-05 / D-95: the novel reader is full-window too — it mounts outside
             AppLayout so no sidebar, banner or tab bar sits between reader and text. */}
-        <Route path="/novels/read/:chapterId" element={<NovelReader />} />
+        <Route
+          path="/novels/read/:chapterId"
+          element={
+            <Suspense fallback={<NovelsFallback />}>
+              <NovelReader />
+            </Suspense>
+          }
+        />
 
         {/* Novels section (Stage A): shell with Library + reader; the rest of the tabs are
               reserved for Stage B/C and render a "not in this build" state for now. */}
-        <Route path="/novels" element={<NovelsLayout />}>
+        <Route
+          path="/novels"
+          element={
+            <Suspense fallback={<NovelsFallback />}>
+              <NovelsLayout />
+            </Suspense>
+          }
+        >
           <Route index element={<Navigate to="/novels/library" replace />} />
           <Route path="library" element={<NovelsLibraryScreen />} />
           <Route path="browse/:source" element={<NovelBrowseScreen />} />
