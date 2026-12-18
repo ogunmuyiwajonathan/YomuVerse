@@ -35,7 +35,7 @@
     "appId": "com.ogunmuyiwajonathan.yomuverse",
     "electronDist": "node_modules/electron/dist",
     "productName": "YomuVerse",
-    "compression": "normal",
+    "compression": "store",
     "electronLanguages": [
       "en-US"
     ],
@@ -69,7 +69,8 @@
           ]
         }
       ],
-      "icon": "resources/icon.ico"
+      "icon": "resources/icon.ico",
+                "signExecutable": false
     },
     "nsis": {
       "oneClick": false,

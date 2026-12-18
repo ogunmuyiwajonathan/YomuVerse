@@ -22,8 +22,9 @@ Var YVLaunchLink
   ; Capture template state into our own vars (template Vars are declared
   ; after this file is included, so our functions cannot reference them).
   StrCpy $YVInstallMode $installMode
-  ; Friendly text on the installing page while files are copied.
-  SectionSetText ${INSTALL_SECTION_ID} "Installing YomuVerse - copying files, please wait..."
+  ; Friendly status text is set in customInstall (DetailPrint); SectionSetText
+  ; here referenced ${INSTALL_SECTION_ID}, which is undefined at this include
+  ; point and fails the NSIS compile (warning treated as error).
 !macroend
 
 !macro customInstall
@@ -39,7 +40,7 @@ Var YVLaunchLink
 ; (default on). Replaces the template finish page (customFinishPage hook).
 ; ---------------------------------------------------------------------------
 !macro customFinishPage
-  Page customFinishPageCreate customFinishPageLeave
+  Page custom customFinishPageCreate customFinishPageLeave
 !macroend
 
 !ifndef BUILD_UNINSTALLER
