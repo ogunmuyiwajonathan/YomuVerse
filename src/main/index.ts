@@ -102,6 +102,15 @@ const captureMode =
 setCaptureMode(captureMode)
 if (captureMode) console.log('[main] capture mode on (clean footage: badge and splash hidden)')
 
+/**
+ * In-place upgrade flag (build/installer.nsh): the NSIS installer launches the running app
+ * with `--quit-for-update` when it needs the install folder unlocked. A running instance quits
+ * cleanly instead of raising its window (before-quit stops the engine and closes the database),
+ * and a launch with no instance running exits the same way without creating a window.
+ */
+const QUIT_FOR_UPDATE_FLAG = '--quit-for-update'
+const quitForUpdate = process.argv.includes(QUIT_FOR_UPDATE_FLAG)
+
 // NOTE: do NOT declare __dirname here. electron-vite injects a CommonJS shim that already
 // defines it for the ESM main bundle, and redeclaring it is a fatal SyntaxError at startup
 // ("Identifier '__dirname' has already been declared") that silently kills the whole app.
@@ -740,11 +749,28 @@ if (!hasSingleInstanceLock) {
   console.log('[main] another instance owns the single-instance lock; exiting')
   app.quit()
 } else {
-  app.on('second-instance', () => focusExistingWindow())
+  app.on('second-instance', (_event, commandLine) => {
+    // In-place upgrade (build/installer.nsh): the installer runs us with
+    // --quit-for-update when it needs the install folder unlocked. Quit cleanly instead of
+    // raising the window; before-quit stops the engine and closes the database.
+    if (commandLine.includes(QUIT_FOR_UPDATE_FLAG)) {
+      console.log('[main] quit-for-update from the installer; quitting cleanly')
+      quitting = true
+      app.quit()
+      return
+    }
+    focusExistingWindow()
+  })
 }
 
 app.whenReady().then(() => {
   if (!hasSingleInstanceLock) return
+  if (quitForUpdate) {
+    // Launched with --quit-for-update while no YomuVerse is running: nothing to close.
+    console.log('[main] quit-for-update with no running instance; exiting')
+    app.quit()
+    return
+  }
   __startupMark('whenReady')
 
   // FR-DL-05: serve the pages of a dropped archive from the resolved Data folder. Resolved per

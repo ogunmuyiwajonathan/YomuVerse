@@ -176,7 +176,13 @@ Build order and the per-stage plan live in [info/ROADMAP.md](info/ROADMAP.md).
 
 ## Deployment
 
-Packaging is configured in the `build` block of [package.json](package.json): electron-builder produces a per-user NSIS x64 installer with desktop and Start menu shortcuts, and ships the engine jar as an `extraResources`. The repo does not yet define an npm script that runs electron-builder.
+Packaging is configured in the `build` block of [package.json](package.json). Build the Windows installer with:
+
+```bash
+npm run build:exe
+```
+
+That bundles the app with electron-vite, regenerates the installer artwork with `scripts/make-installer-assets.py` (needs Pillow), then runs electron-builder and writes `release/YomuVerse Setup <version>.exe`. The installer is x64 and per-user (installs to `%LOCALAPPDATA%\Programs\YomuVerse`, no admin prompt) with desktop and Start menu shortcuts, ships the engine jar as an `extraResources`, and walks through four screens: Welcome, install location, Installing, Finish (`build/installer.nsh` + `build/installer-overrides.nsh`). Uninstalling keeps your library and settings by default; in-place upgrades close a running YomuVerse cleanly first.
 
 ## Screenshots
 

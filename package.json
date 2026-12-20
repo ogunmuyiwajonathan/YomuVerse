@@ -80,7 +80,6 @@
       "createStartMenuShortcut": true,
       "shortcutName": "YomuVerse",
       "deleteAppDataOnUninstall": false,
-      "differentialPackage": true,
       "installerHeader": "build/installer/header.bmp",
       "installerSidebar": "build/installer/sidebar.bmp",
       "installerIcon": "resources/icon.ico",
