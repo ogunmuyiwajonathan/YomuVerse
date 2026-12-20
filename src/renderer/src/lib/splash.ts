@@ -4,7 +4,8 @@
  * The splash is driven by engine status, never by "first launch". A wizard hand-over or a
  * reopened background engine is already `ready` on the first observation and must show nothing;
  * a cold start is `starting` first and gets the splash until `ready` plus the full intro dwell.
- * The landing target is measured from the real sidebar elements, never guessed from a viewport.
+ * On hand-off the splash simply fades out (owner request, 2026-12-17): the centred mark never
+ * travels to the sidebar.
  */
 
 import type { EngineStatusView } from '@shared/engine'
@@ -62,49 +63,6 @@ export function splashStatusLine(elapsedMs: number): string {
 /** Tips rotate on a fixed cadence; this stays pure so the rotation is testable. */
 export function splashTipIndex(elapsedMs: number): number {
   return Math.floor(Math.max(0, elapsedMs) / SPLASH_TIP_MS) % SPLASH_TIPS.length
-}
-
-export interface Rect {
-  readonly x: number
-  readonly y: number
-  readonly width: number
-  readonly height: number
-}
-
-export interface LandingTransform {
-  /** Translation of the element's centre onto the target's centre. */
-  readonly x: number
-  readonly y: number
-  /** Uniform scale around the element's centre. */
-  readonly scale: number
-}
-
-/**
- * Translate and scale one measured rect exactly onto another. Both transforms are applied with a
- * centre transform-origin, so matching the centres lands within a sub-pixel.
- */
-export function landingTransform(from: Rect, to: Rect): LandingTransform {
-  if (from.width <= 0 || from.height <= 0 || to.width <= 0 || to.height <= 0) {
-    return { x: 0, y: 0, scale: 1 }
-  }
-  const fromCenterX = from.x + from.width / 2
-  const fromCenterY = from.y + from.height / 2
-  const toCenterX = to.x + to.width / 2
-  const toCenterY = to.y + to.height / 2
-  return {
-    x: toCenterX - fromCenterX,
-    y: toCenterY - fromCenterY,
-    scale: to.width / from.width
-  }
-}
-
-/** Apply a centre-based landing transform to a measured rect (for tests and verification). */
-export function landedRect(from: Rect, transform: LandingTransform): Rect {
-  const centerX = from.x + from.width / 2 + transform.x
-  const centerY = from.y + from.height / 2 + transform.y
-  const width = from.width * transform.scale
-  const height = from.height * transform.scale
-  return { x: centerX - width / 2, y: centerY - height / 2, width, height }
 }
 
 // Remounting a screen (or the shell) must not replay a splash the owner already saw.

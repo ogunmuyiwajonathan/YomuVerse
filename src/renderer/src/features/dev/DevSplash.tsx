@@ -11,7 +11,6 @@ import { useEffect, useState } from 'react'
 
 import { StartupSplash } from '@/components/StartupSplash'
 import { SPLASH_LONG_WAIT_MS } from '@/lib/splash'
-import logoMark from '@/assets/logo-mark.png'
 
 type PreviewEngine = 'starting' | 'slow' | 'ready'
 
@@ -62,11 +61,10 @@ export function DevSplash() {
   const [attempt, setAttempt] = useState(0)
   const [speed, setSpeed] = useState<number>(1)
   const [engine, setEngine] = useState<PreviewEngine>('starting')
-  const [collapsed, setCollapsed] = useState(false)
   const [reduced, setReduced] = useState(false)
   const [leaving, setLeaving] = useState(false)
 
-  // "Ready" replays the hand-off after a beat so the landing can be studied frame by frame.
+  // "Ready" replays the hand-off after a beat so the fade can be studied frame by frame.
   useEffect(() => {
     if (engine !== 'ready') return
     const timer = setTimeout(() => setLeaving(true), 1200 / speed)
@@ -83,28 +81,12 @@ export function DevSplash() {
 
   return (
     <div className="relative h-full w-full" data-testid="dev-splash">
-      {/* The real splash measures these attributes; the dev preview supplies stand-ins. */}
-      <div
-        className="fixed top-5 left-6 z-[100] flex items-center gap-2"
-        data-testid="dev-splash-targets"
-      >
-        <img src={logoMark} alt="" data-splash-target="logo" className="size-9" />
-        {!collapsed ? (
-          <span
-            data-splash-target="wordmark"
-            className="text-[1.375rem] leading-none font-semibold tracking-tight text-text"
-          >
-            YomuVerse
-          </span>
-        ) : null}
-      </div>
       <StartupSplash
         key={attempt}
         leaving={engine === 'ready' && leaving}
         reducedMotion={reduced}
         elapsedMs={engine === 'slow' ? SPLASH_LONG_WAIT_MS : 300}
         speed={speed}
-        collapsed={collapsed}
       />
       <div
         className="fixed right-4 bottom-4 z-[300] flex max-w-[calc(100vw-2rem)] flex-col gap-3 rounded-card border border-border bg-surface-raised/95 p-4 shadow-2xl backdrop-blur-sm"
@@ -137,16 +119,6 @@ export function DevSplash() {
           options={ENGINES}
           onPick={setEngine}
           testId="dev-splash-engine"
-        />
-        <Choice
-          label="Sidebar"
-          value={collapsed ? 'collapsed' : 'expanded'}
-          options={[
-            { value: 'expanded', label: 'Expanded' },
-            { value: 'collapsed', label: 'Collapsed' }
-          ]}
-          onPick={(value) => setCollapsed(value === 'collapsed')}
-          testId="dev-splash-sidebar"
         />
         <Choice
           label="Motion"

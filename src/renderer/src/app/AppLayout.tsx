@@ -206,11 +206,11 @@ export function AppLayout({ version }: { version: string }) {
 
   useEffect(() => {
     if (splashPhase !== 'leaving') return
-    // The mark's landing animation runs 1 s; reveal the shell only after it has arrived.
+    // Fade-out only (owner request): give the splash exit its 0.35 s, then reveal.
     const timer = setTimeout(() => {
       markSplashSeen()
       setSplashPhase('hidden')
-    }, reducedMotion ? 250 : 850)
+    }, reducedMotion ? 140 : 380)
     return () => clearTimeout(timer)
   }, [splashPhase, reducedMotion])
 

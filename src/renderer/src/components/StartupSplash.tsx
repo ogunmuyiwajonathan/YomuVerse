@@ -1,23 +1,21 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import logoMark from '@/assets/logo-mark.png'
 import {
-  landingTransform,
   SPLASH_TAGLINE,
   SPLASH_TIPS,
   splashStatusLine,
-  splashTipIndex,
-  type LandingTransform,
-  type Rect
+  splashTipIndex
 } from '@/lib/splash'
 
 /**
  * FR-NAV-14 (D-69/D-100): the engine-status-driven opening overlay.
  *
  * The shell is mounted underneath but unpainted until this overlay resolves, so the first paint
- * is always the splash surface. On hand-off the mark and wordmark are measured against the REAL
- * sidebar targets and glide onto them; nothing is positioned by a guessed viewport offset.
+ * is always the splash surface. On hand-off the whole splash simply fades out and the app opens
+ * underneath — the mark stays centred for its entire life (owner request, 2026-12-17: no
+ * fly-to-sidebar landing any more).
  */
 export interface StartupSplashProps {
   readonly leaving: boolean
@@ -25,19 +23,6 @@ export interface StartupSplashProps {
   readonly elapsedMs: number
   /** DEV preview only: slows every animation so states can be studied. */
   readonly speed?: number
-  readonly collapsed?: boolean
-}
-
-interface Landing {
-  readonly mark: LandingTransform
-  readonly word: LandingTransform | null
-}
-
-const rectOf = (element: Element | null): Rect | null => {
-  if (element === null) return null
-  const r = element.getBoundingClientRect()
-  if (r.width <= 0 || r.height <= 0) return null
-  return { x: r.x, y: r.y, width: r.width, height: r.height }
 }
 
 /** Deterministic star positions: no randomness between renders, no canvas needed. */
@@ -87,13 +72,9 @@ export function StartupSplash({
   leaving,
   reducedMotion,
   elapsedMs,
-  speed = 1,
-  collapsed = false
+  speed = 1
 }: StartupSplashProps) {
-  const markWrapRef = useRef<HTMLDivElement>(null)
-  const wordWrapRef = useRef<HTMLSpanElement>(null)
   const [pageVisible, setPageVisible] = useState(() => document.visibilityState === 'visible')
-  const [landing, setLanding] = useState<Landing | null>(null)
   const alive = !leaving && !reducedMotion && pageVisible
   const t = (seconds: number): number => seconds / speed
 
@@ -103,29 +84,8 @@ export function StartupSplash({
     return () => document.removeEventListener('visibilitychange', onVisibility)
   }, [])
 
-  // Measure the real sidebar targets when the landing starts and whenever the window resizes.
-  useEffect(() => {
-    if (!leaving || reducedMotion) return
-    const measure = (): void => {
-      const fromMark = rectOf(markWrapRef.current)
-      const fromWord = rectOf(wordWrapRef.current)
-      const toMark = rectOf(document.querySelector('[data-splash-target="logo"]'))
-      const toWord = collapsed ? null : rectOf(document.querySelector('[data-splash-target="wordmark"]'))
-      if (fromMark === null || toMark === null) return
-      setLanding({
-        mark: landingTransform(fromMark, toMark),
-        word: fromWord !== null && toWord !== null ? landingTransform(fromWord, toWord) : null
-      })
-    }
-    measure()
-    window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
-  }, [leaving, reducedMotion, collapsed])
-
   const tipIndex = splashTipIndex(elapsedMs)
   const status = splashStatusLine(elapsedMs)
-  const markTravel = leaving && landing !== null && !reducedMotion ? landing.mark : null
-  const wordTravel = leaving && landing?.word != null && !reducedMotion ? landing.word : null
 
   return (
     <motion.div
@@ -176,27 +136,17 @@ export function StartupSplash({
       <motion.div
         className="relative flex items-center gap-4"
         data-testid="startup-splash-lockup"
-        animate={{ opacity: leaving && collapsed && !reducedMotion ? 0 : 1 }}
-        transition={{ duration: t(0.35) }}
+        animate={{ opacity: leaving ? 0 : 1 }}
+        transition={{ duration: t(reducedMotion ? 0.12 : 0.35) }}
       >
-        {/* The mark and the wordmark travel independently onto their measured sidebar rects. */}
         <motion.div
-          ref={markWrapRef}
           data-testid="startup-splash-mark-wrap"
           className="relative size-14 shrink-0"
           initial={{ opacity: 0, scale: 0.9 }}
-          animate={{
-            opacity: 1,
-            scale: 1,
-            x: markTravel?.x ?? 0,
-            y: markTravel?.y ?? 0,
-            ...(markTravel !== null ? { scale: markTravel.scale } : {})
-          }}
+          animate={{ opacity: 1, scale: 1 }}
           transition={{
             opacity: { duration: t(0.55), delay: t(0.05) },
-            scale: { duration: t(markTravel !== null ? 0.82 : 0.55), ease: 'easeOut' },
-            x: { duration: t(0.82), ease: 'easeInOut' },
-            y: { duration: t(0.82), ease: 'easeInOut' }
+            scale: { duration: t(0.55), ease: 'easeOut' }
           }}
         >
           {/* Soft glow rising behind the mark. */}
@@ -250,37 +200,14 @@ export function StartupSplash({
               }
             />
           </motion.div>
-          <AnimatePresence>
-            {leaving ? (
-              <motion.div
-                key="landing-pulse"
-                aria-hidden="true"
-                className="pointer-events-none absolute -inset-2 rounded-full border border-accent/50"
-                initial={{ opacity: 0.8, scale: 0.9 }}
-                animate={{ opacity: 0, scale: 1.9 }}
-                transition={{ duration: t(0.8), ease: 'easeOut' }}
-              />
-            ) : null}
-          </AnimatePresence>
         </motion.div>
 
         <motion.span
-          ref={wordWrapRef}
           data-testid="startup-splash-wordmark"
           className="inline-flex items-center gap-1 text-[1.75rem] leading-none font-semibold tracking-tight text-text"
           initial={{ opacity: 0 }}
-          animate={{
-            opacity: collapsed && leaving ? 0 : 1,
-            x: wordTravel?.x ?? 0,
-            y: wordTravel?.y ?? 0,
-            ...(wordTravel !== null ? { scale: wordTravel.scale } : {})
-          }}
-          transition={{
-            opacity: { duration: t(0.3) },
-            x: { duration: t(0.82), ease: 'easeInOut' },
-            y: { duration: t(0.82), ease: 'easeInOut' },
-            scale: { duration: t(0.82), ease: 'easeInOut' }
-          }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: t(0.3) }}
         >
           <span className="inline-block overflow-hidden">
             <motion.span
@@ -327,19 +254,9 @@ export function StartupSplash({
               background:
                 'linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-accent) 95%, transparent), transparent)'
             }}
-            animate={
-              leaving
-                ? { x: ['-50%', '50%'], scaleX: 2, opacity: 1 }
-                : alive
-                  ? { x: ['-100%', '200%'] }
-                  : { x: '0%', opacity: 0.6 }
-            }
+            animate={alive ? { x: ['-100%', '200%'] } : { x: '0%', opacity: 0.6 }}
             transition={
-              leaving
-                ? { duration: t(0.8), ease: 'easeOut' }
-                : alive
-                  ? { duration: t(1.8), repeat: Infinity, ease: 'easeInOut' }
-                  : { duration: 0 }
+              alive ? { duration: t(1.8), repeat: Infinity, ease: 'easeInOut' } : { duration: 0 }
             }
           />
         </div>

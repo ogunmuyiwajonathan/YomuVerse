@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  landedRect,
-  landingTransform,
   markSplashSeen,
   shouldShowSplash,
   splashSeenThisSession,
@@ -76,49 +74,6 @@ describe('tip rotation', () => {
 
   it('never uses negative indices', () => {
     expect(splashTipIndex(-1000)).toBe(0)
-  })
-})
-
-describe('measured landing', () => {
-  const mark = { x: 600, y: 370, width: 56, height: 56 }
-  const target = { x: 24, y: 14, width: 36, height: 36 }
-
-  it('lands the logo on the sidebar mark, scaled to its size', () => {
-    const transform = landingTransform(mark, target)
-    expect(transform.scale).toBeCloseTo(36 / 56, 6)
-    const result = landedRect(mark, transform)
-    expect(result.x).toBeCloseTo(target.x, 6)
-    expect(result.y).toBeCloseTo(target.y, 6)
-    expect(result.width).toBeCloseTo(target.width, 6)
-    expect(result.height).toBeCloseTo(target.height, 6)
-  })
-
-  it('works for the collapsed sidebar (mark only, same target)', () => {
-    const collapsedTarget = { x: 24, y: 14, width: 36, height: 36 }
-    const result = landedRect(mark, landingTransform(mark, collapsedTarget))
-    expect(result.x).toBeCloseTo(collapsedTarget.x, 6)
-    expect(result.y).toBeCloseTo(collapsedTarget.y, 6)
-  })
-
-  it('works at a different device scale and window size', () => {
-    const scaledMark = { x: 900, y: 555, width: 84, height: 84 }
-    const scaledTarget = { x: 36, y: 21, width: 54, height: 54 }
-    const result = landedRect(scaledMark, landingTransform(scaledMark, scaledTarget))
-    expect(result.x).toBeCloseTo(scaledTarget.x, 6)
-    expect(result.y).toBeCloseTo(scaledTarget.y, 6)
-    expect(result.width).toBeCloseTo(scaledTarget.width, 6)
-  })
-
-  it('re-measures correctly after a resize mid-splash', () => {
-    const afterResize = { x: 700, y: 420, width: 56, height: 56 }
-    const newTarget = { x: 32, y: 18, width: 36, height: 36 }
-    const result = landedRect(afterResize, landingTransform(afterResize, newTarget))
-    expect(result.x).toBeCloseTo(newTarget.x, 6)
-    expect(result.y).toBeCloseTo(newTarget.y, 6)
-  })
-
-  it('is a no-op for a missing target', () => {
-    expect(landingTransform(mark, { ...target, width: 0 })).toEqual({ x: 0, y: 0, scale: 1 })
   })
 })
 
