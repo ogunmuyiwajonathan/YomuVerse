@@ -82,6 +82,23 @@ export function repoUrlProblem(value: string): string | null {
   return null
 }
 
+/**
+ * FR-SETUP-04: the extension stores preloaded in the first-run wizard.
+ *
+ * Every URL below was fetched live on 2026-12-20 and answered 200 with a real protobuf index
+ * (`index.pb`): Keiyoushi is the main community store (1,731 extensions); Yūzōnō mirrors it and
+ * adds its own two extensions; MarBou's MHRepo is an independent store with 21 extensions of
+ * its own. These are built in so a fresh install lists three working stores with a real
+ * catalogue even when the local, git-ignored `seed-repos.json` file is absent (owner request,
+ * 2026-12-20). A local `seed-repos.json` can still add more stores; its entries are merged
+ * after these.
+ */
+export const DEFAULT_SEED_REPOS: readonly string[] = [
+  'https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb',
+  'https://raw.githubusercontent.com/cuong-tran/manga-repo/repo/index.pb',
+  'https://raw.githubusercontent.com/marbou92/MHRepo/main/index.pb'
+]
+
 export const BYTES_PER_GB = 1024 ** 3
 
 /** One decimal place is enough for a storage panel; exact bytes stay in the contract. */

@@ -1,23 +1,31 @@
 import { describe, expect, it } from 'vitest'
 
+import { DEFAULT_SEED_REPOS } from '@shared/setup'
+
 import { isVerifiedRepo, orderRepos, repoTip, repoTipText } from './repoTips'
 
 const SEEDS = [
-  'https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json',
-  'https://raw.githubusercontent.com/yuzono/manga-repo/repo/index.min.json',
-  'https://raw.githubusercontent.com/yuzono/cursed-manga-repo/repo/index.min.json',
+  ...DEFAULT_SEED_REPOS,
+  'https://raw.githubusercontent.com/yuzono/cursed-manga-repo/repo/index.pb',
   'https://raw.githubusercontent.com/Kareadita/tach-extension/repo/index.min.json',
-  'https://raw.githubusercontent.com/Suwayomi/tachiyomi-extension/repo/index.min.json',
-  'https://raw.githubusercontent.com/LittleSurvival/copymanga-copy20/repo/index.min.json'
+  'https://raw.githubusercontent.com/Suwayomi/tachiyomi-extension/repo/index.pb'
 ] as const
 
 const UNVERIFIED = new Set([
-  'https://raw.githubusercontent.com/yuzono/cursed-manga-repo/repo/index.min.json',
+  'https://raw.githubusercontent.com/yuzono/cursed-manga-repo/repo/index.pb',
   'https://raw.githubusercontent.com/Kareadita/tach-extension/repo/index.min.json',
-  'https://raw.githubusercontent.com/Suwayomi/tachiyomi-extension/repo/index.min.json'
+  'https://raw.githubusercontent.com/Suwayomi/tachiyomi-extension/repo/index.pb'
 ])
 
 describe('repo tips (FR-SETUP-04)', () => {
+  it('ships three built-in stores that are all verified and tipped', () => {
+    expect(DEFAULT_SEED_REPOS).toHaveLength(3)
+    for (const url of DEFAULT_SEED_REPOS) {
+      expect(repoTip(url), url).toBeDefined()
+      expect(isVerifiedRepo(url), url).toBe(true)
+    }
+  })
+
   it('has a tip for every preloaded seed', () => {
     for (const url of SEEDS) expect(repoTip(url), url).toBeDefined()
   })
@@ -59,10 +67,10 @@ describe('repo tips (FR-SETUP-04)', () => {
     expect(ordered).toEqual([
       SEEDS[0],
       SEEDS[1],
-      SEEDS[5],
       SEEDS[2],
       SEEDS[3],
-      SEEDS[4]
+      SEEDS[4],
+      SEEDS[5]
     ])
   })
 
@@ -76,6 +84,6 @@ describe('repo tips (FR-SETUP-04)', () => {
 
   it('preserves the seed order inside the unverified group', () => {
     const ordered = orderRepos(SEEDS)
-    expect(ordered.slice(3)).toEqual([SEEDS[2], SEEDS[3], SEEDS[4]])
+    expect(ordered.slice(3)).toEqual([SEEDS[3], SEEDS[4], SEEDS[5]])
   })
 })

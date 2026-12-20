@@ -13,22 +13,28 @@ export interface RepoTip {
 }
 
 const TIPS: Record<string, RepoTip> = {
-  'https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json': {
+  'https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb': {
     tip: 'Main actively-maintained store, broadest source coverage — good default'
   },
-  'https://raw.githubusercontent.com/yuzono/manga-repo/repo/index.min.json': {
+  'https://raw.githubusercontent.com/cuong-tran/manga-repo/repo/index.pb': {
     tip: 'Mirrors Keiyoushi plus extras — good second store'
   },
-  'https://raw.githubusercontent.com/yuzono/cursed-manga-repo/repo/index.min.json': {
-    tip: 'May include 18+/edge-case sources (unverified) — check before enabling if minors use this device',
+  'https://raw.githubusercontent.com/marbou92/MHRepo/main/index.pb': {
+    tip: 'Independent store with its own extensions — good third store'
+  },
+  'https://raw.githubusercontent.com/MO350AZ/extensions-no-nsfw/repo/index.pb': {
+    tip: 'Keiyoushi mirror with adult extensions filtered out — safe-only store'
+  },
+  'https://raw.githubusercontent.com/yuzono/cursed-manga-repo/repo/index.pb': {
+    tip: 'Smaller downstream store with edge-case sources (unverified) — check before enabling if minors use this device',
     unverified: true
   },
   'https://raw.githubusercontent.com/Kareadita/tach-extension/repo/index.min.json': {
     tip: 'May require a separate self-hosted Kavita server to be useful (unverified)',
     unverified: true
   },
-  'https://raw.githubusercontent.com/Suwayomi/tachiyomi-extension/repo/index.min.json': {
-    tip: 'Possibly a legacy/baseline list (unverified)',
+  'https://raw.githubusercontent.com/Suwayomi/tachiyomi-extension/repo/index.pb': {
+    tip: 'Legacy/baseline list — likely outdated (unverified)',
     unverified: true
   },
   'https://raw.githubusercontent.com/LittleSurvival/copymanga-copy20/repo/index.min.json': {
