@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { CheckCircle2, Download, FolderOpen, LoaderCircle, TriangleAlert } from 'lucide-react'
 
 import type { EngineStatusView } from '@shared/engine'
+import { optionForView, type ViewOption } from '@shared/reader/modes'
 import type { FolderCheck, SetupInfo } from '@shared/setup'
 import { formatBytes, repoUrlProblem } from '@shared/setup'
 import type { Settings } from '@shared/settings'
@@ -9,7 +10,17 @@ import logoMark from '@/assets/logo-mark.png'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { WindowBar } from '@/components/WindowBar'
 import { describeFailure, reportFailure } from '@/lib/errors'
+import { applyTheme } from '@/lib/theme'
 import { SetupBackdrop } from './SetupBackdrop'
+import {
+  isLowSpace,
+  lookAndFeelPatch,
+  SETUP_DEFAULT_DIRECTION,
+  SETUP_DEFAULT_THEME,
+  SETUP_DIRECTIONS,
+  SETUP_THEMES,
+  type SetupTheme
+} from './lookAndFeel'
 import { isVerifiedRepo, orderRepos, repoTip, repoTipText } from './repoTips'
 
 interface SetupWizardProps {
@@ -20,15 +31,17 @@ interface SetupWizardProps {
 /**
  * FR-SETUP-01..07: a resumable, full-screen first-launch wizard (no sidebar).
  *
- * Five steps: the welcome and the folder choice share the first screen (the mockup the owner
- * approved), then engine, repos, 18+ and finish. The engine is still deferred until its own step.
+ * Six steps: the welcome and the folder choice share the first screen (the mockup the owner
+ * approved), then Look & feel (theme + reading direction, owner request 2026-12-20), engine,
+ * repos, 18+ and finish. The engine is still deferred until its own step.
  */
 const STEPS = [
   { id: 1, title: 'Welcome' },
-  { id: 2, title: 'Engine' },
-  { id: 3, title: 'Repos' },
-  { id: 4, title: 'Adult content' },
-  { id: 5, title: 'Ready' }
+  { id: 2, title: 'Look & feel' },
+  { id: 3, title: 'Engine' },
+  { id: 4, title: 'Repos' },
+  { id: 5, title: 'Adult content' },
+  { id: 6, title: 'Ready' }
 ] as const
 
 const LAST_STEP = STEPS.length - 1
@@ -48,6 +61,10 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+
+  // Step 2: Look & feel (owner request 2026-12-20). Defaults: System + right-to-left manga.
+  const [themeChoice, setThemeChoice] = useState<SetupTheme>(SETUP_DEFAULT_THEME)
+  const [directionChoice, setDirectionChoice] = useState<ViewOption>(SETUP_DEFAULT_DIRECTION)
 
   /**
    * Every wizard failure goes through here: the owner reads a translated sentence, the log
@@ -111,6 +128,19 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
         setSettings(current)
         setAdult(current.showAdultContent)
         setRepos(current.repos)
+        // Resuming past Look & feel: reflect what Continue saved there, so Back shows it.
+        if (current.setupStep >= 3) {
+          setThemeChoice(
+            current.theme === 'dark' || current.theme === 'light' ? current.theme : 'system'
+          )
+          setDirectionChoice(
+            optionForView({
+              mode: current.reader.mode === 'webtoon' ? 'webtoon' : 'paged',
+              direction: current.reader.direction,
+              stripGaps: current.reader.stripGaps
+            })
+          )
+        }
         const resume = Math.min(LAST_STEP, Math.max(0, current.setupStep > 0 ? current.setupStep - 1 : 0))
         setStep(resume)
         const nextInfo = await api.setupInfo()
@@ -210,10 +240,41 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
     await refreshInfo()
   }
 
-  // --- Step 2: engine -----------------------------------------------------------------------
+  // --- Step 2: Look & feel ------------------------------------------------------------------
+
+  function previewTheme(value: SetupTheme): void {
+    // Live preview: paint immediately; the choice is persisted on Continue.
+    setThemeChoice(value)
+    applyTheme(value)
+  }
+
+  // Entering Look & feel previews the current choice (System paints the dark palette for now).
+  useEffect(() => {
+    if (step === 1) applyTheme(themeChoice)
+  }, [step, themeChoice])
+
+  /**
+   * Persists the one theme + reader default in the same settings.json the Settings screen writes.
+   * The reader object is sent whole: settings:set merges top level only.
+   */
+  async function continueFromLook(): Promise<void> {
+    setBusy(true)
+    setError(null)
+    try {
+      const current = await api.settingsGet()
+      await api.settingsSet(lookAndFeelPatch(themeChoice, directionChoice, current.reader))
+      go(step + 1)
+    } catch (cause) {
+      fail(cause)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // --- Step 3: engine -----------------------------------------------------------------------
 
   useEffect(() => {
-    if (step !== 1) return undefined
+    if (step !== 2) return undefined
     let active = true
 
     const unsubscribe = api.onEngineStatus((view) => {
@@ -262,10 +323,10 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
     }
   }
 
-  // --- Step 3: repos ------------------------------------------------------------------------
+  // --- Step 4: repos ------------------------------------------------------------------------
 
   useEffect(() => {
-    if (step !== 2) return
+    if (step !== 3) return
     if (seeded.current) return
     seeded.current = true
     let active = true
@@ -363,7 +424,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
     }
   }
 
-  // --- Step 5: finish ------------------------------------------------------------------------
+  // --- Step 6: finish ------------------------------------------------------------------------
 
   async function finish(target: '/extensions' | '/library'): Promise<void> {
     setBusy(true)
@@ -381,20 +442,22 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
   const canContinue =
     !busy &&
     (step !== 0 || (dataCheck?.ok === true && downloadsCheck?.ok === true)) &&
-    (step !== 1 || isReady(engine))
+    (step !== 2 || isReady(engine))
 
   const primaryLabel =
     step === 0
       ? dataCheck === null || downloadsCheck === null
         ? 'Checking folders…'
         : 'Get Started'
-      : step === 1 && !isReady(engine)
-        ? 'Waiting for the engine…'
-        : step === 2 && busy
-          ? 'Saving repos…'
-          : step === 2 && notice !== null
-            ? 'Continue without them'
-            : 'Continue'
+      : step === 1 && busy
+        ? 'Saving…'
+        : step === 2 && !isReady(engine)
+          ? 'Waiting for the engine…'
+          : step === 3 && busy
+            ? 'Saving repos…'
+            : step === 3 && notice !== null
+              ? 'Continue without them'
+              : 'Continue'
 
   return (
     <div data-testid="setup-wizard" data-step={step + 1} className="relative flex h-dvh flex-col">
@@ -448,21 +511,25 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
                 </p>
                 <h1 data-testid="setup-title" className="mt-2 text-3xl font-semibold tracking-tight">
                   {step === 1
-                    ? 'The engine does the heavy lifting.'
+                    ? 'Make it yours.'
                     : step === 2
-                      ? 'Repos bring the sources.'
+                      ? 'The engine does the heavy lifting.'
                       : step === 3
-                        ? 'Your library, your rules.'
-                        : 'Everything is ready.'}
+                        ? 'Repos bring the sources.'
+                        : step === 4
+                          ? 'Your library, your rules.'
+                          : 'Everything is ready.'}
                 </h1>
                 <p className="mt-2 text-sm text-text-muted">
                   {step === 1
-                    ? 'It runs only on this computer, bound to 127.0.0.1 with fresh credentials each launch.'
+                    ? 'Pick how YomuVerse looks and how pages turn. Both are saved with your settings and can be changed later.'
                     : step === 2
-                      ? 'A repo is a URL that lists installable extensions. YomuVerse asks the engine to add it.'
+                      ? 'It runs only on this computer, bound to 127.0.0.1 with fresh credentials each launch.'
                       : step === 3
-                        ? 'Adult content stays off unless you confirm that you are 18 or older.'
-                        : 'Your library is set up. Folders and content choices can be changed later in Settings.'}
+                        ? 'A repo is a URL that lists installable extensions. YomuVerse asks the engine to add it.'
+                        : step === 4
+                          ? 'Adult content stays off unless you confirm that you are 18 or older.'
+                          : 'Your library is set up. Folders and content choices can be changed later in Settings.'}
                 </p>
               </>
             )}
@@ -556,6 +623,71 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
               ) : null}
 
               {step === 1 ? (
+                <div className={`${CARD} space-y-4 p-4 sm:p-5`} data-testid="setup-look">
+                  <div role="radiogroup" aria-labelledby="setup-theme-label">
+                    <p id="setup-theme-label" className="text-sm font-medium">
+                      Theme
+                    </p>
+                    <div className="mt-2 grid grid-cols-3 gap-2">
+                      {SETUP_THEMES.map((theme) => {
+                        const active = themeChoice === theme.value
+                        return (
+                          <button
+                            key={theme.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            data-testid={`setup-theme-${theme.value}`}
+                            onClick={() => previewTheme(theme.value)}
+                            className={`hit-target cursor-pointer rounded-card border px-3 py-2 text-left transition-colors ${
+                              active
+                                ? 'border-accent bg-accent/15 text-text'
+                                : 'border-white/10 bg-bg/40 text-text-muted hover:border-accent/60 hover:text-text'
+                            }`}
+                          >
+                            <span className="block text-sm font-medium">{theme.label}</span>
+                            <span className="mt-0.5 block text-xs text-text-muted">{theme.hint}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  <div role="radiogroup" aria-labelledby="setup-direction-label">
+                    <p id="setup-direction-label" className="text-sm font-medium">
+                      Default reading direction
+                    </p>
+                    <div className="mt-2 grid grid-cols-3 gap-2">
+                      {SETUP_DIRECTIONS.map((option) => {
+                        const active = directionChoice === option.value
+                        return (
+                          <button
+                            key={option.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            data-testid={`setup-direction-${option.value}`}
+                            onClick={() => setDirectionChoice(option.value)}
+                            className={`hit-target cursor-pointer rounded-card border px-3 py-2 text-left transition-colors ${
+                              active
+                                ? 'border-accent bg-accent/15 text-text'
+                                : 'border-white/10 bg-bg/40 text-text-muted hover:border-accent/60 hover:text-text'
+                            }`}
+                          >
+                            <span className="flex items-center justify-between gap-2">
+                              <span className="block text-sm font-medium">{option.label}</span>
+                              <DirectionHint option={option.value} />
+                            </span>
+                            <span className="mt-0.5 block text-xs text-text-muted">{option.hint}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {step === 2 ? (
                 <EngineStep
                   view={engine}
                   logs={logs}
@@ -565,7 +697,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
                 />
               ) : null}
 
-              {step === 2 ? (
+              {step === 3 ? (
                 <div className="space-y-3">
                   {repos.length > 0 ? (
                     <ul data-testid="setup-repo-list" className="space-y-2">
@@ -698,7 +830,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
                 </div>
               ) : null}
 
-              {step === 3 ? (
+              {step === 4 ? (
                 <label className={`${CARD} flex items-start gap-3 p-4 sm:p-5`}>
                   <input
                     data-testid="setup-adult-toggle"
@@ -724,7 +856,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
                 </label>
               ) : null}
 
-              {step === 4 ? (
+              {step === 5 ? (
                 <div className={`${CARD} space-y-4 p-5`}>
                   <p className="text-sm text-text-muted">
                     Install your first extension to start building a library, or skip and add one later.
@@ -762,7 +894,13 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
             type="button"
             data-testid="setup-back"
             disabled={step === 0 || busy || moving}
-            onClick={() => go(Math.max(0, step - 1))}
+            onClick={() => {
+              if (step === 1) {
+                // Leaving Look & feel without Continue: put the saved palette back.
+                applyTheme(settings?.theme ?? SETUP_DEFAULT_THEME)
+              }
+              go(Math.max(0, step - 1))
+            }}
             className="hit-target cursor-pointer rounded-pill border border-white/15 bg-bg/30 px-5 text-sm text-text-muted backdrop-blur-sm transition-colors hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-0"
           >
             Back
@@ -774,8 +912,9 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
               data-testid="setup-continue"
               disabled={!canContinue}
               onClick={() => {
-                if (step === 2 && notice !== null) go(step + 1)
-                else if (step === 2) void continueFromRepos()
+                if (step === 1) void continueFromLook()
+                else if (step === 3 && notice !== null) go(step + 1)
+                else if (step === 3) void continueFromRepos()
                 else go(step + 1)
               }}
               className="btn-primary hit-target cursor-pointer rounded-pill px-6 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40"
@@ -865,9 +1004,54 @@ function FolderRow(props: {
               </>
             )}
           </p>
+
+          {isLowSpace(check) ? (
+            <p
+              role="status"
+              data-testid={`${testid}-low-space`}
+              className="mt-1 flex items-start gap-1.5 text-xs text-warning"
+            >
+              <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+              <span>
+                Under 5 GB free. You can still continue, but downloads and caches may fill this drive.
+              </span>
+            </p>
+          ) : null}
         </div>
       </div>
     </div>
+  )
+}
+
+/** Tiny visual hint for a reading direction: page order and which way the pages turn. */
+function DirectionHint({ option }: { option: ViewOption }) {
+  const box =
+    'inline-grid size-3.5 place-items-center rounded-[2px] border border-current text-[8px] leading-none'
+  if (option === 'strip' || option === 'strip-gaps') {
+    return (
+      <span aria-hidden="true" className="inline-flex shrink-0 flex-col items-center text-text-subtle">
+        <span className={box}>1</span>
+        <span className="text-[9px] leading-none">↓</span>
+        <span className={box}>2</span>
+      </span>
+    )
+  }
+  return (
+    <span aria-hidden="true" className="inline-flex shrink-0 items-center gap-0.5 text-text-subtle">
+      {option === 'paged-rtl' ? (
+        <>
+          <span className={box}>2</span>
+          <span className={box}>1</span>
+          <span className="text-[9px] leading-none">←</span>
+        </>
+      ) : (
+        <>
+          <span className="text-[9px] leading-none">→</span>
+          <span className={box}>1</span>
+          <span className={box}>2</span>
+        </>
+      )}
+    </span>
   )
 }
 
