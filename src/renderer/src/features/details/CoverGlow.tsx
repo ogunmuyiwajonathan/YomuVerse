@@ -21,6 +21,33 @@ interface CoverGlowProps {
 }
 
 /**
+ * One glow's state, tagged with the cover (`src`, `title`) it belongs to. A different cover
+ * replaces the whole record instead of resetting it field by field, and the tag also keeps a
+ * late thumbnail answer for the previous cover off the new one.
+ */
+interface GlowState {
+  src: string | null
+  title: string
+  /** Resolved thumbnail URL, or null until the request answers (or when there is no cover). */
+  requested: string | null
+  small: string | null
+  strength: number
+  loaded: boolean
+  failed: boolean
+}
+
+/** Whether the preload bridge can fetch a cached thumbnail. False in a plain browser. */
+function hasThumbnailBridge(): boolean {
+  return typeof window !== 'undefined' && typeof window.api?.coverThumbnail === 'function'
+}
+
+/** Initial glow for a cover: nothing loaded yet; without the bridge the raw URL is used. */
+function freshGlow(src: string | null, title: string): GlowState {
+  const requested = src === null || src === '' || hasThumbnailBridge() ? null : src
+  return { src, title, requested, small: null, strength: 1, loaded: false, failed: false }
+}
+
+/**
  * The ambient light behind the Details page: the cover, blown up and blurred past recognition
  * so only its colours remain, fading from the title area into the page background.
  *
@@ -39,42 +66,35 @@ interface CoverGlowProps {
  *     stays subtle without a per-title setting.
  */
 export function CoverGlow({ src, title }: CoverGlowProps) {
-  const [requested, setRequested] = useState<string | null>(null)
-  const [small, setSmall] = useState<string | null>(null)
-  const [strength, setStrength] = useState(1)
-  const [loaded, setLoaded] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [glow, setGlow] = useState<GlowState>(() => freshGlow(src, title))
   const shrunk = useRef(false)
 
-  useEffect(() => {
-    setLoaded(false)
-    setFailed(false)
-    setStrength(1)
-    setSmall(null)
-    shrunk.current = false
+  // A different cover is a different glow. Resetting here, during render, is React's documented
+  // "adjust state to a prop change" pattern, and it keeps the effect below to starting the
+  // request alone (synchronous setState inside an effect is what react-hooks rejects).
+  if (glow.src !== src || glow.title !== title) {
+    setGlow(freshGlow(src, title))
+  }
 
-    if (src === null || src === '') {
-      setRequested(null)
-      return undefined
-    }
+  useEffect(() => {
+    shrunk.current = false
+    const bridge = window.api
+    if (src === null || src === '' || !bridge?.coverThumbnail) return undefined
 
     let active = true
-    const bridge = window.api
-    // Plain-browser preview has no main process, so the loopback URL is the only option.
-    if (!bridge?.coverThumbnail) {
-      setRequested(src)
-      return () => {
-        active = false
-      }
-    }
-
     void bridge
       .coverThumbnail(src, 320, title)
       .then((value) => {
-        if (active) setRequested(value ?? src)
+        if (!active) return
+        setGlow((prev) =>
+          prev.src === src && prev.title === title ? { ...prev, requested: value ?? src } : prev
+        )
       })
       .catch(() => {
-        if (active) setRequested(src)
+        if (!active) return
+        setGlow((prev) =>
+          prev.src === src && prev.title === title ? { ...prev, requested: src } : prev
+        )
       })
 
     return () => {
@@ -107,38 +127,42 @@ export function CoverGlow({ src, title }: CoverGlowProps) {
       const sampleContext = sample.getContext('2d')
       if (sampleContext !== null) {
         sampleContext.drawImage(image, 0, 0, SAMPLE, SAMPLE)
-        setStrength(glowStrength(meanLuminance(sampleContext.getImageData(0, 0, SAMPLE, SAMPLE).data)))
+        const luminance = meanLuminance(sampleContext.getImageData(0, 0, SAMPLE, SAMPLE).data)
+        setGlow((prev) => ({ ...prev, strength: glowStrength(luminance) }))
       }
 
-      if (image.naturalWidth > GLOW_WIDTH) setSmall(canvas.toDataURL('image/jpeg', 0.82))
+      if (image.naturalWidth > GLOW_WIDTH) {
+        const copy = canvas.toDataURL('image/jpeg', 0.82)
+        setGlow((prev) => ({ ...prev, small: copy }))
+      }
     } catch {
       // Tainted canvas: keep the source image and the default strength.
     }
   }
 
-  if (requested === null || failed) return null
+  if (glow.requested === null || glow.failed) return null
 
   return (
     <div
       aria-hidden="true"
       data-testid="details-glow"
-      data-loaded={loaded}
+      data-loaded={glow.loaded}
       className="details-glow pointer-events-none absolute inset-0 overflow-hidden"
       style={{
-        opacity: loaded ? GLOW_BASE_OPACITY * strength : 0,
-        transition: loaded ? 'opacity 700ms ease-out' : undefined
+        opacity: glow.loaded ? GLOW_BASE_OPACITY * glow.strength : 0,
+        transition: glow.loaded ? 'opacity 700ms ease-out' : undefined
       }}
     >
       <img
-        src={small ?? requested}
+        src={glow.small ?? glow.requested}
         alt=""
         draggable={false}
         decoding="async"
         onLoad={(event) => {
           prepare(event.currentTarget)
-          setLoaded(true)
+          setGlow((prev) => (prev.loaded ? prev : { ...prev, loaded: true }))
         }}
-        onError={() => setFailed(true)}
+        onError={() => setGlow((prev) => (prev.failed ? prev : { ...prev, failed: true }))}
         className="details-glow-image size-full object-cover"
       />
     </div>
