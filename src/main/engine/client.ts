@@ -310,6 +310,19 @@ export interface MangaWithChapters {
 }
 
 /**
+ * FR-UPD-01/03: the engine's own library-update job, reduced to what the app shows. `runningTitle`
+ * is the first manga the engine reports as RUNNING, which is what the progress line names.
+ */
+export interface EngineLibraryUpdateStatus {
+  readonly isRunning: boolean
+  readonly totalJobs: number
+  readonly finishedJobs: number
+  readonly skippedMangas: number
+  readonly skippedCategories: number
+  readonly runningTitle: string | null
+}
+
+/**
  * `fetchChapterPages` returns **engine-relative paths**, not upstream URLs (§5.2 of the
  * notes). They are resolved against the same loopback origin, so the app never talks to a
  * third-party image host (SYS-06a).
@@ -736,10 +749,56 @@ const LIST_MANGA_CHAPTERS: Operation = {
     query MangaChapters($mangaId: Int!, $first: Int!, $offset: Int!) {
       chapters(filter: { mangaId: { equalTo: $mangaId } }, first: $first, offset: $offset) {
         totalCount
-        nodes { id chapterNumber isRead }
+        nodes { id name chapterNumber uploadDate isRead isDownloaded isBookmarked scanlator pageCount lastPageRead }
       }
     }
   `
+}
+
+/**
+ * FR-UPD-01/03: the engine's own library refresh. Its resolver starts the job and answers with the
+ * status snapshot; the caller polls `libraryUpdateStatus` for progress and can stop it with
+ * `updateStop`. The budget covers an engine that runs the first source before answering.
+ */
+const UPDATE_LIBRARY: Operation = {
+  name: 'UpdateLibrary',
+  document: `
+    mutation UpdateLibrary($input: UpdateLibraryInput!) {
+      updateLibrary(input: $input) {
+        updateStatus {
+          jobsInfo { isRunning totalJobs finishedJobs skippedMangasCount skippedCategoriesCount }
+          mangaUpdates { status manga { id title } }
+        }
+      }
+    }
+  `,
+  timeoutMs: 30_000
+}
+
+const LIBRARY_UPDATE_STATUS: Operation = {
+  name: 'LibraryUpdateStatus',
+  document: `
+    query LibraryUpdateStatus {
+      libraryUpdateStatus {
+        jobsInfo { isRunning totalJobs finishedJobs skippedMangasCount skippedCategoriesCount }
+        mangaUpdates { status manga { id title } }
+      }
+    }
+  `
+}
+
+const UPDATE_STOP: Operation = {
+  name: 'UpdateStop',
+  document: `
+    mutation UpdateStop($input: UpdateStopInput!) {
+      updateStop(input: $input) { clientMutationId }
+    }
+  `
+}
+
+const CHAPTER_MANGA: Operation = {
+  name: 'ChapterManga',
+  document: `query ChapterManga($id: Int!) { chapter(id: $id) { mangaId } }`
 }
 
 const CHAPTER_PAGE_SIZE = 500
@@ -1050,6 +1109,14 @@ export interface EngineClient {
   }): Promise<MangaWithChapters>
   /** FR-DL-09: one title's chapters from the local table, no source fetch. */
   mangaChapters(mangaId: number): Promise<readonly EngineChapter[]>
+  /** FR-UPD-01/03: start the engine's library update job and return its first status. */
+  updateLibrary(categories?: readonly number[]): Promise<EngineLibraryUpdateStatus>
+  /** FR-UPD-03: poll the running library update job (or the last one). */
+  libraryUpdateStatus(): Promise<EngineLibraryUpdateStatus>
+  /** FR-UPD-03: ask the engine to stop the running library update (Cancel). */
+  stopLibraryUpdate(): Promise<void>
+  /** The manga a chapter belongs to, for warming/pruning its title's cached details. */
+  chapterMangaId(chapterId: number): Promise<number | null>
   /** FR-LIB-01: the engine's shelf, newest addition first, thumbnails already absolute. */
   libraryMangas(): Promise<EngineManga[]>
   /** FR-DET-10: put one title on the shelf or take it off; null when the engine lost the id. */
@@ -1204,6 +1271,39 @@ const readCache = new Map<string, ReadCacheEntry>()
 /** Test seam: the cache is process-wide, so a test can start from a known state. */
 export function resetEngineReadCache(): void {
   readCache.clear()
+}
+
+interface RawLibraryUpdateStatus {
+  readonly jobsInfo: {
+    readonly isRunning: boolean
+    readonly totalJobs: number
+    readonly finishedJobs: number
+    readonly skippedMangasCount: number
+    readonly skippedCategoriesCount: number
+  } | null
+  readonly mangaUpdates:
+    | readonly {
+        readonly status: string
+        readonly manga: { readonly id: number; readonly title: string } | null
+      }[]
+    | null
+}
+
+function toLibraryUpdateStatus(
+  raw: RawLibraryUpdateStatus | null | undefined
+): EngineLibraryUpdateStatus {
+  const jobs = raw?.jobsInfo
+  const runningTitle =
+    raw?.mangaUpdates?.find((row) => row.status === 'RUNNING' && row.manga !== null)?.manga?.title ??
+    null
+  return {
+    isRunning: jobs?.isRunning === true,
+    totalJobs: jobs?.totalJobs ?? 0,
+    finishedJobs: jobs?.finishedJobs ?? 0,
+    skippedMangas: jobs?.skippedMangasCount ?? 0,
+    skippedCategories: jobs?.skippedCategoriesCount ?? 0,
+    runningTitle
+  }
 }
 
 export function createEngineClient(options: EngineClientOptions): EngineClient {
@@ -1644,7 +1744,20 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
           chapters:
             | {
                 totalCount: number | null
-                nodes: readonly { id: number; chapterNumber: number | null; isRead: boolean }[] | null
+                nodes:
+                  | readonly {
+                      id: number
+                      name?: string | null
+                      chapterNumber: number | null
+                      uploadDate?: number | string | null
+                      isRead: boolean
+                      isDownloaded?: boolean
+                      isBookmarked?: boolean
+                      scanlator?: string | null
+                      pageCount?: number
+                      lastPageRead?: number
+                    }[]
+                  | null
               }
             | null
         }>(
@@ -1656,8 +1769,15 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
         rows.push(
           ...nodes.map((node) => ({
             id: node.id,
+            name: node.name ?? null,
             chapterNumber: node.chapterNumber ?? null,
-            isRead: node.isRead === true
+            uploadDate: node.uploadDate ?? null,
+            isRead: node.isRead === true,
+            isDownloaded: node.isDownloaded === true,
+            isBookmarked: node.isBookmarked === true,
+            scanlator: node.scanlator ?? null,
+            pageCount: node.pageCount ?? 0,
+            lastPageRead: node.lastPageRead ?? 0
           }))
         )
         const total = data.chapters?.totalCount ?? rows.length
@@ -1665,6 +1785,38 @@ export function createEngineClient(options: EngineClientOptions): EngineClient {
         offset += nodes.length
       }
       return rows
+    },
+
+    async updateLibrary(categories?: readonly number[]): Promise<EngineLibraryUpdateStatus> {
+      const input: Record<string, unknown> =
+        categories === undefined || categories.length === 0 ? {} : { categories: [...categories] }
+      const data = await withRetry<{
+        updateLibrary: { updateStatus: RawLibraryUpdateStatus | null } | null
+      }>(UPDATE_LIBRARY, { input }, 'updateLibrary')
+      return toLibraryUpdateStatus(data.updateLibrary?.updateStatus)
+    },
+
+    async libraryUpdateStatus(): Promise<EngineLibraryUpdateStatus> {
+      const data = await withRetry<{ libraryUpdateStatus: RawLibraryUpdateStatus | null }>(
+        LIBRARY_UPDATE_STATUS,
+        {},
+        'libraryUpdateStatus'
+      )
+      return toLibraryUpdateStatus(data.libraryUpdateStatus)
+    },
+
+    async stopLibraryUpdate(): Promise<void> {
+      await withRetry(UPDATE_STOP, { input: {} }, 'stopLibraryUpdate')
+    },
+
+    async chapterMangaId(chapterId: number): Promise<number | null> {
+      const data = await withRetry<{ chapter: { mangaId: number | null } | null }>(
+        CHAPTER_MANGA,
+        { id: chapterId },
+        'chapterManga'
+      )
+      const id = data.chapter?.mangaId
+      return typeof id === 'number' && Number.isInteger(id) && id > 0 ? id : null
     },
 
     async downloadedChapters(): Promise<DownloadedChapters> {

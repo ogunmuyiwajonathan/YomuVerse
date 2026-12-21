@@ -1,18 +1,19 @@
 /**
- * Stage 6 (FR-UPD-03/09): the Updates feed.
+ * Stage 6 (FR-UPD-03/09, owner 2026-12-21): the Updates feed and the library update check.
  *
- * Each library title's chapter list comes from `discoveryDetails` (the same call Details uses,
- * which asks the engine for fresh chapters). Unread, not-downloaded chapters are grouped under
- * Today / Yesterday / Earlier by their upload date. Each row shows the cover, title and chapter
- * label with a Read action and a one-click queue-for-download action.
+ * The feed now comes from main (`updates:feed`), which reads the engine's local chapter table
+ * instead of re-fetching every title's source page. The check itself is the engine's own library
+ * update job, driven by `updatesService`: "Update library" shows real progress and can be
+ * cancelled, and runs on launch when overdue and every 12 hours while the app or tray runs.
  *
- * The feed can be large on an old shelf (2816 chapters is not unusual), so only the first page of
- * rows renders; "Show more" reveals the rest. Renders under the shared app shell.
+ * Unread chapters are grouped under Today / Yesterday / Earlier by upload date, one card per
+ * title, headed by its latest chapter. Each card has Read, Download and Mark read actions.
+ * Only the first page of rows renders; "Show more" reveals the rest.
  */
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, Loader2, RefreshCw, Search } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+import { CheckCheck, Download, Loader2, RefreshCw, Search, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { EmptyState } from '@/components/EmptyState'
@@ -22,29 +23,11 @@ import { Skeleton } from '@/components/Skeleton'
 import { ToolbarButton } from '@/components/ToolbarButton'
 import { WindowBar } from '@/components/WindowBar'
 import { toast } from '@/store/toasts'
-import type { DiscoveryChapter } from '@shared/discovery'
-import { chunkIds, groupUpdatesByDay, groupUpdatesByManga, unreadUpdates, type UpdateRow } from '@shared/updatesFeed'
+import type { UpdatesStatus } from '@shared/updates'
+import { progressFraction, progressLabel } from '@shared/updates'
+import { chunkIds, groupUpdatesByDay, groupUpdatesByManga, type UpdateRow } from '@shared/updatesFeed'
 
 const PAGE_SIZE = 40
-
-/** Four title fetches at a time: the old sequential loop took 4.4 s for 14 titles. */
-async function mapWithLimit<T, R>(
-  items: readonly T[],
-  limit: number,
-  run: (item: T) => Promise<R>
-): Promise<R[]> {
-  const results: R[] = []
-  let next = 0
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, async () => {
-      while (next < items.length) {
-        const index = next++
-        results[index] = await run(items[index]!)
-      }
-    })
-  )
-  return results
-}
 
 export function UpdatesScreen() {
   const navigate = useNavigate()
@@ -53,78 +36,93 @@ export function UpdatesScreen() {
   const [visible, setVisible] = useState(PAGE_SIZE)
   const [queued, setQueued] = useState<readonly number[]>([])
   const [marking, setMarking] = useState(false)
-  // Real progress from the parallel title fetches, so an empty screen never looks stalled.
-  const [progress, setProgress] = useState({ done: 0, total: 0, current: '' })
+  const [markingTitle, setMarkingTitle] = useState<number | null>(null)
+  const [status, setStatus] = useState<UpdatesStatus | null>(null)
+  const wasRunning = useRef(false)
 
   const feed = useQuery({
     queryKey: ['updates'],
     staleTime: 60_000,
     queryFn: async (): Promise<readonly UpdateRow[]> => {
-      const library = await window.api.libraryList()
-      if (!library.ok) throw new Error(library.error.message)
-      setProgress({ done: 0, total: library.data.length, current: '' })
-      const details = await mapWithLimit(library.data, 4, async (title) => {
-        const result = await window.api.discoveryDetails(title.id)
-        setProgress((prev) => ({ ...prev, done: prev.done + 1, current: title.title }))
-        return result
-      })
-      const chapters = new Map<number, readonly DiscoveryChapter[]>()
-      details.forEach((detail, index) => {
-        if (detail.ok) chapters.set(library.data[index]!.id, detail.data.chapters)
-      })
-      return unreadUpdates(
-        library.data.map((entry) => ({
-          id: entry.id,
-          title: entry.title,
-          thumbnailUrl: entry.thumbnailUrl
-        })),
-        chapters
-      )
+      const result = await window.api.updatesFeed()
+      if (!result.ok) throw new Error(result.error.message)
+      return result.data
     }
   })
   const rows = useMemo(() => feed.data ?? [], [feed.data])
   const loading = feed.isPending
-  const checking = feed.isFetching && !feed.isPending
+  const running = status?.running === true
+  const progress = running ? (status?.progress ?? null) : null
+  const fraction = progressFraction(progress)
 
-  const checkNow = useCallback(async (): Promise<void> => {
-    if (checking) return
-    // Invalidate refetches in place: the feed stays on screen instead of dropping to skeletons.
-    await queryClient.invalidateQueries({ queryKey: ['updates'] })
-    toast.success('Update check complete', 'The feed is up to date.')
-  }, [checking, queryClient])
+  const refresh = useCallback(async (): Promise<void> => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['updates'] }),
+      queryClient.invalidateQueries({ queryKey: ['library'] })
+    ])
+  }, [queryClient])
+
+  // Status snapshots arrive from main while a check runs (and on start/launch).
+  useEffect(() => {
+    let alive = true
+    void window.api.updatesStatus().then((snapshot) => {
+      if (alive) setStatus(snapshot)
+    })
+    const off = window.api.onUpdatesStatus((snapshot) => setStatus(snapshot))
+    return () => {
+      alive = false
+      off()
+    }
+  }, [])
+
+  // When a run ends (finished, cancelled, offline), refresh the feed so the new list shows.
+  useEffect(() => {
+    if (wasRunning.current && !running) void refresh()
+    wasRunning.current = running
+  }, [running, refresh])
+
+  const updateLibrary = useCallback(async (): Promise<void> => {
+    if (running) return
+    try {
+      const outcome = await window.api.updatesCheckNow()
+      await refresh()
+      if (outcome === 'ok') {
+        toast.success('Library updated', 'Your library is up to date.')
+      } else if (outcome === 'cancelled') {
+        toast.info('Update cancelled', 'Your previous list was kept.')
+      } else if (outcome === 'offline') {
+        toast.info('You’re offline', 'Skipped the update check and kept your list.')
+      } else {
+        toast.error('Could not update your library', 'The check did not finish. Try again.')
+      }
+    } catch (error) {
+      toast.error('Could not update your library', error instanceof Error ? error.message : String(error))
+    }
+  }, [refresh, running])
+
+  const cancelUpdate = useCallback((): void => {
+    void window.api.updatesCancel()
+  }, [])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return q === '' ? rows : rows.filter((row) => row.mangaTitle.toLowerCase().includes(q))
   }, [rows, query])
 
-  /**
-   * FR-UI-06: marking read is reversible, so it gets an Undo toast rather than a confirmation.
-   * Only the chapters in the current (filtered) list change; 500 ids per engine call.
-   */
-  const markAll = useCallback(async (): Promise<void> => {
-    const ids = filtered.map((row) => row.chapterId)
-    if (ids.length === 0 || marking) return
-    setMarking(true)
-    const refresh = async (): Promise<void> => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['updates'] }),
-        queryClient.invalidateQueries({ queryKey: ['library'] })
-      ])
-    }
-    try {
-      for (const batch of chunkIds(ids)) {
-        const result = await window.api.updatesMarkRead(batch, true)
-        if (!result.ok) {
-          toast.error('Could not mark those chapters read', result.error.message)
-          return
+  /** Mark a set of chapters read, with an Undo toast that puts them back to unread. */
+  const markRead = useCallback(
+    async (ids: readonly number[], heading: string, detail: string): Promise<void> => {
+      if (ids.length === 0) return
+      try {
+        for (const batch of chunkIds(ids)) {
+          const result = await window.api.updatesMarkRead(batch, true)
+          if (!result.ok) {
+            toast.error('Could not mark those chapters read', result.error.message)
+            return
+          }
         }
-      }
-      await refresh()
-      toast.info(
-        `${ids.length} ${ids.length === 1 ? 'chapter' : 'chapters'} marked read`,
-        query.trim() === '' ? 'The whole feed was cleared.' : 'Only the filtered titles changed.',
-        {
+        await refresh()
+        toast.info(heading, detail, {
           label: 'Undo',
           run: () => {
             void (async () => {
@@ -143,14 +141,51 @@ export function UpdatesScreen() {
               }
             })()
           }
-        }
+        })
+      } catch (error) {
+        toast.error('Could not mark those chapters read', error instanceof Error ? error.message : String(error))
+      }
+    },
+    [refresh]
+  )
+
+  /**
+   * FR-UI-06: marking read is reversible, so it gets an Undo toast rather than a confirmation.
+   * Only the chapters in the current (filtered) list change; 500 ids per engine call.
+   */
+  const markAll = useCallback(async (): Promise<void> => {
+    const ids = filtered.map((row) => row.chapterId)
+    if (ids.length === 0 || marking) return
+    setMarking(true)
+    try {
+      await markRead(
+        ids,
+        `${ids.length} ${ids.length === 1 ? 'chapter' : 'chapters'} marked read`,
+        query.trim() === '' ? 'The whole feed was cleared.' : 'Only the filtered titles changed.'
       )
-    } catch (error) {
-      toast.error('Could not mark those chapters read', error instanceof Error ? error.message : String(error))
     } finally {
       setMarking(false)
     }
-  }, [filtered, marking, query, queryClient])
+  }, [filtered, marking, markRead, query])
+
+  /** Per-manga Mark read: every unread chapter of that title (owner 2026-12-21). */
+  const markCard = useCallback(
+    async (row: UpdateRow): Promise<void> => {
+      if (markingTitle !== null) return
+      const ids = row.unreadChapterIds.length > 0 ? row.unreadChapterIds : [row.chapterId]
+      setMarkingTitle(row.mangaId)
+      try {
+        await markRead(
+          ids,
+          `${row.mangaTitle} marked read`,
+          `${ids.length} ${ids.length === 1 ? 'chapter' : 'chapters'} marked read.`
+        )
+      } finally {
+        setMarkingTitle(null)
+      }
+    },
+    [markRead, markingTitle]
+  )
 
   const cards = useMemo(() => groupUpdatesByManga(filtered), [filtered])
   const groups = useMemo(
@@ -182,6 +217,56 @@ export function UpdatesScreen() {
     [queued]
   )
 
+  const progressCard = running ? (
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="updates-progress"
+      className="mt-4 rounded-card border border-border/70 bg-surface/90 px-4 py-4 shadow-lg backdrop-blur-xl ring-1 ring-white/5"
+    >
+      <div className="flex items-center gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-pill bg-accent/15 text-accent ring-1 ring-accent/30">
+          <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-text">Updating your library…</p>
+          <p data-testid="updates-progress-count" className="mt-0.5 truncate text-xs text-text-muted">
+            {progressLabel(progress)}
+            {progress?.currentTitle ? ` · ${progress.currentTitle}` : ''}
+          </p>
+        </div>
+        <span className="rounded-pill border border-accent/40 bg-accent/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-accent">
+          {fraction !== null ? `${Math.round(fraction * 100)}%` : '—'}
+        </span>
+        <button
+          type="button"
+          data-testid="updates-cancel"
+          onClick={cancelUpdate}
+          className="hit-target flex shrink-0 cursor-pointer items-center gap-1 rounded-pill border border-border px-2.5 py-1.5 text-xs font-medium text-text-muted transition-colors hover:border-danger hover:text-text"
+        >
+          <X aria-hidden="true" className="size-3.5" />
+          Cancel
+        </button>
+      </div>
+      <div className="mt-3 h-1.5 overflow-hidden rounded-pill bg-black/30">
+        <div
+          className="h-full rounded-pill bg-accent shadow-[0_0_12px_var(--color-accent)] transition-[width] duration-200"
+          style={{ width: fraction !== null ? `${fraction * 100}%` : '8%' }}
+        />
+      </div>
+      <div className="mt-2 flex items-center justify-between text-[11px] text-text-subtle">
+        <span className="tabular-nums">
+          {progress !== null && progress.total > 0
+            ? `${Math.min(progress.total, progress.finished + progress.skipped)} of ${progress.total} titles checked`
+            : 'Reading your shelf'}
+        </span>
+        <span className="tabular-nums">
+          {progress !== null && progress.total > 0 ? `${Math.max(0, progress.total - progress.finished - progress.skipped)} left` : ''}
+        </span>
+      </div>
+    </div>
+  ) : null
+
   if (loading) {
     return (
       <div className="relative h-full" data-testid="updates-loading">
@@ -190,43 +275,7 @@ export function UpdatesScreen() {
           {null}
         </WindowBar>
         <div className="mx-auto w-full max-w-[960px] px-6 pt-5 pb-10">
-          <div
-            role="status"
-            aria-live="polite"
-            data-testid="updates-progress"
-            className="rounded-card border border-border/70 bg-surface/90 px-4 py-4 shadow-lg backdrop-blur-xl ring-1 ring-white/5"
-          >
-            <div className="flex items-center gap-3">
-              <span className="grid size-9 shrink-0 place-items-center rounded-pill bg-accent/15 text-accent ring-1 ring-accent/30">
-                <Loader2 aria-hidden="true" className="size-4 animate-spin" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-text">Checking your library…</p>
-                <p data-testid="updates-progress-count" className="mt-0.5 truncate text-xs text-text-muted">
-                  {progress.current ? `Reading ${progress.current}` : 'Reading your shelf'}
-                </p>
-              </div>
-              <span className="rounded-pill border border-accent/40 bg-accent/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-accent">
-                {progress.total > 0 ? `${Math.round((progress.done / progress.total) * 100)}%` : '—'}
-              </span>
-            </div>
-            <div className="mt-3 h-1.5 overflow-hidden rounded-pill bg-black/30">
-              <div
-                className="h-full rounded-pill bg-accent shadow-[0_0_12px_var(--color-accent)] transition-[width] duration-200"
-                style={{
-                  width: progress.total > 0 ? `${(progress.done / progress.total) * 100}%` : '8%'
-                }}
-              />
-            </div>
-            <div className="mt-2 flex items-center justify-between text-[11px] text-text-subtle">
-              <span className="tabular-nums">
-                {progress.total > 0 ? `${progress.done} of ${progress.total} titles checked` : 'Reading your shelf'}
-              </span>
-              <span className="tabular-nums">
-                {progress.total > 0 ? `${progress.total - progress.done} left` : ''}
-              </span>
-            </div>
-          </div>
+          {progressCard}
           <div className="mt-4 space-y-2" aria-hidden="true">
             <div className="flex items-center gap-3 rounded-card border border-border/50 bg-surface-raised/60 p-3">
               <Skeleton className="size-12 shrink-0" height="auto" radius="card" />
@@ -304,16 +353,22 @@ export function UpdatesScreen() {
               <ToolbarButton
                 variant="glass-primary"
                 testId="updates-check-now"
-                label="Check for new chapters"
-                disabled={checking}
-                onClick={() => void checkNow()}
+                label="Update library"
+                disabled={running}
+                onClick={() => void updateLibrary()}
                 className="!px-3 !py-1.5 text-xs"
               >
-                <RefreshCw aria-hidden="true" className={`size-3.5 ${checking ? 'animate-spin' : ''}`} />
-                {checking ? 'Checking…' : 'Check now'}
+                {running ? (
+                  <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw aria-hidden="true" className="size-3.5" />
+                )}
+                {running ? 'Updating…' : 'Update library'}
               </ToolbarButton>
             </div>
           </div>
+
+          {progressCard}
 
           {rows.length > 0 ? (
             <label className="relative mt-4 block">
@@ -339,7 +394,9 @@ export function UpdatesScreen() {
           {feed.isError ? (
             <div className="mt-6 rounded-card border border-warning/50 bg-warning/5 p-4" data-testid="updates-error">
               <p className="text-sm text-text">Updates didn’t load.</p>
-              <p className="mt-1 text-xs text-text-muted">{String(feed.error)}</p>
+              <p className="mt-1 text-xs text-text-muted">
+                {feed.error instanceof Error ? feed.error.message : String(feed.error)}
+              </p>
               <button
                 type="button"
                 onClick={() => void queryClient.invalidateQueries({ queryKey: ['updates'] })}
@@ -380,10 +437,11 @@ export function UpdatesScreen() {
                       const label = row.chapterName ||
                         (row.chapterNumber !== null ? `Chapter ${row.chapterNumber}` : 'Chapter')
                       const isQueued = queued.includes(row.chapterId)
+                      const isMarking = markingTitle === card.mangaId
                       return (
                         <li key={card.mangaId}>
                           <div
-                            className="group flex items-center gap-3 px-1 py-2.5 transition-colors hover:bg-white/5"
+                            className="group flex items-center gap-2 px-1 py-2.5 transition-colors hover:bg-white/5"
                             data-testid={`updates-row-${row.chapterId}`}
                           >
                             <button
@@ -422,6 +480,21 @@ export function UpdatesScreen() {
                                   </span>
                                 ) : null}
                               </span>
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`updates-mark-read-${row.chapterId}`}
+                              disabled={markingTitle !== null}
+                              onClick={() => void markCard(row)}
+                              title="Mark this manga's unread chapters read"
+                              aria-label={`Mark ${row.mangaTitle} read`}
+                              className="hit-target grid size-9 shrink-0 cursor-pointer place-items-center rounded-pill border border-border text-text-subtle transition-colors hover:border-accent hover:text-text disabled:cursor-wait disabled:opacity-40"
+                            >
+                              {isMarking ? (
+                                <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+                              ) : (
+                                <CheckCheck aria-hidden="true" className="size-4" />
+                              )}
                             </button>
                             <button
                               type="button"

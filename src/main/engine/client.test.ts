@@ -416,9 +416,42 @@ describe('operations', () => {
     const { api, calls } = client({}, [page([1, 2], 3), page([3], 3)])
 
     expect(await api.mangaChapters(42)).toEqual([
-      { id: 1, chapterNumber: 0.1, isRead: false },
-      { id: 2, chapterNumber: 0.2, isRead: true },
-      { id: 3, chapterNumber: 0.3, isRead: false }
+      {
+        id: 1,
+        name: null,
+        chapterNumber: 0.1,
+        isRead: false,
+        isDownloaded: false,
+        isBookmarked: false,
+        uploadDate: null,
+        scanlator: null,
+        pageCount: 0,
+        lastPageRead: 0
+      },
+      {
+        id: 2,
+        name: null,
+        chapterNumber: 0.2,
+        isRead: true,
+        isDownloaded: false,
+        isBookmarked: false,
+        uploadDate: null,
+        scanlator: null,
+        pageCount: 0,
+        lastPageRead: 0
+      },
+      {
+        id: 3,
+        name: null,
+        chapterNumber: 0.3,
+        isRead: false,
+        isDownloaded: false,
+        isBookmarked: false,
+        uploadDate: null,
+        scanlator: null,
+        pageCount: 0,
+        lastPageRead: 0
+      }
     ])
     expect(calls).toHaveLength(2)
     const second = (

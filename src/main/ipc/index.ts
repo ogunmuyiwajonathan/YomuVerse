@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, powerSaveBlocker, session, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, powerSaveBlocker, session, shell } from 'electron'
 import { join, basename } from 'node:path'
 import { readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -45,12 +45,14 @@ import {
   type LocalSourceStatus
 } from '@shared/localSource'
 import { createRotatingLogger, type RotatingLogger } from '@main/services/logger'
-import { offlineFetch, setOfflineSimulation } from '@main/offline'
+import { offlineFetch, isOfflineSimulation, setOfflineSimulation } from '@main/offline'
 import { RELAUNCH_FLAG } from '@main/profile'
 import { applyShellZoom } from '@main/shellZoom'
 import { repoUrlProblem } from '@shared/setup'
-import { failure, success, type BrowsePage, type BrowseRequest, type DiscoveryResult, type MangaDetails, type DiscoverySource } from '@shared/discovery'
+import { failure, success, type BrowsePage, type BrowseRequest, type DiscoveryChapter, type DiscoveryResult, type MangaDetails, type DiscoverySource } from '@shared/discovery'
 import { EXTENSION_ACTIONS, type ExtensionAction, type ExtensionsView } from '@shared/extensions'
+import type { UpdatesOutcome, UpdatesStatus } from '@shared/updates'
+import { unreadUpdates, type UpdateRow } from '@shared/updatesFeed'
 import type { ChapterPageUrls } from '@shared/reader/chapter'
 import type {
   BookmarkedChapter,
@@ -63,7 +65,7 @@ import type {
 } from '@shared/library'
 import type { CategoryUpdateResult } from '@shared/categories'
 import { DOWNLOAD_BATCH_LIMIT, freeSpaceFor, type DownloadStatus, type DownloadedChapters } from '@shared/download'
-import { createDiscoveryService, type DiscoveryService } from '@main/discovery/service'
+import { createDiscoveryService, toDiscoveryChapter, type DiscoveryService } from '@main/discovery/service'
 import { createAniListCatalogue } from '@main/discovery/anilist'
 import { createSourceCheckService, type SourceCheckRequest } from '@main/discovery/sourceCheck'
 import type { CatalogueData, CatalogueFilters, CatalogueRequest } from '@shared/discover/catalogue'
@@ -144,6 +146,14 @@ export interface EngineIpcHooks {
   }
   /** FR-DATA-08/13: reconfigure the scheduler timer after settings change. */
   schedulerReconfigure(): Promise<void>
+  /** FR-UPD-01: the library update check status (persisted baseline + running progress). */
+  updatesStatus(): UpdatesStatus
+  /** Manual "Update library": runs the engine's own update job; resolves with the outcome. */
+  updatesCheckNow(): Promise<UpdatesOutcome>
+  /** Cancel the running library update job. */
+  updatesCancel(): Promise<void>
+  /** The updates interval setting changed: re-arm the schedule. */
+  updatesReconfigure(): Promise<void>
 }
 
 const NO_ENGINE: EngineIpcHooks = {
@@ -172,7 +182,19 @@ const NO_ENGINE: EngineIpcHooks = {
     nextDue: null,
     lastAutomatic: null
   }),
-  schedulerReconfigure: async () => undefined
+  schedulerReconfigure: async () => undefined,
+  updatesStatus: () => ({
+    running: false,
+    progress: null,
+    lastCheckAt: null,
+    lastOutcome: null,
+    lastError: null,
+    nextDueAt: null,
+    intervalHours: 0
+  }),
+  updatesCheckNow: async () => 'failed',
+  updatesCancel: async () => undefined,
+  updatesReconfigure: async () => undefined
 }
 
 /** What the renderer gets back from `backup:restore`. */
@@ -450,6 +472,10 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     // FR-DATA-08/13: if storage settings changed, reconfigure the scheduler timer.
     if ('storage' in patch) {
       await backupScheduler?.reconfigure()
+    }
+    // FR-UPD-01: a new update interval re-arms the library check schedule.
+    if ('updates' in patch) {
+      await engine.updatesReconfigure()
     }
     return saved
   })
@@ -920,6 +946,19 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
   // main and caching the result keeps twenty multi-megapixel JPEGs off the renderer's GPU, and
   // the disk half means a second visit renders before the network could answer.
   let covers: CoverCache | null = null
+  function coverCache(): CoverCache {
+    covers ??= createCoverCache({
+      dir: join(app.getPath('userData'), 'thumbnail-cache'),
+      // A dead or restarting engine answers null: the renderer falls back to the plain URL.
+      // The budget is longer than the client's 15 s default on purpose - the engine waits on the
+      // source site with no timeout of its own, and aborting early is what left slow covers
+      // permanently uncached.
+      fetchBytes: (target) =>
+        engine.withClient((client) => client.coverBytes(target, COVER_FETCH_BUDGET_MS)).catch(() => null),
+      resize: resizeCoverToJpeg
+    })
+    return covers
+  }
   ipcMain.handle(
     'covers:thumbnail',
     (_event, url: unknown, width: unknown, title: unknown): Promise<string | null> => {
@@ -928,17 +967,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       }
       const boxWidth = typeof width === 'number' && Number.isFinite(width) ? width : 320
       const label = typeof title === 'string' ? title : ''
-      covers ??= createCoverCache({
-        dir: join(app.getPath('userData'), 'thumbnail-cache'),
-        // A dead or restarting engine answers null: the renderer falls back to the plain URL.
-        // The budget is longer than the client's 15 s default on purpose - the engine waits on the
-        // source site with no timeout of its own, and aborting early is what left slow covers
-        // permanently uncached.
-        fetchBytes: (target) =>
-          engine.withClient((client) => client.coverBytes(target, COVER_FETCH_BUDGET_MS)).catch(() => null),
-        resize: resizeCoverToJpeg
-      })
-      return covers.thumbnail(url, boxWidth, label)
+      return coverCache().thumbnail(url, boxWidth, label)
     }
   )
 
@@ -986,6 +1015,91 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
     return discovery.browse(parsed)
   })
 
+  /**
+   * FR-DET / owner 2026-12-21: offline details exist only for titles the user downloaded.
+   *
+   * - Live fetches still refresh the cache, but only for a title with at least one stored
+   *   downloaded chapter; any other title's row is dropped.
+   * - Downloading warms the cache (and the Details-size cover) for that title.
+   * - Removing the last downloaded chapter prunes the row.
+   * - Offline, the cached copy answers immediately (no engine/source wait) with local read /
+   *   download / bookmark flags overlaid, and is marked `cached: true` so the screen can say so.
+   */
+  const detailsCache = (): ReturnType<typeof createDetailsCache> | null => {
+    if (appDb === null) return null
+    try {
+      return createDetailsCache(appDb)
+    } catch {
+      return null
+    }
+  }
+
+  async function downloadedMangaIds(client: EngineClient): Promise<Set<number>> {
+    const downloaded = await client.downloadedChapters()
+    return new Set(downloaded.chapters.map((chapter) => chapter.manga.id))
+  }
+
+  async function overlayLocalChapters(cached: MangaDetails): Promise<MangaDetails> {
+    try {
+      const local = await engine.withClient((client) => client.mangaChapters(cached.manga.id))
+      if (local.length === 0) return cached
+      const byId = new Map(local.map((chapter) => [chapter.id, toDiscoveryChapter(chapter)]))
+      return {
+        ...cached,
+        chapters: cached.chapters.map((chapter) => byId.get(chapter.id) ?? chapter)
+      }
+    } catch {
+      // The engine is not ready: the cached copy is still the best answer available.
+      return cached
+    }
+  }
+
+  /** Warm details + Details cover for one title (after a download is queued). */
+  async function warmDetails(mangaId: number): Promise<void> {
+    const cache = detailsCache()
+    if (cache === null) return
+    try {
+      const result = await discovery.details(mangaId)
+      if (!result.ok) return
+      cache.put(result.data)
+      const url = result.data.manga.thumbnailUrl
+      if (url !== null && url !== '') {
+        void coverCache()
+          .thumbnail(url, 320, result.data.manga.title)
+          .catch(() => null)
+      }
+    } catch {
+      // Best-effort: the next online Details visit refreshes the cache.
+    }
+  }
+
+  async function warmDetailsForChapters(ids: readonly number[]): Promise<void> {
+    try {
+      const mangaIds = new Set<number>()
+      await engine.withClient(async (client) => {
+        for (const id of ids.slice(0, DOWNLOAD_BATCH_LIMIT)) {
+          const mangaId = await client.chapterMangaId(id)
+          if (mangaId !== null) mangaIds.add(mangaId)
+        }
+      })
+      for (const mangaId of mangaIds) await warmDetails(mangaId)
+    } catch {
+      // Best-effort; a failed warm never affects the download itself.
+    }
+  }
+
+  /** Drop cached details for titles that no longer have any stored downloaded chapter. */
+  async function pruneDetailsCache(): Promise<void> {
+    const cache = detailsCache()
+    if (cache === null) return
+    try {
+      const keep = await engine.withClient((client) => downloadedMangaIds(client))
+      cache.keepOnly(keep)
+    } catch {
+      // Best-effort.
+    }
+  }
+
   ipcMain.handle(
     'discovery:details',
     (_event, mangaId: unknown): Promise<DiscoveryResult<MangaDetails>> => {
@@ -996,35 +1110,50 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
         const demo = demoMode.details(mangaId)
         return Promise.resolve(demo === null ? failure('failed', 'Demo title not found') : success(demo))
       }
-      // Offline fallback (owner, 2026-12-15): every successful engine fetch refreshes the
-      // local details cache; when the engine/source cannot answer, the cached copy is
-      // served instead, so Downloads, the palette and search keep working offline.
       return (async (): Promise<DiscoveryResult<MangaDetails>> => {
+        const cache = detailsCache()
         const cached = (): MangaDetails | null => {
-          if (appDb === null) return null
+          if (cache === null) return null
           try {
-            return createDetailsCache(appDb).get(mangaId)
+            return cache.get(mangaId)
           } catch {
             return null
           }
         }
+        const serveCached = async (): Promise<DiscoveryResult<MangaDetails> | null> => {
+          const hit = cached()
+          if (hit === null) return null
+          const overlaid = await overlayLocalChapters(hit)
+          return success({ ...overlaid, cached: true })
+        }
+        const offline = !net.isOnline() || isOfflineSimulation()
+        if (offline) {
+          const served = await serveCached()
+          if (served !== null) return served
+          return failure(
+            'failed',
+            'You are offline. Download a chapter of this title to keep its details available offline.'
+          )
+        }
         try {
           const result = await discovery.details(mangaId)
           if (result.ok) {
-            if (appDb !== null) {
+            if (cache !== null) {
               try {
-                createDetailsCache(appDb).put(result.data)
+                const downloaded = await engine.withClient((client) => downloadedMangaIds(client))
+                if (downloaded.has(mangaId)) cache.put(result.data)
+                else cache.delete(mangaId)
               } catch {
                 // The cache is best-effort; the live answer already succeeded.
               }
             }
             return result
           }
-          const hit = cached()
-          return hit !== null ? success(hit) : result
+          const served = await serveCached()
+          return served ?? result
         } catch (error) {
-          const hit = cached()
-          if (hit !== null) return success(hit)
+          const served = await serveCached()
+          if (served !== null) return served
           return failure('failed', error instanceof Error ? error.message : String(error))
         }
       })()
@@ -1131,6 +1260,8 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
                 console.warn('[main] smart downloads: mark-read cleanup failed', cause)
               )
           }
+          // Smart downloads may have removed the title's last stored chapter; prune its details.
+          void pruneDetailsCache()
         }
         return success({ marked: ids.length })
       } catch (error) {
@@ -1138,6 +1269,64 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
       }
     }
   )
+
+  // --- Updates (FR-UPD-01..05, owner 2026-12-21) -------------------------------------------
+
+  ipcMain.handle('updates:status', (): UpdatesStatus => engine.updatesStatus())
+
+  ipcMain.handle('updates:checkNow', (): Promise<UpdatesOutcome> => engine.updatesCheckNow())
+
+  ipcMain.handle('updates:cancel', async (): Promise<void> => {
+    await engine.updatesCancel()
+  })
+
+  /**
+   * The Updates feed, read from the engine's local chapter table instead of re-fetching every
+   * title's source page: fast, and the same rows whether the source is reachable or not.
+   */
+  ipcMain.handle('updates:feed', async (): Promise<DiscoveryResult<readonly UpdateRow[]>> => {
+    try {
+      if (demoMode.isActive()) {
+        const titles = demoMode.libraryList().map((entry) => ({
+          id: entry.id,
+          title: entry.title,
+          thumbnailUrl: entry.thumbnailUrl
+        }))
+        const byTitle = new Map<number, readonly DiscoveryChapter[]>()
+        for (const title of titles) {
+          const demo = demoMode.details(title.id)
+          if (demo !== null) byTitle.set(title.id, demo.chapters)
+        }
+        return success(unreadUpdates(titles, byTitle))
+      }
+      return await engine.withClient(async (client) => {
+        const mangas = await client.libraryMangas()
+        const titles = mangas
+          .filter((manga) => manga.inLibrary === true)
+          .map((manga) => ({
+            id: manga.id,
+            title: manga.title,
+            thumbnailUrl: manga.thumbnailUrl ?? null
+          }))
+        const byTitle = new Map<number, readonly DiscoveryChapter[]>()
+        for (let i = 0; i < titles.length; i += 8) {
+          const batch = titles.slice(i, i + 8)
+          const chapters = await Promise.all(
+            batch.map((title) =>
+              client
+                .mangaChapters(title.id)
+                .then((rows) => rows.map(toDiscoveryChapter))
+                .catch(() => [])
+            )
+          )
+          batch.forEach((title, index) => byTitle.set(title.id, chapters[index] ?? []))
+        }
+        return success(unreadUpdates(titles, byTitle))
+      })
+    } catch (error) {
+      return failure('failed', error instanceof Error ? error.message : String(error))
+    }
+  })
 
   // --- Reader toolbar actions ---------------------------------------------------------------
 
@@ -1354,11 +1543,15 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
         demoMode.enqueue(id)
         return success(undefined)
       }
-      return downloadWrite(async (client) => {
+      const result = await downloadWrite(async (client) => {
         await assertFreeSpace(1)
         await assertStorageCap()
         await client.enqueueDownload(id)
       })
+      // Owner 2026-12-21: downloading a chapter makes this title readable offline, so warm its
+      // details + cover cache now (best-effort; the download itself already succeeded).
+      if (result.ok) void warmDetailsForChapters([id])
+      return result
     }
   )
 
@@ -1384,7 +1577,10 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
         return failure('failed', error instanceof Error ? error.message : String(error))
       }
     }
-    return downloadWrite((client) => client.deleteDownloadedChapter(chapterId(request)))
+    const result = await downloadWrite((client) => client.deleteDownloadedChapter(chapterId(request)))
+    // Owner 2026-12-21: offline details exist only while a title has stored downloads.
+    if (result.ok) void pruneDetailsCache()
+    return result
   })
 
   ipcMain.handle(
@@ -1403,12 +1599,14 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
         for (const id of ids) demoMode.deleteFile(id)
         return success(undefined)
       }
-      return downloadWrite(async (client) => {
+      const result = await downloadWrite(async (client) => {
         // The engine takes a bounded batch per write, like enqueue-many.
         for (let i = 0; i < ids.length; i += DOWNLOAD_BATCH_LIMIT) {
           await client.deleteDownloadedChapters(ids.slice(i, i + DOWNLOAD_BATCH_LIMIT))
         }
       })
+      if (result.ok) void pruneDetailsCache()
+      return result
     }
   )
 
@@ -1456,6 +1654,7 @@ export function registerIpc(engineHooks: Partial<EngineIpcHooks> = {}): void {
         await assertFreeSpace(ids.length)
         await assertStorageCap()
         await engine.withClient((client) => client.enqueueDownloads(ids))
+        void warmDetailsForChapters(ids)
         return success({ queued: ids.length })
       } catch (error) {
         return failure('failed', error instanceof Error ? error.message : String(error))

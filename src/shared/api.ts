@@ -31,6 +31,8 @@ import type {
 } from '@shared/library'
 import type { CategoryUpdateRequest, CategoryUpdateResult } from '@shared/categories'
 import type { DownloadStatus, DownloadedChapters } from '@shared/download'
+import type { UpdateRow } from '@shared/updatesFeed'
+import type { UpdatesOutcome, UpdatesStatus } from '@shared/updates'
 import type { CatalogueData, CatalogueRequest } from '@shared/discover/catalogue'
 import type { SourceMatchResult } from '@shared/discover/types'
 import type {
@@ -349,6 +351,16 @@ export interface AppApi {
   screenshotsReveal(id: number): Promise<DiscoveryResult<void>>
   /** FR-UPD-10: mark a set of chapters read (or unread for Undo) in one engine call. */
   updatesMarkRead(ids: readonly number[], isRead: boolean): Promise<DiscoveryResult<{ marked: number }>>
+  /** FR-UPD-03: the Updates feed built from the engine's local chapter table (no source fetch). */
+  updatesFeed(): Promise<DiscoveryResult<readonly UpdateRow[]>>
+  /** FR-UPD-01: current status of the library update check (running, progress, last check). */
+  updatesStatus(): Promise<UpdatesStatus>
+  /** Manual "Update library" run; resolves with how the run ended. */
+  updatesCheckNow(): Promise<UpdatesOutcome>
+  /** Stop the running update job (Cancel). */
+  updatesCancel(): Promise<void>
+  /** Subscribe to update-check status changes; resolves to an unsubscribe function. */
+  onUpdatesStatus(listener: (status: UpdatesStatus) => void): () => void
   /** Chapters actually stored offline, independent of the queue. */
   downloadsDownloaded(): Promise<DiscoveryResult<DownloadedChapters>>
   downloadsEnqueue(chapterId: number): Promise<DiscoveryResult<void>>

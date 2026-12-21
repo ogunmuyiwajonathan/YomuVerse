@@ -37,7 +37,7 @@ import {
 import { MAX_CHAPTERS, isChapterFinished, restoreProgress } from '@shared/reading'
 import { readButtonState } from '@shared/readButton'
 import { favouriteKey } from '@shared/libraryView'
-import { latestChapterOf } from '@shared/updatesFeed'
+import { isNewChapter, latestChapterOf } from '@shared/updatesFeed'
 import { useFavourites } from '@/lib/useFavourites'
 import { ErrorState } from '@/components/ErrorState'
 import { BackToTop } from '@/components/BackToTop'
@@ -748,6 +748,15 @@ export function DetailsScreen() {
         {!adultLocked && <CoverGlow src={manga.thumbnailUrl} title={manga.title} />}
         <div ref={scrollRef} onScroll={handleScroll} className="relative h-full overflow-y-auto">
           <div className="mx-auto w-full max-w-4xl px-6 py-6">
+            {view?.ok === true && view.data.cached === true && (
+              <div
+                role="status"
+                data-testid="details-offline-notice"
+                className="mb-4 rounded-card border border-border/70 bg-surface/70 px-3 py-2 text-xs text-text-muted"
+              >
+                Offline — showing saved details.
+              </div>
+            )}
             {adultLocked && (
               <div role="alert" className="mb-6 rounded-card border border-warning/50 bg-warning/10 px-4 py-3 text-sm text-warning">
                 <p className="font-medium">18+ content is hidden.</p>
@@ -1150,7 +1159,8 @@ export function DetailsScreen() {
                         {chapter.isBookmarked ? (
                           <span className="chip px-2 py-0.5 text-[11px] text-text-muted">Bookmark</span>
                         ) : null}
-                        {latestChapterId === chapter.id && !read ? (
+                        {latestChapterId === chapter.id &&
+                        isNewChapter({ isRead: read, uploadDate: chapter.uploadDate }) ? (
                           <span
                             data-testid={`details-chapter-new-${chapter.id}`}
                             className="chip bg-danger px-2 py-0.5 text-[11px] font-semibold text-white"

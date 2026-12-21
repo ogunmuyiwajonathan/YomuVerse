@@ -415,6 +415,11 @@ export interface DiscoveryManga {
 export interface MangaDetails {
   readonly manga: DiscoveryManga
   readonly chapters: readonly DiscoveryChapter[]
+  /**
+   * True when this answer came from the local details cache (offline or engine/source failure)
+   * instead of a live source fetch (owner, 2026-12-21). Only downloaded titles are cached.
+   */
+  readonly cached?: boolean
 }
 
 function isHttpUrl(value: string): boolean {

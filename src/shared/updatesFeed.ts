@@ -19,6 +19,28 @@ export interface UpdateRow {
   readonly uploadDate: number | null
   /** Every unread chapter of this title, this row included — shown as a "+N more unread" hint. */
   readonly unreadTotal: number
+  /**
+   * Every unread chapter id of this title (owner, 2026-12-21): the per-title Mark read action
+   * marks them all in one go, so the card leaves the feed and its unread badge clears.
+   */
+  readonly unreadChapterIds: readonly number[]
+}
+
+/** Owner 2026-12-21: the details New pill means fresh AND unread — one week at most. */
+export const NEW_CHAPTER_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+
+/**
+ * The details New pill rule. Unread is required; a chapter with an upload date older than a
+ * week is no longer "new". A source that gives no date keeps the pill while the chapter is
+ * unread, so missing metadata never hides the marker.
+ */
+export function isNewChapter(
+  chapter: { readonly isRead: boolean; readonly uploadDate: number | null },
+  now: number = Date.now()
+): boolean {
+  if (chapter.isRead) return false
+  if (chapter.uploadDate === null) return true
+  return now - chapter.uploadDate <= NEW_CHAPTER_WINDOW_MS
 }
 
 export interface UpdateGroup {
@@ -106,6 +128,7 @@ export function unreadUpdates(
     if (chapters.length === 0) continue
     const latest = latestChapterOf(chapters)
     if (latest === null) continue
+    const unread = chapters.filter((c) => !c.isRead)
     if (latest.isRead || latest.isDownloaded) continue
     rows.push({
       mangaId: title.id,
@@ -115,7 +138,8 @@ export function unreadUpdates(
       chapterName: latest.name,
       chapterNumber: latest.chapterNumber,
       uploadDate: latest.uploadDate,
-      unreadTotal: chapters.filter((c) => !c.isRead).length
+      unreadTotal: unread.length,
+      unreadChapterIds: unread.map((c) => c.id)
     })
   }
   return rows.sort((a, b) => (b.uploadDate ?? 0) - (a.uploadDate ?? 0))

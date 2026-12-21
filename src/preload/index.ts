@@ -31,6 +31,8 @@ import type {
 } from '@shared/library'
 import type { CategoryUpdateRequest, CategoryUpdateResult } from '@shared/categories'
 import type { DownloadStatus, DownloadedChapters } from '@shared/download'
+import type { UpdateRow } from '@shared/updatesFeed'
+import type { UpdatesOutcome, UpdatesStatus } from '@shared/updates'
 import type { CatalogueData, CatalogueRequest } from '@shared/discover/catalogue'
 import type { SourceMatchResult } from '@shared/discover/types'
 import type {
@@ -199,6 +201,18 @@ const api: AppApi = {
     ipcRenderer.invoke('updates:markRead', { ids, isRead }) as Promise<
       DiscoveryResult<{ marked: number }>
     >,
+  updatesFeed: () =>
+    ipcRenderer.invoke('updates:feed') as Promise<DiscoveryResult<readonly UpdateRow[]>>,
+  updatesStatus: () => ipcRenderer.invoke('updates:status') as Promise<UpdatesStatus>,
+  updatesCheckNow: () => ipcRenderer.invoke('updates:checkNow') as Promise<UpdatesOutcome>,
+  updatesCancel: () => ipcRenderer.invoke('updates:cancel') as Promise<void>,
+  onUpdatesStatus: (listener: (status: UpdatesStatus) => void) => {
+    const handler = (_event: IpcRendererEvent, status: UpdatesStatus): void => listener(status)
+    ipcRenderer.on('updates:status', handler)
+    return () => {
+      ipcRenderer.removeListener('updates:status', handler)
+    }
+  },
   downloadsDownloaded: () =>
     ipcRenderer.invoke('downloads:downloaded') as Promise<DiscoveryResult<DownloadedChapters>>,
   downloadsEnqueue: (chapterId: number) =>

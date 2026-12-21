@@ -62,4 +62,25 @@ describe('manga details cache', () => {
     expect(cache.get(7)).toBeNull()
     db.close()
   })
+
+  it('prunes titles that no longer have downloaded chapters (owner 2026-12-21)', () => {
+    const db = new Database(':memory:')
+    runMigrations(db)
+    const cache = createDetailsCache(db)
+    const other = fixture('Other')
+    const second = { ...other, manga: { ...other.manga, id: 8 } } as MangaDetails
+    cache.put(fixture('First'))
+    cache.put(second)
+    expect(cache.listIds().sort((a, b) => a - b)).toEqual([7, 8])
+
+    cache.delete(7)
+    expect(cache.get(7)).toBeNull()
+    expect(cache.get(8)?.manga.title).toBe('Other')
+
+    cache.put(fixture('First'))
+    expect(cache.keepOnly(new Set([8]))).toBe(1)
+    expect(cache.listIds()).toEqual([8])
+    expect(cache.keepOnly(new Set([8]))).toBe(0)
+    db.close()
+  })
 })

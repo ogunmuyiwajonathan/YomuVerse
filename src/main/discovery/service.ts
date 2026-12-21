@@ -153,7 +153,7 @@ export function toDiscoverySource(source: EngineSource): DiscoverySource {
   }
 }
 
-function toChapter(chapter: EngineChapter): DiscoveryChapter {
+export function toDiscoveryChapter(chapter: EngineChapter): DiscoveryChapter {
   const uploaded =
     typeof chapter.uploadDate === 'number'
       ? chapter.uploadDate
@@ -344,7 +344,7 @@ export function createDiscoveryService(options: DiscoveryServiceOptions): Discov
         if (!result.manga) return failure('not_found', 'That title is no longer available.')
         return success({
           manga: toManga(result.manga),
-          chapters: result.chapters.map(toChapter)
+          chapters: result.chapters.map(toDiscoveryChapter)
         })
       } catch (error) {
         return errorOf(error, false)

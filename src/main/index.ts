@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, nativeImage, Notification, screen, session, shell } from 'electron'
+import { app, BrowserWindow, Menu, nativeImage, net, Notification, screen, session, shell } from 'electron'
 import { copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -28,7 +28,11 @@ import { engineJarPath } from '@main/engine/spawn'
 import { createBackup, readSettingsBytes, swapAppFiles } from '@main/data/backup'
 import { cleanPartialDownloads } from '@main/data/storage'
 import { createBackupScheduler } from '@main/data/backupScheduler'
-import { createUpdatesScheduler } from '@main/updatesScheduler'
+import { createUpdatesService, type UpdatesService } from '@main/updatesService'
+import { loadUpdatesState, saveUpdatesState } from '@main/updatesState'
+import { createDetailsCache } from '@main/db/detailsCache'
+import { isOfflineSimulation } from '@main/offline'
+import type { UpdatesStatus } from '@shared/updates'
 import { createAppTray, type AppTray } from '@main/tray'
 import { loadWindowBounds, saveWindowBounds } from '@main/windowBoundsFile'
 import { restoreWindowRect, needsWorkAreaRefit } from '@main/windowMemory'
@@ -139,12 +143,18 @@ function readDataDir(): Promise<string> {
 /** The open SQLite handle, kept so the first-launch folder move can take a consistent backup. */
 export let appDb: Awaited<ReturnType<typeof openDatabase>> | null = null
 let backupScheduler: Awaited<ReturnType<typeof createBackupScheduler>> | null = null
-let updatesScheduler: ReturnType<typeof createUpdatesScheduler> | null = null
+let updatesService: UpdatesService | null = null
 let appTray: AppTray | null = null
 let quitting = false
 
 /** The port the loaded document's CSP was built for; a new one needs a reload to be reachable. */
 let cspPort: number | null = null
+
+function broadcastUpdatesStatus(status: UpdatesStatus): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('updates:status', status)
+  }
+}
 
 function broadcastEngineStatus(view: EngineStatusView): void {
   console.log(
@@ -255,13 +265,15 @@ async function startEngine(dataDir: string): Promise<void> {
         setBackupScheduler(backupScheduler)
       }
 
-      // FR-UPD-01/02/04: scheduled library checks on the same engine, with Windows notifications.
-      updatesScheduler = createUpdatesScheduler({
-        getSettings: async () => {
-          const saved = await createSettingsStore(dataDir).load()
-          return saved.updates
-        },
-        check: () =>
+      // FR-UPD-01/02/04: the engine's own library update job, on launch when overdue, every
+      // interval while the app or tray runs, with progress, Cancel and Windows notifications.
+      updatesService = createUpdatesService({
+        getSettings: async () => (await createSettingsStore(dataDir).load()).updates,
+        isOnline: () => net.isOnline() && !isOfflineSimulation(),
+        startEngineUpdate: () => runtime.withClient((client) => client.updateLibrary()),
+        pollEngineUpdate: () => runtime.withClient((client) => client.libraryUpdateStatus()),
+        stopEngineUpdate: () => runtime.withClient((client) => client.stopLibraryUpdate()),
+        readCounts: () =>
           runtime.withClient(async (client) => {
             const mangas = await client.libraryMangas()
             const counts = new Map<number, number>()
@@ -274,6 +286,10 @@ async function startEngine(dataDir: string): Promise<void> {
               if (manga.status === 'COMPLETED') completed.add(manga.id)
             }
             return { counts, titles, completed }
+          }),
+        refreshExtensions: () =>
+          runtime.withClient(async (client) => {
+            await client.fetchExtensions()
           }),
         notify: (copy) => {
           if (appTray !== null) {
@@ -288,9 +304,25 @@ async function startEngine(dataDir: string): Promise<void> {
           }
           if (!Notification.isSupported()) return
           new Notification({ title: APP_NAME, body: copy }).show()
-        }
+        },
+        loadState: () => loadUpdatesState(dataDir),
+        saveState: (state) => saveUpdatesState(dataDir, state),
+        onChange: (status) => broadcastUpdatesStatus(status)
       })
-      if (testProfile === null) updatesScheduler.start()
+      // A profile never schedules anything: it is thrown away, and a notification fired for it
+      // would outlive the data it talks about.
+      if (testProfile === null) void updatesService.start()
+
+      // Owner 2026-12-21: offline details is for downloaded titles only; drop cache rows for
+      // titles whose last downloaded chapter is gone.
+      void runtime
+        .withClient((client) => client.downloadedChapters())
+        .then((downloaded) => {
+          if (appDb === null) return
+          const keep = new Set(downloaded.chapters.map((chapter) => chapter.manga.id))
+          createDetailsCache(appDb).keepOnly(keep)
+        })
+        .catch((cause: unknown) => console.warn('[main] details cache prune failed', cause))
     }
   } catch (error) {
     console.error('[main] engine start threw:', error instanceof Error ? error.message : error)
@@ -848,6 +880,24 @@ app.whenReady().then(() => {
       const db = await openDatabase(dataDir)
       appDb = db
       app.on('will-quit', () => db.close())
+    },
+    // FR-UPD-01/03/04: the library update service, once the engine is ready.
+    updatesStatus: () =>
+      updatesService?.status() ?? {
+        running: false,
+        progress: null,
+        lastCheckAt: null,
+        lastOutcome: null,
+        lastError: null,
+        nextDueAt: null,
+        intervalHours: 0
+      },
+    updatesCheckNow: async () => (updatesService !== null ? updatesService.checkNow() : 'failed'),
+    updatesCancel: async () => {
+      await updatesService?.cancel()
+    },
+    updatesReconfigure: async () => {
+      await updatesService?.reconfigure()
     }
   })
 
@@ -868,7 +918,7 @@ app.whenReady().then(() => {
         `[main] sqlite ready: ${join(dataDir, DB_FILE)} schema v${version} tables=[${listTables(db).join(',')}]`
       )
       app.on('will-quit', () => {
-        updatesScheduler?.stop()
+        updatesService?.stop()
         db.close()
       })
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { DiscoveryChapter } from './discovery'
-import { chunkIds, groupUpdatesByDay, groupUpdatesByManga, latestChapterOf, unreadUpdates, type UpdateRow } from './updatesFeed'
+import { chunkIds, groupUpdatesByDay, groupUpdatesByManga, isNewChapter, latestChapterOf, NEW_CHAPTER_WINDOW_MS, unreadUpdates, type UpdateRow } from './updatesFeed'
 
 const NOW = new Date('2026-11-24T15:00:00').getTime()
 const today = new Date(NOW)
@@ -87,6 +87,14 @@ describe('unreadUpdates', () => {
     const rows = unreadUpdates(titles, chapters)
     expect(rows.map((r) => r.chapterId)).toEqual([3])
     expect(rows[0]?.unreadTotal).toBe(2)
+    expect(rows[0]?.unreadChapterIds).toEqual([1, 3])
+  })
+
+  it('carries every unread chapter id of the title for the per-title Mark read action', () => {
+    const chapters = new Map<number, readonly DiscoveryChapter[]>([
+      [1, [chapter(1), chapter(2, { isRead: true }), chapter(3), chapter(4)]]
+    ])
+    expect(unreadUpdates(titles, chapters)[0]?.unreadChapterIds).toEqual([1, 3, 4])
   })
 
   it('latestChapterOf picks the highest number even when an older chapter was uploaded later', () => {
@@ -143,7 +151,8 @@ describe('groupUpdatesByManga — one card per title', () => {
     chapterName: `Chapter ${chapterId}`,
     chapterNumber: chapterId,
     uploadDate: when,
-    unreadTotal: 1
+    unreadTotal: 1,
+    unreadChapterIds: [chapterId]
   })
 
   it('keeps one title with several chapters as a single card headed by the newest', () => {
@@ -173,9 +182,9 @@ describe('groupUpdatesByManga — one card per title', () => {
 
 describe('groupUpdatesByDay', () => {
   const rows: UpdateRow[] = [
-    { mangaId: 1, mangaTitle: 'T', thumbnailUrl: null, chapterId: 1, chapterName: 'Ch 1', chapterNumber: 1, uploadDate: today.getTime(), unreadTotal: 1 },
-    { mangaId: 1, mangaTitle: 'T', thumbnailUrl: null, chapterId: 2, chapterName: 'Ch 2', chapterNumber: 2, uploadDate: yesterday, unreadTotal: 1 },
-    { mangaId: 1, mangaTitle: 'T', thumbnailUrl: null, chapterId: 3, chapterName: 'Ch 3', chapterNumber: 3, uploadDate: yesterday - 2 * 24 * 60 * 60 * 1000, unreadTotal: 1 }
+    { mangaId: 1, mangaTitle: 'T', thumbnailUrl: null, chapterId: 1, chapterName: 'Ch 1', chapterNumber: 1, uploadDate: today.getTime(), unreadTotal: 1, unreadChapterIds: [1] },
+    { mangaId: 1, mangaTitle: 'T', thumbnailUrl: null, chapterId: 2, chapterName: 'Ch 2', chapterNumber: 2, uploadDate: yesterday, unreadTotal: 1, unreadChapterIds: [2] },
+    { mangaId: 1, mangaTitle: 'T', thumbnailUrl: null, chapterId: 3, chapterName: 'Ch 3', chapterNumber: 3, uploadDate: yesterday - 2 * 24 * 60 * 60 * 1000, unreadTotal: 1, unreadChapterIds: [3] }
   ]
 
   it('buckets by Today / Yesterday / Earlier, omitting empty groups', () => {
@@ -188,5 +197,29 @@ describe('groupUpdatesByDay', () => {
 
   it('handles an empty feed', () => {
     expect(groupUpdatesByDay([], NOW)).toEqual([])
+  })
+})
+
+describe('isNewChapter — the details New pill rule', () => {
+  const now = Date.parse('2026-12-21T12:00:00.000Z')
+
+  it('shows while unread and uploaded within the last 7 days', () => {
+    expect(isNewChapter({ isRead: false, uploadDate: now }, now)).toBe(true)
+    expect(isNewChapter({ isRead: false, uploadDate: now - NEW_CHAPTER_WINDOW_MS }, now)).toBe(true)
+    expect(isNewChapter({ isRead: false, uploadDate: now - 6 * 24 * 60 * 60 * 1000 }, now)).toBe(true)
+  })
+
+  it('hides once the chapter is older than a week', () => {
+    expect(isNewChapter({ isRead: false, uploadDate: now - NEW_CHAPTER_WINDOW_MS - 1 }, now)).toBe(false)
+    expect(isNewChapter({ isRead: false, uploadDate: now - 30 * 24 * 60 * 60 * 1000 }, now)).toBe(false)
+  })
+
+  it('never shows for a read chapter, even a fresh one', () => {
+    expect(isNewChapter({ isRead: true, uploadDate: now }, now)).toBe(false)
+  })
+
+  it('keeps showing while unread when the source gives no upload date', () => {
+    expect(isNewChapter({ isRead: false, uploadDate: null }, now)).toBe(true)
+    expect(isNewChapter({ isRead: true, uploadDate: null }, now)).toBe(false)
   })
 })
