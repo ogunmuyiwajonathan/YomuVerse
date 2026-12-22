@@ -19,8 +19,10 @@ const run = promisify(execFile)
 export async function listOrphanEngineJvms(rootDir: string): Promise<readonly number[]> {
   if (process.platform !== 'win32') return []
   const marker = rootDir.replace(/\\/gu, '/').toLowerCase()
+  // Both names: the engine normally runs under the renamed launcher copy ("YomuVerse Engine.exe"),
+  // and a fallback launch (or an older install) runs "java.exe".
   const command =
-    "$needle = $env:YOMU_ENGINE_ROOT; Get-CimInstance Win32_Process -Filter \"Name = 'java.exe'\" | Where-Object { $_.CommandLine -and $_.CommandLine.ToLower().Replace('\\','/').Contains($needle) } | Select-Object -ExpandProperty ProcessId"
+    "$needle = $env:YOMU_ENGINE_ROOT; Get-CimInstance Win32_Process -Filter \"Name = 'java.exe' OR Name = 'javaw.exe' OR Name = 'YomuVerse Engine.exe'\" | Where-Object { $_.CommandLine -and $_.CommandLine.ToLower().Replace('\\','/').Contains($needle) } | Select-Object -ExpandProperty ProcessId"
   try {
     const { stdout } = await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', command], {
       windowsHide: true,

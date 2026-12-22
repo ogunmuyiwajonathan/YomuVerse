@@ -14,6 +14,7 @@ import { launchCredentials, throwawayCredentials, writeSafeAtRestConfig, type En
 import { reconcileRepos as reconcileStoreList, type ReconcileReposResult } from './repos'
 import { spawnEngine, verifyJar } from './spawn'
 import { probeJava, type JavaProbe } from './java'
+import { prepareNamedLauncher, removeNamedLauncher } from './launcher'
 import { listOrphanEngineJvms } from './orphans'
 import { createEngineWatchdog } from './watchdog'
 import { listWindowsListeners, runSelfTest, type Listener, type SelfTestResult } from './self-test'
@@ -57,6 +58,11 @@ export interface EngineRuntimeOptions {
   readonly listOrphanEngines?: (rootDir: string) => Promise<readonly number[]>
   /** SYS-09 heartbeat tuning; the defaults probe every 15 s and restart after 3 misses. */
   readonly watchdog?: { readonly intervalMs?: number; readonly failures?: number }
+  /**
+   * Folder for the renamed engine launcher (`YomuVerse Engine.exe`, see `launcher.ts`). Absent
+   * (tests, non-Windows) keeps the plain Java binary.
+   */
+  readonly launcherRootDir?: string
 }
 
 export interface EngineRuntime {
@@ -69,6 +75,11 @@ export interface EngineRuntime {
   reconcileRepos(repos: readonly string[]): Promise<ReconcileReposResult>
   /** Run one engine operation with the live port and per-launch credentials. Ready only. */
   withClient<T>(run: (client: EngineClient) => Promise<T>): Promise<T>
+  /**
+   * Bounded health check against the live engine (one authenticated ping, 3 s ceiling). True
+   * only when it answers while ready; a crashed or hung engine answers false.
+   */
+  ping(): Promise<boolean>
 }
 
 const AUTH_TIMEOUT_MS = 3_000
@@ -153,6 +164,10 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
   let authHeadersInstalled = false
   /** Resolved once per start() by the Java pre-flight; passed to every spawn. */
   let javaPath: string | undefined
+  /** The probed Java binary, kept as the fallback when the named launcher copy cannot be used. */
+  let originalJavaPath: string | undefined
+  /** Set while `javaPath` points at our `YomuVerse Engine.exe` copy. */
+  let namedLauncherPath: string | null = null
 
   const publish = (update: EngineStatusUpdate, patch: Partial<EngineStatusView> = {}): void => {
     // A sidecar reason is process-level ("engine exited (code 1)"); the line that explains it —
@@ -227,19 +242,35 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
         options.downloadsPath,
         options.maxSourcesInParallel
       )
-      return spawnImpl({
+      const spawnOptions = {
         port,
         maxHeapMb: maxHeapMb ?? DEFAULT_HEAP_MB,
         jarPath: options.jarPath,
         rootDir: options.rootDir,
         credentials,
-        ...(javaPath === undefined ? {} : { javaPath }),
-        onLine: (line, stream) => {
+        onLine: (line: string, stream: 'out' | 'err') => {
           const formatted = `[${stream}] ${line}`
           logRing.push(formatted)
           options.onLog?.(formatted)
         }
-      })
+      }
+      if (javaPath === undefined) return spawnImpl(spawnOptions)
+      try {
+        return await spawnImpl({ ...spawnOptions, javaPath })
+      } catch (error) {
+        // The renamed copy is a convenience only: if it cannot start, drop it and run the
+        // original Java binary rather than failing the engine.
+        if (namedLauncherPath !== null && javaPath === namedLauncherPath && originalJavaPath !== undefined) {
+          options.onLog?.(
+            `[engine] named launcher failed to start (${error instanceof Error ? error.message : String(error)}); falling back to ${originalJavaPath}`
+          )
+          await removeNamedLauncher(namedLauncherPath)
+          namedLauncherPath = null
+          javaPath = originalJavaPath
+          return await spawnImpl({ ...spawnOptions, javaPath })
+        }
+        throw error
+      }
     }
   })
 
@@ -297,7 +328,21 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
       // three times over as `spawn java ENOENT` or a bare exit code.
       const java = options.javaProbe !== undefined ? await options.javaProbe() : await probeJava()
       if (!java.ok) return fail(`engine launch refused: ${java.reason ?? 'no usable Java'}`)
-      javaPath = java.path ?? undefined
+      originalJavaPath = java.path ?? undefined
+      javaPath = originalJavaPath
+      namedLauncherPath = null
+      // Owner 2026-12-22: run the engine under the name "YomuVerse Engine" in Task Manager.
+      // Best effort: on any failure the original Java binary above stays in use.
+      if (options.launcherRootDir !== undefined && originalJavaPath !== undefined) {
+        const named = await prepareNamedLauncher(originalJavaPath, options.launcherRootDir)
+        if (named !== null) {
+          javaPath = named
+          namedLauncherPath = named
+          options.onLog?.(`[engine] launcher: ${named}`)
+        } else {
+          options.onLog?.(`[engine] named launcher unavailable; using ${originalJavaPath}`)
+        }
+      }
 
       const jar = await verifyJar(options.jarPath)
       if (!jar.ok) return fail(`engine bundle rejected: ${jar.reason ?? 'unknown reason'}`)
@@ -370,6 +415,16 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
       return withClient((client) => reconcileStoreList(client, repos))
     },
 
-    withClient
+    withClient,
+
+    async ping(): Promise<boolean> {
+      const port = sidecar.status().port
+      if (view.status !== 'ready' || port === null) return false
+      try {
+        return await probeAuthenticated(port)
+      } catch {
+        return false
+      }
+    }
   }
 }

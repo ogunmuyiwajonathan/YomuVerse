@@ -1,14 +1,15 @@
 /**
  * Stage 6 (FR-UPD-07): the Windows tray icon.
  *
- * The tray keeps the app alive when the window is hidden: scheduled update checks and in-flight
- * downloads continue because the engine and main process stay up. Only Quit terminates the engine
- * (SYS-04). Settings decide whether closing the window minimizes to the tray, whether the app
- * starts minimized, and whether Windows launches it at login.
+ * The tray keeps the app alive when the window is hidden: closing the window (X) hides it, and
+ * scheduled update checks and in-flight downloads continue because the engine and main process
+ * stay up. Clicking the tray icon (or "Open YomuVerse" in its menu) brings the window back;
+ * only Quit terminates the engine (SYS-04). Settings decide whether the app starts minimized and
+ * whether Windows launches it at login.
  */
 
 import { app, Menu, Notification, Tray } from 'electron'
-import type { NativeImage } from 'electron'
+import type { MenuItemConstructorOptions, NativeImage } from 'electron'
 
 export interface TraySettings {
   readonly startMinimized: boolean
@@ -16,9 +17,11 @@ export interface TraySettings {
   readonly launchAtLogin: boolean
 }
 
+export const TRAY_MENU_OPEN_LABEL = 'Open YomuVerse'
+export const TRAY_MENU_QUIT_LABEL = 'Quit'
+
 export interface AppTray {
-  /** True when the window close should hide instead of terminating the app. */
-  shouldHideOnClose(): boolean
+  /** Open (recreate if needed) and focus the main window. */
   show(): void
   quit(): void
   notify(title: string, body: string, onClick: () => void): void
@@ -34,18 +37,30 @@ export function applyLaunchAtLogin(enabled: boolean): void {
   app.setLoginItemSettings({ openAtLogin: enabled })
 }
 
-/** Build the tray's context menu with explicit, action-labelled items. */
-export function trayMenu(onShow: () => void, onQuit: () => void): Electron.Menu {
-  return Menu.buildFromTemplate([
-    { label: 'Show YomuVerse', click: onShow },
+/**
+ * The tray's menu as a plain template, so the labels and actions can be asserted without
+ * Electron's `Menu`.
+ */
+export function trayMenuTemplate(
+  onOpen: () => void,
+  onQuit: () => void
+): MenuItemConstructorOptions[] {
+  return [
+    { label: TRAY_MENU_OPEN_LABEL, click: onOpen },
     { type: 'separator' },
-    { label: 'Quit', click: onQuit }
-  ])
+    { label: TRAY_MENU_QUIT_LABEL, click: onQuit }
+  ]
+}
+
+/** Build the tray's context menu with explicit, action-labelled items. */
+export function trayMenu(onOpen: () => void, onQuit: () => void): Electron.Menu {
+  return Menu.buildFromTemplate(trayMenuTemplate(onOpen, onQuit))
 }
 
 export function createAppTray(options: {
   icon: NativeImage
   settings: TraySettings
+  /** Open/recreate the main window. */
   onShow: () => void
   onQuit: () => void
   /**
@@ -59,10 +74,12 @@ export function createAppTray(options: {
   const tray = new Tray(options.icon)
   tray.setToolTip('YomuVerse')
   tray.setContextMenu(trayMenu(options.onShow, options.onQuit))
+  // Single click on the icon is Windows' "open the app" gesture; it must always bring the
+  // window back, whichever window (if any) exists at that moment.
   tray.on('click', options.onShow)
+  tray.on('double-click', options.onShow)
 
   return {
-    shouldHideOnClose: () => options.settings.closeToTray,
     show: options.onShow,
     quit: options.onQuit,
     notify: (title, body, onClick) => {

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, nativeImage, net, Notification, screen, session, shell } from 'electron'
+﻿import { app, BrowserWindow, Menu, nativeImage, net, Notification, screen, session, shell } from 'electron'
 import { copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -24,6 +24,7 @@ import {
 import { SETTINGS_FILE } from '@main/data/settings'
 import { checkFolder, resolveDownloadsDir } from '@main/data/folders'
 import { createEngineRuntime, type EngineRuntime } from '@main/engine/runtime'
+import { decideEngineRecovery } from '@main/engine/recovery'
 import { engineJarPath } from '@main/engine/spawn'
 import { createBackup, readSettingsBytes, swapAppFiles } from '@main/data/backup'
 import { cleanPartialDownloads } from '@main/data/storage'
@@ -71,9 +72,9 @@ installConsoleGuard()
  * Owner 2026-12-07: a throwaway profile, for walking through the first-run wizard on a clean
  * slate and then deleting everything it wrote.
  *
- * Everything this launch persists â€” Electron's `userData` (Chromium cache, `localStorage`, window
+ * Everything this launch persists Ã¢â‚¬â€ Electron's `userData` (Chromium cache, `localStorage`, window
  * memory) and, because the Data-folder pointer falls back to `userData`, settings, SQLite,
- * downloads and the engine's rootDir â€” lands under one temp folder. Set before the
+ * downloads and the engine's rootDir Ã¢â‚¬â€ lands under one temp folder. Set before the
  * single-instance lock, because that lock is keyed on `userData`; a profile therefore never
  * collides with the real app and can run beside it.
  */
@@ -145,6 +146,13 @@ export let appDb: Awaited<ReturnType<typeof openDatabase>> | null = null
 let backupScheduler: Awaited<ReturnType<typeof createBackupScheduler>> | null = null
 let updatesService: UpdatesService | null = null
 let appTray: AppTray | null = null
+let trayInitStarted = false
+/** True while the window is meant to stay hidden at launch (`tray.startMinimized`). */
+let startMinimizedOnLaunch = false
+/** The one main window; null once it has been destroyed (recreated on demand). */
+let mainWindow: BrowserWindow | null = null
+/** Guards two show-triggered engine checks from racing each other. */
+let engineCheckInFlight = false
 let quitting = false
 
 /** The port the loaded document's CSP was built for; a new one needs a reload to be reachable. */
@@ -199,6 +207,8 @@ async function startEngine(dataDir: string): Promise<void> {
     const runtime = createEngineRuntime({
       jarPath: engineJarPath(resourcesDir, ENGINE_JAR),
       rootDir: engineDataDir,
+      // Owner 2026-12-22: run the engine under the name "YomuVerse Engine" in Task Manager.
+      launcherRootDir: join(app.getPath('userData'), 'engine-launcher'),
       downloadsPath: resolveDownloadsDir(dataDir, saved.downloadsDir),
       // Owner 2026-11-27: an explicit throughput setting, not the D-99 stored-only maxConcurrent
       // preference. The engine reads server.conf at boot, so a change takes effect on restart.
@@ -293,13 +303,7 @@ async function startEngine(dataDir: string): Promise<void> {
           }),
         notify: (copy) => {
           if (appTray !== null) {
-            appTray.notify(APP_NAME, copy, () => {
-              const win = BrowserWindow.getAllWindows()[0]
-              if (win !== undefined) {
-                win.show()
-                win.focus()
-              }
-            })
+            appTray.notify(APP_NAME, copy, () => showMainWindow())
             return
           }
           if (!Notification.isSupported()) return
@@ -333,7 +337,7 @@ async function startEngine(dataDir: string): Promise<void> {
 
 /**
  * SYS-11/SYS-12: `settings.json` owns the repo list, the engine's copy is a cache. Repair it once
- * the engine is ready â€” and never let this decide whether the engine is usable: a bad repo URL is
+ * the engine is ready Ã¢â‚¬â€ and never let this decide whether the engine is usable: a bad repo URL is
  * reported and skipped, and a failed settings read leaves the engine running.
  */
 async function reconcileStores(runtime: EngineRuntime, dataDir: string): Promise<void> {
@@ -379,6 +383,113 @@ async function restartEngine(): Promise<void> {
     return
   }
   await startEngine(currentDataDir)
+}
+
+/**
+ * FR-UPD-07 / owner 2026-12-22: the one way to bring the app's window back â€” from the app icon
+ * (second-instance), the tray icon or its "Open YomuVerse" item, and macOS re-activate. A hidden
+ * window is shown and focused; a destroyed one is recreated. It never starts the engine itself
+ * (startup is separate), so a recreated window reuses the engine that kept running.
+ */
+function showMainWindow(): void {
+  if (quitting) return
+  const existing = mainWindow
+  if (existing !== null && !existing.isDestroyed()) {
+    if (existing.isMinimized()) existing.restore()
+    existing.show()
+    existing.focus()
+  } else {
+    const win = createWindow()
+    win.once('ready-to-show', () => {
+      if (win.isDestroyed()) return
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+    })
+  }
+  void ensureEngineHealthy()
+}
+
+/**
+ * SYS-09 / owner 2026-12-22: the engine keeps running while the window is hidden, so when the
+ * window is shown again check it is still alive. A crashed or hung engine is restarted without
+ * blocking the window; a missing one is started only once setup is complete. Never leaves two
+ * engines: restartEngine() stops the old runtime before starting the new one.
+ */
+async function ensureEngineHealthy(): Promise<void> {
+  if (quitting || engineStarting || engineCheckInFlight) return
+  const runtime = engine
+  if (runtime === null) {
+    const dataDir = currentDataDir
+    if (dataDir === null) return
+    engineCheckInFlight = true
+    try {
+      const saved = await createSettingsStore(dataDir).load()
+      if (!saved.setupCompleted) return
+      await startEngine(dataDir)
+    } catch (error) {
+      console.error(
+        '[main] engine recovery start failed:',
+        error instanceof Error ? error.message : error
+      )
+    } finally {
+      engineCheckInFlight = false
+    }
+    return
+  }
+  engineCheckInFlight = true
+  try {
+    let pingOk = false
+    try {
+      pingOk = await runtime.ping()
+    } catch {
+      pingOk = false
+    }
+    const status = runtime.status().status
+    if (decideEngineRecovery(status, pingOk) === 'restart') {
+      console.log(`[main] engine unhealthy on show (status=${status} ping=${pingOk}); restarting`)
+      await restartEngine()
+    }
+  } catch (error) {
+    console.error(
+      '[main] engine recovery check failed:',
+      error instanceof Error ? error.message : error
+    )
+  } finally {
+    engineCheckInFlight = false
+  }
+}
+
+/**
+ * FR-UPD-07: create the tray once, independent of the window's lifetime. The menu is
+ * "Open YomuVerse" / "Quit"; clicking the icon reopens (recreating if needed) the window. Read
+ * settings from disk because the window may open before the renderer store is ready.
+ */
+function ensureTray(): void {
+  if (trayInitStarted) return
+  trayInitStarted = true
+  void readDataDir()
+    .then((dir) => createSettingsStore(dir).load())
+    .then((saved) => {
+      startMinimizedOnLaunch = saved.tray.startMinimized
+      appTray = createAppTray({
+        icon: nativeImage.createFromPath(join(__dirname, '../../resources/icon.ico')),
+        settings: saved.tray,
+        // FR-UPD-07: never write the Windows login item from a profile that will be deleted.
+        manageLoginItem: testProfile === null,
+        onShow: () => showMainWindow(),
+        onQuit: () => {
+          quitting = true
+          app.quit()
+        }
+      })
+      if (startMinimizedOnLaunch) mainWindow?.hide()
+    })
+    .catch((error: unknown) => {
+      // A tray failure must not take the window down.
+      console.error('[main] tray setup failed:', error instanceof Error ? error.message : error)
+      trayInitStarted = false
+    })
 }
 
 /**
@@ -514,8 +625,8 @@ function fitWindowToWorkArea(win: BrowserWindow): void {
  * A frameless window with `titleBarStyle: 'hidden'` hands the caption buttons to Windows
  * (`titleBarOverlay`), and Windows draws them in device pixels outside the web page. Page zoom
  * scales our own CSS header but not those buttons, so a plain scaled header detaches them and
- * leaves an unpainted band â€” exactly the broken title bar seen on 2026-10-19. `WindowBar`
- * counter-scales its height by `--ui-zoom`, so the shell can safely allow 80â€“150 % (D-71).
+ * leaves an unpainted band Ã¢â‚¬â€ exactly the broken title bar seen on 2026-10-19. `WindowBar`
+ * counter-scales its height by `--ui-zoom`, so the shell can safely allow 80Ã¢â‚¬â€œ150 % (D-71).
  *
  * Chromium also *persists* zoom per origin, so a single Ctrl+- (or Ctrl+wheel) from an earlier
  * session is restored on the next launch: measured on the built app, it opened at
@@ -545,7 +656,7 @@ function lockShellZoom(win: BrowserWindow): void {
 }
 
 /**
- * Accelerators only â€” a frameless window never shows the menu bar (see `installMenu`).
+ * Accelerators only Ã¢â‚¬â€ a frameless window never shows the menu bar (see `installMenu`).
  *
  * The default menu's View > Zoom In/Out/Reset roles are the remaining way to rescale the shell,
  * and `CommandOrControl+Plus` is why Ctrl+= appeared dead: it is bound to a different chord.
@@ -595,6 +706,7 @@ function createWindow(): BrowserWindow {
     }
   })
   __startupMark('window-constructed')
+  mainWindow = win
 
   // D-54/D-71: the caption buttons belong to Windows and never scale with the page, so the
   // shell is pinned to the renderer's chosen factor and `WindowBar` keeps the strip 64 px tall.
@@ -603,31 +715,11 @@ function createWindow(): BrowserWindow {
   win.setMenuBarVisibility(false)
   lockShellZoom(win)
 
-  // FR-UPD-07: the tray owns the app's lifetime while the window is hidden. Read settings from
-  // disk (the window may open before the renderer store is ready), then apply launch-at-login.
-  void readDataDir()
-    .then((dir) => createSettingsStore(dir).load())
-    .then((saved) => {
-      appTray = createAppTray({
-      icon: nativeImage.createFromPath(join(__dirname, '../../resources/icon.ico')),
-      settings: saved.tray,
-      // FR-UPD-07: never write the Windows login item from a profile that will be deleted.
-      manageLoginItem: testProfile === null,
-      onShow: () => {
-        win.show()
-        win.focus()
-      },
-      onQuit: () => {
-        quitting = true
-        app.quit()
-      }
-    })
-    if (saved.tray.startMinimized) win.hide()
-  })
-
-  // FR-UPD-07: closing the window may hide it to the tray; the engine and scheduler keep running.
+  // FR-UPD-07 / owner 2026-12-22: closing the window (X) hides it; the tray, the engine and the
+  // schedulers keep running. The window is not destroyed, so the app icon and the tray can show
+  // it again. Only a real quit (tray Quit, --quit-for-update, OS shutdown) lets it close.
   win.on('close', (event) => {
-    if (quitting || appTray === null || !appTray.shouldHideOnClose()) return
+    if (quitting || process.argv.includes(QUIT_FOR_UPDATE_FLAG)) return
     event.preventDefault()
     win.hide()
   })
@@ -671,12 +763,17 @@ function createWindow(): BrowserWindow {
         })
         win.setBounds(rect)
         clampToWorkArea(win)
-        win.show()
-        __startupMark('window-shown')
+        if (!startMinimizedOnLaunch) {
+          win.show()
+          __startupMark('window-shown')
+        }
       })
       .catch(() => {
         clampToWorkArea(win)
-        win.show()
+        if (!startMinimizedOnLaunch) {
+          win.show()
+          __startupMark('window-shown')
+        }
       })
   })
 
@@ -691,6 +788,7 @@ function createWindow(): BrowserWindow {
   screen.on('display-metrics-changed', refit)
   win.on('closed', () => {
     screen.removeListener('display-metrics-changed', refit)
+    if (mainWindow === win) mainWindow = null
   })
 
   // NFR-07: external links open in the system browser, never inside the app.
@@ -735,7 +833,7 @@ function createWindow(): BrowserWindow {
  * One app, one engine (SYS-04/SYS-08).
  *
  * Windows happily launches a second copy, and without this lock that copy would open a second
- * window *and* start a second JVM against the same Data folder â€” the engine refuses with exit
+ * window *and* start a second JVM against the same Data folder Ã¢â‚¬â€ the engine refuses with exit
  * code 8 because its database is already open, so the second window would sit on a failure
  * screen while the first one is fine. The lock turns that into "raise the window that exists".
  *
@@ -760,20 +858,6 @@ function acquireSingleInstanceLock(): boolean {
 const hasSingleInstanceLock = acquireSingleInstanceLock()
 __startupMark(hasSingleInstanceLock ? 'single-instance-lock-ok' : 'single-instance-lock-denied')
 
-function focusExistingWindow(): void {
-  const win = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed())
-  if (!win) return
-  if (win.isMinimized()) win.restore()
-  win.show()
-  win.focus()
-  // Focus is granted asynchronously by the OS; report the truth rather than the request.
-  setTimeout(() => {
-    console.log(
-      `[main] second-instance: focused the existing window (focused=${win.isFocused()} visible=${win.isVisible()})`
-    )
-  }, 300)
-}
-
 if (!hasSingleInstanceLock) {
   // Quit before `whenReady`: this process must never create a window, start an engine, or open the
   // app database. (Chromium has already initialised its own profile cache by this point; the
@@ -791,7 +875,7 @@ if (!hasSingleInstanceLock) {
       app.quit()
       return
     }
-    focusExistingWindow()
+    showMainWindow()
   })
 }
 
@@ -940,16 +1024,17 @@ app.whenReady().then(() => {
     }
   })()
 
+  ensureTray()
   createWindow()
 
   // macOS re-activate. Single-instance is handled above and applies to every platform.
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    showMainWindow()
   })
 })
 
 app.on('window-all-closed', () => {
-  // FR-UPD-07: a window hidden to the tray still counts as "all closed" â€” only Quit ends the app.
+  // FR-UPD-07: a window hidden to the tray still counts as "all closed" Ã¢â‚¬â€ only Quit ends the app.
   if (appTray !== null) return
   if (process.platform !== 'darwin') app.quit()
 })
@@ -963,10 +1048,34 @@ app.on('window-all-closed', () => {
  * pass from preventing itself forever.
  */
 app.on('before-quit', (event) => {
-  if (engineShutdown || engine === null) return
+  quitting = true
+  if (engineShutdown) return
   engineShutdown = true
-  event.preventDefault()
   backupScheduler?.stop()
-  const runtime = engine
-  void runtime.stop().finally(() => app.quit())
+  if (engine === null && !engineStarting) {
+    appTray?.destroy()
+    appTray = null
+    return
+  }
+  event.preventDefault()
+  void (async () => {
+    // A launch still in flight must settle first so the JVM it starts is stopped too.
+    while (engineStarting) await new Promise((resolve) => setTimeout(resolve, 100))
+    const runtime = engine
+    engine = null
+    if (runtime !== null) {
+      try {
+        await runtime.stop()
+      } catch (error) {
+        console.error(
+          '[main] stopping the engine failed:',
+          error instanceof Error ? error.message : error
+        )
+      }
+    }
+  })().finally(() => {
+    appTray?.destroy()
+    appTray = null
+    app.quit()
+  })
 })
