@@ -2,6 +2,14 @@
 
 ## Active
 
+- Stage: Tour fast-forward hardening + preloaded demo + background engine (owner 2026-12-22) — done (2026-12-22)
+- Goal: Pressing Next quickly through every first-run tour step never errors, deadlocks or shows an empty screen (demo data preloaded, browse queries guarded when no source is selected), and the engine runs as one named process that survives window hide/reopen and stops on quit.
+- Files in play: `src/renderer/src/features/browse/BrowseScreen.tsx`, `src/main/demo/demoMode.ts` (+ test), `src/renderer/src/features/tour/steps.ts` (+ test), `src/renderer/src/features/library/LibraryScreen.tsx`, `src/renderer/src/components/ConfirmDialog.tsx` (+ test), `src/main/engine/{launcher,runtime}.ts` (+ tests), `eslint.config.mjs`, `STAGE.md`.
+- Evidence (2026-12-22): commits `4c18a3c` (tour + demo preload), `ff7a539` (real java.exe behind Oracle PATH stub, named launcher), `7a448ee` (eslint ignores `android/`). Root cause of the step-4 error: `BrowseScreen` refetched a disabled pages/auto query on `engineReady` and `refreshActive` when no source was selected → `Error('Choose a source first.')` → ErrorState; guarded with `source !== undefined`. Demo seed now starts with Alpha installed (sources exist), Beta+ uninstalled (tour install click still meaningful), library seeded with 7 shelf titles (Harbor Lights 900201 left out so the details step's Add-to-library adds it); search step clicks the Search kind first; download step carries `route: '/manga/900201'`; ConfirmDialog confirm button gained the `data-tour="confirm-dialog-confirm"` anchor the extensions script already looked for. Gates: typecheck 0, full vitest 194 files / 1885 passed (1 skipped), root eslint 0 errors 18 warnings. Live packaged build (fresh `tour4` profile, 15 s paced): all 9 steps reached with `errorState: 0` and zero `[tour]` warnings — extensions step opened the repo-add confirm (anchor found, repo added), discover step showed 6 demo titles and the source picker, search step switched kind to Search and typed 'Harbor' (`searchValue 'H'` mid-type), details step opened `/manga/900201` with Add-to-library + 12 chapter-download buttons, download step enqueued 2 chapters and landed on `#/downloads`, finish returned to `#/library` with the tour closed; engine log shows one pid 24672 ready → stopped cleanly; 0 processes left, profile removed. Fast-forward run (tour3) also all 9 steps reached, no error state, discover shows 6 titles. Background engine (bgtest2, rebuilt app): one `YomuVerse Engine.exe` survives 5 close→reopen cycles, quit via `--quit-for-update` leaves 0 processes.
+- Next step: owner pushes the commits ahead of `origin/master` (no releases); nothing open in this stage.
+- Blockers: none.
+- Last update: 2026-12-22
+
 - Stage: Android app — Stages 1–6 written (compile-only) + Stage 7 Notifications/Widgets planned (owner 2026-12-22)
 - Goal: A standalone YomuVerse Android app (minimum Android 8.0 / API 26) that works on the phone without the laptop — own library, history and downloads, no desktop sync. Capacitor 9 shell reusing the React screens, mobile bottom nav + "…" overflow, native Kotlin host for Mihon/Tachiyomi 1.7 source extensions. Owner directive 2026-12-22: "Go. Build all the stages without stopping to ask, unless something blocks you. No testing yet."
 - Files in play: `android/` (root Gradle files, `app/` = `MainActivity.kt`, `YomuApp.kt`, `YomuSourcePlugin.kt`, manifest/styles, `assets/public` web build; `source-runtime/` = Mihon 1.7 API host + `ExtensionHost.kt` (incl. extension repositories) + `DownloadStore.kt` + injekt shim; `web/` = Vite + React 19 + TS UI for Browse, Details, Reader, Library, Downloads, More incl. repository browser), `info/ANDROID-PLAN.md` (Stages 1–7 incl. Notifications + Widgets and the native-readable data design), `README.md` (Status), `info/STAGES.md` (status board).
@@ -212,6 +220,7 @@
 | 17 | Updates overhaul + offline details + 7-day New pill + rebuilt installer (`6f6e897`) | done | 2026-12-21 |
 | 18 | README advert preview (Phase A) — `1b4eef1` local only; video hosted on GitHub (Phase B) pending owner URL | done (Phase A) | 2026-12-22 |
 | 19 | Android app Stages 1–6 written compile-only + Stage 7 planned (`info/ANDROID-PLAN.md`) | active | — |
+| 20 | Tour fast-forward hardening + preloaded demo + background engine (`4c18a3c`, `ff7a539`, `7a448ee`, ConfirmDialog tour anchor) | done | 2026-12-22 |
 
 ## Desktop status (2026-12-22, owner view)
 
