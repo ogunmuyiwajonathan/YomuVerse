@@ -8,6 +8,10 @@
  * (finish, Skip tour, Esc-leave via the overlay's confirm → End, or Pause) tears demo mode down
  * and returns to the route the tour started from; demo state lives only in the main process
  * memory, so a crash mid-tour leaves nothing behind to clean up.
+ *
+ * Next on a step whose script is still running does not skip the script: the director
+ * accelerates the in-flight run, and the tour advances once that run finishes (or after the
+ * hard cap, if it cannot finish). Next on a card or a finished script advances immediately.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -20,7 +24,13 @@ import { toast } from '@/store/toasts'
 import { currentTourStep, useTour } from './tourstore'
 import { isCardStep, stepsFor, type TourFinishAction } from './steps'
 import { TourOverlay } from './touroverlay'
-import { usePrefersReducedMotion, useTourDirector } from './useTourDirector'
+import {
+  createForwardController,
+  usePrefersReducedMotion,
+  useTourDirector,
+  type TourForwardController,
+  type TourStepRun
+} from './useTourDirector'
 
 const START_DELAY_MS = 600
 const ANCHOR_POLL_MS = 200
@@ -58,7 +68,6 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
   const finish = useTour((s) => s.finish)
   const pause = useTour((s) => s.pause)
   const back = useTour((s) => s.back)
-  const next = useTour((s) => s.next)
   const skipStep = useTour((s) => s.skipStep)
   const location = useLocation()
   const navigate = useNavigate()
@@ -70,6 +79,7 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
   const [highlightAnchor, setHighlightAnchor] = useState<string | null>(null)
   const [autoplay, setAutoplay] = useState(false)
   const [paused, setPaused] = useState(false)
+  const [forwarding, setForwarding] = useState(false)
   const autoplayRef = useRef(false)
   const pausedRef = useRef(false)
   const demoEnteredRef = useRef(false)
@@ -77,6 +87,8 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
   const startRouteRef = useRef<string | null>(null)
   const prevIndexRef = useRef(0)
   const autoplayTimerRef = useRef<number | null>(null)
+  /** The script run currently in flight for the active step, so Next can forward it. */
+  const stepRunRef = useRef<TourStepRun | null>(null)
 
   const step = activeTour === 'app' ? currentTourStep('app', stepIndex) : null
   const total = stepsFor('app').length
@@ -97,6 +109,41 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
       autoplayTimerRef.current = null
     }
   }, [])
+
+  // One Next/Back coordinator for the lifetime of the host: it reads the live director and
+  // in-flight run through refs so its timers never capture a stale step.
+  const forwardRef = useRef<TourForwardController | null>(null)
+  useEffect(() => {
+    const forward = createForwardController({
+      accelerate: () => directorRef.current.accelerate(),
+      cancel: () => directorRef.current.cancel(),
+      advance: () => {
+        clearAutoplayTimer()
+        useTour.getState().next()
+      },
+      getRun: () => stepRunRef.current,
+      getStepIndex: () => useTour.getState().stepIndex,
+      isCard: () => {
+        const current = currentTourStep('app', useTour.getState().stepIndex)
+        return current === null || isCardStep(current)
+      },
+      onForwardingChange: setForwarding
+    })
+    forwardRef.current = forward
+    return () => {
+      forward.clear()
+      if (forwardRef.current === forward) forwardRef.current = null
+    }
+  }, [clearAutoplayTimer])
+
+  const goNext = useCallback((): void => {
+    clearAutoplayTimer()
+    forwardRef.current?.next()
+  }, [clearAutoplayTimer])
+  const goNextRef = useRef(goNext)
+  useEffect(() => {
+    goNextRef.current = goNext
+  })
 
   const snapshotNow = useCallback(async (): Promise<string> => {
     const result = await window.api.demoSnapshot()
@@ -128,6 +175,7 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
 
   /** Leave demo mode completely and return to the route the tour started from. */
   const teardown = useCallback((): void => {
+    forwardRef.current?.clear()
     directorRef.current.cancel()
     clearAutoplayTimer()
     if (demoEnteredRef.current) {
@@ -181,7 +229,6 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
         timer = window.setTimeout(fire, ANCHOR_POLL_MS * 2)
         return
       }
-      // The update card is on screen; the tour may not stack on it. Wait for it to close.
       startRouteRef.current = `${location.pathname}${location.search}`
       // A saved index from an older, longer tour would land on the closing card: start over.
       const saved = settings.tourProgress.app
@@ -197,7 +244,13 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
     let cancelled = false
     clearAutoplayTimer()
 
-    void (async (): Promise<void> => {
+    // Register the whole per-step work as the in-flight run, so Next while it is running
+    // accelerates this exact run and advances only once it finishes (see forward).
+    const entry: { stepIndex: number; promise: Promise<boolean> } = {
+      stepIndex,
+      promise: Promise.resolve(false)
+    }
+    const body = (async (): Promise<boolean> => {
       if (!demoEnteredRef.current) {
         await enterDemo(stepIndex)
       } else if (stepIndex < prevIndexRef.current) {
@@ -209,28 +262,45 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
         snapshotsRef.current.set(stepIndex, await snapshotNow())
       }
       prevIndexRef.current = stepIndex
-      if (cancelled) return
+      if (cancelled) return false
 
       if (isCardStep(step)) {
         director.hideCursor()
-        return
+        return true
       }
       if (step.route !== undefined && location.pathname !== step.route) {
         navigate(step.route)
         await sleep(reducedMotion ? 120 : 450)
-        if (cancelled) return
+        if (cancelled) return false
       }
-      const finished = await director.runStep(step, false)
+      return director.runStep(step, false)
+    })()
+    entry.promise = body.then(
+      (finished) => {
+        if (stepRunRef.current === entry) stepRunRef.current = null
+        return finished
+      },
+      (error: unknown) => {
+        console.warn('[tour] step script stopped unexpectedly', error)
+        if (stepRunRef.current === entry) stepRunRef.current = null
+        return false
+      }
+    )
+    stepRunRef.current = entry
+
+    void entry.promise.then((finished) => {
       if (!finished || cancelled) return
       if (autoplayRef.current && !pausedRef.current && stepIndex < stepsFor('app').length - 1) {
         autoplayTimerRef.current = window.setTimeout(() => {
-          useTour.getState().next()
+          goNextRef.current()
         }, AUTOPLAY_PAUSE_MS)
       }
-    })()
+    })
 
     return () => {
       cancelled = true
+      if (stepRunRef.current === entry) stepRunRef.current = null
+      forwardRef.current?.clear()
       director.cancel()
       clearAutoplayTimer()
     }
@@ -278,12 +348,12 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
     return () => window.clearInterval(id)
   }, [activeTour])
 
-  const goNext = useCallback((): void => {
-    clearAutoplayTimer()
-    next()
-  }, [clearAutoplayTimer, next])
-
   const goBack = useCallback((): void => {
+    // Back is ignored while a forward is pending: drop the pending advance, stay on the step.
+    if (forwardRef.current?.isForwarding() === true) {
+      forwardRef.current.clear()
+      return
+    }
     clearAutoplayTimer()
     back()
   }, [back, clearAutoplayTimer])
@@ -306,7 +376,7 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
     } else if (autoplayRef.current) {
       clearAutoplayTimer()
       autoplayTimerRef.current = window.setTimeout(() => {
-        useTour.getState().next()
+        goNextRef.current()
       }, AUTOPLAY_PAUSE_MS)
     }
   }, [clearAutoplayTimer])
@@ -338,6 +408,7 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
       highlightAnchor={highlightAnchor}
       autoplay={autoplay}
       paused={paused}
+      forwarding={forwarding}
       onToggleAutoplay={toggleAutoplay}
       onTogglePause={togglePaused}
       onNext={goNext}

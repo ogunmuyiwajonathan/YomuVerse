@@ -6,11 +6,12 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useSettings } from '@/store/settings'
 import { AppTourHost } from './AppTourHost'
 import { useTour } from './tourstore'
+import { createForwardController, type TourStepRun } from './useTourDirector'
 
 function renderHost(): string {
   return renderToStaticMarkup(
@@ -52,5 +53,56 @@ describe('AppTourHost', () => {
   it('mounts on the closing card too, so a resumed tour always has a card', () => {
     useTour.setState({ activeTour: 'app', stepIndex: 6 })
     expect(() => renderHost()).not.toThrow()
+  })
+
+  it('Next during a running step accelerates it and advances only once it finishes', async () => {
+    useTour.getState().start('app', 2)
+    let settle: (ok: boolean) => void = () => undefined
+    const promise = new Promise<boolean>((resolve) => {
+      settle = resolve
+    })
+    const run: TourStepRun = { stepIndex: 2, promise }
+    const accelerate = vi.fn()
+    const cancel = vi.fn()
+    const forward = createForwardController({
+      accelerate,
+      cancel,
+      advance: () => useTour.getState().next(),
+      getRun: () => run,
+      getStepIndex: () => useTour.getState().stepIndex,
+      isCard: () => false
+    })
+
+    forward.next()
+    expect(accelerate).toHaveBeenCalledTimes(1)
+    expect(forward.isForwarding()).toBe(true)
+    expect(useTour.getState().stepIndex).toBe(2)
+
+    // Next again while forwarding does nothing; the script is still running.
+    forward.next()
+    expect(accelerate).toHaveBeenCalledTimes(1)
+
+    settle(true)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(useTour.getState().stepIndex).toBe(3)
+    expect(forward.isForwarding()).toBe(false)
+    expect(cancel).not.toHaveBeenCalled()
+  })
+
+  it('Next advances immediately when no script is running', () => {
+    useTour.getState().start('app', 2)
+    const advance = () => useTour.getState().next()
+    const forward = createForwardController({
+      accelerate: vi.fn(),
+      cancel: vi.fn(),
+      advance,
+      getRun: () => null,
+      getStepIndex: () => useTour.getState().stepIndex,
+      isCard: () => false
+    })
+    forward.next()
+    expect(useTour.getState().stepIndex).toBe(3)
+    expect(forward.isForwarding()).toBe(false)
   })
 })

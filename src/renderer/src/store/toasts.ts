@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 
+import { useTour } from '@/features/tour/tourstore'
+
 export type ToastTone = 'info' | 'success' | 'error'
 
 export interface ToastAction {
@@ -30,6 +32,8 @@ let counter = 0
 export const useToasts = create<ToastState>((set) => ({
   toasts: [],
   push: (toast) => {
+    // A tour keeps exactly one card on screen: background toasts wait until it ends.
+    if (useTour.getState().activeTour !== null) return
     counter += 1
     const id = `toast-${counter}`
     set((s) => ({ toasts: [...s.toasts, { ...toast, id }] }))
@@ -39,6 +43,13 @@ export const useToasts = create<ToastState>((set) => ({
   },
   dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }))
 }))
+
+// Starting a tour clears anything already on screen, so no stray toast stacks beside the card.
+useTour.subscribe((state, previous) => {
+  if (state.activeTour !== null && state.activeTour !== previous.activeTour) {
+    useToasts.setState({ toasts: [] })
+  }
+})
 
 export const toast = {
   info: (title: string, description?: string, action?: ToastAction) =>

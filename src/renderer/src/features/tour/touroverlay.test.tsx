@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
 import { APP_TOUR_STEPS, READER_TOUR_STEPS } from './steps'
-import { TourOverlay, placeCard, scrimCells } from './touroverlay'
+import { TourOverlay, clampCardOffset, isTourKeyAllowed, placeCard, scrimCells } from './touroverlay'
 
 const fakeRect = {
   top: 100,
@@ -268,6 +268,95 @@ describe('TourOverlay', () => {
   it('cross-fades the step body so new copy arrives with the glide', () => {
     const html = renderOverlay()
     expect(tagOf(html, 'data-testid="tour-body"')).toContain('tour-step-in')
+  })
+
+  it('never shows the demo chip on the automatic tour card', () => {
+    for (const [i, step] of APP_TOUR_STEPS.entries()) {
+      const html = renderOverlay({ step, index: i })
+      expect(html).not.toContain('data-testid="tour-demo-chip"')
+      expect(html).not.toContain('Demo — sample content')
+    }
+  })
+
+  it('puts a drag handle (not a button) and a close button on the card', () => {
+    const html = renderOverlay({ step: APP_TOUR_STEPS[3], index: 3 })
+    const handle = tagOf(html, 'data-testid="tour-drag-handle"')
+    expect(handle).toContain('cursor-grab')
+    expect(handle).toContain('touch-none')
+    expect(handle).not.toContain('<button')
+    expect(html).toContain('data-testid="tour-close"')
+    expect(html).toContain('aria-label="Close tour"')
+    // The centred welcome card has the same controls.
+    const welcome = renderOverlay({ step: APP_TOUR_STEPS[0], index: 0 })
+    expect(welcome).toContain('data-testid="tour-drag-handle"')
+    expect(welcome).toContain('data-testid="tour-close"')
+  })
+
+  it('renders Forwarding… with Next disabled while a forwarded run is settling', () => {
+    const base = renderOverlay({ step: APP_TOUR_STEPS[2], index: 2 })
+    expect(tagOf(base, 'data-testid="tour-next"')).not.toContain('disabled')
+    expect(base).toContain('>Next<')
+
+    const html = renderOverlay({ step: APP_TOUR_STEPS[2], index: 2, forwarding: true })
+    const next = tagOf(html, 'data-testid="tour-next"')
+    expect(next).toContain('disabled=""')
+    expect(html).toContain('Forwarding...')
+    // Back is disabled too while forwarding.
+    expect(tagOf(html, 'data-testid="tour-back"')).toContain('disabled=""')
+  })
+
+  it('renders the shield and scrim unconditionally, with no app-dialog yield', () => {
+    const html = renderOverlay({ step: APP_TOUR_STEPS[4], index: 4, rect: null })
+    expect(html).toContain('data-testid="tour-shield"')
+    expect(html).toContain('data-testid="tour-scrim"')
+    // There is no separate blocker element: the only clickable thing is the card.
+    expect(html).not.toContain('data-testid="tour-blocker"')
+    expect(tagOf(html, 'data-testid="tour-shield"')).toContain('pointer-events-auto')
+  })
+})
+
+describe('isTourKeyAllowed', () => {
+  const key = (
+    k: string,
+    mods: Partial<Record<'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey', boolean>> = {}
+  ) => ({ key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods })
+
+  it('lets only the tour keys through', () => {
+    for (const k of ['Tab', 'Enter', ' ', 'ArrowLeft', 'ArrowRight', 'Escape']) {
+      expect(isTourKeyAllowed(key(k))).toBe(true)
+    }
+    expect(isTourKeyAllowed(key('Tab', { shiftKey: true }))).toBe(true)
+  })
+
+  it('blocks app shortcuts, modifier combos and other keys', () => {
+    expect(isTourKeyAllowed(key('?'))).toBe(false)
+    expect(isTourKeyAllowed(key('b', { ctrlKey: true }))).toBe(false)
+    expect(isTourKeyAllowed(key('k', { ctrlKey: true }))).toBe(false)
+    expect(isTourKeyAllowed(key('Enter', { ctrlKey: true }))).toBe(false)
+    expect(isTourKeyAllowed(key('ArrowLeft', { altKey: true }))).toBe(false)
+    expect(isTourKeyAllowed(key('ArrowRight', { metaKey: true }))).toBe(false)
+    expect(isTourKeyAllowed(key('ArrowRight', { shiftKey: true }))).toBe(false)
+    expect(isTourKeyAllowed(key('a'))).toBe(false)
+  })
+})
+
+describe('clampCardOffset', () => {
+  const base = { x: 200, y: 200, width: 380, height: 240 }
+
+  it('returns zero for an undragged card and keeps an in-bounds offset', () => {
+    expect(clampCardOffset(base, null, 1280, 720)).toEqual({ dx: 0, dy: 0 })
+    expect(clampCardOffset(base, { dx: 20, dy: 30 }, 1280, 720)).toEqual({ dx: 20, dy: 30 })
+  })
+
+  it('clamps to the window edges and the top reserve', () => {
+    expect(clampCardOffset(base, { dx: -1000, dy: -1000 }, 1280, 720)).toEqual({
+      dx: -188,
+      dy: -144
+    })
+    expect(clampCardOffset(base, { dx: 1000, dy: 1000 }, 1280, 720)).toEqual({
+      dx: 688,
+      dy: 268
+    })
   })
 })
 

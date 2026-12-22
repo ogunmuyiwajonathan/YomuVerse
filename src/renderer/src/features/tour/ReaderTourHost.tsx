@@ -4,6 +4,9 @@
  * the script — highlights, the fit button, the settings drawer — while the user only presses
  * Next/Back/Skip. The reading settings are snapshotted before the tour and restored on every
  * exit, so the demo toggles never change what the user saved.
+ *
+ * Next while a step's script is still running accelerates that run and advances only once it
+ * settles (or the hard cap fires), matching the app tour host.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -15,7 +18,13 @@ import type { ReadingState } from '@shared/reading'
 import { currentTourStep, useTour } from './tourstore'
 import { isCardStep, stepsFor } from './steps'
 import { TourOverlay } from './touroverlay'
-import { usePrefersReducedMotion, useTourDirector } from './useTourDirector'
+import {
+  createForwardController,
+  usePrefersReducedMotion,
+  useTourDirector,
+  type TourForwardController,
+  type TourStepRun
+} from './useTourDirector'
 
 const AUTOPLAY_PAUSE_MS = 2600
 
@@ -36,7 +45,6 @@ export function ReaderTourHost({ ready }: { ready: boolean }) {
   const finish = useTour((s) => s.finish)
   const pause = useTour((s) => s.pause)
   const back = useTour((s) => s.back)
-  const next = useTour((s) => s.next)
   const skipStep = useTour((s) => s.skipStep)
   const navigate = useNavigate()
   const reducedMotion = usePrefersReducedMotion()
@@ -44,11 +52,14 @@ export function ReaderTourHost({ ready }: { ready: boolean }) {
   const [highlightAnchor, setHighlightAnchor] = useState<string | null>(null)
   const [autoplay, setAutoplay] = useState(false)
   const [paused, setPaused] = useState(false)
+  const [forwarding, setForwarding] = useState(false)
   const autoplayRef = useRef(false)
   const pausedRef = useRef(false)
   const startedRef = useRef(false)
   const snapshotRef = useRef<ReadingState | null>(null)
   const autoplayTimerRef = useRef<number | null>(null)
+  /** The script run currently in flight for the active step, so Next can forward it. */
+  const stepRunRef = useRef<TourStepRun | null>(null)
 
   const step = activeTour === 'reader' ? currentTourStep('reader', stepIndex) : null
   const total = stepsFor('reader').length
@@ -70,6 +81,41 @@ export function ReaderTourHost({ ready }: { ready: boolean }) {
     }
   }, [])
 
+  // One Next/Back coordinator for the lifetime of the host, reading the live director and
+  // in-flight run through refs so its timers never capture a stale step.
+  const forwardRef = useRef<TourForwardController | null>(null)
+  useEffect(() => {
+    const forward = createForwardController({
+      accelerate: () => directorRef.current.accelerate(),
+      cancel: () => directorRef.current.cancel(),
+      advance: () => {
+        clearAutoplayTimer()
+        useTour.getState().next()
+      },
+      getRun: () => stepRunRef.current,
+      getStepIndex: () => useTour.getState().stepIndex,
+      isCard: () => {
+        const current = currentTourStep('reader', useTour.getState().stepIndex)
+        return current === null || isCardStep(current)
+      },
+      onForwardingChange: setForwarding
+    })
+    forwardRef.current = forward
+    return () => {
+      forward.clear()
+      if (forwardRef.current === forward) forwardRef.current = null
+    }
+  }, [clearAutoplayTimer])
+
+  const goNext = useCallback((): void => {
+    clearAutoplayTimer()
+    forwardRef.current?.next()
+  }, [clearAutoplayTimer])
+  const goNextRef = useRef(goNext)
+  useEffect(() => {
+    goNextRef.current = goNext
+  })
+
   const restoreSettings = useCallback((): void => {
     const snapshot = snapshotRef.current
     if (snapshot === null) return
@@ -89,6 +135,7 @@ export function ReaderTourHost({ ready }: { ready: boolean }) {
   }, [])
 
   const finishTour = useCallback((): void => {
+    forwardRef.current?.clear()
     directorRef.current.cancel()
     clearAutoplayTimer()
     restoreSettings()
@@ -97,6 +144,7 @@ export function ReaderTourHost({ ready }: { ready: boolean }) {
   }, [clearAutoplayTimer, finish, restoreSettings, setTourSeen])
 
   const pauseTour = useCallback((): void => {
+    forwardRef.current?.clear()
     directorRef.current.cancel()
     clearAutoplayTimer()
     restoreSettings()
@@ -118,22 +166,45 @@ export function ReaderTourHost({ ready }: { ready: boolean }) {
     let cancelled = false
     clearAutoplayTimer()
 
-    void (async (): Promise<void> => {
+    // Register the step's script as the in-flight run, so Next accelerates it and advances
+    // only once it settles.
+    const entry: { stepIndex: number; promise: Promise<boolean> } = {
+      stepIndex,
+      promise: Promise.resolve(false)
+    }
+    const body = (async (): Promise<boolean> => {
       if (isCardStep(step)) {
         director.hideCursor()
-        return
+        return true
       }
-      const finished = await director.runStep(step, false)
+      return director.runStep(step, false)
+    })()
+    entry.promise = body.then(
+      (finished) => {
+        if (stepRunRef.current === entry) stepRunRef.current = null
+        return finished
+      },
+      (error: unknown) => {
+        console.warn('[tour] reader step script stopped unexpectedly', error)
+        if (stepRunRef.current === entry) stepRunRef.current = null
+        return false
+      }
+    )
+    stepRunRef.current = entry
+
+    void entry.promise.then((finished) => {
       if (!finished || cancelled) return
       if (autoplayRef.current && !pausedRef.current && stepIndex < stepsFor('reader').length - 2) {
         autoplayTimerRef.current = window.setTimeout(() => {
-          useTour.getState().next()
+          goNextRef.current()
         }, AUTOPLAY_PAUSE_MS)
       }
-    })()
+    })
 
     return () => {
       cancelled = true
+      if (stepRunRef.current === entry) stepRunRef.current = null
+      forwardRef.current?.clear()
       director.cancel()
       clearAutoplayTimer()
     }
@@ -146,12 +217,12 @@ export function ReaderTourHost({ ready }: { ready: boolean }) {
     void setTourProgress('reader', stepIndex)
   }, [activeTour, setTourProgress, stepIndex])
 
-  const goNext = useCallback((): void => {
-    clearAutoplayTimer()
-    next()
-  }, [clearAutoplayTimer, next])
-
   const goBack = useCallback((): void => {
+    // Back is ignored while a forward is pending: drop the pending advance, stay on the step.
+    if (forwardRef.current?.isForwarding() === true) {
+      forwardRef.current.clear()
+      return
+    }
     clearAutoplayTimer()
     back()
   }, [back, clearAutoplayTimer])
@@ -174,7 +245,7 @@ export function ReaderTourHost({ ready }: { ready: boolean }) {
     } else if (autoplayRef.current) {
       clearAutoplayTimer()
       autoplayTimerRef.current = window.setTimeout(() => {
-        useTour.getState().next()
+        goNextRef.current()
       }, AUTOPLAY_PAUSE_MS)
     }
   }, [clearAutoplayTimer])
@@ -190,6 +261,7 @@ export function ReaderTourHost({ ready }: { ready: boolean }) {
       highlightAnchor={highlightAnchor}
       autoplay={autoplay}
       paused={paused}
+      forwarding={forwarding}
       onToggleAutoplay={toggleAutoplay}
       onTogglePause={togglePaused}
       onNext={goNext}

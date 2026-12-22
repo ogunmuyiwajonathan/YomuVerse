@@ -9,22 +9,25 @@
  * tour. The host skips the step after its anchor deadline.
  *
  * Layers, back to front:
- * 1. one scrim carrying the dim only — no blur anywhere — clipped by one path, so every hole (the
- *    target, plus the element the card asks for) renders exactly as it does with no tour;
- * 2. transparent blocker cells built from the empty space around the cut-outs — the only part that
- *    takes a click, so everything outside the holes is inert and the targets stay clickable;
- * 3. the accent ring and its glow, drawn inside the cut-out — breathing only while an action step
- *    waits for the user;
- * 4. the ghost cursor demo, the card, its arrow and the segmented progress.
+ * 1. one scrim carrying the dim only — no blur anywhere — clipped by one path, so the spotlight
+ *    holes render exactly as they do with no tour; they are visual only;
+ * 2. the full-window click shield — pointer-events-auto, never focusable, never a tab stop — so
+ *    every click outside the card lands on it and nothing behind the overlay is reachable (the
+ *    director still dispatches clicks directly on its targets);
+ * 3. the accent ring and its glow, drawn inside the cut-out, with no pulse animation;
+ * 4. the ghost cursor demo, the card (draggable with a grip, with a close X that opens the leave
+ *    confirm), its arrow (hidden once dragged, sheet or not) and the segmented progress.
  *
  * The card is moved with a transform, never with layout: a step change glides it to its new side
  * (and a side switch animates instead of jumping), and the content cross-fades in as it arrives.
  * All of it carries the same geometry transition, so the spotlight morphs rather than cuts.
- * Reduced motion removes the transition, the pulse and the demo.
+ * Dragging adds a clamped offset to that same transform (transition off while dragging); the
+ * offset stays for the rest of the tour and is re-clamped on resize. Centered welcome/finish
+ * cards move the same way. Reduced motion removes the transition and the demo.
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react'
 import {
   BarChart3,
   BookOpen,
@@ -33,13 +36,15 @@ import {
   Compass,
   Download,
   FolderOpen,
+  GripHorizontal,
   HardDrive,
   PanelLeft,
   Puzzle,
   RefreshCw,
   Search,
   Settings,
-  Sparkles
+  Sparkles,
+  X
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -61,6 +66,8 @@ export interface TourOverlayProps {
   /** Auto-play toggle state (automatic tour card). */
   autoplay?: boolean
   paused?: boolean
+  /** Next was pressed while this step's script was running: show disabled "Forwarding...". */
+  forwarding?: boolean
   onToggleAutoplay?: () => void
   onTogglePause?: () => void
   onNext: () => void
@@ -185,6 +192,89 @@ function useViewportWidth(): number {
     () => (typeof window === 'undefined' ? 1280 : window.innerWidth),
     () => 1280
   )
+}
+
+/** The viewport height, so a resize re-clamps a dragged card instead of waiting for a re-render. */
+function useViewportHeight(): number {
+  return useSyncExternalStore(
+    (onChange) => {
+      if (typeof window === 'undefined') return () => {}
+      window.addEventListener('resize', onChange)
+      return () => window.removeEventListener('resize', onChange)
+    },
+    () => (typeof window === 'undefined' ? 720 : window.innerHeight),
+    () => 720
+  )
+}
+
+/** Keys the tour itself handles; everything else (and any modifier combo) is swallowed. */
+const TOUR_KEYS: ReadonlySet<string> = new Set([
+  'Tab',
+  'Enter',
+  ' ',
+  'Spacebar',
+  'ArrowLeft',
+  'ArrowRight',
+  'Escape'
+])
+
+/**
+ * Capture-phase keyboard guard test: only the tour's own keys pass. Any other key or modifier
+ * combo (Ctrl+B, Ctrl+K, ?, …) is prevented and stopped so app shortcuts never fire while a tour
+ * card is on screen. Shift is allowed only for Shift+Tab (reverse focus trap).
+ */
+export function isTourKeyAllowed(event: {
+  readonly key: string
+  readonly ctrlKey: boolean
+  readonly metaKey: boolean
+  readonly altKey: boolean
+  readonly shiftKey: boolean
+}): boolean {
+  const shiftTab = event.shiftKey && event.key === 'Tab'
+  const blockedModifier = event.ctrlKey || event.metaKey || event.altKey || (event.shiftKey && !shiftTab)
+  return !blockedModifier && TOUR_KEYS.has(event.key)
+}
+
+export interface DragOffset {
+  readonly dx: number
+  readonly dy: number
+}
+
+export interface CardBox {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+/**
+ * Clamp a dragged card inside the window's safe margins: never above the top reserve, never past
+ * the left/right/bottom edges. A resize re-clamps the same stored offset through this helper.
+ */
+export function clampCardOffset(
+  base: CardBox,
+  offset: DragOffset | null,
+  vw: number,
+  vh: number
+): DragOffset {
+  if (offset === null) return { dx: 0, dy: 0 }
+  const minX = EDGE - base.x
+  const maxX = vw - EDGE - base.width - base.x
+  const minY = TOP_RESERVE - base.y
+  const maxY = vh - EDGE - base.height - base.y
+  return {
+    dx: clamp(offset.dx, minX, maxX),
+    dy: clamp(offset.dy, minY, maxY)
+  }
+}
+
+/** Resting box of a centred card (welcome/finish), positioned like every other card via transform. */
+function centeredBox(cardHeight: number, vw: number, vh: number): CardBox {
+  const width = Math.min(420, Math.max(0, vw - EDGE * 2 - 8))
+  const height = cardHeight > 0 ? cardHeight : 320
+  const x = Math.max(EDGE, Math.round((vw - width) / 2))
+  const y = clamp(Math.round((vh - height) / 2), TOP_RESERVE, Math.max(TOP_RESERVE, vh - height - EDGE))
+  return { x, y, width, height }
 }
 
 /** The target's own corner radius plus the owner's 6–8 px, never more than half the cut-out. */
@@ -486,24 +576,35 @@ function CardFrame({
   children,
   centered,
   label,
+  ref: frameRef,
+  style,
+  controls,
   testId = 'tour-card'
 }: {
   children: ReactNode
   centered?: boolean
   label: string
+  ref?: RefObject<HTMLDivElement | null>
+  style?: CSSProperties
+  /** Drag handle + close button rendered on the card itself (never while confirming). */
+  controls?: ReactNode
   testId?: string
 }): React.JSX.Element {
   if (centered === true) {
     return (
-      <div className="pointer-events-none absolute inset-0 grid place-items-center p-4">
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={label}
-          data-testid={testId}
-          data-side="center"
-          className="pointer-events-auto relative w-full max-w-[420px] overflow-hidden rounded-[16px] border border-border/80 bg-surface-raised/95 p-6 text-center shadow-[0_32px_80px_-24px_rgba(0,0,0,0.85)] ring-1 ring-white/5 motion-safe:animate-[tour-rise_360ms_cubic-bezier(0.22,1,0.36,1)] motion-safe:[animation-fill-mode:both] motion-reduce:animate-none"
-        >
+      <div
+        ref={frameRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        data-testid={testId}
+        data-side="center"
+        tabIndex={-1}
+        className="pointer-events-auto absolute left-0 top-0 overflow-hidden rounded-[16px] border border-border/80 bg-surface-raised/95 p-6 text-center shadow-[0_32px_80px_-24px_rgba(0,0,0,0.85)] ring-1 ring-white/5"
+        style={style}
+      >
+        {controls}
+        <div className="motion-safe:animate-[tour-rise_360ms_cubic-bezier(0.22,1,0.36,1)] motion-safe:[animation-fill-mode:both] motion-reduce:animate-none">
           {children}
         </div>
       </div>
@@ -521,6 +622,7 @@ export function TourOverlay({
   highlightAnchor,
   autoplay,
   paused,
+  forwarding = false,
   onToggleAutoplay,
   onTogglePause,
   onNext,
@@ -561,41 +663,33 @@ export function TourOverlay({
   const [cardHeight, setCardHeight] = useState(0)
   const reduced = useReducedMotion()
   const vw = useViewportWidth()
+  const vh = useViewportHeight()
   const isLast = index >= total - 1
-  const isAction = step.kind === 'click'
   const progress = progressOf(step.tour, index)
   // A confirm belongs to the step it was opened on; a new step starts from the card's controls.
   const [confirmStep, setConfirmStep] = useState<string | null>(null)
   const confirming = confirmStep === step.id
 
+  /** Drag offset, kept for the rest of the tour: changing steps never resets it. */
+  const [dragOffset, setDragOffset] = useState<DragOffset | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const dragRef = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    originX: number
+    originY: number
+    base: CardBox
+  } | null>(null)
+  const dragged = dragOffset !== null
+
   /**
-   * Holes that stay live beside the anchor — the element the card actually asks the user to touch.
-   * They can mount late (opening the Repos tab), so they are sampled on a timer rather than once.
+   * Spotlight holes stay visual only: the anchor and its `alsoAnchors` are highlighted in the
+   * same scrim, but the full-window shield covers every pixel, so nothing behind is clickable or
+   * tabbable. `alsoAnchors` can mount late (a tab panel opening), so they are sampled on a timer.
    */
   const [alsoHoles, setAlsoHoles] = useState<Hole[]>([])
   const alsoKey = (step.alsoAnchors ?? []).join('|')
-
-  /**
-   * An app dialog (the repo-add confirmation, an uninstall confirm) lives at z-50, under this
-   * overlay's z-[120]: with the scrim and blockers up, its buttons can never be clicked and the
-   * action step that opened it could never complete. While one is open the tour yields — no dim,
-   * no blockers, no keyboard handling; the card just waits.
-   */
-  const [appDialogOpen, setAppDialogOpen] = useState(false)
-  useEffect(() => {
-    if (typeof document === 'undefined') return
-    const sync = (): void => {
-      const overlay = document.querySelector('[data-testid="tour-overlay"]')
-      const open = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].some(
-        (el) => overlay === null || !overlay.contains(el)
-      )
-      setAppDialogOpen((prev) => (prev === open ? prev : open))
-    }
-    sync()
-    const mo = new MutationObserver(sync)
-    mo.observe(document.body, { childList: true, subtree: true })
-    return () => mo.disconnect()
-  }, [])
 
   // Follow the target, without ever dropping the step. It can mount late (the route just changed),
   // move, or be replaced outright by a re-render (opening the Repos tab swaps the panel), so the
@@ -684,11 +778,11 @@ export function TourOverlay({
     }
   }, [alsoKey, isCard, rectProp])
 
-  // The card's own height decides which side has room and where it centres. It is read on an
-  // observer callback (initial fire included) so render never touches layout; until then the
-  // estimate stands in for one frame.
+  // The card's own height decides which side has room and where it centres (and how far it may
+  // be dragged). It is read on an observer callback (initial fire included) so render never
+  // touches layout; until then the estimate stands in for one frame.
   useEffect(() => {
-    if (isCard || typeof ResizeObserver === 'undefined') return
+    if (typeof ResizeObserver === 'undefined') return
     const el = cardRef.current
     if (el === null) return
     const ro = new ResizeObserver(() => setCardHeight(el.offsetHeight))
@@ -696,65 +790,62 @@ export function TourOverlay({
     return () => ro.disconnect()
   }, [isCard])
 
-  // Focus: the primary action for info steps, the always-present escape for action steps.
-  // While an app dialog is open it owns focus (ConfirmDialog focuses its confirm button); the
-  // tour must not steal it back, and when the dialog closes the card takes focus again.
-  const wasDialogOpen = useRef(false)
+  // Focus always lives on the card: the primary action, or "Keep going" while the leave confirm
+  // is open. While forwarding the primary is disabled, so the card itself holds focus.
   useEffect(() => {
-    if (appDialogOpen) {
-      wasDialogOpen.current = true
+    if (forwarding) {
+      cardRef.current?.focus()
       return
     }
-    if (wasDialogOpen.current) {
-      wasDialogOpen.current = false
-      if (!confirming) primaryRef.current?.focus()
-    }
-  }, [appDialogOpen, confirming])
-  useEffect(() => {
-    if (appDialogOpen) return
-    if (confirming) {
-      keepGoingRef.current?.focus()
-      return
-    }
-    primaryRef.current?.focus()
-  }, [confirming, step.id, isAction, appDialogOpen])
+    if (confirming) keepGoingRef.current?.focus()
+    else primaryRef.current?.focus()
+  }, [confirming, step.id, forwarding])
 
-  // Keyboard + focus trap, same pattern as AppShortcutOverlay.
+  // If an app dialog opened by a script tries to take focus, pull it straight back to the card:
+  // an app dialog can never steal the keyboard from the tour.
+  useEffect(() => {
+    const pull = (event: FocusEvent): void => {
+      const card = cardRef.current
+      if (card === null) return
+      const target = event.target
+      if (target instanceof Node && card.contains(target)) return
+      const primary = primaryRef.current
+      if (!confirming && primary !== null && !primary.disabled) primary.focus()
+      else card.focus()
+    }
+    document.addEventListener('focusin', pull, true)
+    return () => document.removeEventListener('focusin', pull, true)
+  }, [confirming])
+
+  // Keyboard + focus trap: only the card's own enabled controls are tab stops. The dimmed page,
+  // the spotlight anchors and any app dialog behind the card can never take Tab focus or keys.
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
-    // The stops inside the holes, in the order the card points at them: the target itself when it
-    // is a control, otherwise the controls it contains (the add-repo form). Containers with no
-    // control inside still get a stop so the cycle can land on them.
-    const liveTargetStops = (): HTMLElement[] => {
-      if (!isAction) return []
-      const anchors = [step.anchor, ...(step.alsoAnchors ?? [])].filter((a) => a !== '')
-      const stops: HTMLElement[] = []
-      const innerSelector =
-        'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-      for (const anchor of anchors) {
-        const el = document.querySelector(`[data-tour="${anchor}"]`)
-        if (!(el instanceof HTMLElement) || stops.includes(el)) continue
-        if (el.matches(innerSelector)) {
-          stops.push(el)
-          continue
-        }
-        const inner = [...el.querySelectorAll<HTMLElement>(innerSelector)]
-        if (inner.length > 0) stops.push(...inner)
-        else stops.push(el)
+    const stopsIn = (): HTMLElement[] => [
+      ...(cardRef.current?.querySelectorAll<HTMLElement>('button:not([disabled])') ?? [])
+    ]
+    const trapTab = (event: KeyboardEvent): void => {
+      const stops = stopsIn()
+      const first = stops[0]
+      const last = stops[stops.length - 1]
+      if (first === undefined || last === undefined) {
+        event.preventDefault()
+        return
       }
-      return stops
-    }
-    const focusStop = (el: HTMLElement): void => {
-      el.focus()
-      if (document.activeElement !== el) {
-        // A container target is not natively focusable; give it this one stop for the tour.
-        el.tabIndex = -1
-        el.focus()
+      const active = document.activeElement as HTMLElement | null
+      const at = active === null ? -1 : stops.indexOf(active)
+      if (at < 0) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first).focus()
+      } else if (event.shiftKey && active === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault()
+        first.focus()
       }
     }
     const onKey = (event: KeyboardEvent): void => {
-      // An open app dialog owns the keyboard (its Esc cancels the dialog, not the tour).
-      if (appDialogOpen) return
       if (event.key === 'Escape') {
         event.preventDefault()
         setConfirmStep((open) => (open === step.id ? null : step.id))
@@ -763,71 +854,43 @@ export function TourOverlay({
       const target = event.target as HTMLElement | null
       const onButton = target?.tagName === 'BUTTON'
       if (confirming) {
-        if (event.key === 'Tab') {
-          // Keep the confirm inside its own two choices.
-          const focusables = cardRef.current?.querySelectorAll<HTMLElement>('button')
-          if (focusables === undefined || focusables.length === 0) return
-          const first = focusables[0]
-          const last = focusables[focusables.length - 1]
-          if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault()
-            last.focus()
-          } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault()
-            first.focus()
-          }
-        }
+        if (event.key === 'Tab') trapTab(event)
         return
       }
       if (event.key === 'ArrowLeft') {
         event.preventDefault()
-        onBack()
+        if (!forwarding) onBack()
         return
       }
       if ((event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowRight') && !onButton) {
         event.preventDefault()
+        if (forwarding) return
         if (isLast) onFinish()
         else onNext()
         return
       }
       if (event.key !== 'Tab') return
-      const focusables = cardRef.current?.querySelectorAll<HTMLElement>('button')
-      if (focusables === undefined || focusables.length === 0) return
-      const first = focusables[0]
-      const last = focusables[focusables.length - 1]
-      if (first === undefined || last === undefined) return
-
-      // Action steps put the live targets in the tab order, after the card: card buttons, then
-      // the holes the user is meant to touch, then back to the card. The dimmed page behind the
-      // scrim is never a stop. Info steps keep the card-only trap.
-      const stops = liveTargetStops()
-      if (stops.length > 0) {
-        const seq: HTMLElement[] = [...focusables, ...stops]
-        const active = document.activeElement as HTMLElement | null
-        const at = active === null ? -1 : seq.indexOf(active)
-        if (at < 0) return
-        const nextAt = event.shiftKey ? (at - 1 + seq.length) % seq.length : (at + 1) % seq.length
-        const next = seq[nextAt]
-        if (next === undefined) return
-        event.preventDefault()
-        focusStop(next)
-        return
-      }
-
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
+      trapTab(event)
     }
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('keydown', onKey)
       previous?.focus()
     }
-  }, [confirming, step.id, step.anchor, step.alsoAnchors, step.completion, step.waitUntilRoute, step.completeOnRoute, isAction, isLast, onBack, onFinish, onNext, appDialogOpen])
+  }, [confirming, step.id, forwarding, isLast, onBack, onFinish, onNext])
+
+  // Capture-phase guard: only the tour's own keys (Tab, Enter, Space, arrows, Escape) reach the
+  // app while a card is on screen. Modifier combos (Ctrl+B, Ctrl+K, …) and every other key are
+  // prevented and stopped at the window, so app shortcuts never fire behind the card.
+  useEffect(() => {
+    const guard = (event: KeyboardEvent): void => {
+      if (isTourKeyAllowed(event)) return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    window.addEventListener('keydown', guard, true)
+    return () => window.removeEventListener('keydown', guard, true)
+  }, [])
 
   const hole =
     geo === null || geo.anchor !== focusAnchor ? null : holeFor(geo.rect, geo.radius)
@@ -842,6 +905,103 @@ export function TourOverlay({
   const sheet = placement.sheet || vw < SHEET_BREAKPOINT
   const Icon = ICONS[step.icon ?? 'sparkles']
   const shortcutKeys = step.shortcut?.split('+') ?? []
+
+  // Resting box of the card before the user's drag offset, for both the anchored side card and a
+  // centred welcome/finish card. The offset is applied with the same transform either way.
+  const baseBox: CardBox = isCard
+    ? centeredBox(cardHeight, vw, vh)
+    : {
+        x: placement.x,
+        y: placement.y,
+        width: placement.width,
+        height: cardHeight > 0 ? cardHeight : CARD_EST_HEIGHT
+      }
+  const applied = clampCardOffset(baseBox, dragOffset, vw, vh)
+  const cardX = baseBox.x + applied.dx
+  const cardY = baseBox.y + applied.dy
+  const cardTransition =
+    reduced || dragging ? undefined : `transform ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1)`
+
+  const beginDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    const origin = clampCardOffset(baseBox, dragOffset, vw, vh)
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: origin.dx,
+      originY: origin.dy,
+      base: baseBox
+    }
+    if (typeof event.currentTarget.setPointerCapture === 'function') {
+      event.currentTarget.setPointerCapture(event.pointerId)
+    }
+    setDragging(true)
+  }
+  const continueDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = dragRef.current
+    if (drag === null || drag.pointerId !== event.pointerId) return
+    event.preventDefault()
+    const next = clampCardOffset(
+      drag.base,
+      {
+        dx: drag.originX + (event.clientX - drag.startX),
+        dy: drag.originY + (event.clientY - drag.startY)
+      },
+      vw,
+      vh
+    )
+    setDragOffset((prev) =>
+      prev !== null && prev.dx === next.dx && prev.dy === next.dy ? prev : next
+    )
+  }
+  const endDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = dragRef.current
+    if (drag === null || drag.pointerId !== event.pointerId) return
+    dragRef.current = null
+    const el = event.currentTarget
+    if (typeof el.hasPointerCapture === 'function' && el.hasPointerCapture(event.pointerId)) {
+      el.releasePointerCapture(event.pointerId)
+    }
+    setDragging(false)
+  }
+
+  // The card's own top-right controls: a decorative drag grip (pointer/keyboard users move it by
+  // dragging; it is never a tab stop) and an explicit close (x) that opens the leave confirm.
+  const cardControls = confirming ? null : (
+    <div className="pointer-events-auto absolute right-2 top-2 z-10 flex items-center">
+      <div
+        data-testid="tour-drag-handle"
+        aria-hidden="true"
+        title="Drag to move"
+        className="grid size-7 cursor-grab touch-none place-items-center rounded-[8px] text-text-subtle transition-colors hover:bg-white/5 hover:text-text active:cursor-grabbing"
+        onPointerDown={beginDrag}
+        onPointerMove={continueDrag}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onLostPointerCapture={endDrag}
+      >
+        <GripHorizontal size={15} aria-hidden="true" />
+      </div>
+      <button
+        type="button"
+        aria-label="Close tour"
+        data-testid="tour-close"
+        onClick={() => setConfirmStep(step.id)}
+        className="hit-target grid size-7 cursor-pointer place-items-center rounded-[8px] text-text-subtle transition-colors hover:bg-white/5 hover:text-text"
+      >
+        <X size={14} aria-hidden="true" />
+      </button>
+    </div>
+  )
+
+  const cardStyle: CSSProperties = {
+    transform: `translate3d(${Math.round(cardX)}px, ${Math.round(cardY)}px, 0)`,
+    willChange: reduced || dragging ? undefined : 'transform',
+    transition: cardTransition
+  }
 
   const progressBar =
     progress === null ? null : (
@@ -878,42 +1038,26 @@ export function TourOverlay({
       className="pointer-events-none fixed inset-0 z-[120]"
       data-testid="tour-overlay"
       aria-live="polite"
+      onContextMenu={(event) => event.preventDefault()}
+      onAuxClick={(event) => event.preventDefault()}
     >
-      {/* 1. One scrim carries the dim, clipped by one shape with the target cut out. No blur
-             anywhere: everything inside the cut-out renders exactly as it does with no tour.
-             While an app dialog is open (repo-add confirmation) the tour yields entirely. */}
-      {appDialogOpen ? null : (
-        <Spotlight
-          holes={holes}
-          pulse={isAction && !celebrate}
-          celebrate={celebrate}
-          reduced={reduced}
-        />
-      )}
+      {/* 1. One scrim carries the dim, clipped by one shape with the targets cut out. No blur
+             anywhere: everything inside a cut-out renders exactly as it does with no tour. The
+             tour never yields to an app dialog: the dim and shield stay up until the tour ends. */}
+      <Spotlight holes={holes} celebrate={celebrate} reduced={reduced} />
 
       {/* 2. Full-window click shield (automatic tour): the page behind the dim is inert, so a
              real click anywhere does nothing. The director acts by dispatching events on the
-             targets themselves, which hit-testing arrives at regardless of the shield. */}
-      {appDialogOpen ? null : (
-        <div
-          className="pointer-events-auto absolute inset-0"
-          data-testid="tour-shield"
-          aria-hidden="true"
-        />
-      )}
-
-      {step.tour === 'app' ? (
-        <div className="pointer-events-none absolute inset-x-0 top-14 z-[125] flex justify-center">
-          <div
-            data-testid="tour-demo-chip"
-            aria-hidden="true"
-            className="flex items-center gap-1.5 rounded-pill border border-white/10 bg-surface-raised/85 px-3 py-1 text-[11px] font-medium tracking-wide text-text-muted shadow-[0_10px_30px_rgba(0,0,0,0.45)] motion-safe:animate-[tour-rise_380ms_cubic-bezier(0.22,1,0.36,1)] motion-safe:[animation-fill-mode:both] motion-reduce:animate-none"
-          >
-            <span className="size-1.5 rounded-full bg-emerald-300/80" aria-hidden="true" />
-            Demo — sample content
-          </div>
-        </div>
-      ) : null}
+             targets themselves, which hit-testing arrives at regardless of the shield. It is a
+             click blocker only: never focusable, never a tab stop, never dismisses on click. */}
+      <div
+        className="pointer-events-auto absolute inset-0"
+        data-testid="tour-shield"
+        aria-hidden="true"
+        tabIndex={-1}
+        onContextMenu={(event) => event.preventDefault()}
+        onAuxClick={(event) => event.preventDefault()}
+      />
 
       {/* 3. The director's virtual cursor, gliding between targets (transform only). */}
       {cursor !== undefined && cursor !== null && cursor.visible ? (
@@ -921,7 +1065,13 @@ export function TourOverlay({
       ) : null}
 
       {isCard ? (
-        <CardFrame centered label={step.title}>
+        <CardFrame
+          centered
+          label={step.title}
+          ref={cardRef}
+          style={{ width: baseBox.width, ...cardStyle }}
+          controls={cardControls}
+        >
           {confirming ? (
             <div data-testid="tour-pause-confirm">
               <h2 className="flex items-center justify-center gap-2 text-[17px] font-semibold text-text">
@@ -977,11 +1127,15 @@ export function TourOverlay({
                 <button
                   ref={primaryRef}
                   type="button"
+                  disabled={forwarding}
                   onClick={onNext}
                   data-testid="tour-next"
-                  className="hit-target btn-primary cursor-pointer rounded-[10px] px-4 py-2.5 text-[13px] font-semibold"
+                  aria-busy={forwarding || undefined}
+                  className={`hit-target btn-primary rounded-[10px] px-4 py-2.5 text-[13px] font-semibold ${
+                    forwarding ? 'cursor-default opacity-60' : 'cursor-pointer'
+                  }`}
                 >
-                  {primaryLabel}
+                  {forwarding ? 'Forwarding...' : primaryLabel}
                 </button>
                 <button
                   type="button"
@@ -1028,11 +1182,15 @@ export function TourOverlay({
               <button
                 ref={primaryRef}
                 type="button"
+                disabled={forwarding}
                 onClick={onFinish}
                 data-testid="tour-next"
-                className="hit-target btn-primary mt-3 w-full cursor-pointer rounded-[10px] px-4 py-2.5 text-[13px] font-semibold"
+                aria-busy={forwarding || undefined}
+                className={`hit-target btn-primary mt-3 w-full rounded-[10px] px-4 py-2.5 text-[13px] font-semibold ${
+                  forwarding ? 'cursor-default opacity-60' : 'cursor-pointer'
+                }`}
               >
-                Finish
+                {forwarding ? 'Forwarding...' : 'Finish'}
               </button>
             </div>
           )}
@@ -1045,19 +1203,15 @@ export function TourOverlay({
           aria-label={step.title}
           data-testid="tour-card"
           data-side={sheet ? 'sheet' : placement.side}
+          data-dragged={dragged ? 'true' : 'false'}
+          tabIndex={-1}
           className={`pointer-events-auto absolute left-0 top-0 rounded-[14px] border border-border/80 bg-surface-raised/95 p-4 shadow-[0_28px_70px_-20px_rgba(0,0,0,0.9)] ring-1 ring-white/5 ${
             reduced ? '' : 'animate-[tour-fade_200ms_ease-out]'
           }`}
-          style={{
-            width: placement.width,
-            transform: `translate3d(${Math.round(placement.x)}px, ${Math.round(placement.y)}px, 0)`,
-            willChange: reduced ? undefined : 'transform',
-            transition: reduced
-              ? undefined
-              : `transform ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1)`
-          }}
+          style={{ width: placement.width, ...cardStyle }}
         >
-          {sheet ? null : (
+          {cardControls}
+          {sheet || dragged ? null : (
             <span
               // Same tint as the card, so the pointer reads as part of it instead of a lighter patch.
               className="pointer-events-none absolute size-3 rotate-45 border-border/80 bg-surface-raised/92"
@@ -1112,7 +1266,7 @@ export function TourOverlay({
               }
             >
               {/* Top row: the step's own icon, its place in the tour, and the segmented bar. */}
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 pr-12">
                 <span
                   className={`grid size-8 shrink-0 place-items-center rounded-[10px] ring-1 ${
                     celebrate
@@ -1163,8 +1317,13 @@ export function TourOverlay({
                   <button
                     type="button"
                     onClick={onBack}
+                    disabled={forwarding}
                     data-testid="tour-back"
-                    className="hit-target cursor-pointer rounded-[9px] px-2.5 py-1.5 text-[12px] text-text-muted transition-colors hover:bg-white/5 hover:text-text"
+                    className={`hit-target rounded-[9px] px-2.5 py-1.5 text-[12px] text-text-muted transition-colors ${
+                      forwarding
+                        ? 'cursor-default opacity-50'
+                        : 'cursor-pointer hover:bg-white/5 hover:text-text'
+                    }`}
                   >
                     Back
                   </button>
@@ -1205,11 +1364,15 @@ export function TourOverlay({
                   <button
                     type="button"
                     ref={primaryRef}
+                    disabled={forwarding}
                     onClick={() => (isLast ? onFinish() : onNext())}
                     data-testid="tour-next"
-                    className="hit-target btn-primary cursor-pointer rounded-[9px] px-3.5 py-1.5 text-[12px] font-semibold"
+                    aria-busy={forwarding || undefined}
+                    className={`hit-target btn-primary rounded-[9px] px-3.5 py-1.5 text-[12px] font-semibold ${
+                      forwarding ? 'cursor-default opacity-60' : 'cursor-pointer'
+                    }`}
                   >
-                    {isLast ? 'Finish' : 'Next'}
+                    {forwarding ? 'Forwarding...' : isLast ? 'Finish' : 'Next'}
                   </button>
                 </div>
               </div>
@@ -1280,7 +1443,6 @@ function TourCursor({
 
 interface SpotlightProps {
   holes: readonly Hole[]
-  pulse: boolean
   celebrate: boolean
   reduced: boolean
 }
@@ -1294,7 +1456,7 @@ interface SpotlightProps {
  * why a light scrim blur still softened the target inside its own hole — so there is no blur.
  * The path always has the same command list, so CSS interpolates it between steps.
  */
-function Spotlight({ holes, pulse, celebrate, reduced }: SpotlightProps): React.JSX.Element {
+function Spotlight({ holes, celebrate, reduced }: SpotlightProps): React.JSX.Element {
   const ease = reduced ? undefined : `cubic-bezier(0.22,1,0.36,1)`
   return (
     <>
@@ -1319,7 +1481,7 @@ function Spotlight({ holes, pulse, celebrate, reduced }: SpotlightProps): React.
             key={`${primary ? 'target' : 'next'}-${i}`}
             className={`pointer-events-none absolute rounded-[inherit] ${
               primary ? 'border-2 border-accent' : 'border border-accent/45'
-            } ${primary && pulse && !reduced ? 'motion-safe:animate-pulse' : ''}`}
+            }`}
             style={{
               top: hole.top + inset,
               left: hole.left + inset,
@@ -1330,9 +1492,7 @@ function Spotlight({ holes, pulse, celebrate, reduced }: SpotlightProps): React.
                 ? 'none'
                 : celebrate
                   ? '0 0 0 3px rgba(46,168,255,0.35), 0 0 40px rgba(46,168,255,0.55)'
-                  : pulse
-                    ? '0 0 32px rgba(46,168,255,0.45)'
-                    : '0 0 22px rgba(46,168,255,0.28)',
+                  : '0 0 22px rgba(46,168,255,0.28)',
               transition: reduced ? undefined : `all ${MORPH_MS}ms ${ease}`
             }}
             data-testid={primary ? 'tour-spotlight' : 'tour-spotlight-next'}
