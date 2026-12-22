@@ -15,6 +15,18 @@ YomuVerse is a free and open source desktop reader. It runs a pinned [Suwayomi-S
 
 YomuVerse is an independent project, not affiliated with Mihon, Tachiyomi or Suwayomi. It hosts no content: everything you read comes from the extensions you install and the servers those extensions connect to.
 
+## Watch the advert
+
+A 42-second look at YomuVerse: library, discover, reader, quick search and updates, all running locally.
+
+<p align="center">
+  <a href="./resources/ad/yomuverse-ad-final.mp4" title="Watch the YomuVerse advert">
+    <img src="./resources/readme-images/library.png" alt="Watch the 42-second YomuVerse advert" width="720">
+  </a>
+</p>
+
+<p align="center"><a href="./resources/ad/yomuverse-ad-final.mp4"><b>▶ Watch the advert</b></a> · MP4, 42 seconds, 41 MB</p>
+
 ![Library](./resources/readme-images/library.png)
 
 | Discover / Catalogue | Discover sources |
