@@ -20,12 +20,18 @@ YomuVerse is an independent project, not affiliated with Mihon, Tachiyomi or Suw
 A 42-second look at YomuVerse: library, discover, reader, quick search and updates, all running locally.
 
 <p align="center">
-  <a href="./resources/ad/yomuverse-ad-final.mp4" title="Watch the YomuVerse advert">
-    <img src="./resources/readme-images/library.png" alt="Watch the 42-second YomuVerse advert" width="720">
+  <a href="#watch-with-sound">
+    <img src="./resources/readme-images/advert-preview.webp" alt="YomuVerse advert preview. Click to watch with sound." width="100%">
   </a>
 </p>
 
-<p align="center"><a href="./resources/ad/yomuverse-ad-final.mp4"><b>▶ Watch the advert</b></a> · MP4, 42 seconds, 41 MB</p>
+<p align="center"><sub>Click the preview to watch the full advert with sound.</sub></p>
+
+### Watch with sound
+
+<!-- ADVERT_VIDEO_URL: replace this line with the https://github.com/user-attachments/assets/... link -->
+
+Full advert (MP4, 42 s): [./resources/ad/yomuverse-ad-final.mp4](./resources/ad/yomuverse-ad-final.mp4)
 
 ![Library](./resources/readme-images/library.png)
 
