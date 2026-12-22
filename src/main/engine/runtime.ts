@@ -14,7 +14,11 @@ import { launchCredentials, throwawayCredentials, writeSafeAtRestConfig, type En
 import { reconcileRepos as reconcileStoreList, type ReconcileReposResult } from './repos'
 import { spawnEngine, verifyJar } from './spawn'
 import { probeJava, type JavaProbe } from './java'
-import { prepareNamedLauncher, removeNamedLauncher } from './launcher'
+import {
+  prepareNamedLauncher,
+  removeNamedLauncher,
+  resolveRealJavaExecutable
+} from './launcher'
 import { listOrphanEngineJvms } from './orphans'
 import { createEngineWatchdog } from './watchdog'
 import { listWindowsListeners, runSelfTest, type Listener, type SelfTestResult } from './self-test'
@@ -334,6 +338,15 @@ export function createEngineRuntime(options: EngineRuntimeOptions): EngineRuntim
       // Owner 2026-12-22: run the engine under the name "YomuVerse Engine" in Task Manager.
       // Best effort: on any failure the original Java binary above stays in use.
       if (options.launcherRootDir !== undefined && originalJavaPath !== undefined) {
+        // Both the launcher and the fallback need the real JVM binary. `java` on PATH is often a
+        // stub (Oracle javapath) that forks the real java.exe as a child: spawning it shows two
+        // processes per engine and the tracked pid is the stub, not the engine.
+        const real = await resolveRealJavaExecutable(originalJavaPath)
+        if (real !== null && real !== originalJavaPath) {
+          options.onLog?.(`[engine] resolved ${originalJavaPath} to ${real}`)
+          originalJavaPath = real
+          javaPath = real
+        }
         const named = await prepareNamedLauncher(originalJavaPath, options.launcherRootDir)
         if (named !== null) {
           javaPath = named

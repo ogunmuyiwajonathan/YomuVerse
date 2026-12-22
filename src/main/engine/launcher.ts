@@ -134,6 +134,28 @@ async function resolveJavaHome(exe: string): Promise<string | null> {
 }
 
 /**
+ * The real JVM binary behind `javaPath`, or null when it cannot be found.
+ *
+ * On Windows `java` on PATH is often a stub (Oracle's `javapath\java.exe`, the Store alias)
+ * that starts the real `java.exe` as a CHILD process. Spawning the stub gives two java.exe per
+ * engine and a tracked pid that is not the JVM, and a copied stub cannot run as a launcher at
+ * all. Asking the JVM for `java.home` leads back to the real binary.
+ */
+export async function resolveRealJavaExecutable(javaPath: string): Promise<string | null> {
+  if (process.platform !== 'win32') return null
+  try {
+    const exe = await resolveExecutable(javaPath)
+    if (exe === null) return null
+    const home = await resolveJavaHome(exe)
+    if (home === null) return null
+    const real = join(home, 'bin', 'java.exe')
+    return (await exists(real)) ? real : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * Build (or reuse) the named launcher for `javaPath` under `rootDir`. Returns the path of
  * `YomuVerse Engine.exe`, or null when the launcher cannot be built or does not run — the caller
  * must then use `javaPath` unchanged. Never throws.
@@ -151,8 +173,12 @@ export async function prepareNamedLauncher(
     if (home === null) return null
 
     const binSrc = join(home, 'bin')
+    // Copy the real JVM binary, never a PATH stub that forks it: a copied stub cannot find its
+    // JDK and fails the `-version` probe below.
+    const realExe = join(binSrc, 'java.exe')
+    const sourceExe = (await exists(realExe)) ? realExe : exe
     const jvmSrc = join(binSrc, 'server', 'jvm.dll')
-    const exeInfo = await stat(exe)
+    const exeInfo = await stat(sourceExe)
     const jvmInfo = await stat(jvmSrc)
     const key = launcherCacheKey([
       home.toLowerCase(),
@@ -165,7 +191,7 @@ export async function prepareNamedLauncher(
 
     await rm(dir, { recursive: true, force: true })
     await mkdir(join(dir, 'bin', 'server'), { recursive: true })
-    await copyFile(exe, launcher)
+    await copyFile(sourceExe, launcher)
     const dlls = (await readdir(binSrc)).filter((name) => name.toLowerCase().endsWith('.dll'))
     for (const dll of dlls) {
       await copyFile(join(binSrc, dll), join(dir, 'bin', dll))

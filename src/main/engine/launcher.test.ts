@@ -9,7 +9,8 @@ import {
   launcherCacheKey,
   parseJavaHome,
   prepareNamedLauncher,
-  removeNamedLauncher
+  removeNamedLauncher,
+  resolveRealJavaExecutable
 } from './launcher'
 
 const temps: string[] = []
@@ -58,6 +59,7 @@ describe('named engine launcher helpers', () => {
     const root = await tempDir()
     const missing = join(root, 'nope', 'bin', 'java.exe')
     await expect(prepareNamedLauncher(missing, join(root, 'launcher'))).resolves.toBeNull()
+    await expect(resolveRealJavaExecutable(missing)).resolves.toBeNull()
   })
 
   it('only removes its own launcher layout', async () => {

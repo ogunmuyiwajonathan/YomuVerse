@@ -56,6 +56,7 @@ describe('createEngineRuntime pre-flight', () => {
       rootDir: resolve('target', 'runtime-test-rootdir'),
       javaProbe: async () => ({ ok: true, path: '/opt/jdk/bin/java', major: 21, reason: null }),
       pickPort: async () => 45_999,
+      listOrphanEngines: async () => [],
       killTreeImpl: async () => undefined,
       spawnImpl: async (options) => {
         spawned.push(options)
@@ -111,6 +112,7 @@ describe('createEngineRuntime pre-flight', () => {
       rootDir: resolve('target', 'runtime-test-rootdir'),
       javaProbe: async () => ({ ok: true, path: 'java', major: 17, reason: null }),
       pickPort: async () => 45_998,
+      listOrphanEngines: async () => [],
       killTreeImpl: async () => undefined,
       spawnImpl: async (options) => {
         // A JVM that dies the way an old JDK dies: the line lands in the ring, then it exits.
