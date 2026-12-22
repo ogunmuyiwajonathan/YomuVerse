@@ -478,6 +478,7 @@ export function LibraryScreen() {
               <section
                 aria-label={heading}
                 data-testid="library-section"
+                data-tour="library-start"
                 data-filter={filter}
                 data-category={activeCategory}
                 className="mt-8"

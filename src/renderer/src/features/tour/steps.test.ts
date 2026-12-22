@@ -30,9 +30,10 @@ describe('tour steps', () => {
     ])
     expect(APP_TOUR_STEPS.every((s) => s.tour === 'app')).toBe(true)
     // The tour carries the user across the app: rail, Library, Extensions (step 3), then
-    // Discover. The last two stops live on the title page, so they name no route of their own.
+    // Discover. The title page is the one screen the tour reaches by clicking a card, and the
+    // download stop names that same demo title so a fast-forwarded step still lands on it.
     const screens = new Set(anchored.map((s) => s.route ?? '').filter((route) => route !== ''))
-    expect(screens).toEqual(new Set(['/library', '/extensions', '/browse']))
+    expect(screens).toEqual(new Set(['/library', '/extensions', '/browse', '/manga/900201']))
   })
 
   it('every anchored step is performed by the director, never gated on the user', () => {
@@ -48,11 +49,12 @@ describe('tour steps', () => {
     expect(ext.some((a) => a.type === 'type' && a.anchor === 'repos-add')).toBe(true)
     expect(ext.some((a) => a.type === 'click' && a.anchor === 'confirm-dialog-confirm')).toBe(true)
     expect(ext.some((a) => a.type === 'click' && a.anchor === 'extension-install')).toBe(true)
-    // Discover: Sources tab, picker, first option. Search is its own step: type + submit.
+    // Discover: Sources tab, picker, first option. Search is its own step: kind, type, submit.
     const disc = actionsOf('discover')
     expect(disc.some((a) => a.type === 'click' && a.anchor === 'browse-sources-tab')).toBe(true)
     expect(disc.some((a) => a.type === 'click' && a.anchor === 'browse-source-option')).toBe(true)
     const search = actionsOf('search')
+    expect(search.some((a) => a.type === 'click' && a.anchor === 'browse-kind-search')).toBe(true)
     expect(search.some((a) => a.type === 'type' && a.anchor === 'browse-search-input')).toBe(true)
     expect(search.some((a) => a.type === 'click' && a.anchor === 'browse-search-submit')).toBe(true)
     // Details + download: open the title, add it, download two chapters, show the queue.

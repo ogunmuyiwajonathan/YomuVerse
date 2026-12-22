@@ -235,6 +235,8 @@ export const APP_TOUR_STEPS: readonly TourStep[] = [
     kind: 'info',
     icon: 'search',
     script: [
+      { type: 'click', anchor: 'browse-kind-search' },
+      { type: 'wait', ms: 500 },
       { type: 'type', anchor: 'browse-search-input', text: 'Harbor' },
       { type: 'wait', ms: 400 },
       { type: 'click', anchor: 'browse-search-submit' },
@@ -263,6 +265,9 @@ export const APP_TOUR_STEPS: readonly TourStep[] = [
     id: 'download',
     tour: 'app',
     anchor: 'chapter-download',
+    // The title page the previous step opens by clicking its card; naming it here means a
+    // fast-forwarded step still lands on the page its anchors live on.
+    route: '/manga/900201',
     title: 'Read offline, anywhere',
     body: 'Download chapters from the title page and they stay on your computer, ready offline.',
     placement: 'left',

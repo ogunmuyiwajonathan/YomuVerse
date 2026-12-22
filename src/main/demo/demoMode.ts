@@ -243,10 +243,21 @@ const DEMO_CATEGORIES: readonly LibraryCategory[] = [
 ]
 
 function freshState(): DemoState {
+  // Preloaded (owner, 2026-12-22): every demo screen already has its content the moment the
+  // tour enters demo mode, so fast-forwarding past a step's script can never leave a later
+  // step staring at an empty screen. Two deliberate gaps keep the tour's own clicks meaningful:
+  // one extension stays uninstalled (the Extensions step presses its real Install button) and
+  // Harbor Lights (900201) stays off the shelf (the title step's "Add to library" adds it).
   return {
-    repos: [{ indexUrl: 'demo://repository', name: 'Demo repository', extensionCount: 2 }],
-    installed: new Set(),
-    library: new Set(),
+    repos: [
+      {
+        indexUrl: 'demo://repository',
+        name: 'Demo repository',
+        extensionCount: ALL_EXTENSIONS.length
+      }
+    ],
+    installed: new Set([EXT_ALPHA.pkgName]),
+    library: new Set([900301, 900401, 1800301, 2700401, 3600501, 4500601, 5400701]),
     queue: new Map(),
     downloaded: new Set(),
     started: true,

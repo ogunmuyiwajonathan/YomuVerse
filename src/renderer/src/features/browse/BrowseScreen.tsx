@@ -555,9 +555,14 @@ export function BrowseScreen() {
       return
     }
     await sources.refetch()
+    // No source on screen means the page query is disabled: refetching it would run its
+    // query function with nothing to ask (it throws "Choose a source first." and the error
+    // would take the whole screen). When a source appears, its query key changes and it
+    // fetches on its own.
+    if (source === undefined) return
     if (paging === 'pages') await pages.refetch()
     else await auto.refetch()
-  }, [allSources, runSearch, searchTargets, sources, pages, auto, paging])
+  }, [allSources, runSearch, searchTargets, sources, source, pages, auto, paging])
 
   /** The next page is only ever fetched from the end of the list, once per answer. */
   const loadMore = useCallback(() => {
@@ -611,13 +616,13 @@ export function BrowseScreen() {
       // All sources was asking while the JVM was warming up, so every group is holding an engine
       // failure: asking again is the honest fix, and it is the same call Refresh would make.
       if (allSources) runSearch(searchTargets, true)
-      else if (sourcesOk) {
+      else if (sourcesOk && source !== undefined) {
         if (paging === 'pages') void pages.refetch()
         else void auto.refetch()
       }
     }
     wasReady.current = engineReady
-  }, [engineReady, sources, pages, auto, sourcesOk, paging, allSources, runSearch, searchTargets])
+  }, [engineReady, sources, pages, auto, sourcesOk, source, paging, allSources, runSearch, searchTargets])
 
   /**
    * FR-BRW-10(2): the palette's "Search all sources" arrives as `?focus=search`. The query box
@@ -759,8 +764,11 @@ export function BrowseScreen() {
 
   // A failed single-source page takes the whole screen — unless All sources is on: those queries
   // are parked there and every group owns its own failure (FR-BRW-06), so only the source list
-  // itself can fail the screen.
-  if (sources.isError || (!allSources && (paging === 'pages' ? pages.isError : auto.isError))) {
+  // itself can fail the screen. With no source there is no page query to fail: a cached error
+  // from an earlier empty list must not hide the "No sources installed" empty state.
+  const pageFailed =
+    !allSources && source !== undefined && (paging === 'pages' ? pages.isError : auto.isError)
+  if (sources.isError || pageFailed) {
     return (
       <BrowseFrame tab={browseTab} onTab={setBrowseTab}>
         <ErrorState cause={errorObj} onRetry={() => void retryPage()} />
@@ -945,6 +953,7 @@ export function BrowseScreen() {
                     type="button"
                     role="radio"
                     aria-checked={kind === k}
+                    data-tour={k === 'SEARCH' ? 'browse-kind-search' : undefined}
                     onClick={() => {
                       setKind(k as BrowseKind)
                       setQuery('')
