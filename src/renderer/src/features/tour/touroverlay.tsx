@@ -299,6 +299,27 @@ export function clampCardOffset(
   }
 }
 
+const DRAG_NUDGE_PX = 10
+
+/** Arrow-key movement of the clamped card offset (Shift is left for the card's other keys). */
+export function nudgeCardOffset(
+  base: CardBox,
+  offset: DragOffset | null,
+  key: string,
+  vw: number,
+  vh: number,
+  step = DRAG_NUDGE_PX
+): DragOffset {
+  const current = clampCardOffset(base, offset, vw, vh)
+  let dx = 0
+  let dy = 0
+  if (key === 'ArrowLeft') dx = -step
+  else if (key === 'ArrowRight') dx = step
+  else if (key === 'ArrowUp') dy = -step
+  else if (key === 'ArrowDown') dy = step
+  return clampCardOffset(base, { dx: current.dx + dx, dy: current.dy + dy }, vw, vh)
+}
+
 /** Resting box of a centred card (welcome/finish), positioned like every other card via transform. */
 function centeredBox(cardHeight: number, vw: number, vh: number): CardBox {
   const width = Math.min(420, Math.max(0, vw - EDGE * 2 - 8))
@@ -388,14 +409,6 @@ function scrimClip(holes: readonly Hole[]): string {
   return `${SCRIM_OUTER} ${slots.map(holeSubpath).join(' ')}`
 }
 
-/** One transparent rectangle of the click blocker. */
-export interface ScrimCell {
-  top: number
-  left: number
-  width: number
-  height: number
-}
-
 /** The smallest rounded box that contains every hole: what the card must not cover. */
 export function unionHole(holes: readonly Hole[]): Hole | null {
   if (holes.length === 0) return null
@@ -412,60 +425,6 @@ export function unionHole(holes: readonly Hole[]): Hole | null {
     radius = Math.max(radius, hole.radius)
   }
   return { top, left, width: right - left, height: bottom - top, radius }
-}
-
-/**
- * The complement of the cut-outs, as rectangles: the only place the tour may take a click.
- *
- * A clip-path clips paint, not hit-testing — the scrim still owns every pixel of its box — so the
- * blocker cannot be "the scrim with a hole in it". It has to be built from the empty space instead.
- * Cutting on every hole edge keeps several holes live at once (the target plus `alsoAnchors`, e.g.
- * the Repos tab and the add-repo form) without covering the space between them, and without
- * covering the holes themselves: inside a hole there is no overlay element at all, so clicks, hover,
- * focus and typing reach the real control exactly as they do with no tour.
- */
-export function scrimCells(
-  holes: readonly Hole[],
-  width: number,
-  height: number
-): ScrimCell[] {
-  const inside = holes
-    .map((hole) => ({
-      left: clamp(hole.left, 0, width),
-      top: clamp(hole.top, 0, height),
-      right: clamp(hole.left + hole.width, 0, width),
-      bottom: clamp(hole.top + hole.height, 0, height)
-    }))
-    .filter((hole) => hole.right > hole.left && hole.bottom > hole.top)
-  const xs = new Set<number>([0, width])
-  const ys = new Set<number>([0, height])
-  for (const hole of inside) {
-    xs.add(hole.left)
-    xs.add(hole.right)
-    ys.add(hole.top)
-    ys.add(hole.bottom)
-  }
-  const cols = [...xs].sort((a, b) => a - b)
-  const rows = [...ys].sort((a, b) => a - b)
-  const cells: ScrimCell[] = []
-  for (let r = 0; r < rows.length - 1; r++) {
-    const top = rows[r] ?? 0
-    const bottom = rows[r + 1] ?? 0
-    if (bottom <= top) continue
-    for (let c = 0; c < cols.length - 1; c++) {
-      const left = cols[c] ?? 0
-      const right = cols[c + 1] ?? 0
-      if (right <= left) continue
-      const midX = (left + right) / 2
-      const midY = (top + bottom) / 2
-      const covered = inside.some(
-        (hole) => midX > hole.left && midX < hole.right && midY > hole.top && midY < hole.bottom
-      )
-      if (covered) continue
-      cells.push({ top, left, width: right - left, height: bottom - top })
-    }
-  }
-  return cells
 }
 
 function sameHoles(a: readonly Hole[], b: readonly Hole[]): boolean {
@@ -712,6 +671,12 @@ export function TourOverlay({
     originY: number
     base: CardBox
   } | null>(null)
+  /** Latest card box/window size for arrow-key nudges handled by the shared key guard. */
+  const dragLayoutRef = useRef<{ baseBox: CardBox; vw: number; vh: number }>({
+    baseBox: { x: 0, y: 0, width: 0, height: 0 },
+    vw: 0,
+    vh: 0
+  })
   const dragged = dragOffset !== null
 
   /**
@@ -908,6 +873,28 @@ export function TourOverlay({
     // keys, dialog Escape, global shortcuts) can see them; the overlay handles its own keys
     // first. A focused text field in the card keeps native typing for everything but Tab/Esc.
     const guard = (event: KeyboardEvent): void => {
+      const eventTarget = event.target
+      const onDragHandle =
+        eventTarget instanceof Element &&
+        eventTarget.closest('[data-testid="tour-drag-handle"]') !== null
+      const plainArrow =
+        (event.key === 'ArrowLeft' ||
+          event.key === 'ArrowRight' ||
+          event.key === 'ArrowUp' ||
+          event.key === 'ArrowDown') &&
+        !event.shiftKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      if (onDragHandle && plainArrow && !confirming) {
+        event.preventDefault()
+        event.stopPropagation()
+        const layout = dragLayoutRef.current
+        setDragOffset((prev) =>
+          nudgeCardOffset(layout.baseBox, prev, event.key, layout.vw, layout.vh)
+        )
+        return
+      }
       const disposition = tourKeyDisposition(event, isEditableInCard(cardRef.current, event.target))
       if (disposition === 'editable') {
         event.stopPropagation()
@@ -929,7 +916,7 @@ export function TourOverlay({
       window.removeEventListener('keydown', guard, true)
       previous?.focus()
     }
-  }, [confirming, step.id, forwarding, isLast, finishingCard, onBack, onFinish, onNext])
+  }, [confirming, step.id, forwarding, finishingCard, onBack, onFinish, onNext])
 
   const hole =
     geo === null || geo.anchor !== focusAnchor ? null : holeFor(geo.rect, geo.radius)
@@ -956,12 +943,15 @@ export function TourOverlay({
         height: cardHeight > 0 ? cardHeight : CARD_EST_HEIGHT
       }
   const applied = clampCardOffset(baseBox, dragOffset, vw, vh)
+  useEffect(() => {
+    dragLayoutRef.current = { baseBox, vw, vh }
+  })
   const cardX = baseBox.x + applied.dx
   const cardY = baseBox.y + applied.dy
   const cardTransition =
     reduced || dragging ? undefined : `transform ${MORPH_MS}ms cubic-bezier(0.22,1,0.36,1)`
 
-  const beginDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+  const beginDrag = (event: ReactPointerEvent<HTMLButtonElement>): void => {
     if (event.button !== 0) return
     event.preventDefault()
     event.stopPropagation()
@@ -979,7 +969,7 @@ export function TourOverlay({
     }
     setDragging(true)
   }
-  const continueDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+  const continueDrag = (event: ReactPointerEvent<HTMLButtonElement>): void => {
     const drag = dragRef.current
     if (drag === null || drag.pointerId !== event.pointerId) return
     event.preventDefault()
@@ -996,7 +986,7 @@ export function TourOverlay({
       prev !== null && prev.dx === next.dx && prev.dy === next.dy ? prev : next
     )
   }
-  const endDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+  const endDrag = (event: ReactPointerEvent<HTMLButtonElement>): void => {
     const drag = dragRef.current
     if (drag === null || drag.pointerId !== event.pointerId) return
     dragRef.current = null
@@ -1007,15 +997,16 @@ export function TourOverlay({
     setDragging(false)
   }
 
-  // The card's own top-right controls: a decorative drag grip (pointer/keyboard users move it by
-  // dragging; it is never a tab stop) and an explicit close (x) that opens the leave confirm.
+  // The card's own top-right controls: a keyboard-reachable drag button (drag with a pointer,
+  // or arrow keys to nudge the clamped offset) and an explicit close (x) that opens the confirm.
   const cardControls = confirming ? null : (
     <div className="pointer-events-auto absolute right-2 top-2 z-10 flex items-center">
-      <div
+      <button
+        type="button"
         data-testid="tour-drag-handle"
-        aria-hidden="true"
-        title="Drag to move"
-        className="grid size-7 cursor-grab touch-none place-items-center rounded-[8px] text-text-subtle transition-colors hover:bg-white/5 hover:text-text active:cursor-grabbing"
+        aria-label="Move tour card"
+        title="Drag or use arrow keys to move"
+        className="hit-target grid size-7 cursor-grab touch-none place-items-center rounded-[8px] text-text-subtle transition-colors hover:bg-white/5 hover:text-text active:cursor-grabbing"
         onPointerDown={beginDrag}
         onPointerMove={continueDrag}
         onPointerUp={endDrag}
@@ -1023,7 +1014,7 @@ export function TourOverlay({
         onLostPointerCapture={endDrag}
       >
         <GripHorizontal size={15} aria-hidden="true" />
-      </div>
+      </button>
       <button
         type="button"
         aria-label="Close tour"

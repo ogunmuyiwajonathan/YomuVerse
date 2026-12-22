@@ -18,6 +18,7 @@ import { AppTourHost } from '@/features/tour/AppTourHost'
 import { useTour } from '@/features/tour/tourstore'
 import { UpdaterHost } from '@/features/updater/UpdaterHost'
 import { useSettings } from '@/store/settings'
+import { useShortcutOverlay } from '@/store/shortcutOverlay'
 import { useDemoStore } from '@/store/demo'
 import { matchesShortcut, resolveShortcuts } from '@/lib/shortcuts'
 import { useViewportWidth } from '@/lib/useViewportWidth'
@@ -216,8 +217,10 @@ export function AppLayout({ version }: { version: string }) {
 
   const showSplash = splashPhase === 'visible' || splashPhase === 'leaving'
 
-  // FR-UI-07: `?` opens the app shortcut overlay outside the reader.
-  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  // FR-UI-07: `?` opens the app shortcut overlay outside the reader. The tour's closing card
+  // opens it through the same shared store, so it never replays a synthetic key into the guard.
+  const shortcutsOpen = useShortcutOverlay((state) => state.open)
+  const setShortcutsOpen = useShortcutOverlay((state) => state.setOpen)
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       const target = event.target as HTMLElement | null
@@ -225,7 +228,7 @@ export function AppLayout({ version }: { version: string }) {
           target !== null) return
       if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault()
-        setShortcutsOpen((open) => !open)
+        useShortcutOverlay.getState().toggle()
       }
     }
     window.addEventListener('keydown', onKey)

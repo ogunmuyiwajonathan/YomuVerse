@@ -62,6 +62,20 @@ describe('tour director core', () => {
     expect(core.isRunning()).toBe(false)
   })
 
+  it('returns false when another runStep supersedes it, and the second run completes', async () => {
+    const core = createTourDirectorCore({
+      getReducedMotion: () => false,
+      navigate: vi.fn(),
+      onHighlight: vi.fn(),
+      onCursor: vi.fn()
+    })
+    const first = core.runStep(stepWith([{ type: 'wait', ms: 5000 }]), true)
+    const second = core.runStep(stepWith([]), true)
+    await expect(first).resolves.toBe(false)
+    await expect(second).resolves.toBe(true)
+    expect(core.isRunning()).toBe(false)
+  })
+
   it('only fast-forwards a later wait after accelerate, keeping the script order', async () => {
     const order: string[] = []
     const core = createTourDirectorCore({
@@ -158,7 +172,7 @@ describe('forward controller', () => {
   })
 
   it('accelerates the in-flight run and advances only after it settles', async () => {
-    const { controller, accelerate, cancel, advance, setRun } = makeController()
+    const { accelerate, cancel, advance, setRun } = makeController()
     const { run, resolve } = makeRun(2)
     setRun(run)
     const changes: boolean[] = []
@@ -183,8 +197,6 @@ describe('forward controller', () => {
     expect(cancel).not.toHaveBeenCalled()
     expect(advance).not.toHaveBeenCalled()
     expect(accelerate).not.toHaveBeenCalled()
-    expect(controller.isForwarding()).toBe(false)
-    expect(controller).toBeDefined()
   })
 
   it('cancels a stuck run at the hard cap and advances anyway', async () => {

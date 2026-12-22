@@ -200,7 +200,7 @@ export function ReaderTourHost({ ready }: { ready: boolean }) {
 
     void entry.promise.then((finished) => {
       if (!finished || cancelled) return
-      if (autoplayRef.current && !pausedRef.current && stepIndex < stepsFor('reader').length - 2) {
+      if (autoplayRef.current && !pausedRef.current && stepIndex < stepsFor('reader').length - 1) {
         autoplayTimerRef.current = window.setTimeout(() => {
           goNextRef.current()
         }, AUTOPLAY_PAUSE_MS)

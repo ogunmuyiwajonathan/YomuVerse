@@ -19,6 +19,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { useSettings } from '@/store/settings'
+import { useShortcutOverlay } from '@/store/shortcutOverlay'
 
 import { currentTourStep, useTour } from './tourstore'
 import { isCardStep, stepsFor, type TourFinishAction } from './steps'
@@ -81,6 +82,10 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
   const autoplayRef = useRef(false)
   const pausedRef = useRef(false)
   const demoEnteredRef = useRef(false)
+  /** Bumped by teardown so an in-flight demo enter/replay knows it no longer owns demo mode. */
+  const demoTeardownGenRef = useRef(0)
+  /** Latest `enterDemo` attempt; an older attempt must not exit a newer attempt's demo state. */
+  const demoAttemptRef = useRef(0)
   const snapshotsRef = useRef(new Map<number, string>())
   const startRouteRef = useRef<string | null>(null)
   const prevIndexRef = useRef(0)
@@ -159,8 +164,25 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
 
   /** Enter demo mode and silently rebuild demo state up to `fromIndex`. */
   const enterDemo = useCallback(
-    async (fromIndex: number): Promise<void> => {
+    async (fromIndex: number, isCancelled?: () => boolean): Promise<void> => {
+      const teardownGen = demoTeardownGenRef.current
+      const attempt = ++demoAttemptRef.current
+      const stale = (): boolean =>
+        isCancelled?.() === true ||
+        demoTeardownGenRef.current !== teardownGen ||
+        demoAttemptRef.current !== attempt
+
       const entered = await window.api.demoEnter()
+      if (stale()) {
+        // Teardown/End while `demoEnter` was pending: if no newer attempt owns demo mode, leave
+        // it now that the enter finished, otherwise demo mode would stay ON with no host.
+        if (demoAttemptRef.current === attempt) {
+          void window.api.demoExit().catch((error: unknown) => {
+            console.warn('[tour] demo exit after cancelled enter failed', error)
+          })
+        }
+        return
+      }
       if (!entered.ok || entered.data !== true) {
         console.warn('[tour] demo mode did not enter; the tour will show the real (possibly empty) screens')
       }
@@ -171,17 +193,25 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
       queryClient.clear()
       const steps = stepsFor('app')
       for (let k = 1; k < fromIndex; k++) {
-        snapshotsRef.current.set(k, await snapshotNow())
+        const snapshot = await snapshotNow()
+        if (stale()) return
+        snapshotsRef.current.set(k, snapshot)
         const prior = steps[k]
-        if (prior !== undefined) await directorRef.current.runStep(prior, true)
+        if (prior !== undefined) {
+          const finished = await directorRef.current.runStep(prior, true)
+          if (!finished || stale()) return
+        }
       }
-      snapshotsRef.current.set(fromIndex, await snapshotNow())
+      const fromSnapshot = await snapshotNow()
+      if (stale()) return
+      snapshotsRef.current.set(fromIndex, fromSnapshot)
     },
     [queryClient, snapshotNow]
   )
 
   /** Leave demo mode completely and return to the route the tour started from. */
   const teardown = useCallback((): void => {
+    demoTeardownGenRef.current += 1
     forwardRef.current?.clear()
     directorRef.current.cancel()
     clearAutoplayTimer()
@@ -189,6 +219,9 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
       demoEnteredRef.current = false
       void window.api
         .demoExit()
+        .catch((error: unknown) => {
+          console.warn('[tour] demo exit failed', error)
+        })
         .finally(() => {
           // Purge again once the main side has actually left demo mode, so a
           // refetch can never race back into demo data.
@@ -252,6 +285,8 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
   useEffect(() => {
     if (activeTour !== 'app' || step === null) return
     let cancelled = false
+    const teardownGen = demoTeardownGenRef.current
+    const cancelledOrTornDown = (): boolean => cancelled || demoTeardownGenRef.current !== teardownGen
     clearAutoplayTimer()
 
     // Register the whole per-step work as the in-flight run, so Next while it is running
@@ -262,17 +297,21 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
     }
     const body = (async (): Promise<boolean> => {
       if (!demoEnteredRef.current) {
-        await enterDemo(stepIndex)
+        await enterDemo(stepIndex, cancelledOrTornDown)
+        if (cancelledOrTornDown()) return false
       } else if (stepIndex < prevIndexRef.current) {
         const snapshot = snapshotsRef.current.get(stepIndex)
         if (snapshot !== undefined && snapshot !== '') {
           await window.api.demoRestore(snapshot)
+          if (cancelledOrTornDown()) return false
         }
       } else if (stepIndex > prevIndexRef.current) {
-        snapshotsRef.current.set(stepIndex, await snapshotNow())
+        const snapshot = await snapshotNow()
+        if (cancelledOrTornDown()) return false
+        snapshotsRef.current.set(stepIndex, snapshot)
       }
+      if (cancelledOrTornDown()) return false
       prevIndexRef.current = stepIndex
-      if (cancelled) return false
 
       if (isCardStep(step)) {
         director.hideCursor()
@@ -281,7 +320,7 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
       if (step.route !== undefined && location.pathname !== step.route) {
         navigate(step.route)
         await sleep(reducedMotion ? 120 : 450)
-        if (cancelled) return false
+        if (cancelledOrTornDown()) return false
       }
       return director.runStep(step, false)
     })()
@@ -394,9 +433,9 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
       teardown()
       finish()
       if (action === 'shortcuts') {
-        // The same chord the shell listens for (FR-UI-09); dispatched on the body so the
-        // handler's input guard sees a real element target.
-        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true }))
+        // Open the shell's overlay through the same store the `?` shortcut toggles instead of
+        // dispatching a synthetic key while this overlay's capture guard is still mounted.
+        useShortcutOverlay.getState().setOpen(true)
         return
       }
       navigate(action === 'backup' ? '/storage' : '/categories')
