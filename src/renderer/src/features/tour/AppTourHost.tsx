@@ -19,7 +19,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { useSettings } from '@/store/settings'
-import { toast } from '@/store/toasts'
 
 import { currentTourStep, useTour } from './tourstore'
 import { isCardStep, stepsFor, type TourFinishAction } from './steps'
@@ -68,7 +67,6 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
   const finish = useTour((s) => s.finish)
   const pause = useTour((s) => s.pause)
   const back = useTour((s) => s.back)
-  const skipStep = useTour((s) => s.skipStep)
   const location = useLocation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -89,6 +87,8 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
   const autoplayTimerRef = useRef<number | null>(null)
   /** The script run currently in flight for the active step, so Next can forward it. */
   const stepRunRef = useRef<TourStepRun | null>(null)
+  /** Latest host finish, so forwarding the last scripted step still tears down properly. */
+  const finishRef = useRef<() => void>(() => {})
 
   const step = activeTour === 'app' ? currentTourStep('app', stepIndex) : null
   const total = stepsFor('app').length
@@ -119,7 +119,14 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
       cancel: () => directorRef.current.cancel(),
       advance: () => {
         clearAutoplayTimer()
-        useTour.getState().next()
+        const state = useTour.getState()
+        const tour = state.activeTour
+        if (tour !== null && state.stepIndex >= stepsFor(tour).length - 1) {
+          // The last scripted step finishes through the host so demo teardown still runs.
+          finishRef.current()
+          return
+        }
+        state.next()
       },
       getRun: () => stepRunRef.current,
       getStepIndex: () => useTour.getState().stepIndex,
@@ -207,6 +214,9 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
     teardown()
     finish()
   }, [finish, teardown])
+  useEffect(() => {
+    finishRef.current = finishTour
+  }, [finishTour])
 
   const pauseTour = useCallback((): void => {
     pausedThisSession.current = true
@@ -349,11 +359,8 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
   }, [activeTour])
 
   const goBack = useCallback((): void => {
-    // Back is ignored while a forward is pending: drop the pending advance, stay on the step.
-    if (forwardRef.current?.isForwarding() === true) {
-      forwardRef.current.clear()
-      return
-    }
+    // Back always works: drop any pending forward (so it cannot advance later), then step back.
+    forwardRef.current?.clear()
     clearAutoplayTimer()
     back()
   }, [back, clearAutoplayTimer])
@@ -413,7 +420,6 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
       onTogglePause={togglePaused}
       onNext={goNext}
       onBack={goBack}
-      onSkipStep={skipStep}
       onFinish={finishTour}
       onEndTour={finishTour}
       onPause={pauseTour}
@@ -421,7 +427,3 @@ export function AppTourHost({ idle = true }: AppTourHostProps) {
     />
   )
 }
-
-// Re-exported for the tour's own toast on a skipped final step (kept for parity with the
-// previous host behaviour; the director logs per-action skips itself).
-export { toast as _tourHostToast }

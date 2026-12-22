@@ -72,7 +72,6 @@ export interface TourOverlayProps {
   onTogglePause?: () => void
   onNext: () => void
   onBack: () => void
-  onSkipStep: () => void
   /** Advance past the last step (Done). */
   onFinish: () => void
   /** End the tour on purpose: marks it seen. */
@@ -233,6 +232,38 @@ export function isTourKeyAllowed(event: {
   const shiftTab = event.shiftKey && event.key === 'Tab'
   const blockedModifier = event.ctrlKey || event.metaKey || event.altKey || (event.shiftKey && !shiftTab)
   return !blockedModifier && TOUR_KEYS.has(event.key)
+}
+
+/** Only the closing card ends the tour directly; every anchored step goes through Next. */
+export function primaryFinishesTour(step: TourStep): boolean {
+  return step.kind === 'finish'
+}
+
+export type TourKeyDisposition = 'editable' | 'handle' | 'block'
+
+/** A text field inside the card keeps its native typing and caret keys. */
+export function isEditableInCard(card: HTMLElement | null, target: EventTarget | null): boolean {
+  if (card === null || typeof Node === 'undefined' || !(target instanceof Node)) return false
+  if (!card.contains(target)) return false
+  if (typeof HTMLInputElement !== 'undefined' && target instanceof HTMLInputElement) return true
+  if (typeof HTMLTextAreaElement !== 'undefined' && target instanceof HTMLTextAreaElement) {
+    return true
+  }
+  if (typeof HTMLSelectElement !== 'undefined' && target instanceof HTMLSelectElement) return true
+  return typeof HTMLElement !== 'undefined' && target instanceof HTMLElement && target.isContentEditable
+}
+
+/**
+ * How the capture guard treats a key: an editable field inside the card gets it natively, the
+ * tour's own keys are handled by the overlay and then stopped, and everything else (app
+ * shortcuts, modifier combos) is blocked outright.
+ */
+export function tourKeyDisposition(
+  event: Parameters<typeof isTourKeyAllowed>[0],
+  editable: boolean
+): TourKeyDisposition {
+  if (editable) return 'editable'
+  return isTourKeyAllowed(event) ? 'handle' : 'block'
 }
 
 export interface DragOffset {
@@ -627,7 +658,6 @@ export function TourOverlay({
   onTogglePause,
   onNext,
   onBack,
-  onSkipStep: _onSkipStep,
   onFinish,
   onEndTour,
   onPause,
@@ -665,6 +695,7 @@ export function TourOverlay({
   const vw = useViewportWidth()
   const vh = useViewportHeight()
   const isLast = index >= total - 1
+  const finishingCard = primaryFinishesTour(step)
   const progress = progressOf(step.tour, index)
   // A confirm belongs to the step it was opened on; a new step starts from the card's controls.
   const [confirmStep, setConfirmStep] = useState<string | null>(null)
@@ -859,38 +890,46 @@ export function TourOverlay({
       }
       if (event.key === 'ArrowLeft') {
         event.preventDefault()
-        if (!forwarding) onBack()
+        onBack()
         return
       }
       if ((event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowRight') && !onButton) {
         event.preventDefault()
         if (forwarding) return
-        if (isLast) onFinish()
+        if (finishingCard) onFinish()
         else onNext()
         return
       }
       if (event.key !== 'Tab') return
       trapTab(event)
     }
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      previous?.focus()
-    }
-  }, [confirming, step.id, forwarding, isLast, onBack, onFinish, onNext])
-
-  // Capture-phase guard: only the tour's own keys (Tab, Enter, Space, arrows, Escape) reach the
-  // app while a card is on screen. Modifier combos (Ctrl+B, Ctrl+K, …) and every other key are
-  // prevented and stopped at the window, so app shortcuts never fire behind the card.
-  useEffect(() => {
+    // One window capture listener for both the guard and the card's own key handling. Keys the
+    // app would consume outside the card are stopped here before any app listener (reader page
+    // keys, dialog Escape, global shortcuts) can see them; the overlay handles its own keys
+    // first. A focused text field in the card keeps native typing for everything but Tab/Esc.
     const guard = (event: KeyboardEvent): void => {
-      if (isTourKeyAllowed(event)) return
-      event.preventDefault()
+      const disposition = tourKeyDisposition(event, isEditableInCard(cardRef.current, event.target))
+      if (disposition === 'editable') {
+        event.stopPropagation()
+        if (event.key === 'Tab' || event.key === 'Escape') onKey(event)
+        return
+      }
+      if (disposition === 'block') {
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
+      onKey(event)
+      // Default actions (button activation, a mid-trap Tab move) stay untouched because the
+      // overlay only preventDefaults what it actually replaces.
       event.stopPropagation()
     }
     window.addEventListener('keydown', guard, true)
-    return () => window.removeEventListener('keydown', guard, true)
-  }, [])
+    return () => {
+      window.removeEventListener('keydown', guard, true)
+      previous?.focus()
+    }
+  }, [confirming, step.id, forwarding, isLast, finishingCard, onBack, onFinish, onNext])
 
   const hole =
     geo === null || geo.anchor !== focusAnchor ? null : holeFor(geo.rect, geo.radius)
@@ -1317,13 +1356,8 @@ export function TourOverlay({
                   <button
                     type="button"
                     onClick={onBack}
-                    disabled={forwarding}
                     data-testid="tour-back"
-                    className={`hit-target rounded-[9px] px-2.5 py-1.5 text-[12px] text-text-muted transition-colors ${
-                      forwarding
-                        ? 'cursor-default opacity-50'
-                        : 'cursor-pointer hover:bg-white/5 hover:text-text'
-                    }`}
+                    className="hit-target cursor-pointer rounded-[9px] px-2.5 py-1.5 text-[12px] text-text-muted transition-colors hover:bg-white/5 hover:text-text"
                   >
                     Back
                   </button>
@@ -1365,7 +1399,7 @@ export function TourOverlay({
                     type="button"
                     ref={primaryRef}
                     disabled={forwarding}
-                    onClick={() => (isLast ? onFinish() : onNext())}
+                    onClick={onNext}
                     data-testid="tour-next"
                     aria-busy={forwarding || undefined}
                     className={`hit-target btn-primary rounded-[9px] px-3.5 py-1.5 text-[12px] font-semibold ${

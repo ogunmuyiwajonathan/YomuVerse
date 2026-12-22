@@ -9,7 +9,15 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
 import { APP_TOUR_STEPS, READER_TOUR_STEPS } from './steps'
-import { TourOverlay, clampCardOffset, isTourKeyAllowed, placeCard, scrimCells } from './touroverlay'
+import {
+  TourOverlay,
+  clampCardOffset,
+  isTourKeyAllowed,
+  placeCard,
+  primaryFinishesTour,
+  scrimCells,
+  tourKeyDisposition
+} from './touroverlay'
 
 const fakeRect = {
   top: 100,
@@ -42,7 +50,6 @@ function renderOverlay(overrides: Partial<Parameters<typeof TourOverlay>[0]> = {
       total={APP_TOUR_STEPS.length}
       onNext={vi.fn()}
       onBack={vi.fn()}
-      onSkipStep={vi.fn()}
       onFinish={vi.fn()}
       onEndTour={vi.fn()}
       onPause={vi.fn()}
@@ -301,8 +308,22 @@ describe('TourOverlay', () => {
     const next = tagOf(html, 'data-testid="tour-next"')
     expect(next).toContain('disabled=""')
     expect(html).toContain('Forwarding...')
-    // Back is disabled too while forwarding.
-    expect(tagOf(html, 'data-testid="tour-back"')).toContain('disabled=""')
+    // Back stays usable while forwarding: pressing it cancels the pending forward and steps back.
+    const back = tagOf(html, 'data-testid="tour-back"')
+    expect(back).not.toContain('disabled')
+    expect(back).toContain('cursor-pointer')
+  })
+
+  it('keeps the closing card direct-finish while the last scripted step advances first', () => {
+    const finish = APP_TOUR_STEPS[APP_TOUR_STEPS.length - 1]
+    const gear = READER_TOUR_STEPS[READER_TOUR_STEPS.length - 1]
+    expect(finish.kind).toBe('finish')
+    expect(primaryFinishesTour(finish)).toBe(true)
+    expect(gear.id).toBe('gear')
+    expect(gear.kind).toBe('info')
+    // Route through the forward controller first: its settle calls the host finish.
+    expect(primaryFinishesTour(gear)).toBe(false)
+    expect(primaryFinishesTour(APP_TOUR_STEPS[0])).toBe(false)
   })
 
   it('renders the shield and scrim unconditionally, with no app-dialog yield', () => {
@@ -337,6 +358,20 @@ describe('isTourKeyAllowed', () => {
     expect(isTourKeyAllowed(key('ArrowRight', { metaKey: true }))).toBe(false)
     expect(isTourKeyAllowed(key('ArrowRight', { shiftKey: true }))).toBe(false)
     expect(isTourKeyAllowed(key('a'))).toBe(false)
+  })
+
+  it('handles tour keys and blocks the rest, except native keys in an editable field', () => {
+    // The overlay handles these first and then stops them before any app listener can react.
+    for (const k of ['Tab', 'Enter', ' ', 'ArrowLeft', 'ArrowRight', 'Escape']) {
+      expect(tourKeyDisposition(key(k), false)).toBe('handle')
+    }
+    // App shortcuts are prevented and stopped outright.
+    expect(tourKeyDisposition(key('?'), false)).toBe('block')
+    expect(tourKeyDisposition(key('b', { ctrlKey: true }), false)).toBe('block')
+    // A field inside the card keeps native typing/caret keys while still isolated from the app.
+    for (const k of ['a', 'Enter', ' ', 'ArrowLeft', 'Escape']) {
+      expect(tourKeyDisposition(key(k), true)).toBe('editable')
+    }
   })
 })
 

@@ -28,12 +28,6 @@ import {
 
 const AUTOPLAY_PAUSE_MS = 2600
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, ms)
-  })
-}
-
 export function ReaderTourHost({ ready }: { ready: boolean }) {
   const toursReader = useSettings((s) => s.tours.reader)
   const incognito = useSettings((s) => s.incognito)
@@ -45,7 +39,6 @@ export function ReaderTourHost({ ready }: { ready: boolean }) {
   const finish = useTour((s) => s.finish)
   const pause = useTour((s) => s.pause)
   const back = useTour((s) => s.back)
-  const skipStep = useTour((s) => s.skipStep)
   const navigate = useNavigate()
   const reducedMotion = usePrefersReducedMotion()
 
@@ -60,6 +53,8 @@ export function ReaderTourHost({ ready }: { ready: boolean }) {
   const autoplayTimerRef = useRef<number | null>(null)
   /** The script run currently in flight for the active step, so Next can forward it. */
   const stepRunRef = useRef<TourStepRun | null>(null)
+  /** Latest host finish, so forwarding the last scripted step still restores settings. */
+  const finishRef = useRef<() => void>(() => {})
 
   const step = activeTour === 'reader' ? currentTourStep('reader', stepIndex) : null
   const total = stepsFor('reader').length
@@ -90,7 +85,15 @@ export function ReaderTourHost({ ready }: { ready: boolean }) {
       cancel: () => directorRef.current.cancel(),
       advance: () => {
         clearAutoplayTimer()
-        useTour.getState().next()
+        const state = useTour.getState()
+        const tour = state.activeTour
+        if (tour !== null && state.stepIndex >= stepsFor(tour).length - 1) {
+          // The last scripted step (reader settings) finishes through the host, so the saved
+          // reading settings are restored and the tour is marked seen.
+          finishRef.current()
+          return
+        }
+        state.next()
       },
       getRun: () => stepRunRef.current,
       getStepIndex: () => useTour.getState().stepIndex,
@@ -142,6 +145,9 @@ export function ReaderTourHost({ ready }: { ready: boolean }) {
     finish()
     void setTourSeen('reader')
   }, [clearAutoplayTimer, finish, restoreSettings, setTourSeen])
+  useEffect(() => {
+    finishRef.current = finishTour
+  }, [finishTour])
 
   const pauseTour = useCallback((): void => {
     forwardRef.current?.clear()
@@ -218,11 +224,8 @@ export function ReaderTourHost({ ready }: { ready: boolean }) {
   }, [activeTour, setTourProgress, stepIndex])
 
   const goBack = useCallback((): void => {
-    // Back is ignored while a forward is pending: drop the pending advance, stay on the step.
-    if (forwardRef.current?.isForwarding() === true) {
-      forwardRef.current.clear()
-      return
-    }
+    // Back always works: drop any pending forward (so it cannot advance later), then step back.
+    forwardRef.current?.clear()
     clearAutoplayTimer()
     back()
   }, [back, clearAutoplayTimer])
@@ -266,13 +269,9 @@ export function ReaderTourHost({ ready }: { ready: boolean }) {
       onTogglePause={togglePaused}
       onNext={goNext}
       onBack={goBack}
-      onSkipStep={skipStep}
       onFinish={finishTour}
       onEndTour={finishTour}
       onPause={pauseTour}
     />
   )
 }
-
-// Kept for parity with AppTourHost's autoplay pause constant (reader steps are shorter).
-void sleep
