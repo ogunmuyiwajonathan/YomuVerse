@@ -5,8 +5,8 @@
 | **Purpose** | Track what is built, what passed, and what went wrong |
 | **Source of build order** | `info/ROADMAP.md` |
 | **Contract** | `info/YomuVerse-SRS.md` |
-| **Version** | 0.55 |
-| **Date** | 2026-12-04 |
+| **Version** | 0.56 |
+| **Date** | 2026-12-22 |
 
 Build **one stage at a time**. A stage is done only when every "Done when" box is ticked *and* the agent has reported the requirement IDs covered, deviations, and VERIFY findings.
 
@@ -24,17 +24,22 @@ Tick a box only on **evidence**: a command output, a screenshot, a number. Paste
 | 1b | Storage: SQLite, settings, data-location pointer, GraphQL client, logging | ✅ | ✅ Done — settings + pointer + SQLite + log writer + the typed GraphQL client and loopback image auth all landed; the uninstall-retention setting is deferred to packaging (Stage 8, no installer yet) | 1a |
 | 1c | First-launch wizard + folder choice | ✅ | ✅ Done — five-step resumable wizard, folder checks, engine progress, repo selection, 18+ choice, Storage screen (2026-10-22). The Ready step offers "Install your first extension" (→ /extensions) and "Skip for now" (→ /library); the install surface itself is Stage 2 | 1b |
 | 2 | Discovery | ✅ | ✅ Done (2026-11-02) — discovery screens built and measured; the community demo, the 1,500-row measurement and the repo warning are closed. One criterion (stored `manga_key` → id) needs Stage 4's first written key and is carried there | 1c |
-| 3 | Reader | ✅ | ⬜ Not started | Stage 2, **Stage 3 entry gate** (spike) passed |
-| 4 | Library | ✅ | ⬜ Not started | Stage 3 |
-| — | **MVP complete** | | | after Stage 4 |
-| 4.5 | Discover (Browse's online catalogue tab) | v1 | 🟨 Demo built on fixture data (2026-11-08) — awaiting the owner; real provider not started | Stage 4 |
-| 5 | Offline | v1 | ⬜ Not started | Stage 4 |
-| 6 | Updates | v1 | ⬜ Not started | Stage 4 |
-| 7 | Polish, backup/restore, data-folder move | v1 | ⬜ Not started | Stage 4 |
+| 3 | Reader | ✅ | ✅ Done — reader with modes, auto-scroll, scrubber, shortcuts, progress, bookmark, incognito, screenshot, settings panel (built through 2026-12) | Stage 2, **Stage 3 entry gate** (spike) passed |
+| 4 | Library | ✅ | ✅ Done — Library shelf, favourites, categories, Recent, Continue reading, Incognito, bookmarks, Ctrl+K palette, global search, sort/filters (built through 2026-12) | Stage 3 |
+| — | **MVP complete** | | ✅ Done | after Stage 4 |
+| 4.5 | Discover (Browse's online catalogue tab) | v1 | 🟨 Discover tab built — Catalogue via the AniList provider plus Discover sources on the Sources tab; `/dev/discover-fixture` fixture route remains; awaiting owner sign-off | Stage 4 |
+| 5 | Offline | v1 | ✅ Done — Downloads screen, offline reading, local source folder, smart downloads, data saver, `.cbz`/private mode pieces | Stage 4 |
+| 6 | Updates | v1 | ✅ Done — Updates feed, manual update job with progress/Cancel, 12 h schedule, offline skip, 7-day New pill, Mark as read (2026-12-21) | Stage 4 |
+| 7 | Polish, backup/restore, data-folder move | v1 | ✅ Done — themes/AMOLED, accent picker, storage manager, full backup, Mihon/Tachiyomi import, shortcut rebinding, About, settings, statistics, tours, splash | Stage 4 |
 | 7.4 | Throwaway test profiles | v1 | ✅ Done — `--profile=<name>` / `YOMUVERSE_PROFILE`, everything under `%TEMP%\yomuverse-profiles\<name>\`, own lock and engine port, badge, `profile:list/reset/clean` (2026-12-07) | 7 |
 | 7.5 | Automated end-to-end verification | v1 | ⬜ Not started — runs against a 7.4 profile | 7.4 |
-| 8 | Ship | v1 | ⬜ Not started | 5, 6, 7, 7.5 |
+| 8 | Ship | v1 | 🟨 Installer built — `release/YomuVerse Setup 0.1.0.exe` (per-user NSIS, built 2026-12-21); GitHub release + auto-updater wiring still pending (owner: push repo, do not push releases yet) | 5, 6, 7, 7.5 |
 | 9 | Backend | Later | 🔒 Split into 9a UI / 9b discussions / 9c accounts+moderation (FR-COM-06…11) | Privacy policy + backend contract before 9b |
+| F | Final Stage — GitHub release + auto-updater (locked) | — | 🔒 Repo is on GitHub (`origin/master`), no releases pushed (owner, 2026-12-22); update UI is built against the mock adapter, `electron-updater` not wired | 8 |
+| A | **Android app** — separate plan: [ANDROID-PLAN.md](ANDROID-PLAN.md) | — | 🟡 In progress — Stages 1–6 written compile-only (Capacitor 9 shell + native Mihon 1.7 source host + React UI); not yet tested on a phone; Stage 7 Notifications + Widgets planned | — |
+| L | **Linux / macOS** | Later | ⬜ Not started — SRS says Windows only in v1 | — |
+
+> **Status refresh 2026-12-22 (owner):** desktop is built across all planned stages except the items listed as open — the novel page screenshot, the GitHub release + auto-updater wiring (Final Stage), Stage 7.5 E2E, Stage 9 backend, and Linux/macOS. Android and its Notifications + Widgets stage live in `info/ANDROID-PLAN.md` and `STAGE.md`.
 
 **Status key:** ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 

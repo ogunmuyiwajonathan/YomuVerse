@@ -2,6 +2,14 @@
 
 ## Active
 
+- Stage: Android app — Stages 1–6 written (compile-only) + Stage 7 Notifications/Widgets planned (owner 2026-12-22)
+- Goal: A standalone YomuVerse Android app (minimum Android 8.0 / API 26) that works on the phone without the laptop — own library, history and downloads, no desktop sync. Capacitor 9 shell reusing the React screens, mobile bottom nav + "…" overflow, native Kotlin host for Mihon/Tachiyomi 1.7 source extensions. Owner directive 2026-12-22: "Go. Build all the stages without stopping to ask, unless something blocks you. No testing yet."
+- Files in play: `android/` (root Gradle files, `app/` = `MainActivity.kt`, `YomuApp.kt`, `YomuSourcePlugin.kt`, manifest/styles, `assets/public` web build; `source-runtime/` = Mihon 1.7 API host + `ExtensionHost.kt` (incl. extension repositories) + `DownloadStore.kt` + injekt shim; `web/` = Vite + React 19 + TS UI for Browse, Details, Reader, Library, Downloads, More incl. repository browser), `info/ANDROID-PLAN.md` (Stages 1–7 incl. Notifications + Widgets and the native-readable data design), `README.md` (Status), `info/STAGES.md` (status board).
+- Evidence (2026-12-22): `android/web` `npm install` 72 packages (Capacitor 9.2.0, React 19.3.1, Vite 6.4.6, TS 5.9.3); `npm run build` (tsc + vite) exit 0 after the repository-browser UI → `android/app/src/main/assets/public/{index.html,assets/index-BH8fS1J9.js,assets/index-CHc6Ns7G.css}`; Gradle wrapper 9.3.1 with AGP 9.1.1 + Kotlin 2.3.20 (upgraded from 2.2.10 for 2.4 metadata), Java 21, SDK Platform 37.0, compileSdk 37, minSdk 26; `android.builtInKotlin=false` + `android.newDsl=false` in `android/gradle.properties`; compile fixes: `api(...)` for okhttp/coroutines in `source-runtime/build.gradle.kts`, explicit `androidx.appcompat:appcompat:1.8.0` in `app/build.gradle.kts`, `-Xcontext-parameters` compiler arg, `JsonObject.EMPTY` → imported `EMPTY` in `SMangaImpl`/`SChapterImpl`, `result.initialized = true` in `ExtensionHost.details`; `.\gradlew.bat :app:assembleDebug --no-daemon --console=plain` → **BUILD SUCCESSFUL** (1m 19s, 74 tasks); APK `android/app/build/outputs/apk/debug/app-debug.apk` 9,739,805 B (9.29 MiB), sha256 `60D494A3C32138275C254CF9504E67439424CE0EAFAFDBB193C6A545A56654C5`, built 2026-12-22 14:24:54, contains `assets/public/index.html` + `assets/index-BH8fS1J9.js` (254,817 B) + `assets/index-CHc6Ns7G.css` (6,335 B) and 14 dex files. Extension repository browser added: default Keiyoushi `index.json` (`files/repos.json`), add/remove repos, filter by name/language, paginated list (30 at a time), Install from repo via existing `installExtension`; plugin methods `repos/addRepo/removeRepo/repoExtensions` in `ExtensionHost.kt` + `YomuSourcePlugin.kt`, typed in `web/src/plugin.ts`, UI `ReposPanel` in `web/src/App.tsx`.
+- Next step: commit `android/` + the doc updates with explicit paths and push `origin master` (not releases). **Not tested** — nothing run on a phone, emulator or browser yet (owner: no testing yet).
+- Blockers: Stage 1 phone gate (load one extension on both phones) not yet run; README advert Phase B waits for the owner's GitHub video URL.
+- Last update: 2026-12-22
+
 - Stage: Updates overhaul (manual Update library + progress + Cancel, 12 h schedule, offline skip) + offline details for downloaded titles + 7-day New pill + rebuilt installer (owner 2026-12-21) — done (2026-12-21)
 - Goal: "Update library" runs the engine's own update job with a progress card and Cancel; the check also runs on launch when the last one is over 12 h old and every 12 h while the app or tray runs; offline skips silently and keeps the old list; the feed comes from the local engine table and each card has Mark as read (all unread chapters of that title, Undo toast); Details offline works only for titles with ≥1 stored downloaded chapter (cache warmed on download, pruned with the last download, quiet "Offline — showing saved details" notice); the New pill shows only while unread and uploaded within 7 days (no date = show while unread); installer rebuilt.
 - Files in play: `src/shared/{updates,updatesFeed,discovery,api}.ts` (+ tests), `src/main/{updatesService,updatesState,index}.ts` (+ tests), `src/main/ipc/index.ts`, `src/main/engine/client.ts` (+ test), `src/main/discovery/service.ts`, `src/main/db/detailsCache.ts` (+ test), `src/preload/index.ts`, `src/renderer/src/features/updates/UpdatesScreen.tsx`, `src/renderer/src/features/details/DetailsScreen.tsx`; deleted `src/main/updatesScheduler.ts` (+ test).
@@ -199,6 +207,16 @@
 | 12 | Palette action set FR-CMD-04 (`9cd2d30`) | done | 2026-12-05 |
 | 13 | Local source folder FR-DL-08 (`2247d71`) | done (engine verified; app click-through pending) | 2026-12-05 |
 | 14 | Update UI against the mock updater FR-ABOUT-05f–05s (`6eb0f74`, `e7f4a05`, `bfaf821`, `e0b449a`, `995eaf2`) | done (UI only; shell mount blocked) | 2026-12-05 |
+| 15 | Desktop feature set closed out: Library, Reader, Updates, Downloads/offline, Novels, backups/storage, settings, tours, mock update UI | done (desktop) | 2026-12-14 |
+| 16 | Fast Windows installer + setup Look & feel step + three default repos (`e0e4794`, `522e470`, `af114ee`, `f6e1d32`, `d19127b`) | done | 2026-12-21 |
+| 17 | Updates overhaul + offline details + 7-day New pill + rebuilt installer (`6f6e897`) | done | 2026-12-21 |
+| 18 | README advert preview (Phase A) — `1b4eef1` local only; video hosted on GitHub (Phase B) pending owner URL | done (Phase A) | 2026-12-22 |
+| 19 | Android app Stages 1–6 written compile-only + Stage 7 planned (`info/ANDROID-PLAN.md`) | active | — |
+
+## Desktop status (2026-12-22, owner view)
+
+- **Done:** desktop app stages Pre, 0, 1a–1c, 2, 3, 4, 4.5 (Discover demo), 5, 6, 7, 7.4; installer 0.1.0; tours; mock update UI.
+- **Not done / open:** novel page screenshot for the README, GitHub release + auto-updater wiring (Final Stage; owner: "push to github but dont push the realses yet"), Stage 7.5 automated E2E suite, Stage 9 backend (later), **Linux/macOS support** (not started — SRS says Windows only in v1), **Android** (active stage above).
 
 ## Unresolved
 
@@ -206,3 +224,6 @@
 - The floating update icon docks flush to the window edge (`spotToPixels` returns 0 for that axis); check it against the real title bar/window chrome when the icon is mounted in `AppLayout`.
 - Pausing a chapter already in flight cannot stop the engine's current write; it reads "Paused" once dequeued.
 - `src/main/images/covers.ts` still carries two inert options from the abandoned cover-pinning slice.
+- README advert Phase B: remove the temporary in-repo MP4 link and wait for the owner's GitHub video URL ("URL is in"); the advert is 37.0 s while the README copy says 42 s.
+- Android: nothing has been run on a phone/emulator/browser yet; Stage 1 (one extension on the real phones) is the gate.
+- Linux/macOS: not started.

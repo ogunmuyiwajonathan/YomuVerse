@@ -150,6 +150,7 @@ Other scripts:
 | State & data | Zustand, TanStack React Query, better-sqlite3, typed GraphQL client |
 | Engine | Suwayomi-Server v2.4.2366 (bundled JVM sidecar) |
 | Tooling | Vitest, ESLint, `tsc` typecheck |
+| Android (in progress) | Capacitor 9, native Kotlin source-runtime (Mihon/Tachiyomi 1.7 extension API), Vite + React 19, Gradle 9.3 / AGP 9.1 |
 
 ## Project structure
 
@@ -160,7 +161,8 @@ Other scripts:
 - [resources/](resources/) — app icons, a single `readme-images/` folder with every README screenshot, and the (git-ignored) `engine/` folder the jar lands in.
 - [scripts/](scripts/) — `fetch-engine.mjs`, engine codegen, `readme-check.mjs`, and evidence-capture helpers.
 - [docs/](docs/) — `engine-api-notes.md`, known gotchas, handoffs, and `docs/evidence/`.
-- [info/](info/) — the spec set: [SRS](info/YomuVerse-SRS.md), [PRD](info/PRD.md), [ROADMAP](info/ROADMAP.md), [STAGES](info/STAGES.md).
+- [info/](info/) — the spec set: [SRS](info/YomuVerse-SRS.md), [PRD](info/PRD.md), [ROADMAP](info/ROADMAP.md), [STAGES](info/STAGES.md), [ANDROID-PLAN](info/ANDROID-PLAN.md).
+- [android/](android/) — the standalone Android app (in progress): Capacitor shell (`app/`), native source host (`source-runtime/`), and its Vite + React mobile UI (`web/`).
 - [package.json](package.json) — scripts, dependency pins, the engine pin, and the electron-builder config.
 
 ## How it works
@@ -178,19 +180,15 @@ The main process owns the engine: it starts the jar with a fixed heap and a loop
 
 ## Status
 
-MVP is Stages 0–4. Current state, from [info/STAGES.md](info/STAGES.md):
+The Windows desktop app is built across all planned stages — foundation, engine sidecar, storage, first-launch setup, extensions and Browse, Reader, Library, Recent, Updates, Downloads and offline reading, Novels, backups and storage tools, settings, the tours, the installer and the update UI. What is still open is listed in [info/STAGES.md](info/STAGES.md).
 
-| Stage | Status |
+| Platform | Status |
 |---|---|
-| Pre — engine spike | Done |
-| 0 — Foundation | Done |
-| 1a — Engine | Done |
-| 1b — Storage | Done |
-| 1c — First-launch wizard | Done |
-| 2 — Discovery (extensions, browse) | In progress |
-| 3 — Reader, 4 — Library | Not started |
+| Desktop — Windows (Electron) | Built — NSIS installer `release/YomuVerse Setup 0.1.0.exe` (not yet published on GitHub); pending: GitHub release + auto-updater wiring, novel page screenshot |
+| Android — standalone (Capacitor shell + native Kotlin source plugin) | In progress — Stages 1–6 written (compile-only, not yet tested on a phone), Stage 7 Notifications + Widgets planned |
+| Linux / macOS | Not started |
 
-Build order and the per-stage plan live in [info/ROADMAP.md](info/ROADMAP.md).
+Build order and the per-stage plans live in [info/ROADMAP.md](info/ROADMAP.md) (desktop) and [info/ANDROID-PLAN.md](info/ANDROID-PLAN.md) (Android).
 
 ## Deployment
 

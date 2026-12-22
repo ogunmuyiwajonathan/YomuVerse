@@ -1,0 +1,9 @@
+{
+  "appId": "app.yomuverse.android",
+  "appName": "YomuVerse",
+  "webDir": "public",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {}
+}
