@@ -1,4 +1,4 @@
-import type { Manga } from './plugin'
+import { YomuSource, type Manga } from './plugin'
 
 export interface LibraryEntry {
   sourceId: string
@@ -19,53 +19,28 @@ export interface HistoryEntry {
   at: number
 }
 
-const LIB_KEY = 'yomu.library.v1'
-const HIST_KEY = 'yomu.history.v1'
 const SOURCE_KEY = 'yomu.source.v1'
-const MAX_HISTORY = 60
 
-function readJson<T>(key: string, fallback: T): T {
+export function loadSourceId(): string {
   try {
-    const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : fallback
+    return localStorage.getItem(SOURCE_KEY) ?? ''
   } catch {
-    return fallback
+    return ''
   }
 }
 
-function writeJson(key: string, value: unknown): void {
+export function saveSourceId(id: string): void {
   try {
-    localStorage.setItem(key, JSON.stringify(value))
+    localStorage.setItem(SOURCE_KEY, id)
   } catch {
-    // Storage full or unavailable: keep the in-memory screen working.
+    // Storage unavailable: the chosen source still applies for this session.
   }
 }
 
-export const loadLibrary = (): LibraryEntry[] => readJson<LibraryEntry[]>(LIB_KEY, [])
+/** Library and history live in the native SQLite store (yomuverse.db), shared with widgets. */
+export const loadLibrary = async (): Promise<LibraryEntry[]> => (await YomuSource.library()).data
 
-export const saveLibrary = (entries: LibraryEntry[]): void => writeJson(LIB_KEY, entries)
-
-export const loadHistory = (): HistoryEntry[] => readJson<HistoryEntry[]>(HIST_KEY, [])
-
-export const saveHistory = (entries: HistoryEntry[]): void => writeJson(HIST_KEY, entries)
-
-export const loadSourceId = (): string => readJson<string>(SOURCE_KEY, '')
-
-export const saveSourceId = (id: string): void => writeJson(SOURCE_KEY, id)
-
-export function isInLibrary(manga: { sourceId: string; url: string }): boolean {
-  return loadLibrary().some((e) => e.sourceId === manga.sourceId && e.url === manga.url)
-}
-
-export function addToLibrary(entry: LibraryEntry): void {
-  const current = loadLibrary()
-  if (current.some((e) => e.sourceId === entry.sourceId && e.url === entry.url)) return
-  saveLibrary([entry, ...current])
-}
-
-export function removeFromLibrary(manga: { sourceId: string; url: string }): void {
-  saveLibrary(loadLibrary().filter((e) => !(e.sourceId === manga.sourceId && e.url === manga.url)))
-}
+export const loadHistory = async (): Promise<HistoryEntry[]> => (await YomuSource.history()).data
 
 export function libraryEntryFromManga(manga: Manga): LibraryEntry {
   return {
@@ -78,9 +53,30 @@ export function libraryEntryFromManga(manga: Manga): LibraryEntry {
   }
 }
 
-export function addHistory(entry: Omit<HistoryEntry, 'at'>): void {
-  const current = loadHistory().filter(
-    (e) => !(e.sourceId === entry.sourceId && e.chapterUrl === entry.chapterUrl),
-  )
-  saveHistory([{ ...entry, at: Date.now() }, ...current].slice(0, MAX_HISTORY))
+export const addToLibrary = async (entry: LibraryEntry): Promise<LibraryEntry[]> =>
+  (
+    await YomuSource.addToLibrary({
+      sourceId: entry.sourceId,
+      url: entry.url,
+      title: entry.title,
+      author: entry.author,
+      thumbnailUrl: entry.thumbnailUrl,
+    })
+  ).data
+
+export const removeFromLibrary = async (manga: {
+  sourceId: string
+  url: string
+}): Promise<LibraryEntry[]> =>
+  (await YomuSource.removeFromLibrary({ sourceId: manga.sourceId, url: manga.url })).data
+
+export const addHistory = async (entry: Omit<HistoryEntry, 'at'>): Promise<void> => {
+  await YomuSource.addHistory({
+    sourceId: entry.sourceId,
+    mangaUrl: entry.mangaUrl,
+    mangaTitle: entry.mangaTitle,
+    chapterUrl: entry.chapterUrl,
+    chapterName: entry.chapterName,
+    thumbnailUrl: entry.thumbnailUrl,
+  })
 }

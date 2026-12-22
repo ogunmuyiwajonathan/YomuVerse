@@ -1,4 +1,4 @@
-import { Capacitor, registerPlugin } from '@capacitor/core'
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 
 export interface SourceInfo {
   id: string
@@ -71,6 +71,86 @@ export interface DownloadEntry {
   savedAt: number
 }
 
+export interface StoredManga {
+  id: number
+  sourceId: string
+  url: string
+  title: string
+  author: string
+  thumbnailUrl: string
+  addedAt: number
+}
+
+export interface StoredHistory {
+  sourceId: string
+  mangaUrl: string
+  mangaTitle: string
+  chapterUrl: string
+  chapterName: string
+  thumbnailUrl: string
+  at: number
+}
+
+export interface UpdateChapter {
+  chapterId: number
+  name: string
+  foundAt: number
+  seen: boolean
+}
+
+export interface UpdateGroup {
+  mangaId: number
+  sourceId: string
+  url: string
+  title: string
+  thumbnailUrl: string
+  coverPath: string
+  chapters: UpdateChapter[]
+}
+
+export interface LatestUpdate {
+  mangaId: number
+  chapterId: number
+  mangaTitle: string
+  chapterName: string
+  foundAt: number
+  seen: boolean
+  sourceId: string
+  mangaUrl: string
+  thumbnailUrl: string
+}
+
+export interface AppSettings {
+  backgroundChecks: boolean
+  intervalHours: number
+  wifiOnly: boolean
+  lastCheckAt: number
+}
+
+export interface UpdateOutcome {
+  checked: number
+  newChapters: number
+  failed: number
+  error: string
+}
+
+export type NotificationPermission = 'granted' | 'denied' | 'prompt'
+
+export interface StoredMangaInfo {
+  id: number
+  sourceId: string
+  url: string
+  title: string
+  thumbnailUrl: string
+}
+
+export interface StoredChapterInfo {
+  id: number
+  mangaId: number
+  url: string
+  name: string
+}
+
 interface Data<T> {
   data: T
 }
@@ -93,6 +173,7 @@ export interface YomuSourcePlugin {
   cacheImage(o: { url: string }): Promise<Data<string>>
   downloadChapter(o: {
     key: string
+    mangaId?: number
     mangaTitle: string
     chapterTitle: string
     sourceId: string
@@ -102,6 +183,48 @@ export interface YomuSourcePlugin {
   }): Promise<Data<DownloadEntry>>
   listDownloads(): Promise<Data<DownloadEntry[]>>
   deleteDownload(o: { key: string }): Promise<Data<DownloadEntry[]>>
+  library(): Promise<Data<StoredManga[]>>
+  addToLibrary(o: {
+    sourceId: string
+    url: string
+    title: string
+    author: string
+    thumbnailUrl: string
+  }): Promise<Data<StoredManga[]>>
+  removeFromLibrary(o: { sourceId: string; url: string }): Promise<Data<StoredManga[]>>
+  history(): Promise<Data<StoredHistory[]>>
+  addHistory(o: {
+    sourceId: string
+    mangaUrl: string
+    mangaTitle: string
+    chapterUrl: string
+    chapterName: string
+    thumbnailUrl: string
+  }): Promise<Data<StoredHistory[]>>
+  updates(): Promise<Data<UpdateGroup[]>>
+  latestUpdates(o: { limit: number }): Promise<Data<LatestUpdate[]>>
+  markUpdatesSeen(): Promise<Data<UpdateGroup[]>>
+  checkUpdates(): Promise<Data<UpdateOutcome>>
+  getSettings(): Promise<Data<AppSettings>>
+  saveSettings(o: {
+    backgroundChecks: boolean
+    intervalHours: number
+    wifiOnly: boolean
+  }): Promise<Data<AppSettings>>
+  notificationPermission(): Promise<Data<NotificationPermission>>
+  requestNotifications(): Promise<Data<NotificationPermission>>
+  takeDeepLink(): Promise<Data<string>>
+  manga(o: { id: string }): Promise<Data<StoredMangaInfo | ''>>
+  chapter(o: { id: string }): Promise<Data<StoredChapterInfo | ''>>
+  refreshWidgets(): Promise<Data<string>>
+  addListener(
+    eventName: 'storeChanged',
+    listener: () => void
+  ): Promise<PluginListenerHandle>
+  addListener(
+    eventName: 'deepLink',
+    listener: (event: { url: string }) => void
+  ): Promise<PluginListenerHandle>
 }
 
 export const YomuSource = registerPlugin<YomuSourcePlugin>('YomuSource')

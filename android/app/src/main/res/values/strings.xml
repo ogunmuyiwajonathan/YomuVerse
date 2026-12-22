@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">YomuVerse</string>
+
+    <string name="widget_latest_updates_label">Latest updates</string>
+    <string name="widget_latest_updates_description">New chapters for titles in your library</string>
+    <string name="widget_continue_reading_label">Continue reading</string>
+    <string name="widget_continue_reading_description">Jump back into the chapters you last opened</string>
+    <string name="widget_new_count_label">New chapters</string>
+    <string name="widget_new_count_description">How many new chapters are waiting</string>
+
+    <string name="channel_updates_name">New chapters</string>
+    <string name="channel_updates_description">Tells you when a title in your library has new chapters</string>
+    <string name="channel_downloads_name">Downloads</string>
+    <string name="channel_downloads_description">Chapter download progress and results</string>
+</resources>

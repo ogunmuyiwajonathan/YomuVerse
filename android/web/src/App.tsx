@@ -5,18 +5,20 @@ import {
   friendlyError,
   hashKey,
   isNative,
+  type AppSettings,
   type Chapter,
   type DownloadEntry,
   type InstalledExtension,
   type Manga,
+  type NotificationPermission,
   type RepoExtension,
   type SourceInfo,
+  type UpdateGroup,
 } from './plugin'
 import { formatDate, statusLabel, useRemoteImage } from './lib'
 import {
   addHistory,
   addToLibrary,
-  isInLibrary,
   libraryEntryFromManga,
   loadHistory,
   loadLibrary,
@@ -50,7 +52,7 @@ type View =
   | ({ kind: 'reader' } & ReaderArgs)
   | null
 
-type Tab = 'browse' | 'library' | 'downloads' | 'more'
+type Tab = 'browse' | 'library' | 'updates' | 'downloads' | 'more'
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('browse')
@@ -59,6 +61,7 @@ export default function App() {
   const [sourcesState, setSourcesState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [sourcesError, setSourcesError] = useState('')
   const [revision, setRevision] = useState(0)
+  const [updates, setUpdates] = useState<UpdateGroup[]>([])
 
   const refreshSources = useCallback(() => {
     setSourcesState('loading')
@@ -80,24 +83,132 @@ export default function App() {
 
   const bump = useCallback(() => setRevision((n) => n + 1), [])
 
+  const refreshUpdates = useCallback(() => {
+    YomuSource.updates()
+      .then((r) => setUpdates(r.data))
+      .catch(() => {
+        // The Updates tab shows its own error state; the badge just stays as it was.
+      })
+  }, [])
+
+  useEffect(() => {
+    refreshUpdates()
+  }, [refreshUpdates, revision])
+
+  const unseen = updates.reduce(
+    (total, group) => total + group.chapters.filter((c) => !c.seen).length,
+    0,
+  )
+
   const openDetails = useCallback((sourceId: string, manga: MangaRef) => {
     setView({ kind: 'details', sourceId, manga })
   }, [])
 
   const openReader = useCallback((args: ReaderArgs) => {
-    addHistory({
+    void addHistory({
       sourceId: args.sourceId,
       mangaUrl: args.mangaUrl,
       mangaTitle: args.mangaTitle,
       chapterUrl: args.chapterUrl,
       chapterName: args.chapterTitle,
       thumbnailUrl: args.thumbnailUrl,
+    }).catch(() => {
+      // History is a convenience; reading still works if it could not be saved.
     })
     setView({ kind: 'reader', ...args })
     bump()
   }, [bump])
 
   const closeView = useCallback(() => setView(null), [])
+
+  /** Widget and notification taps arrive as yomuverse:// links (see DeepLinks.kt). */
+  const handleLink = useCallback(
+    async (url: string) => {
+      try {
+        const rest = url.replace(/^yomuverse:\/\//, '').split(/[?#]/)[0]
+        const parts = rest.split('/').filter(Boolean)
+        if (parts[0] === 'updates') {
+          setView(null)
+          setTab('updates')
+          return
+        }
+        if (parts[0] === 'manga' && parts[1]) {
+          const m = await YomuSource.manga({ id: parts[1] })
+          if (m.data) {
+            openDetails(m.data.sourceId, {
+              sourceId: m.data.sourceId,
+              url: m.data.url,
+              title: m.data.title,
+              thumbnailUrl: m.data.thumbnailUrl,
+            })
+          } else {
+            setView(null)
+            setTab('library')
+          }
+          return
+        }
+        if (parts[0] === 'read' && parts[1] && parts[2]) {
+          const [m, c] = await Promise.all([
+            YomuSource.manga({ id: parts[1] }),
+            YomuSource.chapter({ id: parts[2] }),
+          ])
+          if (!m.data || !c.data) {
+            setView(null)
+            setTab('library')
+            return
+          }
+          const pages = await YomuSource.pages({ sourceId: m.data.sourceId, url: c.data.url })
+          const images = pages.data.map((p) => p.imageUrl).filter((u) => Boolean(u))
+          if (images.length === 0) {
+            openDetails(m.data.sourceId, {
+              sourceId: m.data.sourceId,
+              url: m.data.url,
+              title: m.data.title,
+              thumbnailUrl: m.data.thumbnailUrl,
+            })
+            return
+          }
+          openReader({
+            sourceId: m.data.sourceId,
+            mangaUrl: m.data.url,
+            mangaTitle: m.data.title,
+            chapterUrl: c.data.url,
+            chapterTitle: c.data.name,
+            thumbnailUrl: m.data.thumbnailUrl,
+            images,
+            local: false,
+          })
+        }
+      } catch {
+        // A link that no longer resolves leaves the app where it was.
+      }
+    },
+    [openDetails, openReader],
+  )
+
+  useEffect(() => {
+    let alive = true
+    const handles: Array<{ remove: () => Promise<void> }> = []
+    const keep = (h: { remove: () => Promise<void> }) => {
+      if (alive) handles.push(h)
+      else void h.remove()
+    }
+    YomuSource.addListener('storeChanged', () => bump())
+      .then(keep)
+      .catch(() => {})
+    YomuSource.addListener('deepLink', (e) => void handleLink(e.url))
+      .then(keep)
+      .catch(() => {})
+    YomuSource.takeDeepLink()
+      .then((r) => {
+        if (alive && r.data) void handleLink(r.data)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+      handles.forEach((h) => void h.remove())
+    }
+  }, [bump, handleLink])
 
   return (
     <div className="app">
@@ -150,6 +261,9 @@ export default function App() {
         {!view && tab === 'library' && (
           <LibraryScreen revision={revision} onOpen={openDetails} onChange={bump} />
         )}
+        {!view && tab === 'updates' && (
+          <UpdatesScreen revision={revision} onOpen={openDetails} onChanged={bump} />
+        )}
         {!view && tab === 'downloads' && (
           <DownloadsScreen revision={revision} onRead={openReader} onChange={bump} />
         )}
@@ -160,6 +274,11 @@ export default function App() {
         <nav className="bottom-nav">
           <NavButton active={tab === 'browse'} label="Browse" onClick={() => setTab('browse')} />
           <NavButton active={tab === 'library'} label="Library" onClick={() => setTab('library')} />
+          <NavButton
+            active={tab === 'updates'}
+            label={unseen > 0 ? `Updates · ${unseen}` : 'Updates'}
+            onClick={() => setTab('updates')}
+          />
           <NavButton active={tab === 'downloads'} label="Downloads" onClick={() => setTab('downloads')} />
           <NavButton active={tab === 'more'} label="More" onClick={() => setTab('more')} />
         </nav>
@@ -418,12 +537,19 @@ function DetailsScreen({
   const [note, setNote] = useState('')
   const [opening, setOpening] = useState('')
   const [downloading, setDownloading] = useState('')
-  const [inLibrary, setInLibrary] = useState(() => isInLibrary(manga))
+  const [inLibrary, setInLibrary] = useState(false)
 
   const load = useCallback(() => {
     let alive = true
     setBusy(true)
     setError('')
+    loadLibrary()
+      .then((lib) => {
+        if (alive) setInLibrary(lib.some((e) => e.sourceId === sourceId && e.url === manga.url))
+      })
+      .catch(() => {
+        // The library check is best-effort; the details still load.
+      })
     Promise.all([
       YomuSource.details({ sourceId, url: manga.url }),
       YomuSource.chapters({ sourceId, url: manga.url }),
@@ -450,29 +576,35 @@ function DetailsScreen({
 
   useEffect(() => load(), [load])
 
-  const toggleLibrary = () => {
-    if (inLibrary) {
-      removeFromLibrary(manga)
-    } else {
-      addToLibrary(
-        info
-          ? libraryEntryFromManga(info)
-          : libraryEntryFromManga({
-              sourceId,
-              url: manga.url,
-              title: manga.title,
-              author: '',
-              artist: '',
-              description: '',
-              genres: [],
-              status: 0,
-              thumbnailUrl: manga.thumbnailUrl,
-              initialized: false,
-            }),
-      )
+  const toggleLibrary = async () => {
+    setActionError('')
+    try {
+      if (inLibrary) {
+        await removeFromLibrary(manga)
+        setInLibrary(false)
+      } else {
+        await addToLibrary(
+          info
+            ? libraryEntryFromManga(info)
+            : libraryEntryFromManga({
+                sourceId,
+                url: manga.url,
+                title: manga.title,
+                author: '',
+                artist: '',
+                description: '',
+                genres: [],
+                status: 0,
+                thumbnailUrl: manga.thumbnailUrl,
+                initialized: false,
+              }),
+        )
+        setInLibrary(true)
+      }
+      onChanged()
+    } catch (e) {
+      setActionError(friendlyError(e))
     }
-    setInLibrary(!inLibrary)
-    onChanged()
   }
 
   const openChapter = async (chapter: Chapter) => {
@@ -562,7 +694,7 @@ function DetailsScreen({
           <p className="muted small">
             {statusLabel(info?.status ?? 0)} · {chapters.length} chapters
           </p>
-          <button className={inLibrary ? 'btn' : 'btn primary'} onClick={toggleLibrary}>
+          <button className={inLibrary ? 'btn' : 'btn primary'} onClick={() => void toggleLibrary()}>
             {inLibrary ? 'Remove from library' : 'Add to library'}
           </button>
         </div>
@@ -672,13 +804,57 @@ function LibraryScreen({
   onOpen: (sourceId: string, manga: MangaRef) => void
   onChange: () => void
 }) {
-  const [library, setLibrary] = useState<LibraryEntry[]>(() => loadLibrary())
-  const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory())
+  const [library, setLibrary] = useState<LibraryEntry[]>([])
+  const [history, setHistory] = useState<HistoryEntry[]>([])
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [error, setError] = useState('')
+  const [removeError, setRemoveError] = useState('')
+  const [nonce, setNonce] = useState(0)
 
   useEffect(() => {
-    setLibrary(loadLibrary())
-    setHistory(loadHistory())
-  }, [revision])
+    let alive = true
+    setError('')
+    Promise.all([loadLibrary(), loadHistory()])
+      .then(([lib, hist]) => {
+        if (!alive) return
+        setLibrary(lib)
+        setHistory(hist)
+        setState('ready')
+      })
+      .catch((e) => {
+        if (!alive) return
+        setError(friendlyError(e))
+        setState('error')
+      })
+    return () => {
+      alive = false
+    }
+  }, [revision, nonce])
+
+  if (state === 'loading') {
+    return (
+      <div className="state">
+        <p className="muted">Loading your library…</p>
+      </div>
+    )
+  }
+
+  if (state === 'error') {
+    return (
+      <div className="state">
+        <p className="error-text">{error}</p>
+        <button
+          className="btn"
+          onClick={() => {
+            setState('loading')
+            setNonce((n) => n + 1)
+          }}
+        >
+          Retry
+        </button>
+      </div>
+    )
+  }
 
   if (library.length === 0 && history.length === 0) {
     return (
@@ -689,8 +865,16 @@ function LibraryScreen({
     )
   }
 
+  const remove = (entry: LibraryEntry) => {
+    setRemoveError('')
+    removeFromLibrary(entry)
+      .then(() => onChange())
+      .catch((e) => setRemoveError(friendlyError(e)))
+  }
+
   return (
     <div>
+      {removeError && <p className="error-text">{removeError}</p>}
       {history.length > 0 && (
         <>
           <h2 className="section-title">Continue reading</h2>
@@ -728,19 +912,274 @@ function LibraryScreen({
                   thumbnailUrl={entry.thumbnailUrl}
                   onOpen={() => onOpen(entry.sourceId, entry)}
                 />
-                <button
-                  className="link"
-                  onClick={() => {
-                    removeFromLibrary(entry)
-                    onChange()
-                  }}
-                >
+                <button className="link" onClick={() => remove(entry)}>
                   Remove
                 </button>
               </div>
             ))}
           </div>
         </>
+      )}
+    </div>
+  )
+}
+
+const INTERVAL_CHOICES = [6, 12, 24]
+
+function UpdatesScreen({
+  revision,
+  onOpen,
+  onChanged,
+}: {
+  revision: number
+  onOpen: (sourceId: string, manga: MangaRef) => void
+  onChanged: () => void
+}) {
+  const [groups, setGroups] = useState<UpdateGroup[]>([])
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [error, setError] = useState('')
+  const [settings, setSettings] = useState<AppSettings | null>(null)
+  const [permission, setPermission] = useState<NotificationPermission>('prompt')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [nonce, setNonce] = useState(0)
+
+  const load = useCallback(() => {
+    setError('')
+    Promise.all([
+      YomuSource.updates(),
+      YomuSource.getSettings(),
+      YomuSource.notificationPermission(),
+    ])
+      .then(([u, s, p]) => {
+        setGroups(u.data)
+        setSettings(s.data)
+        setPermission(p.data)
+        setState('ready')
+      })
+      .catch((e) => {
+        setError(friendlyError(e))
+        setState('error')
+      })
+  }, [])
+
+  useEffect(() => {
+    load()
+  }, [load, revision, nonce])
+
+  // Opening the list is reading the updates: clear the badge and the notifications once.
+  useEffect(() => {
+    if (state !== 'ready') return
+    if (!groups.some((g) => g.chapters.some((c) => !c.seen))) return
+    YomuSource.markUpdatesSeen()
+      .then((r) => {
+        setGroups(r.data)
+        onChanged()
+      })
+      .catch(() => {
+        // The list is still readable; the badge clears on the next open.
+      })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, groups])
+
+  const turnOnNotifications = async () => {
+    setActionError('')
+    try {
+      const r = await YomuSource.requestNotifications()
+      setPermission(r.data)
+    } catch (e) {
+      setActionError(friendlyError(e))
+    }
+  }
+
+  const saveSettings = async (next: AppSettings) => {
+    setActionError('')
+    setNote('')
+    setSettings(next)
+    try {
+      const r = await YomuSource.saveSettings({
+        backgroundChecks: next.backgroundChecks,
+        intervalHours: next.intervalHours,
+        wifiOnly: next.wifiOnly,
+      })
+      setSettings(r.data)
+    } catch (e) {
+      setActionError(friendlyError(e))
+      load()
+    }
+  }
+
+  const toggleChecks = async (on: boolean) => {
+    if (!settings) return
+    if (on && permission !== 'granted') await turnOnNotifications()
+    await saveSettings({ ...settings, backgroundChecks: on })
+  }
+
+  const checkNow = async () => {
+    setBusy(true)
+    setNote('')
+    setActionError('')
+    try {
+      const r = await YomuSource.checkUpdates()
+      const o = r.data
+      if (o.error && o.checked === 0) {
+        setActionError(o.error)
+      } else {
+        const parts = [`Checked ${o.checked} ${o.checked === 1 ? 'title' : 'titles'}`]
+        parts.push(
+          o.newChapters > 0
+            ? `${o.newChapters} new ${o.newChapters === 1 ? 'chapter' : 'chapters'}`
+            : 'no new chapters',
+        )
+        if (o.failed > 0) parts.push(`${o.failed} could not be checked`)
+        setNote(parts.join(' · '))
+      }
+      load()
+    } catch (e) {
+      setActionError(friendlyError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const lastCheckText = settings?.lastCheckAt
+    ? `Last checked ${new Date(settings.lastCheckAt).toLocaleString()}`
+    : 'Never checked yet'
+
+  return (
+    <div>
+      <h2 className="section-title">New chapters</h2>
+      {actionError && <p className="error-text">{actionError}</p>}
+      {note && <p className="note-text">{note}</p>}
+
+      <div className="panel">
+        {permission !== 'granted' && (
+          <div className="permission-box">
+            <p className="small">
+              {permission === 'denied'
+                ? 'Notifications are turned off for YomuVerse in Android settings. Turn them on there to get chapter alerts.'
+                : 'Turn on notifications so YomuVerse can tell you when a title in your library has new chapters.'}
+            </p>
+            {permission !== 'denied' && (
+              <button className="btn primary" onClick={() => void turnOnNotifications()}>
+                Turn on notifications
+              </button>
+            )}
+          </div>
+        )}
+
+        {settings && (
+          <>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={settings.backgroundChecks}
+                onChange={(e) => void toggleChecks(e.target.checked)}
+              />
+              <span>
+                <span className="check-title">Check for new chapters in the background</span>
+                <span className="muted small">Runs only when this option is on.</span>
+              </span>
+            </label>
+
+            {settings.backgroundChecks && (
+              <>
+                <label className="field">
+                  <span className="field-label">Check every</span>
+                  <select
+                    value={settings.intervalHours}
+                    onChange={(e) =>
+                      void saveSettings({ ...settings, intervalHours: Number(e.target.value) })
+                    }
+                  >
+                    {INTERVAL_CHOICES.map((h) => (
+                      <option key={h} value={h}>
+                        {h} hours
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={settings.wifiOnly}
+                    onChange={(e) => void saveSettings({ ...settings, wifiOnly: e.target.checked })}
+                  />
+                  <span>
+                    <span className="check-title">Only on Wi-Fi</span>
+                    <span className="muted small">Skip checks on mobile data.</span>
+                  </span>
+                </label>
+              </>
+            )}
+
+            <div className="panel-footer">
+              <span className="muted small">{lastCheckText}</span>
+              <button className="btn" disabled={busy} onClick={() => void checkNow()}>
+                {busy ? 'Checking…' : 'Check now'}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+
+      {state === 'loading' ? (
+        <div className="state">
+          <p className="muted">Loading updates…</p>
+        </div>
+      ) : state === 'error' ? (
+        <div className="state">
+          <p className="error-text">{error}</p>
+          <button
+            className="btn"
+            onClick={() => {
+              setState('loading')
+              setNonce((n) => n + 1)
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      ) : groups.length === 0 ? (
+        <div className="state">
+          <p className="muted">No new chapters yet.</p>
+          <p className="muted small">
+            Add titles to your library, then tap Check now. YomuVerse will list new chapters here.
+          </p>
+        </div>
+      ) : (
+        <ul className="plain-list">
+          {groups.map((g) => (
+            <li key={g.mangaId}>
+              <button
+                className="update-row"
+                onClick={() =>
+                  onOpen(g.sourceId, {
+                    sourceId: g.sourceId,
+                    url: g.url,
+                    title: g.title,
+                    thumbnailUrl: g.thumbnailUrl,
+                  })
+                }
+              >
+                <Cover url={g.thumbnailUrl} title={g.title} />
+                <span className="update-text">
+                  <span className="chapter-name">{g.title}</span>
+                  {g.chapters.slice(0, 3).map((c) => (
+                    <span className="muted small" key={c.chapterId}>
+                      {c.seen ? '' : 'New · '}
+                      {c.name}
+                    </span>
+                  ))}
+                  {g.chapters.length > 3 && (
+                    <span className="muted small">+{g.chapters.length - 3} more</span>
+                  )}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   )
@@ -1214,6 +1653,12 @@ function MoreScreen({ sources, onChanged }: { sources: SourceInfo[]; onChanged: 
           onChanged()
         }}
       />
+
+      <h2 className="section-title">Home-screen widgets</h2>
+      <p className="muted small">
+        YomuVerse has three widgets you can add from your launcher's widget picker: Latest updates,
+        Continue reading and New chapters. Tapping an item opens it in the app.
+      </p>
 
       <h2 className="section-title">About</h2>
       <p className="muted small">
